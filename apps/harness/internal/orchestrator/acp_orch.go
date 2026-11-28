@@ -441,7 +441,7 @@ func (rt *runtime) acpTurnPrompt(ctx context.Context, s *orchSession, orch proje
 		return "", errors.New("no user message to send")
 	}
 	request := messageText(msgs[last])
-	if msgs[last].Command != "" {
+	if msgs[last].Command != "" && msgs[last].Command != AutopilotCommand {
 		// An agent slash command is sent as the whole prompt: agents take a command only when
 		// the prompt starts with it. A new session's briefing waits for the next request.
 		s.mu.Lock()

@@ -305,6 +305,7 @@ export const Transcript = memo(function Transcript(props: {
                   author={props.promptAuthor}
                   external={!isOrchestrator}
                   steered={steeredAt.has(i)}
+                  autopilot={turn.prompt.command === "autopilot"}
                 />
               )}
               <AssistantTurn
@@ -450,6 +451,7 @@ const UserPrompt = memo(function UserPrompt({
   author,
   external,
   steered,
+  autopilot,
 }: {
   text: string;
   /** The prompt message's blocks (a stable array: a filtered copy made each render re-rendered every prompt on every delta). */
@@ -457,6 +459,7 @@ const UserPrompt = memo(function UserPrompt({
   author: string;
   external: boolean;
   steered: boolean;
+  autopilot: boolean;
 }) {
   const { prose: withoutComments, comments } = useMemo(() => splitComments(raw), [raw]);
   const { prose: text, notes: designNotes } = useMemo(() => splitDesignNotes(withoutComments), [withoutComments]);
@@ -496,7 +499,12 @@ const UserPrompt = memo(function UserPrompt({
   return (
     <div data-prompt className="relative">
       {/* The bubble's meta (who sent it, that it landed mid-reply) sits above it, outside the fill, in the meta tone. */}
-      {external ? <div className="mb-1 text-xs text-fg-3">From {author}</div> : <span className="sr-only">{author}: </span>}
+      {external ? <div className="mb-1 text-xs text-fg-3">From {author}</div> : <span className="sr-only">{autopilot ? "Autopilot" : author}: </span>}
+      {autopilot && !external && (
+        <div data-autopilot className="mb-1 text-xs text-fg-3">
+          Autopilot
+        </div>
+      )}
       {steered && (
         <div data-steered className="mb-1 text-xs text-fg-3">
           Sent while Octo was working
@@ -504,7 +512,7 @@ const UserPrompt = memo(function UserPrompt({
       )}
       <div
         data-bubble
-        data-one-line={(oneLine && !external && !steered && images.length === 0 && !hasCards) || undefined}
+        data-one-line={(oneLine && !external && !steered && !autopilot && images.length === 0 && !hasCards) || undefined}
         data-has-cards={hasCards || undefined}
         // R2 (owner's addition 10): the shape, padding and fill are the request bubble's block in styles.css (the raised tone, E1).
         className={cn("transition-[box-shadow] duration-slow forced-colors:border", compact ? "text-sm" : "text-base")}

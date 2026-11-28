@@ -1,10 +1,11 @@
 import type { ProjectMode } from "@octo/agent-client";
 
-export const MODE_LABEL: Record<ProjectMode, string> = { agent: "Agent", ask: "Ask", plan: "Plan" };
+export const MODE_LABEL: Record<ProjectMode, string> = { agent: "Agent", autopilot: "Autopilot", ask: "Ask", plan: "Plan" };
 
 /** What a mode does, for its menu row's tooltip. */
 export const MODE_DETAIL: Record<ProjectMode, string> = {
   agent: "Reads, edits files and runs commands",
+  autopilot: "Judge answers questions and keeps work moving until done",
   ask: "Answers questions, changes nothing",
   plan: "Writes a plan you approve first, changes nothing",
 };

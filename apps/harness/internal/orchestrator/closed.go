@@ -139,7 +139,7 @@ func partialFailureBefore(msgs []projectstore.Message, last int, ended map[int64
 // failedRetryBefore reports whether msgs[last] repeats the immediately preceding
 // user request whose turn failed or was interrupted after producing partial work.
 func failedRetryBefore(msgs []projectstore.Message, last int, ended map[int64]projectstore.TurnEnding) (projectstore.TurnEnding, bool) {
-	if last <= 0 || last >= len(msgs) || msgs[last].Command != "" {
+	if last <= 0 || last >= len(msgs) || (msgs[last].Command != "" && msgs[last].Command != AutopilotCommand) {
 		return projectstore.TurnEnding{}, false
 	}
 	cur := strings.TrimSpace(messageText(msgs[last]))

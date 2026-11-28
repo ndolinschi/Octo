@@ -605,7 +605,7 @@ func suggest(list []Provider, d config.Models) Suggested {
 
 func isTierOrSmall(model string) bool {
 	switch model {
-	case "", config.CompletionOff, "fast", "balanced", "deep", config.CompletionSmall:
+	case "", config.CompletionOff, config.JudgeAuto, "fast", "balanced", "deep", config.CompletionSmall:
 		return true
 	}
 	return strings.HasPrefix(model, config.OllamaPrefix)

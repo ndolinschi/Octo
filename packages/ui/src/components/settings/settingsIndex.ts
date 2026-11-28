@@ -122,6 +122,13 @@ export const SETTINGS_INDEX: readonly IndexedRow[] = [
     description: "Fast, balanced and deep models for work handed to an agent",
     keywords: "fast balanced deep tier roles speed",
   },
+  {
+    section: "models",
+    id: "project-autopilot-judge",
+    title: "Autopilot judge",
+    description: "Tool-less judge model that answers questions and continues Autopilot turns",
+    keywords: "autopilot judge model automatic follow-up",
+  },
   { section: "models", id: "visible", title: "Models in menus", description: "Which models appear when you choose one", keywords: "hide show list picker" },
   {
     section: "editor",

@@ -93,6 +93,8 @@ func samples() map[string]*Error {
 		"CommandFailed":        CommandFailed(long),
 		"MemoryFailed":         MemoryFailed(long),
 		"NoteFailed":           NoteFailed(long),
+		"AutopilotPaused":      AutopilotPaused(10),
+		"AutopilotEscalated":   AutopilotEscalated("Needs a product choice between two options."),
 		"GitHubCLIMissing":     GitHubCLIMissing("brew install gh"),
 		"GitHubCLINotLoggedIn": GitHubCLINotLoggedIn("gh auth login"),
 		"GitHubNoRemote":       GitHubNoRemote("git remote add origin URL"),

@@ -1,5 +1,5 @@
 import type { ProjectMode } from "@octo/agent-client";
-import { ListChecks, MessageCircleQuestionMark, Wrench, type LucideIcon } from "lucide-react";
+import { Bot, ListChecks, MessageCircleQuestionMark, Wrench, type LucideIcon } from "lucide-react";
 import { MODE_DETAIL, MODE_LABEL } from "../../lib/modeLabels";
 import { MODES } from "../../lib/modes";
 import { Chip } from "../primitives/Chip";
@@ -8,10 +8,10 @@ import { Presence } from "../primitives/Presence";
 import type { ChipProps } from "./ComposerChips";
 import { useChipMenu } from "./chipMenu";
 
-const MODE_ICON: Record<ProjectMode, LucideIcon> = { agent: Wrench, ask: MessageCircleQuestionMark, plan: ListChecks };
+const MODE_ICON: Record<ProjectMode, LucideIcon> = { agent: Wrench, autopilot: Bot, ask: MessageCircleQuestionMark, plan: ListChecks };
 
 /**
- * Parity B3, decision 62: the mode of the next message (Agent / Ask / Plan) as one quiet chip. The menu picks the mode for
+ * Parity B3, decision 62: the mode of the next message (Agent / Autopilot / Ask / Plan) as one quiet chip. The menu picks the mode for
  * this message only and can make it the project's default; Shift+Tab in the text cycles it (the composer's key handler).
  * Its own chunk (the bundle budget): the composer shows a blank 28px square until it arrives.
  */

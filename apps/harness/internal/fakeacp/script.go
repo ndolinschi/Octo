@@ -126,6 +126,9 @@ func (a *agent) runScript(ctx context.Context, prompt string) string {
 	if strings.Contains(prompt, digestMarker) {
 		return a.digest(prompt)
 	}
+	if strings.Contains(prompt, "You are the Autopilot Judge") {
+		return a.autopilotJudge(prompt)
+	}
 	// Markers count only in the user's request: the harness may put a recap of
 	// earlier requests (which hold other markers) before "User request:".
 	request := prompt

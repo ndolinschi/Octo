@@ -35,8 +35,41 @@ export function ProjectModels(props: { project: Project; list: ProviderList; upd
           const d = harness.get(row.id)?.value;
           return <ProjectModelRow key={row.id} row={row} {...props} defaultValue={typeof d === "string" && d !== "" ? d : null} />;
         })}
+        <ProjectJudgeRow {...props} />
       </SettingsGroup>
     </>
+  );
+}
+
+function ProjectJudgeRow(props: { project: Project; list: ProviderList; update(id: string, patch: Partial<ProjectInput>): Promise<void> }) {
+  const { project, list } = props;
+  const [saved, run] = useSave();
+  const [hidden] = useHiddenModels();
+  const id = useId();
+  const raw = project.models.judge?.trim() ?? "";
+  const value = raw || "auto";
+  const options = useMemo(() => [{ value: "auto", label: "Automatic (default)" }, ...modelOptions(list, new Set(hidden), raw)], [list, hidden, raw]);
+  const set = (model: string) => void run(() => props.update(project.id, { models: { judge: model } }));
+  return (
+    <SettingsRow
+      rowId="project-autopilot-judge"
+      title="Autopilot judge"
+      htmlFor={id}
+      description={raw ? `Judge for Autopilot turns (${chipLabel(raw, list)}).` : "Answers questions and continues turns in Autopilot mode."}
+      status={<SaveStatus state={saved} />}
+      control={
+        <>
+          {raw && (
+            <Button variant="quiet" size="sm" onClick={() => set("auto")}>
+              Reset to default
+            </Button>
+          )}
+          <div className={SELECT_W}>
+            <Select size="sm" id={id} label={`Autopilot judge of ${project.name}`} value={value} options={options} onChange={set} />
+          </div>
+        </>
+      }
+    />
   );
 }
 

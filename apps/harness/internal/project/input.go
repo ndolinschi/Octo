@@ -125,6 +125,13 @@ func mergeModels(base config.Models, over *config.Models) (config.Models, error)
 	default:
 		base.Completion = over.Completion
 	}
+	switch over.Judge {
+	case "":
+	case config.JudgeAuto:
+		base.Judge = ""
+	default:
+		base.Judge = over.Judge
+	}
 	if over.AutoCandidates != nil {
 		// An empty list clears the restriction.
 		base.AutoCandidates = slices.Clone(over.AutoCandidates)

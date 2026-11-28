@@ -55,6 +55,10 @@ func modeNote(mode string) string {
 		return "Mode: PLAN. Investigate read-only (list_dir, read_file, glob, read-only commands), then reply with a concrete plan the " +
 			"user can approve: numbered steps, the files involved, how each step is checked, and open questions. Do not change anything " +
 			"and do not delegate; once the user approves, the plan is carried out in a separate turn."
+	case projectstore.ModeAutopilot:
+		return "Mode: AUTOPILOT (read-write). Carry out the user's requirements end-to-end autonomously: edit files, run commands, " +
+			"and delegate as needed. Use request_input if you need a decision, missing information, or a secret. When you finish " +
+			"(or hit a genuine blocker), clearly summarize what was done and verified."
 	}
 	return ""
 }

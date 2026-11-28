@@ -23,13 +23,16 @@ CREATE INDEX IF NOT EXISTS plans_created ON plans (created_at);`
 
 // Modes of a project or turn.
 const (
-	ModeAgent = "agent"
-	ModeAsk   = "ask"
-	ModePlan  = "plan"
+	ModeAgent     = "agent"
+	ModeAutopilot = "autopilot"
+	ModeAsk       = "ask"
+	ModePlan      = "plan"
 )
 
 // ValidMode reports whether m is a mode.
-func ValidMode(m string) bool { return m == ModeAgent || m == ModeAsk || m == ModePlan }
+func ValidMode(m string) bool {
+	return m == ModeAgent || m == ModeAutopilot || m == ModeAsk || m == ModePlan
+}
 
 // Plan statuses.
 const (

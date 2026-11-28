@@ -157,10 +157,15 @@ func (s *Service) ValidateModels(m *config.Models) error {
 		agents = s.acpAgent.Agents()
 	}
 	for field, v := range map[string]string{
-		"orchestrator": m.Orchestrator, "fast": m.Fast, "balanced": m.Balanced, "deep": m.Deep, "side": m.Side, "small": m.Small,
+		"orchestrator": m.Orchestrator, "fast": m.Fast, "balanced": m.Balanced, "deep": m.Deep, "side": m.Side, "small": m.Small, "judge": m.Judge,
 	} {
 		if err := plugins.ValidateACPRef(v, agents); err != nil {
 			return invalid("models.%s: %s", field, err)
+		}
+	}
+	if m.Judge != "" && m.Judge != config.JudgeAuto {
+		if len(m.Judge) > 200 || strings.ContainsAny(m.Judge, " \t\n") {
+			return invalid("models.judge must be a model id, fast, balanced, deep, acp:<agent-id>[/<model>] or auto")
 		}
 	}
 	if plugins.IsACPRef(m.Completion) {
@@ -615,7 +620,7 @@ func deref(s *string) string {
 func modelFields(m config.Models) []struct{ field, model string } {
 	list := []struct{ field, model string }{
 		{"orchestrator", m.Orchestrator}, {"fast", m.Fast}, {"balanced", m.Balanced}, {"deep", m.Deep},
-		{"side", m.Side}, {"completion", m.Completion},
+		{"side", m.Side}, {"judge", m.Judge}, {"completion", m.Completion},
 	}
 	for _, c := range m.AutoCandidates {
 		list = append(list, struct{ field, model string }{"auto_candidates", c})

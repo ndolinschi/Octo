@@ -7,7 +7,13 @@ import type { OctoSlashCommand, SlashCommands } from "@octo/agent-client";
 
 /** The Octo commands a harness without `getSlashCommands` still gets (the UI-side ones only). */
 export const OCTO_FALLBACK: OctoSlashCommand[] = [
-  { name: "mode", description: "Choose Agent, Ask or Plan for the next message", args: "ask|plan|agent", available: true, endpoint: "ui:mode" },
+  {
+    name: "mode",
+    description: "Choose Agent, Autopilot, Ask or Plan for the next message",
+    args: "agent|autopilot|ask|plan",
+    available: true,
+    endpoint: "ui:mode",
+  },
   { name: "model", description: "Choose the model", available: true, endpoint: "ui:model" },
   { name: "memory", description: "Open what the project remembers", available: true, endpoint: "ui:memory" },
   { name: "settings", description: "Open the project's settings", available: true, endpoint: "ui:settings" },

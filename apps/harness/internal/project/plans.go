@@ -11,7 +11,7 @@ import (
 
 func validMode(m *string) error {
 	if m != nil && !projectstore.ValidMode(*m) {
-		return invalid("mode must be %q, %q or %q", projectstore.ModeAgent, projectstore.ModeAsk, projectstore.ModePlan)
+		return invalid("mode must be %q, %q, %q or %q", projectstore.ModeAgent, projectstore.ModeAutopilot, projectstore.ModeAsk, projectstore.ModePlan)
 	}
 	return nil
 }

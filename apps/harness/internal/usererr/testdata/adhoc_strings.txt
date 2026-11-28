@@ -112,7 +112,7 @@ project/parallel.go|invalid|workspace.kind must be shared or worktree
 project/parallel.go|notFound|session
 project/plans.go|Error.Message|some files changed outside the harness since their last recorded change; nothing was changed
 project/plans.go|invalid|message_id must be the id of one of this conversation's user requests
-project/plans.go|invalid|mode must be %q, %q or %q
+project/plans.go|invalid|mode must be %q, %q, %q or %q
 project/plans.go|notFound|plan
 project/queue.go|invalid|text is required
 project/queue.go|notFound|queued message
@@ -123,6 +123,7 @@ project/service.go|invalid|models.auto_candidates: %s
 project/service.go|invalid|models.auto_candidates: duplicate %q
 project/service.go|invalid|models.completion must be a model id, small, ollama:<model>, fast, balanced, deep or off
 project/service.go|invalid|models.completion: inline completion needs a fast Messages API model; an ACP agent answers in seconds, not milliseconds
+project/service.go|invalid|models.judge must be a model id, fast, balanced, deep, acp:<agent-id>[/<model>] or auto
 project/service.go|invalid|name is required
 project/service.go|invalid|name must not be empty
 project/service.go|notFound|project
