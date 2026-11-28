@@ -93,15 +93,18 @@ export async function runFileIndex(params: {
   force: boolean;
   isCurrent(): boolean;
   getKnown(key: string): DirState | undefined;
-  getDirGen(key: string): number;
-  commitBatch(patch: Record<string, { state: DirState; gen: number }>): void;
+  dirGen: Map<string, number>;
+  mergeDirs(patch: Record<string, DirState>): void;
 }): Promise<boolean> {
   let batchPatch: Record<string, { state: DirState; gen: number }> = {};
   const flush = () => {
-    if (!params.isCurrent() || !Object.keys(batchPatch).length) return;
-    const patch = batchPatch;
+    if (!params.isCurrent()) return;
+    const applied: Record<string, DirState> = {};
+    for (const [k, v] of Object.entries(batchPatch)) {
+      if ((params.dirGen.get(k) ?? 0) === v.gen) applied[k] = v.state;
+    }
     batchPatch = {};
-    params.commitBatch(patch);
+    if (Object.keys(applied).length) params.mergeDirs(applied);
   };
   const partial = await walkFolders(
     params.folders,
@@ -111,10 +114,10 @@ export async function runFileIndex(params: {
         const known = params.getKnown(key);
         if (known?.status === "ready") return known.entries;
       }
-      const gen = params.getDirGen(key);
+      const gen = params.dirGen.get(key) ?? 0;
       try {
         const entries: FileEntry[] = await params.bridge.listFiles(params.projectId, folder, path, params.opts);
-        if (!params.isCurrent() || params.getDirGen(key) !== gen) return null;
+        if (!params.isCurrent() || (params.dirGen.get(key) ?? 0) !== gen) return null;
         batchPatch[key] = { state: { status: "ready", entries, error: null }, gen };
         return entries;
       } catch {

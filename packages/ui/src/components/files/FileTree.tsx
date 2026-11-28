@@ -176,9 +176,9 @@ const TreeNodeRow = memo(function TreeNodeRow({
           row.name
         )}
       </span>
-      {vscodeIcons && row.kind === "dir" && (
+      {vscodeIcons && row.kind === "dir" && row.expanded && (
         <span aria-hidden className="ml-1.5 grid size-4 shrink-0 place-items-center text-fg-3">
-          <Glyph icon={ChevronRight} size={12} className={cn("transition-[rotate] duration-base", row.expanded && "rotate-90")} />
+          <Glyph icon={ChevronRight} size={12} className="rotate-90" />
         </span>
       )}
       {comments > 0 && (

@@ -62,6 +62,7 @@ type CodeValue = {
 const NO_FOLDERS: { label: string; path: string }[] = [];
 const NO_FOLDERS_FULL: Folder[] = [];
 const normWs = (id?: string | null) => (id && id !== "shared" ? id : undefined);
+const loadOps = () => import("./codeOps");
 
 export const { Provider: CodeContextProvider, useRequired: useCode, useOptional: useOptionalCode } = createRequiredContext<CodeValue>("useCode");
 
@@ -133,10 +134,22 @@ export function CodeProvider({ children, workspaceId: rawWorkspaceId, ...callbac
   const indexing = useRef(false);
   const indexedKey = useRef<string | null>(null);
 
+  const invalidateIndex = useCallback(() => {
+    indexedKey.current = null;
+    indexGen.current++;
+  }, []);
+
+  const mergeDirs = useCallback(
+    (patchDirs: Record<string, DirState>) => {
+      dirsRef.current = { ...dirsRef.current, ...patchDirs };
+      setDirs((d) => ({ ...d, ...patchDirs }));
+    },
+    [dirsRef],
+  );
+
   const evictDirs = useCallback(
     (keys: readonly FileKey[]) => {
-      indexedKey.current = null;
-      indexGen.current++;
+      invalidateIndex();
       if (!keys.length) return;
       const drop = new Set<string>(keys);
       let changed = false;
@@ -149,7 +162,7 @@ export function CodeProvider({ children, workspaceId: rawWorkspaceId, ...callbac
       dirsRef.current = next;
       setDirs(next);
     },
-    [dirsRef],
+    [dirsRef, invalidateIndex],
   );
 
   const loadDir = useCallback(
@@ -157,13 +170,9 @@ export function CodeProvider({ children, workspaceId: rawWorkspaceId, ...callbac
       const key = fileKey(folder, path);
       const gen = (dirGen.current.get(key) ?? 0) + 1;
       dirGen.current.set(key, gen);
-      const write = (state: DirState) => {
-        dirsRef.current = { ...dirsRef.current, [key]: state };
-        setDirs((d) => ({ ...d, [key]: state }));
-      };
+      const write = (state: DirState) => mergeDirs({ [key]: state });
       if (!quiet) write({ status: "loading", entries: dirsRef.current[key]?.entries ?? [], error: null });
-      const { loadDirectory } = await import("./codeOps");
-      return loadDirectory({
+      return (await loadOps()).loadDirectory({
         bridge,
         projectId,
         folder,
@@ -175,16 +184,15 @@ export function CodeProvider({ children, workspaceId: rawWorkspaceId, ...callbac
         write,
       });
     },
-    [bridge, projectId, dirsRef, wsOpt],
+    [bridge, projectId, dirsRef, wsOpt, mergeDirs],
   );
 
   const reloadDir = useCallback(
     (folder: string, path: string, quiet?: boolean) => {
-      indexedKey.current = null;
-      indexGen.current++;
+      invalidateIndex();
       void loadDir(folder, path, quiet);
     },
-    [loadDir],
+    [loadDir, invalidateIndex],
   );
 
   const foldersKey = useMemo(
@@ -193,7 +201,7 @@ export function CodeProvider({ children, workspaceId: rawWorkspaceId, ...callbac
   );
   const foldersKeyRef = useLatest(foldersKey);
   const indexFiles = useCallback(
-    (force = false) => {
+    function run(force = false) {
       if (indexing.current) {
         if (force) reindexWanted.current = true;
         return;
@@ -203,7 +211,7 @@ export function CodeProvider({ children, workspaceId: rawWorkspaceId, ...callbac
       const runIndexGen = indexGen.current;
       indexing.current = true;
       setFileIndex({ status: "loading", partial: false });
-      void import("./codeOps")
+      void loadOps()
         .then(({ runFileIndex }) =>
           runFileIndex({
             bridge,
@@ -213,16 +221,8 @@ export function CodeProvider({ children, workspaceId: rawWorkspaceId, ...callbac
             force,
             isCurrent: () => foldersKeyRef.current === runKey,
             getKnown: (key) => dirsRef.current[key],
-            getDirGen: (key) => dirGen.current.get(key) ?? 0,
-            commitBatch: (batchPatch) => {
-              const applied: Record<string, DirState> = {};
-              for (const [k, v] of Object.entries(batchPatch)) {
-                if ((dirGen.current.get(k) ?? 0) === v.gen) applied[k] = v.state;
-              }
-              if (!Object.keys(applied).length) return;
-              dirsRef.current = { ...dirsRef.current, ...applied };
-              setDirs((d) => ({ ...d, ...applied }));
-            },
+            dirGen: dirGen.current,
+            mergeDirs,
           }),
         )
         .then((partial) => {
@@ -235,11 +235,11 @@ export function CodeProvider({ children, workspaceId: rawWorkspaceId, ...callbac
           indexing.current = false;
           if (reindexWanted.current) {
             reindexWanted.current = false;
-            indexFiles(true);
+            run(true);
           }
         });
     },
-    [bridge, projectId, dirsRef, foldersRef, foldersKeyRef, wsOpt],
+    [bridge, projectId, dirsRef, foldersRef, foldersKeyRef, wsOpt, mergeDirs],
   );
 
   const loadedFiles = useMemo(() => {
@@ -292,8 +292,9 @@ export function CodeProvider({ children, workspaceId: rawWorkspaceId, ...callbac
   const load = useCallback(
     async (key: FileKey, folder: string, path: string, restored = false) => {
       const wsGen = workspaceGen.current;
-      const { loadOpenFile } = await import("./codeOps");
-      await loadOpenFile({
+      await (
+        await loadOps()
+      ).loadOpenFile({
         bridge,
         projectId,
         key,
@@ -386,8 +387,9 @@ export function CodeProvider({ children, workspaceId: rawWorkspaceId, ...callbac
     async (key: FileKey, options: { overwrite?: boolean } = {}) => {
       const f = find(key);
       if (!f || f.status !== "ready" || saving.current.has(key)) return;
-      const { saveOpenFile } = await import("./codeOps");
-      await saveOpenFile({
+      await (
+        await loadOps()
+      ).saveOpenFile({
         bridge,
         projectId,
         file: f,
@@ -406,8 +408,9 @@ export function CodeProvider({ children, workspaceId: rawWorkspaceId, ...callbac
       const f = find(key);
       if (!f) return;
       const wsGen = workspaceGen.current;
-      const { reloadOpenFile } = await import("./codeOps");
-      await reloadOpenFile({
+      await (
+        await loadOps()
+      ).reloadOpenFile({
         bridge,
         projectId,
         file: f,
@@ -437,15 +440,14 @@ export function CodeProvider({ children, workspaceId: rawWorkspaceId, ...callbac
     if (prevWorkspace.current === workspaceId) return;
     prevWorkspace.current = workspaceId;
     workspaceGen.current++;
-    indexGen.current++;
+    invalidateIndex();
     reindexWanted.current = false;
     for (const k of dirGen.current.keys()) dirGen.current.set(k, (dirGen.current.get(k) ?? 0) + 1);
     dirsRef.current = {};
     setDirs({});
-    indexedKey.current = null;
     setFileIndex({ status: "idle", partial: false });
     for (const f of filesRef.current) if (!f.modified) void load(f.key, f.folder, f.path);
-  }, [workspaceId, dirsRef, filesRef, load]);
+  }, [workspaceId, dirsRef, filesRef, load, invalidateIndex]);
 
   /* ---------- live refresh ---------- */
 
@@ -454,7 +456,7 @@ export function CodeProvider({ children, workspaceId: rawWorkspaceId, ...callbac
       onEvent((event) => {
         if (event.type !== "file.changed") return;
         const wsGen = workspaceGen.current;
-        void import("./codeOps").then(({ handleFileChanged }) =>
+        void loadOps().then(({ handleFileChanged }) =>
           handleFileChanged({
             event,
             workspaceId: workspaceIdRef.current,
@@ -466,10 +468,7 @@ export function CodeProvider({ children, workspaceId: rawWorkspaceId, ...callbac
             files: () => filesRef.current,
             saving: saving.current,
             buffers,
-            invalidateIndex: () => {
-              indexedKey.current = null;
-              indexGen.current++;
-            },
+            invalidateIndex,
             evictDirs,
             loadDir,
             patch,
@@ -477,7 +476,7 @@ export function CodeProvider({ children, workspaceId: rawWorkspaceId, ...callbac
           }),
         );
       }),
-    [onEvent, bridge, projectId, loadDir, evictDirs, patch, buffers, retryOpen, dirsRef, expandedRef, filesRef, workspaceIdRef],
+    [onEvent, bridge, projectId, loadDir, evictDirs, patch, buffers, retryOpen, dirsRef, expandedRef, filesRef, workspaceIdRef, invalidateIndex],
   );
 
   // Leaving the project unmounts this provider and its buffers: the shell asks first.
