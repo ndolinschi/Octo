@@ -67,8 +67,9 @@ func Open(dataDir string) (*Store, error) {
 	return &Store{dir: absDir, reg: reg, dbs: make(map[string]*DB), bad: make(map[string]*UnavailableError)}, nil
 }
 
-// openSQLite opens one serialized connection: WAL, busy timeout, and a single
-// writer so parallel agents never see SQLITE_BUSY from this process.
+// openSQLite opens one serialized connection: WAL with synchronous=NORMAL
+// (crash-safe in WAL mode without per-commit fsync stalls), busy timeout, and a
+// single writer so parallel agents never see SQLITE_BUSY from this process.
 func openSQLite(path string) (*sql.DB, error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
@@ -81,7 +82,7 @@ func openSQLite(path string) (*sql.DB, error) {
 	u := url.URL{
 		Scheme:   "file",
 		Path:     uriPath,
-		RawQuery: "_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)",
+		RawQuery: "_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=foreign_keys(1)",
 	}
 	db, err := sql.Open("sqlite", u.String())
 	if err != nil {
