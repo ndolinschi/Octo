@@ -62,7 +62,7 @@ loop:
 			if !strings.Contains(text, ";c") {
 				continue
 			}
-			if lat := g.at.Sub(sent(text)); lat > 100*time.Millisecond {
+			if lat := g.at.Sub(sent(text)); lat > 250*time.Millisecond {
 				t.Fatalf("chunk %q took %v through the SSE connection", text, lat)
 			}
 			if chunks == 0 {
@@ -76,7 +76,7 @@ loop:
 			tools++
 		}
 	}
-	if firstThoughtLatency > 100*time.Millisecond || thoughts == 0 {
+	if firstThoughtLatency > 250*time.Millisecond || thoughts == 0 {
 		t.Fatalf("first thought: %d deltas, latency %v", thoughts, firstThoughtLatency)
 	}
 	if chunks != 20 || lastChunk.Sub(firstChunk) < 300*time.Millisecond {

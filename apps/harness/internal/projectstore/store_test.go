@@ -280,3 +280,22 @@ func TestOpenRelativeDataDir(t *testing.T) {
 		t.Fatalf("Info = %+v, %v", info, err)
 	}
 }
+
+func TestOpenSQLitePragmas(t *testing.T) {
+	s := newStore(t)
+	db := create(t, s, "pragmas", Folder{Label: "a", Path: "/tmp/a"})
+	var mode string
+	if err := db.sql.QueryRow(`PRAGMA journal_mode`).Scan(&mode); err != nil {
+		t.Fatalf("PRAGMA journal_mode: %v", err)
+	}
+	if mode != "wal" {
+		t.Fatalf("journal_mode = %q, want wal", mode)
+	}
+	var syncMode int
+	if err := db.sql.QueryRow(`PRAGMA synchronous`).Scan(&syncMode); err != nil {
+		t.Fatalf("PRAGMA synchronous: %v", err)
+	}
+	if syncMode != 1 {
+		t.Fatalf("synchronous = %d, want 1 (NORMAL)", syncMode)
+	}
+}

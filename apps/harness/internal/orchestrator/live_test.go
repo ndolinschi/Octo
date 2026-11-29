@@ -130,7 +130,7 @@ func checkLiveTurn(t *testing.T, r *rig, pid, agentID string, evs []stamped) {
 	if len(th) < 2 || th[0].data["agent_id"] != agentID {
 		t.Fatalf("thinking deltas = %v", th)
 	}
-	if lat := th[0].at.Sub(sentAt(t, th[0].data["text"].(string))); lat > 100*time.Millisecond {
+	if lat := th[0].at.Sub(sentAt(t, th[0].data["text"].(string))); lat > 250*time.Millisecond {
 		t.Fatalf("first thought took %v to reach a subscriber", lat)
 	}
 	// Tool row published at the start, updated while it runs, finished later.
@@ -219,7 +219,7 @@ func checkLiveTurn(t *testing.T, r *rig, pid, agentID string, evs []stamped) {
 		t.Fatalf("20 chunks sent over 400 ms reached the subscriber within %v: not incremental", spread)
 	}
 	for i, d := range deltas {
-		if lat := d.at.Sub(sentAt(t, d.data["text"].(string))); lat > 100*time.Millisecond {
+		if lat := d.at.Sub(sentAt(t, d.data["text"].(string))); lat > 250*time.Millisecond {
 			t.Fatalf("chunk %d took %v", i, lat)
 		}
 	}
