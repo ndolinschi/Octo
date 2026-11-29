@@ -89,6 +89,11 @@ const (
 	// compaction_summary_chunk when the client advertised session.compaction),
 	// or "fail" (opencode compaction failed).
 	EnvCompact = "OCTO_FAKEACP_COMPACT"
+	// EnvAutopilot controls how fakeacp answers Autopilot Judge prompts:
+	// "fail" refuses; "escalate" escalates; JSON text is echoed verbatim; empty
+	// answers "continue" on the first turn and "done" once an autopilot turn
+	// appears in the prompt (and submits {"choice":"postgres"} for input forms).
+	EnvAutopilot = "OCTO_FAKEACP_AUTOPILOT"
 )
 
 // Auth method ids offered under EnvAuth.

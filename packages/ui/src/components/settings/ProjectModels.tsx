@@ -35,8 +35,54 @@ export function ProjectModels(props: { project: Project; list: ProviderList; upd
           const d = harness.get(row.id)?.value;
           return <ProjectModelRow key={row.id} row={row} {...props} defaultValue={typeof d === "string" && d !== "" ? d : null} />;
         })}
+        <ProjectJudgeRow {...props} />
       </SettingsGroup>
     </>
+  );
+}
+
+const JUDGE_TIER_OPTIONS = [
+  { value: "fast", label: "Fast tier", group: "Tiers" },
+  { value: "balanced", label: "Balanced tier", group: "Tiers" },
+  { value: "deep", label: "Deep tier", group: "Tiers" },
+] as const;
+
+const JUDGE_TIERS: ReadonlySet<string> = new Set(JUDGE_TIER_OPTIONS.map((o) => o.value));
+
+function ProjectJudgeRow(props: { project: Project; list: ProviderList; update(id: string, patch: Partial<ProjectInput>): Promise<void> }) {
+  const { project, list } = props;
+  const [saved, run] = useSave();
+  const [hidden] = useHiddenModels();
+  const id = useId();
+  const raw = project.models.judge?.trim() ?? "";
+  const value = raw || "auto";
+  const isTier = JUDGE_TIERS.has(raw);
+  const options = useMemo(
+    () => [{ value: "auto", label: "Automatic (default)" }, ...JUDGE_TIER_OPTIONS, ...modelOptions(list, new Set(hidden), isTier ? "" : raw)],
+    [list, hidden, raw, isTier],
+  );
+  const set = (model: string) => void run(() => props.update(project.id, { models: { judge: model } }));
+  const chosenLabel = isTier ? (JUDGE_TIER_OPTIONS.find((o) => o.value === raw)?.label ?? raw) : chipLabel(raw, list);
+  return (
+    <SettingsRow
+      rowId="project-autopilot-judge"
+      title="Autopilot judge"
+      htmlFor={id}
+      description={raw ? `Judge for Autopilot turns (${chosenLabel}).` : "Answers questions and continues turns in Autopilot mode."}
+      status={<SaveStatus state={saved} />}
+      control={
+        <>
+          {raw && (
+            <Button variant="quiet" size="sm" onClick={() => set("auto")}>
+              Reset to default
+            </Button>
+          )}
+          <div className={SELECT_W}>
+            <Select size="sm" id={id} label={`Autopilot judge of ${project.name}`} value={value} options={options} onChange={set} />
+          </div>
+        </>
+      }
+    />
   );
 }
 

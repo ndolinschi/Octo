@@ -1,10 +1,11 @@
 import type { ProjectMode } from "@octo/agent-client";
 
 /** Parity B3: the order Shift+Tab cycles through. (Labels and tooltips are in `modeLabels.ts`, with the chip's chunk.) */
-export const MODES: readonly ProjectMode[] = ["agent", "ask", "plan"];
+export const MODES: readonly ProjectMode[] = ["agent", "autopilot", "ask", "plan"];
 
-/** One short line while a read-only mode is on; null for Agent. */
+/** One short line while a special mode is on; null for Agent. */
 export function modeNote(mode: ProjectMode): string | null {
+  if (mode === "autopilot") return "Autopilot: a tool-less judge answers questions and continues until done.";
   if (mode === "ask") return "Ask mode is read-only: no files or commands are changed.";
   if (mode === "plan") return "Plan mode is read-only: messages refine the plan for you to approve before anything runs.";
   return null;

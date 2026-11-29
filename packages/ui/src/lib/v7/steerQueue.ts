@@ -16,7 +16,7 @@ export function steerOutcome(code: string | null): "unsupported" | "gone" | "fai
   return "failed";
 }
 
-/** The tag a queued row carries when its message was written in a read-only mode. */
+/** The tag a queued row carries when its message was written in a non-default mode. */
 export function queuedModeTag(mode: ProjectMode | undefined): string | null {
-  return mode === "ask" ? "Ask" : mode === "plan" ? "Plan" : null;
+  return mode === "autopilot" ? "Autopilot" : mode === "ask" ? "Ask" : mode === "plan" ? "Plan" : null;
 }

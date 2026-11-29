@@ -35,6 +35,7 @@ func (o *Orchestrator) DropSessionRuntime(pid, sid string) {
 func (o *Orchestrator) ForgetSession(pid, sid string) {
 	key := skey(pid, sid)
 	o.DropSessionRuntime(pid, sid)
+	o.forgetAutopilotSession(key)
 	o.qmu.Lock()
 	delete(o.waiting, key)
 	o.qmu.Unlock()

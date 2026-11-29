@@ -45,6 +45,8 @@ const (
 	CodeGitFailed            = "git_error"
 	CodeFetchFailed          = "fetch_failed"
 	CodeWorktreeFailed       = "worktree_failed"
+	CodeAutopilotPaused      = "autopilot_paused"
+	CodeAutopilotEscalated   = "autopilot_escalated"
 )
 
 // Unexpected: an error nobody wrote a sentence for. The text goes to Details.
@@ -355,5 +357,24 @@ func NoteFailed(details string) *Error {
 	return &Error{
 		Code: CodeNoteProblem, Message: "The note could not be saved.",
 		Hint: "Check the note and try again.", Action: ActionRetry, Details: clip(details),
+	}
+}
+
+// AutopilotPaused: autopilot reached its consecutive auto-step limit and waits for the user.
+func AutopilotPaused(steps int) *Error {
+	return &Error{
+		Code:    CodeAutopilotPaused,
+		Message: fmt.Sprintf("Autopilot paused after %d steps.", steps),
+		Hint:    "Review the work so far and send a message to continue.",
+	}
+}
+
+// AutopilotEscalated: autopilot's judge decided the user needs to weigh in.
+func AutopilotEscalated(reason string) *Error {
+	return &Error{
+		Code:    CodeAutopilotEscalated,
+		Message: "Autopilot paused for your input.",
+		Hint:    "Review the latest reply and answer to continue.",
+		Details: clip(reason),
 	}
 }

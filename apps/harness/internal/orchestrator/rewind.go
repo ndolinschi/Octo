@@ -244,6 +244,7 @@ func (o *Orchestrator) RewindSession(ctx context.Context, pid, sid string, messa
 		}
 		o.resetACPSession(skey(pid, sid))
 	}
+	o.resetAutopilotSteps(skey(pid, sid))
 	o.hub.Publish(pid, events.ConversationRewound, map[string]any{"message_id": messageID, "request_text": text, "session_id": sid})
 	o.hub.Publish(pid, events.ContextUpdated, map[string]any{"project_id": pid, "session_id": sid})
 	return rep, nil

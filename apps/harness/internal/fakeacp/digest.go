@@ -63,3 +63,28 @@ func (a *agent) digest(prompt string) string {
 	a.say(string(b))
 	return "end_turn"
 }
+
+func (a *agent) autopilotJudge(prompt string) string {
+	switch mode := strings.TrimSpace(os.Getenv(EnvAutopilot)); mode {
+	case "fail":
+		return "refusal"
+	case "escalate":
+		a.say(`{"action":"escalate","message":"","reason":"needs human decision"}`)
+		return "end_turn"
+	default:
+		if strings.HasPrefix(mode, "{") {
+			a.say(mode)
+			return "end_turn"
+		}
+	}
+	if strings.Contains(prompt, "Open request_input form:") {
+		a.say(`{"action":"submit","values":{"choice":"postgres"},"reason":"matches requirements"}`)
+		return "end_turn"
+	}
+	if strings.Contains(prompt, "\nautopilot:") {
+		a.say(`{"action":"done","message":"","reason":"all requirements satisfied"}`)
+		return "end_turn"
+	}
+	a.say(`{"action":"continue","message":"Proceed with step 2.","reason":"follow-up needed"}`)
+	return "end_turn"
+}

@@ -7,6 +7,7 @@ import {
   type ContextOverview,
   type Message,
   type Plan,
+  type ProjectMode,
   type RequestHit,
   type RewindFile,
   type RewindReport,
@@ -178,7 +179,7 @@ export function withDemoParity(base: Bridge, records: Map<string, ProjectRecord>
     return parts.join("\n");
   };
 
-  const startTurn = (id: string, text: string, opts?: { mode?: "agent" | "ask" | "plan" }) =>
+  const startTurn = (id: string, text: string, opts?: { mode?: ProjectMode }) =>
     base.sendOrQueueMessage?.(id, text, opts) ?? base.sendMessage(id, text).then((message) => ({ message }));
 
   /** A plan-mode turn ends with a plan once its script is done. */

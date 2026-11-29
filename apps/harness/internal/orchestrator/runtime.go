@@ -42,6 +42,10 @@ type runtime struct {
 	modeAborted atomic.Bool
 	// remembered counts the items the turn's agents kept with the remember tool.
 	remembered atomic.Int32
+	// autopilotInputs counts request_input forms auto-answered by the Autopilot judge in this turn;
+	// autopilotInputMu serializes concurrent judgeInputForm calls so the cap is enforced atomically.
+	autopilotInputs  atomic.Int32
+	autopilotInputMu sync.Mutex
 	// memAsk lets one memory-save card at a time be open, so parallel saves see the answer to the first (UX-01).
 	memAsk  sync.Mutex
 	touchMu sync.Mutex

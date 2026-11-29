@@ -125,6 +125,9 @@ type Options struct {
 	MaxRunning int
 	// Features holds the process-wide feature flags; nil falls back to defaults.
 	Features *features.Store
+	// AutopilotMaxSteps bounds consecutive Autopilot judge follow-up turns
+	// without human intervention (zero: DefaultAutopilotMaxSteps).
+	AutopilotMaxSteps int
 }
 
 // Orchestrator runs project turns: one at a time per main session (several sessions of a project at once,
@@ -162,6 +165,12 @@ type Orchestrator struct {
 	ollamaURL     atomic.Pointer[string] // overrides Options.OllamaBaseURL (SetOllama)
 	smallModel    atomic.Pointer[string] // overrides Options.SmallCompletionModel (SetOllama)
 
+	// autopilotMu guards autopilotSteps and cancel epochs (reset/bumped on cancel/clear/rewind).
+	autopilotMu        sync.Mutex
+	autopilotSteps     map[string]int
+	autopilotEpoch     map[string]uint64
+	autopilotProjEpoch map[string]uint64
+
 	// qmu serializes queue decisions (see queue.go); sendNow marks a project
 	// whose running turn was cancelled by SendNow. Lock order: qmu before mu.
 	qmu     sync.Mutex
@@ -193,7 +202,8 @@ func New(store *projectstore.Store, hub *events.Hub, notes NoteBook, opts Option
 		baseCtx: ctx, stop: stop, turns: make(map[string]*turnSlot), live: make(map[string]bool), sides: make(map[string]*side),
 		waiting:  make(map[string]bool),
 		trackers: make(map[string]*changes.Tracker), memories: make(map[string]*memory.Service), sendNow: make(map[string]bool),
-		steer: make(map[string]*steerBox),
+		steer: make(map[string]*steerBox), autopilotSteps: make(map[string]int),
+		autopilotEpoch: make(map[string]uint64), autopilotProjEpoch: make(map[string]uint64),
 	}
 	o.approvals = approval.New(o.hub.Publish, o.publishAttention, opts.ApprovalTimeout)
 	o.inputs = inputs.New(o.hub.Publish, o.publishAttention)
@@ -288,6 +298,7 @@ func (o *Orchestrator) countLocked(projectID string) (project, total int) {
 
 // Cancel aborts every running turn of the project (POST /cancel?all=true, shutdown paths).
 func (o *Orchestrator) Cancel(projectID string) {
+	o.markProjectAutopilotCancelled(projectID)
 	o.mu.Lock()
 	var cancels []context.CancelFunc
 	for k, t := range o.turns {
@@ -307,6 +318,7 @@ func (o *Orchestrator) CancelSession(ctx context.Context, projectID, sessionID s
 	if err != nil {
 		return err
 	}
+	o.markAutopilotCancelled(skey(projectID, sid))
 	o.mu.Lock()
 	t := o.turns[skey(projectID, sid)]
 	o.mu.Unlock()
@@ -372,6 +384,7 @@ func (o *Orchestrator) StartWith(ctx context.Context, projectID, text string, op
 		cancel()
 		return projectstore.Message{}, err
 	}
+	cancelSessEpoch, cancelProjEpoch := o.autopilotCancelToken(projectID, key)
 	msg, rt, orch, err := o.begin(ctx, db, sid, text, opts)
 	if err != nil {
 		cancel()
@@ -389,7 +402,7 @@ func (o *Orchestrator) StartWith(ctx context.Context, projectID, text string, op
 		defer o.wg.Done()
 		defer cancel()
 		stopAlive := o.keepAlive(rt)
-		status, finished := o.runTurn(turnCtx, rt, orch)
+		status, finished, nextAutopilot := o.runTurn(turnCtx, rt, orch)
 		stopAlive()
 		o.qmu.Lock()
 		closeBox()
@@ -398,7 +411,30 @@ func (o *Orchestrator) StartWith(ctx context.Context, projectID, text string, op
 		// update runTurn published still said working (the session was live then); a client that shows Stop from
 		// the session's state kept it until some later event.
 		o.finish(key, finished, o.endedView(db, sid))
-		o.advance(projectID, sid, status)
+		startedNext := false
+		curSessEpoch, curProjEpoch := o.autopilotCancelToken(projectID, key)
+		cancelled := turnCtx.Err() != nil || curSessEpoch != cancelSessEpoch || curProjEpoch != cancelProjEpoch
+		if nextAutopilot != "" && !cancelled && o.baseCtx.Err() == nil && !o.hasPendingQueue(db, sid) {
+			o.bumpAutopilotSteps(key)
+			if _, err := o.StartWith(context.Background(), projectID, nextAutopilot, StartOpts{
+				SessionID: sid,
+				Mode:      projectstore.ModeAutopilot,
+				Command:   AutopilotCommand,
+				PlanText:  rt.planText,
+			}); err == nil {
+				startedNext = true
+			} else {
+				o.decAutopilotSteps(key)
+				slog.Warn("autopilot: could not start follow-up turn", "project", projectID, "session", sid, "err", err)
+			}
+		}
+		if !startedNext {
+			advanceStatus := status
+			if cancelled {
+				advanceStatus = projectstore.StatusCancelled
+			}
+			o.advance(projectID, sid, advanceStatus)
+		}
 		o.qmu.Unlock()
 	}()
 	return msg, nil
@@ -573,6 +609,9 @@ func (o *Orchestrator) begin(ctx context.Context, db *projectstore.DB, sid, text
 	rt.turnID = msg.ID
 	rt.request = text
 	rt.reportNote = reportNote
+	if opts.Command != AutopilotCommand {
+		o.resetAutopilotSteps(rt.key())
+	}
 	if projectstore.ValidMode(opts.Mode) {
 		rt.mode = opts.Mode
 	}
@@ -601,7 +640,7 @@ func (o *Orchestrator) begin(ctx context.Context, db *projectstore.DB, sid, text
 	return msg, rt, orch, nil
 }
 
-func (o *Orchestrator) runTurn(ctx context.Context, rt *runtime, orch projectstore.Agent) (projectstore.AgentStatus, map[string]any) {
+func (o *Orchestrator) runTurn(ctx context.Context, rt *runtime, orch projectstore.Agent) (projectstore.AgentStatus, map[string]any, string) {
 	res, err := rt.runOrchestrator(ctx, orch)
 	status := projectstore.StatusCompleted
 	var problem, notice *usererr.Error
@@ -634,12 +673,28 @@ func (o *Orchestrator) runTurn(ctx context.Context, rt *runtime, orch projectsto
 			rt.turnPlan.Store(true)
 		}
 	}
+	var nextAutopilot string
+	if status == projectstore.StatusCompleted && rt.mode == projectstore.ModeAutopilot && !rt.modeAborted.Load() && ctx.Err() == nil && !o.hasPendingQueue(rt.db, rt.sessionID) {
+		var judgeNotice *usererr.Error
+		nextAutopilot, judgeNotice = rt.judgeNextStep(ctx, orch, res.Text)
+		if judgeNotice != nil {
+			notice = judgeNotice
+		}
+	}
 	finished := rt.finishTurn(orch.ID, status, res.Text, problem, notice)
 	rt.publish(events.ContextUpdated, map[string]any{"project_id": rt.pid()})
 	o.recordExchange(rt, orch.ID, status, res.Text, problem)
 	rt.publishSession(rt.sessionID, false)
 	o.settleTurn(rt, orch.ID, status, res.Text)
-	return status, finished
+	return status, finished, nextAutopilot
+}
+
+// hasPendingQueue reports whether a main session has a non-paused queued human message waiting to run.
+func (o *Orchestrator) hasPendingQueue(db *projectstore.DB, sid string) bool {
+	c, cancel := dbCtx(context.Background())
+	defer cancel()
+	q, paused, err := db.SessionQueue(c, sid)
+	return err == nil && !paused && len(q) > 0
 }
 
 // noteLogin passes what an ACP agent's run showed about its login to

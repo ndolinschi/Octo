@@ -46,6 +46,8 @@ export type Models = {
   tier_policy?: TierPolicy;
   /** Model for side questions; absent means the fast tier. Cannot be cleared once set. */
   side?: string;
+  /** Tool-less judge model for Autopilot mode; absent means automatic selection. Send `"auto"` in an update to clear it. */
+  judge?: string;
   /** Ollama model tag used when completion is `"small"`. */
   small?: string;
   /**
@@ -61,8 +63,8 @@ export type Models = {
 };
 export type Folder = { id: string; label: string; path: string };
 
-/** Parity B3: `agent` acts, `ask` answers read-only, `plan` answers with a plan to approve. */
-export type ProjectMode = "agent" | "ask" | "plan";
+/** Parity B3: `agent` acts, `autopilot` adds a tool-less judge for follow-ups and input forms, `ask` answers read-only, `plan` answers with a plan to approve. */
+export type ProjectMode = "agent" | "autopilot" | "ask" | "plan";
 
 export type ProjectInput = {
   name: string;
@@ -253,7 +255,7 @@ export type Message = {
   created_at: string;
   /** The reply was cut short (its text is cut): the turn was stopped, its stream broke off, or the harness restarted while it was written. */
   stopped?: boolean;
-  /** B11: on a user message that ran an ACP agent's slash command, the command's name (without the slash); `session_report` marks a note of sub-agent results handed to the orchestrator (show it as a quiet note, not as typed text). */
+  /** B11: on a user message that ran an ACP agent's slash command, the command's name (without the slash); `session_report` marks a note of sub-agent results handed to the orchestrator; `autopilot` marks a follow-up authored by the Autopilot judge. */
   command?: string;
   /** Project sessions: the main session an orchestrator message was stored in (absent on a sub-agent's messages). */
   session_id?: string;

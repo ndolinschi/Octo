@@ -45,7 +45,7 @@ export async function runSlash(d: SlashDeps, name: string, args: string): Promis
       case "mode": {
         const wanted = MODES.find((m: ProjectMode) => m === args.toLowerCase());
         if (!mode) return false;
-        if (!wanted) push?.({ kind: "info", text: "Use /mode ask, /mode plan or /mode agent." });
+        if (!wanted) push?.({ kind: "info", text: "Use /mode agent, /mode autopilot, /mode ask or /mode plan." });
         else mode.choose(wanted);
         return true;
       }

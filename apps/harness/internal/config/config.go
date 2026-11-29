@@ -52,6 +52,10 @@ type Models struct {
 	TierPolicy string `json:"tier_policy"`
 	// Side optionally overrides the model of side questions; empty means Fast.
 	Side string `json:"side,omitempty"`
+	// Judge optionally overrides the model used by Autopilot's tool-less judge;
+	// empty means automatic (built-in orchestrator/balanced model when available,
+	// else a tool-less prompt on the active ACP agent). In a PATCH, "auto" clears it.
+	Judge string `json:"judge,omitempty"`
 	// Small optionally overrides the Ollama model tag used by completion="small".
 	Small string `json:"small,omitempty"`
 	// Completion is the model of the editor's inline completion: "small" (the
@@ -85,9 +89,23 @@ func (m Models) SideModel() string {
 	return m.Fast
 }
 
+// JudgeModel returns the explicit Autopilot judge model override (with tier names
+// resolved), or "" when automatic selection should be used.
+func (m Models) JudgeModel() string {
+	switch m.Judge {
+	case "", JudgeAuto:
+		return ""
+	case "fast", "balanced", "deep":
+		return m.ForTier(m.Judge)
+	}
+	return m.Judge
+}
+
 const (
 	// CompletionOff is the PATCH value that clears Models.Completion.
 	CompletionOff = "off"
+	// JudgeAuto is the PATCH value that clears Models.Judge back to automatic.
+	JudgeAuto = "auto"
 	// CompletionSmall routes inline completion through Ollama's dedicated small tier.
 	CompletionSmall = "small"
 	// OllamaPrefix selects a specific Ollama model tag for inline completion.

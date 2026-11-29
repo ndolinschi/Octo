@@ -146,6 +146,16 @@ func (rt *runtime) inputDef(a projectstore.Agent) tools.Def {
 			if len(in.Reason) > 400 {
 				in.Reason = clip(in.Reason, 400)
 			}
+			if rt.mode == projectstore.ModeAutopilot {
+				if res, ok := rt.judgeInputForm(ctx, a, in, schema); ok {
+					rt.activity(a.ID, activity.Thinking, "Thinking", "")
+					return inputResult(res, schema), false, nil
+				}
+				if ctx.Err() != nil {
+					rt.activity(a.ID, activity.Thinking, "Thinking", "")
+					return "the request was cancelled", true, nil
+				}
+			}
 			rt.activity(a.ID, activity.WaitingApproval, "Waiting for your answer", "")
 			res, err := rt.o.inputs.Request(ctx, rt.pid(), inputs.Input{
 				AgentID: a.ID, SessionID: rt.sessionID, AgentLabel: agentLabel(a), TurnID: rt.turnID, Title: in.Title, Reason: in.Reason,

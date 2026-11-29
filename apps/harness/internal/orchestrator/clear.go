@@ -167,6 +167,10 @@ func (o *Orchestrator) ClearSession(ctx context.Context, pid, sid string) (Clear
 		}
 		o.resetACPSession(key)
 	}
+	o.resetAutopilotSteps(key)
+	if next != sid {
+		o.resetAutopilotSteps(skey(pid, next))
+	}
 	res := ClearResult{ConversationID: c.ConversationID, UptoMessageID: c.UptoMessageID, At: c.CreatedAt, Title: title, Summary: summary, SummarySource: source}
 	if boundaryErr == nil {
 		res.SessionID, res.PreviousSessionID = boundary.SessionID, boundary.PreviousID
