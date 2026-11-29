@@ -717,8 +717,8 @@ const STATES = [
     async run(page) {
       await page.goto(`${BASE}/?demo=1&providers=owner#/settings/providers`, { waitUntil: "domcontentloaded" });
       try {
-        await page.getByRole("button", { name: /more (agents|providers) can be added/ }).click({ timeout: T });
-        await page.locator("#row-provider-api").click({ timeout: T });
+        await page.locator('[aria-label="Not set up"]').getByRole("button", { name: "Show" }).first().click({ timeout: T });
+        await page.locator("#row-provider-api").getByRole("button", { name: /Show/ }).click({ timeout: T });
       } catch {
         skip("the folded row did not open");
       }

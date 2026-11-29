@@ -1,18 +1,6 @@
 import type { Provider } from "@octo/agent-client";
-import { SETTING_IDS } from "@octo/agent-client";
 import { useState } from "react";
-import {
-  billingLine,
-  commandsIn,
-  extraReason,
-  primaryAction,
-  providerStateText,
-  reasonLine,
-  recheckAgent,
-  refreshProviders,
-  stateTone,
-  takesAccounts,
-} from "../../lib/providers";
+import { billingLine, commandsIn, extraReason, primaryAction, reasonLine, recheckAgent, refreshProviders, takesAccounts } from "../../lib/providers";
 import { cn } from "../../lib/cn";
 import { useApp } from "../../state/app";
 import { Button } from "../primitives/Button";
@@ -24,17 +12,15 @@ import { AgentPrefs } from "./AgentPrefsPane";
 import { AccountFacts, AgentAccounts } from "./AgentAccountsPane";
 import { ProviderKey } from "./ProviderKey";
 import { ProviderModels } from "./ProviderModels";
-import { useHarnessSettings } from "./harnessSettings";
 import { CONTROL_CAP } from "./parts";
-import { ProviderStatusPill, ProviderTitle, RouterFacts, SectionTitle } from "./ProviderParts";
+import { RouterFacts, SectionTitle } from "./ProviderParts";
 
 /**
- * Decision 89 d, in this order: title row (mark, name, state, the state's one action), the reason with the commands to run,
- * the API key field (API only), Models, Preferred model, Roles, Billing. Fills the rest of the page beside the list.
+ * Expanded inline detail of a provider inside its `SettingsGroup`: setup steps & primary action, API key (API only),
+ * Models, Accounts, Preferred model & Tiers, and Billing. Aligned under the parent SettingsRow's title column on desktop.
  */
 export function ProviderDetail({ provider: p, onRouter, onSelect }: { provider: Provider; onRouter?: () => void; onSelect?: (id: string) => void }) {
   const { bridge } = useApp();
-  const harness = useHarnessSettings();
   // A2: the API provider's one action is its key form's "Save key"; a second filled "Connect" beside it did nothing visible.
   // The router's "Connect" opens the Router group below, where its switch and upstream key are.
   // A server that does not answer (Ollama, a local base URL) has nothing to save: its action is looking again.
@@ -62,47 +48,38 @@ export function ProviderDetail({ provider: p, onRouter, onSelect }: { provider: 
     setRechecking(false);
   };
   const reason = reasonLine(p);
-  const restartNeeded = p.kind === "api" && harness.needsRestart(SETTING_IDS.anthropicApiKey);
-  const statusTone = restartNeeded ? "warn" : stateTone(p);
-  const statusLabel = restartNeeded ? "Restart needed" : providerStateText(p);
   const showBilling = p.state !== "not_installed" && p.state !== "not_connected";
   return (
-    <div data-provider-detail className="@container flex min-w-0 flex-1 flex-col">
-      <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 border-b border-line px-5 py-4">
-        <ProviderTitle provider={p} />
-        <div className="flex shrink-0 flex-wrap items-center gap-2">
-          <ProviderStatusPill tone={statusTone} label={statusLabel} />
-          {action && (
-            <Button
-              variant="primary"
-              size="sm"
-              // Not `disabled` while checking: a disabled button drops focus to the page (part 8, finding 3).
-              aria-busy={checking}
-              onClick={() => (checking ? undefined : action === "Check again" ? void check() : connect())}
-            >
-              {checking ? "Checking…" : action}
-            </Button>
-          )}
+    <div data-provider-detail className={cn("@container flex min-w-0 flex-col gap-5 py-4 pr-settings-inset pl-10 max-settings:px-settings-inset", CONTROL_CAP)}>
+      {reason && <Reason provider={p} text={reason} />}
+      {action && (
+        <div className="flex flex-wrap items-center gap-3">
+          <Button
+            variant="primary"
+            size="sm"
+            // Not `disabled` while checking: a disabled button drops focus to the page (part 8, finding 3).
+            aria-busy={checking}
+            onClick={() => (checking ? undefined : action === "Check again" ? void check() : connect())}
+          >
+            {checking ? "Checking…" : action}
+          </Button>
+          {checked && !checking && p.state !== "ready" && <Notice tone="warn">Still not ready.</Notice>}
         </div>
-      </header>
-      <div className={cn("flex min-w-0 flex-1 flex-col gap-6 px-5 py-5", CONTROL_CAP)}>
-        {checked && !checking && p.state !== "ready" && <Notice tone="warn">Still not ready.</Notice>}
-        {reason && <Reason provider={p} text={reason} />}
-        {p.kind === "agent" && !p.account_of && !p.account_env && p.account_unsupported && p.state !== "not_installed" && (
-          <OneAccountOnly provider={p} withLogin={!loginInReason(p, reason)} />
-        )}
-        {p.kind === "api" && <ProviderKey />}
-        {(p.models.length > 0 || p.state === "ready") && p.kind !== "router" && <ProviderModels provider={p} />}
-        {p.account_of && <AccountFacts account={p} {...(onSelect ? { onRemoved: () => onSelect(p.account_of ?? "") } : {})} />}
-        {takesAccounts(p) && p.state !== "not_installed" && <AgentAccounts agent={p} {...(onSelect ? { onOpen: onSelect } : {})} />}
-        {p.kind === "agent" && p.state === "ready" && <AgentPrefs agent={p} />}
-        {p.kind === "router" && <RouterFacts provider={p} checking={rechecking} onCheck={() => void recheckRouter()} onSettings={onRouter} />}
-      </div>
+      )}
+      {p.kind === "agent" && !p.account_of && !p.account_env && p.account_unsupported && p.state !== "not_installed" && (
+        <OneAccountOnly provider={p} withLogin={!loginInReason(p, reason)} />
+      )}
+      {p.kind === "api" && <ProviderKey />}
+      {(p.models.length > 0 || p.state === "ready") && p.kind !== "router" && <ProviderModels provider={p} />}
+      {p.account_of && <AccountFacts account={p} {...(onSelect ? { onRemoved: () => onSelect(p.account_of ?? "") } : {})} />}
+      {takesAccounts(p) && p.state !== "not_installed" && <AgentAccounts agent={p} {...(onSelect ? { onOpen: onSelect } : {})} />}
+      {p.kind === "agent" && p.state === "ready" && <AgentPrefs agent={p} />}
+      {p.kind === "router" && <RouterFacts provider={p} checking={rechecking} onCheck={() => void recheckRouter()} onSettings={onRouter} />}
       {showBilling && (
-        <footer className="mt-auto flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-t border-line px-5 py-3">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-t border-line pt-3">
           <span className="text-xs text-fg-3">Billing</span>
           <p className="text-xs text-fg-2">{billingLine(p)}</p>
-        </footer>
+        </div>
       )}
     </div>
   );

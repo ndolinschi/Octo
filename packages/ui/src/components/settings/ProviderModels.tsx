@@ -49,7 +49,7 @@ export function ProviderModels({ provider: p }: { provider: Provider }) {
       {p.models.length === 0 ? (
         <p className="rounded-md bg-raised px-3 py-2 text-sm text-fg-2">{p.kind === "agent" ? "The agent picks its own model." : "No models listed."}</p>
       ) : (
-        <ul className="grid grid-cols-1 gap-2 @md:grid-cols-2">
+        <ul className="grid grid-cols-1 gap-2 @md:grid-cols-2 @2xl:grid-cols-3">
           {shown.map((m) => (
             <li key={m.id} title={m.id} className="flex min-h-ctl-md min-w-0 items-center justify-between gap-2 rounded-md bg-raised px-3 py-1.5">
               <span className="min-w-0 truncate text-sm text-fg">{agentModelLabel(m)}</span>

@@ -68,6 +68,7 @@ export {
   providerDisplayLabel,
   providerGroups,
   providerKindSubtitle,
+  providerSummaryLine,
   reasonLine,
   stateTone,
   type ProviderGroupView,

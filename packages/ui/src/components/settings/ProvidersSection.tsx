@@ -1,49 +1,75 @@
-import { useMemo, useState } from "react";
-import { cn } from "../../lib/cn";
-import { useHistoryLayer } from "../../lib/historyLayer";
-import { usePhone } from "../../lib/phone";
-import { defaultProviderId, providerGroups, useProviders } from "../../lib/providers";
+import { SETTING_IDS, type Provider } from "@octo/agent-client";
+import { ChevronDown, ChevronRight } from "lucide-react";
+import { Fragment, useId, useMemo, useState } from "react";
+import { EXPERIMENTAL_TIP, providerDisplayLabel, providerGroups, providerStateText, providerSummaryLine, stateTone, useProviders } from "../../lib/providers";
 import { useApp } from "../../state/app";
-import { ArrowLeft } from "lucide-react";
 import { Button } from "../primitives/Button";
 import { Notice } from "../primitives/Notice";
+import { ProviderMark } from "../primitives/ProviderMark";
 import { SkeletonList } from "../primitives/Skeleton";
-import { ProviderRows } from "../shared/providers/ProviderRows";
+import { useHarnessSettings } from "./harnessSettings";
 import { ProviderDetail } from "./ProviderDetail";
+import { ProviderStatusPill } from "./ProviderParts";
 import { RouterSettings } from "./RouterSettings";
-import { SettingsGroup } from "./parts";
+import { SettingsGroup, SettingsRow } from "./parts";
 
 /**
- * Decision 89: Providers is a list and a detail, as one group of the page (polish step 6a, S1): the caption says how many
- * are connected; the surface is split by a hairline into the fixed list column (groups, rows of one height) and the
- * detail of the selected provider, equal in height. Below the container's floor (`@2xl`) the page is the list alone and a row opens the detail with a back
- * control. Settings → Agents is gone: everything it showed is in the detail (89 f).
+ * Settings → Providers following the same single-column SettingsGroup + SettingsRow pattern as Settings → Models and Router:
+ * full-width grouped surfaces (`Connected`, `Needs attention`, `Not set up`, `Router`), each provider row expandable inline.
  */
 export function ProvidersSection() {
   const { bridge } = useApp();
   const providers = useProviders(bridge);
   const list = providers.status === "loading" ? null : providers.list;
-  const [picked, setPicked] = useState<string | null>(null);
-  const [detailOpen, setDetailOpen] = useState(false);
+  const [openIds, setOpenIds] = useState<ReadonlySet<string>>(() => new Set());
   const [expanded, setExpanded] = useState(false);
   const [routerOpen, setRouterOpen] = useState(false);
-  // A1.5: on the phone the detail is a history layer over the list, so the system Back (and the header's "←") closes it
-  // and lands on the list, not on the list of sections; the header's "←" is its only back control there.
-  const phone = usePhone();
-  useHistoryLayer(phone && detailOpen, () => setDetailOpen(false));
+
   const openRouter = () => {
     setRouterOpen(true);
     window.setTimeout(() => document.getElementById("row-router-group")?.scrollIntoView({ block: "start", behavior: "smooth" }), 50);
   };
+
+  const toggleOpen = (id: string) => {
+    setOpenIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const focusProvider = (id: string) => {
+    setExpanded(true);
+    setOpenIds((prev) => {
+      const next = new Set(prev);
+      next.add(id);
+      return next;
+    });
+    window.setTimeout(() => document.getElementById(`row-provider-${id}`)?.scrollIntoView({ block: "center", behavior: "smooth" }), 50);
+  };
+
   const all = useMemo(() => list?.providers ?? [], [list]);
-  const selected = all.find((p) => p.id === picked) ?? all.find((p) => p.id === defaultProviderId(all));
-  const groups = providerGroups(all, { expanded, selectedId: selected?.id });
-  const connected = list ? caption(list.connected) : "Providers";
+  const byId = useMemo(() => new Map(all.map((p) => [p.id, p])), [all]);
+  const groups = useMemo(() => providerGroups(all, { expanded }), [all, expanded]);
+  const notSetUpNames = useMemo(
+    () =>
+      all
+        .filter((p) => p.state === "not_installed" || p.state === "not_connected" || p.state === "not_supported")
+        .map((p) => providerDisplayLabel(p))
+        .join(", "),
+    [all],
+  );
+
   return (
     <>
-      <SettingsGroup label={connected}>
-        {providers.status === "loading" && <SkeletonList count={3} size="lg" twoLine />}
-        {providers.status === "error" && (
+      {providers.status === "loading" && (
+        <SettingsGroup label="Providers" id="row-providers">
+          <SkeletonList count={4} size="lg" twoLine />
+        </SettingsGroup>
+      )}
+      {providers.status === "error" && (
+        <SettingsGroup label="Providers" id="row-providers">
           <Notice
             form="block"
             tone="error"
@@ -56,51 +82,116 @@ export function ProvidersSection() {
           >
             {providers.message.replace(/\.$/, "")}. Check that Octo&apos;s local service is running, then retry.
           </Notice>
-        )}
-        {list && (
-          // S1: one surface split by a hairline, list | detail, equal heights (the grid stretches both). Below the
-          // container's floor (`@2xl`) it is the list alone, and a row opens the detail with a back control (89 e).
-          <div className="@container/providers">
-            <div className="grid min-w-0 @2xl/providers:grid-cols-[var(--spacing-settings-list)_minmax(0,1fr)]">
-              <ProviderRows
-                groups={groups}
-                selectedId={selected?.id}
-                framed={false}
-                onSelect={(id) => {
-                  setPicked(id);
-                  setDetailOpen(true);
-                }}
-                onExpand={setExpanded}
-                unpicked={!detailOpen}
-                className={cn("min-w-0 @2xl/providers:border-r @2xl/providers:border-line", detailOpen ? "@max-2xl/providers:hidden" : "")}
+        </SettingsGroup>
+      )}
+      {list &&
+        groups.map((g, gi) => (
+          <SettingsGroup
+            key={g.id}
+            id={gi === 0 ? "row-providers" : undefined}
+            label={g.label}
+            aside={
+              g.foldable ? (
+                <Button variant="quiet" size="xs" onClick={() => setExpanded(false)} className="-mr-2">
+                  Show fewer
+                </Button>
+              ) : (
+                <span className="text-xs text-fg-3 tabular-nums">{g.count}</span>
+              )
+            }
+          >
+            {g.foldedLabel ? (
+              <SettingsRow
+                title={g.foldedLabel}
+                description={notSetUpNames}
+                control={
+                  <Button variant="quiet" size="sm" icon={ChevronRight} aria-expanded={false} onClick={() => setExpanded(true)} className="-mr-2">
+                    Show
+                  </Button>
+                }
               />
-              {selected && (
-                <div className={cn("flex min-w-0 flex-col", !detailOpen && "@max-2xl/providers:hidden")}>
-                  <div className={cn("border-b border-line px-3 py-2 @2xl/providers:hidden", phone && "hidden")}>
-                    <Button variant="quiet" size="sm" icon={ArrowLeft} onClick={() => setDetailOpen(false)}>
-                      Providers
-                    </Button>
-                  </div>
-                  <ProviderDetail
-                    key={selected.id}
-                    provider={selected}
+            ) : (
+              g.rows.map((r) => {
+                const provider = byId.get(r.id);
+                if (!provider) return null;
+                return (
+                  <ProviderSettingsItem
+                    key={provider.id}
+                    provider={provider}
+                    open={openIds.has(provider.id)}
+                    onToggle={() => toggleOpen(provider.id)}
                     onRouter={openRouter}
-                    onSelect={(id) => {
-                      setPicked(id);
-                      setDetailOpen(true);
-                    }}
+                    onSelect={focusProvider}
                   />
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-      </SettingsGroup>
+                );
+              })
+            )}
+          </SettingsGroup>
+        ))}
       <RouterSettings open={routerOpen} onOpen={setRouterOpen} />
     </>
   );
 }
 
-/** S1: the line that stood under the page is the group's caption (meta). */
-const caption = (connected: number): string =>
-  connected === 0 ? "Nothing connected yet" : `${connected === 1 ? "One provider" : `${connected} providers`} connected`;
+function ProviderSettingsItem({
+  provider: p,
+  open,
+  onToggle,
+  onRouter,
+  onSelect,
+}: {
+  provider: Provider;
+  open: boolean;
+  onToggle(): void;
+  onRouter(): void;
+  onSelect(id: string): void;
+}) {
+  const harness = useHarnessSettings();
+  const panelId = useId();
+  const label = providerDisplayLabel(p);
+  const restartNeeded = p.kind === "api" && harness.needsRestart(SETTING_IDS.anthropicApiKey);
+  const tone = restartNeeded ? "warn" : stateTone(p);
+  const statusLabel = restartNeeded ? "Restart needed" : providerStateText(p);
+
+  return (
+    <Fragment>
+      <SettingsRow
+        rowId={`provider-${p.id}`}
+        leading={<ProviderMark id={p.id} label={label} size={16} className="text-fg-2" />}
+        title={
+          p.experimental ? (
+            <span className="flex min-w-0 items-center gap-2">
+              <span className="truncate">{label}</span>
+              <span title={EXPERIMENTAL_TIP} className="shrink-0 rounded-xs bg-raised px-1.5 py-0.5 text-xs leading-4 text-fg-3">
+                Experimental
+              </span>
+            </span>
+          ) : (
+            label
+          )
+        }
+        description={providerSummaryLine(p)}
+        status={<ProviderStatusPill tone={tone} label={statusLabel} />}
+        control={
+          <Button
+            variant="quiet"
+            size="sm"
+            icon={open ? ChevronDown : ChevronRight}
+            aria-expanded={open}
+            aria-controls={panelId}
+            aria-label={`${open ? "Hide" : "Show"} ${label}`}
+            onClick={onToggle}
+            className="-mr-2"
+          >
+            {open ? "Hide" : "Show"}
+          </Button>
+        }
+      />
+      {open && (
+        <div id={panelId} className="min-w-0">
+          <ProviderDetail key={p.id} provider={p} onRouter={onRouter} onSelect={onSelect} />
+        </div>
+      )}
+    </Fragment>
+  );
+}

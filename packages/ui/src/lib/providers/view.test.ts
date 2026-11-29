@@ -10,6 +10,7 @@ import {
   modelsSummary,
   primaryAction,
   providerGroups,
+  providerSummaryLine,
   reasonLine,
   rowStatus,
   stateTone,
@@ -190,4 +191,12 @@ test("providerGroups includes total member count even when folded", () => {
       ["not_set_up", 3],
     ],
   );
+});
+
+test("providerSummaryLine produces concise one-line descriptions for SettingsRow", () => {
+  assert.equal(providerSummaryLine(p("ollama", "ready", { kind: "ollama", models: models(4) })), "Local model server · 4 models");
+  assert.equal(providerSummaryLine(p("claude", "ready", { models: models(16) })), "Coding agent · 16 models · Subscription");
+  assert.equal(providerSummaryLine(p("gemini", "ready")), "Coding agent · Subscription");
+  assert.equal(providerSummaryLine(p("copilot", "not_logged_in")), "Coding agent · Subscription");
+  assert.equal(providerSummaryLine(p("api", "not_connected", { kind: "api", flat_rate: false })), "API key · Per token");
 });

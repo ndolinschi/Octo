@@ -1,9 +1,8 @@
 import type { ReactNode } from "react";
-import { EXPERIMENTAL_TIP, providerDisplayLabel, providerKindSubtitle, stateText, type Tone } from "../../lib/providers";
+import { stateText, type Tone } from "../../lib/providers";
 import { modelName } from "../../lib/models";
 import { Button } from "../primitives/Button";
 import type { Provider } from "@octo/agent-client";
-import { ProviderMark } from "../primitives/ProviderMark";
 import { SectionHeader } from "../primitives/SectionHeader";
 import { ToneDot } from "../shared/providers/ProviderRows";
 
@@ -16,29 +15,6 @@ export function SectionTitle({ children, aside }: { children: ReactNode; aside?:
     <SectionHeader as="h3" aside={aside} line="tight">
       {children}
     </SectionHeader>
-  );
-}
-
-/** Mark in a quiet tonal tile, clean name, optional Experimental badge, and kind subtitle: the detail header's left anchor. */
-export function ProviderTitle({ provider }: { provider: Provider }) {
-  const label = providerDisplayLabel(provider);
-  return (
-    <div className="flex min-w-0 flex-1 items-center gap-3">
-      <span className="grid size-8 shrink-0 place-items-center rounded-md bg-raised text-fg">
-        <ProviderMark id={provider.id} label={label} size={20} />
-      </span>
-      <div className="flex min-w-0 flex-1 flex-col">
-        <div className="flex min-w-0 items-center gap-2">
-          <h2 className="min-w-0 truncate text-title text-fg">{label}</h2>
-          {provider.experimental && (
-            <span title={EXPERIMENTAL_TIP} className="shrink-0 rounded-xs bg-raised px-1.5 py-0.5 text-xs leading-4 text-fg-3">
-              Experimental
-            </span>
-          )}
-        </div>
-        <span className="truncate text-xs text-fg-3">{providerKindSubtitle(provider)}</span>
-      </div>
-    </div>
   );
 }
 
