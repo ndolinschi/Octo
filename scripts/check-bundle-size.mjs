@@ -86,8 +86,13 @@ import { gzipSync } from "node:zlib";
  * Plan tab (2026-11-27): `PlanTab` loads in its own lazy chunk; first-paint entry carries only `plan:<id>` tab
  * layout/info, `GLYPH.plan` (`ClipboardList`), `planTabs` tab-strip metadata cache, and `openPlan` (163.32 kB gzip).
  * Budget raised from 162.8 to 164.0.
+ *
+ * Persistent dock panel host (2026-11-29): `state/workspace/panelHost.ts` + Dock-level persistent panel host in `Dock.tsx`
+ * keep mounted tabs (Browser iframes, terminals, Monaco file shells, chats) at permanent React keys and DOM positions across
+ * strip reorders, cross-group moves, and splits so nothing remounts or reloads on drag (163.88 -> 164.77 kB gzip, +0.89 kB).
+ * Budget raised from 164.0 to 165.5.
  */
-const BUDGET_KB = 164.0;
+const BUDGET_KB = 165.5;
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const dist = path.resolve(process.argv[2] ?? path.join(root, "apps/desktop/dist"));

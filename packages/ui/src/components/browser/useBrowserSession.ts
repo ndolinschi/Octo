@@ -307,7 +307,7 @@ export function useBrowserSession(browserId: string, stageRef: RefObject<HTMLEle
       const stage = stageRef.current;
       if (!stage || stage.offsetParent === null) return;
       const active = document.activeElement;
-      const inGroup = active === null || active === document.body || Boolean(stage.closest("[data-dock-group]")?.contains(active));
+      const inGroup = active === null || active === document.body || Boolean(stage.closest("[data-dock-group], [role='tabpanel']")?.contains(active));
       if (!inGroup) return;
       const mod = e.metaKey || e.ctrlKey;
       if (mod && e.shiftKey && e.key.toLowerCase() === "d") {
