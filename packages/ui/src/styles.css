@@ -795,9 +795,12 @@
   }
 }
 
-/* No tooltip while a tab is dragged (dock/drag.ts sets the attribute). */
+/* No tooltip while a tab is dragged (dock/drag.ts sets the attribute), and iframes must not swallow pointer moves. */
 :root[data-dragging] [data-tooltip] {
   display: none;
+}
+:root[data-dragging] iframe {
+  pointer-events: none;
 }
 
 /* Decisions 29 and 76: only the working ring's arc turns; the needs-you dot is static. Never under reduced motion. */

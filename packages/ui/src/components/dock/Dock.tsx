@@ -4,7 +4,8 @@ import { BackdropProvider, type Backdrop } from "../primitives/backdrop";
 import { StreakLayer } from "../primitives/StreakLayer";
 import { STREAK_EMPTY } from "../../lib/streakPresets";
 import { cn } from "../../lib/cn";
-import { allTabs, focusedGroup, parseTab, type Group, type TabId } from "../../state/workspace/layout";
+import { allTabs, focusedGroup, type Group, type TabId } from "../../state/workspace/layout";
+import { initPanelHost, reconcilePanelHost } from "../../state/workspace/panelHost";
 import { useWorkspace } from "../../state/workspace/WorkspaceProvider";
 import { panelClass } from "../shell/Panel";
 import { useIsDragging } from "./drag";
@@ -34,24 +35,46 @@ function groupName(index: number, count: number): string {
   return index === count - 1 ? SIDES[2] : count > 3 ? `Middle ${index}` : SIDES[1];
 }
 
-/** The area right of the sidebar: tab groups in one row with resize dividers between them. */
+/** The area right of the sidebar: tab groups in one row with resize dividers between them and persistent mounted panels. */
 export function Dock() {
   const ws = useWorkspace();
   const dragging = useIsDragging();
   const ref = useRef<HTMLDivElement>(null);
-  const { setDockWidth } = ws;
+  const { setDockWidth, focusGroup } = ws;
 
-  // Measured before the first paint (decision 99): a project shown for the first time is laid out at its width at once, not
-  // first as a zero-wide dock (no fitting groups) and then again when the observer reports.
+  const sections = useRef(new Map<string, HTMLElement>());
+  const panelEls = useRef(new Map<string, HTMLElement>());
+  const roRef = useRef<ResizeObserver | null>(null);
+
+  const syncPanelRects = useCallback(() => {
+    const root = ref.current;
+    if (!root) return;
+    const rr = root.getBoundingClientRect();
+    for (const panelEl of panelEls.current.values()) {
+      if (panelEl.hidden) continue;
+      const gid = panelEl.dataset.panelGroup;
+      const body = gid ? sections.current.get(gid)?.querySelector<HTMLElement>("[data-dock-body]") : null;
+      if (!body) continue;
+      const r = body.getBoundingClientRect();
+      panelEl.style.left = `${r.left - rr.left}px`;
+      panelEl.style.top = `${r.top - rr.top}px`;
+      panelEl.style.width = `${r.width}px`;
+      panelEl.style.height = `${r.height}px`;
+    }
+  }, []);
+
+  // Measured before the first paint (decision 99): a project shown for the first time is laid out at its width at once.
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
     setDockWidth(el.clientWidth);
     let raf = 0;
     let pendingWidth = el.clientWidth;
-    const ro = new ResizeObserver(([entry]) => {
-      if (!entry) return;
-      pendingWidth = Math.round(entry.contentRect.width);
+    const ro = new ResizeObserver((entries) => {
+      syncPanelRects();
+      const rootEntry = entries.find((e) => e.target === el);
+      if (!rootEntry) return;
+      pendingWidth = Math.round(rootEntry.contentRect.width);
       if (raf === 0) {
         raf = requestAnimationFrame(() => {
           raf = 0;
@@ -59,30 +82,77 @@ export function Dock() {
         });
       }
     });
+    roRef.current = ro;
     ro.observe(el);
+    for (const s of sections.current.values()) ro.observe(s);
+    syncPanelRects();
     return () => {
+      roRef.current = null;
       if (raf !== 0) cancelAnimationFrame(raf);
       ro.disconnect();
     };
-  }, [setDockWidth]);
+  }, [setDockWidth, syncPanelRects]);
 
-  // A divider drag shows the new widths on the groups' own elements, one write per frame, and changes the layout (a render
-  // of the whole dock) only when it lets go.
-  const sections = useRef(new Map<string, HTMLElement>());
-  const preview = useCallback((sized: readonly Group[]) => {
-    for (const g of sized) {
-      const el = sections.current.get(g.id);
-      if (el) el.style.flex = groupFlex(g.size);
-    }
-  }, []);
-  const register = useCallback((id: string, el: HTMLElement | null) => {
-    if (el) sections.current.set(id, el);
-    else sections.current.delete(id);
-  }, []);
+  // A divider drag shows the new widths on the groups' own elements, one write per frame, and changes the layout once on release.
+  const preview = useCallback(
+    (sized: readonly Group[]) => {
+      for (const g of sized) {
+        const el = sections.current.get(g.id);
+        if (el) el.style.flex = groupFlex(g.size);
+      }
+      syncPanelRects();
+    },
+    [syncPanelRects],
+  );
+  const register = useCallback(
+    (id: string, el: HTMLElement | null) => {
+      const prev = sections.current.get(id);
+      if (prev && prev !== el) roRef.current?.unobserve(prev);
+      if (el) {
+        sections.current.set(id, el);
+        roRef.current?.observe(el);
+        syncPanelRects();
+      } else sections.current.delete(id);
+    },
+    [syncPanelRects],
+  );
+  const registerPanel = useCallback(
+    (key: string, el: HTMLElement | null) => {
+      if (el) {
+        panelEls.current.set(key, el);
+        syncPanelRects();
+      } else panelEls.current.delete(key);
+    },
+    [syncPanelRects],
+  );
+
+  const [backdrops, setBackdrops] = useState<ReadonlySet<string>>(() => new Set());
+  const backdrop = useMemo<Backdrop>(
+    () => ({
+      set: (tab, on) =>
+        setBackdrops((cur) => {
+          if (cur.has(tab) === on) return cur;
+          const next = new Set(cur);
+          if (on) next.add(tab);
+          else next.delete(tab);
+          return next;
+        }),
+    }),
+    [],
+  );
 
   const { groups } = ws.layout;
+  const [host, setHost] = useState(() => initPanelHost(groups));
+  const panels = reconcilePanelHost(host, groups);
+  if (panels !== host) setHost(panels);
+
+  useLayoutEffect(syncPanelRects, [ws.layout, ws.narrow, ws.maximised, panels.entries, syncPanelRects]);
+
+  const groupById = new Map(groups.map((g) => [g.id, g]));
+  const narrowActive = ws.narrow ? focusedGroup(ws.layout).active : null;
+
   return (
-    <div ref={ref} className="flex min-h-0 min-w-0 flex-1">
+    <div ref={ref} className="relative flex min-h-0 min-w-0 flex-1">
       {groups.map((g, i) => {
         const before = groups[i - 1];
         const alone = ws.narrow || ws.maximised !== null;
@@ -100,11 +170,32 @@ export function Dock() {
               last={i === groups.length - 1 || alone}
               maximised={ws.maximised === g.id}
               stepAside={ws.maximised !== null && ws.maximised !== g.id}
+              hasBackdrop={backdrops.has(narrowActive ?? g.active)}
               register={register}
             />
           </Fragment>
         );
       })}
+      {/* Persistent Dock-level panel host: mounted tabs keep permanent React keys and DOM positions across reorders,
+          cross-group moves, and splits so iframes (BrowserTab), terminals, Monaco editors, and chats never remount or reload. */}
+      <BackdropProvider value={backdrop}>
+        {panels.entries.map((entry) => {
+          const g = groupById.get(entry.groupId);
+          if (!g) return null;
+          const groupHidden = (ws.narrow && g.id !== ws.layout.focused) || (ws.maximised !== null && ws.maximised !== g.id);
+          return (
+            <DockPanel
+              key={entry.key}
+              panelKey={entry.key}
+              group={g}
+              tab={entry.tab}
+              hidden={groupHidden || entry.tab !== g.active}
+              onFocusGroup={focusGroup}
+              registerPanel={registerPanel}
+            />
+          );
+        })}
+      </BackdropProvider>
       {ws.maximised !== null && (
         <Suspense fallback={null}>
           <MaximiseEffects />
@@ -121,38 +212,36 @@ export function Dock() {
 
 const groupFlex = (size: number) => `${size} 1 0px`;
 
-/** Tab views mount on first show and stay mounted (hidden) while the tab stays in this group. */
-function useVisited(group: Group): Set<string> {
-  const [visited, setVisited] = useState(() => new Set([group.active]));
-  const stale = [...visited].some((t) => !group.tabs.includes(t));
-  if (!visited.has(group.active) || stale) {
-    const next = new Set([...visited].filter((t) => group.tabs.includes(t)));
-    next.add(group.active);
-    setVisited(next);
-  }
-  return visited;
-}
-
-const isFileTab = (t: TabId) => {
-  const ref = parseTab(t);
-  return ref?.kind === "file" || (ref?.kind === "tool" && ref.tool === "files");
-};
-
-/**
- * Decision 85: a group's file tabs (the Files tab and every File tab) share ONE mounted file view (breadcrumb row, editor, tree
- * column); only its `tab` prop changes. Opening a file therefore re-mounts nothing: the tree keeps its scroll, the overlay its
- * state, Monaco its instance. Returns the file tab the view shows now (the active one, else the one it showed last).
- */
-function useFileShellTab(group: Group, visited: Set<string>): TabId | null {
-  const [last, setLast] = useState<TabId | null>(null);
-  const candidate = isFileTab(group.active)
-    ? group.active
-    : last !== null && group.tabs.includes(last)
-      ? last
-      : (group.tabs.find((t) => visited.has(t) && isFileTab(t)) ?? null);
-  if (candidate !== last) setLast(candidate);
-  return candidate;
-}
+const DockPanel = memo(function DockPanel(props: {
+  panelKey: string;
+  group: Group;
+  tab: TabId;
+  hidden: boolean;
+  onFocusGroup: (id: string) => void;
+  registerPanel: (key: string, el: HTMLElement | null) => void;
+}) {
+  const { panelKey, group, tab, hidden, onFocusGroup, registerPanel } = props;
+  const panelRef = useCallback((el: HTMLElement | null) => registerPanel(panelKey, el), [registerPanel, panelKey]);
+  const focus = useCallback(() => onFocusGroup(group.id), [onFocusGroup, group.id]);
+  return (
+    <div
+      ref={panelRef}
+      id={`${domId(tab)}-panel`}
+      role="tabpanel"
+      tabIndex={-1}
+      aria-labelledby={`${domId(tab)}-tab`}
+      data-panel-group={group.id}
+      hidden={hidden}
+      onPointerDownCapture={focus}
+      onFocusCapture={focus}
+      className="absolute flex flex-col overflow-clip rounded-[calc(var(--radius-xl)-1px)] focus:outline-none focus-visible:shadow-none max-sm:rounded-none phone:rounded-none"
+    >
+      <GroupProvider group={group}>
+        <TabView tab={tab} />
+      </GroupProvider>
+    </div>
+  );
+});
 
 /** `maximised`: this group has the whole dock; `stepAside`: another one has (hidden, not unmounted: scroll, drafts and widths stay). */
 const GroupView = memo(function GroupView(props: {
@@ -162,17 +251,16 @@ const GroupView = memo(function GroupView(props: {
   last: boolean;
   maximised: boolean;
   stepAside: boolean;
+  hasBackdrop: boolean;
   register: (id: string, el: HTMLElement | null) => void;
 }) {
-  const { group, name, first, last, maximised, stepAside, register } = props;
+  const { group, name, first, last, maximised, stepAside, hasBackdrop, register } = props;
   const sectionRef = useCallback((el: HTMLElement | null) => register(group.id, el), [register, group.id]);
   const ws = useWorkspace();
   const { sidebarOpen } = useShell();
   // Round 3: narrow — in drawer mode the sidebar floats over the page, so the window buttons stay over the first strip whether or not the drawer is open.
   const drawer = useMediaQuery(DRAWER_QUERY);
   const { insetStart } = useChrome();
-  const visited = useVisited(group);
-  const fileShell = useFileShellTab(group, visited);
   const focused = group.id === ws.layout.focused;
   const narrow = ws.narrow;
   const activeNarrowGroup = focusedGroup(ws.layout).id === group.id;
@@ -180,24 +268,8 @@ const GroupView = memo(function GroupView(props: {
   const showStrip = !narrow || activeNarrowGroup;
   const strip = narrow ? { tabs: allTabs(ws.layout), active: focusedGroup(ws.layout).active } : { tabs: group.tabs, active: group.active };
   const { theme, backdrop: appBackdrop } = useApp();
-  const [backdrops, setBackdrops] = useState<ReadonlySet<string>>(() => new Set());
-  const backdrop = useMemo<Backdrop>(
-    () => ({
-      set: (tab, on) =>
-        setBackdrops((cur) => {
-          if (cur.has(tab) === on) return cur;
-          const next = new Set(cur);
-          if (on) next.add(tab);
-          else next.delete(tab);
-          return next;
-        }),
-    }),
-    [],
-  );
 
   return (
-    // Decision 67: the group is its tab strip (a slice of the window's top row, on the window's own background) and, under it,
-    // the card with the content. The strip of the first group starts after the window buttons while the sidebar is closed.
     <section
       data-dock-group={group.id}
       aria-label={narrow ? "Panels" : name === "Panels" ? name : `${name} panel`}
@@ -208,49 +280,27 @@ const GroupView = memo(function GroupView(props: {
       onFocusCapture={() => ws.focusGroup(group.id)}
       className={cn("flex min-h-0 min-w-0 flex-col overflow-clip contain-inline-size", narrow && "flex-1")}
     >
-      <GroupProvider group={group}>
-        {showStrip && (
-          <TabStrip
-            label={narrow || name === "Panels" ? "Tabs" : `${name} panel tabs`}
-            groupId={group.id}
-            tabs={strip.tabs}
-            active={strip.active}
-            focused={focused}
-            last={narrow || last}
-            maximised={maximised}
-            startInset={first && (drawer || !sidebarOpen) ? controlsWidth(insetStart) : 0}
-          />
+      {showStrip && (
+        <TabStrip
+          label={narrow || name === "Panels" ? "Tabs" : `${name} panel tabs`}
+          groupId={group.id}
+          tabs={strip.tabs}
+          active={strip.active}
+          focused={focused}
+          last={narrow || last}
+          maximised={maximised}
+          startInset={first && (drawer || !sidebarOpen) ? controlsWidth(insetStart) : 0}
+        />
+      )}
+      <div className={cn(panelClass, "relative flex-1")}>
+        {hasBackdrop && (
+          <>
+            {appBackdrop !== "off" && <StreakLayer preset={STREAK_EMPTY} theme={theme} mono={appBackdrop === "mono"} />}
+            <div aria-hidden className="octo-streak-topfade pointer-events-none absolute inset-x-0 top-0" />
+          </>
         )}
-        <div className={cn(panelClass, "relative flex-1")}>
-          {backdrops.has(strip.active) && (
-            <>
-              {appBackdrop !== "off" && <StreakLayer preset={STREAK_EMPTY} theme={theme} mono={appBackdrop === "mono"} />}
-              {/* Under the card's first row the band fades behind a soft panel wash (no edge), so its text keeps
-                  ≥ 4.5:1 while the light still runs up to the card's top edge. */}
-              <div aria-hidden className="octo-streak-topfade pointer-events-none absolute inset-x-0 top-0" />
-            </>
-          )}
-          <BackdropProvider value={backdrop}>
-            <div data-dock-body className="relative min-h-0 flex-1">
-              {group.tabs
-                .filter((t) => visited.has(t) && (!isFileTab(t) || t === fileShell))
-                .map((t) => (
-                  <div
-                    key={isFileTab(t) ? "file-shell" : t}
-                    id={`${domId(t)}-panel`}
-                    role="tabpanel"
-                    tabIndex={-1}
-                    aria-labelledby={`${domId(t)}-tab`}
-                    hidden={t !== group.active}
-                    className="absolute inset-0 flex flex-col focus:outline-none focus-visible:shadow-none"
-                  >
-                    <TabView tab={t} />
-                  </div>
-                ))}
-            </div>
-          </BackdropProvider>
-        </div>
-      </GroupProvider>
+        <div data-dock-body className="relative min-h-0 flex-1" />
+      </div>
     </section>
   );
 });
