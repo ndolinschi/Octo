@@ -34,8 +34,8 @@ export function AgentPrefs({ agent }: { agent: Provider }) {
     <ModelControl id={`${base}-${key}`} label={label} agent={agent} value={value} typed={typed} onSave={(m) => void go(() => onSave(m))} />
   );
   return (
-    <>
-      <section className="flex flex-col gap-1">
+    <div className="flex flex-col gap-5 border-t border-line pt-5">
+      <section className="flex flex-col gap-2">
         <SectionTitle aside={<SaveStatus state={preferredState} />}>Preferred model</SectionTitle>
         {/* The caption names the one field (a "Model" label under "Preferred model" said it twice); the select's name is its label. */}
         <div className="flex flex-col gap-1.5">
@@ -46,7 +46,7 @@ export function AgentPrefs({ agent }: { agent: Provider }) {
           <p className="pt-1 text-xs text-fg-3">Used whenever this provider is chosen.</p>
         </div>
       </section>
-      <section className="flex flex-col gap-1">
+      <section className="flex flex-col gap-2">
         <SectionTitle aside={<SaveStatus state={state} />}>Tiers</SectionTitle>
         <FieldRow
           fields={ROLES.map((r) => ({
@@ -57,7 +57,7 @@ export function AgentPrefs({ agent }: { agent: Provider }) {
           hint="Work handed to an agent gets a tier by difficulty. Choose which of this provider's models handles each."
         />
       </section>
-    </>
+    </div>
   );
 }
 

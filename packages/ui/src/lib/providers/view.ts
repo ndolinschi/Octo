@@ -47,10 +47,33 @@ export function rowStatus(p: Pick<Provider, "state" | "models"> & Partial<Pick<P
   return word;
 }
 
+const EXPERIMENTAL_SUFFIX = /\s*\(experimental\)\s*$/i;
+
+/** Display name without a redundant "(experimental)" suffix when the provider already carries the experimental flag. */
+export function providerDisplayLabel(p: Pick<Provider, "label"> & Partial<Pick<Provider, "experimental">>): string {
+  return p.experimental ? p.label.replace(EXPERIMENTAL_SUFFIX, "") : p.label;
+}
+
+/** Short kind/billing subtitle for the detail header so the identity band carries balanced context. */
+export function providerKindSubtitle(p: Pick<Provider, "kind" | "flat_rate">): string {
+  switch (p.kind) {
+    case "ollama":
+      return "Local model server";
+    case "router":
+      return "Local model router";
+    case "api":
+      return "API key · Per token";
+    case "agent":
+      return p.flat_rate ? "Coding agent · Subscription" : "Coding agent";
+  }
+}
+
 export type ProviderRowView = { id: string; label: string; status: string; tone: Tone; experimental: boolean };
 export type ProviderGroupView = {
   id: ProviderGroupId;
   label: string;
+  /** Total members in this group, even while folded. */
+  count: number;
   /** The rows to show: empty while the group is folded into its one summary row. */
   rows: ProviderRowView[];
   /** "6 more agents can be added" while folded, else null. */
@@ -61,7 +84,7 @@ export type ProviderGroupView = {
 
 const rowOf = (p: Provider): ProviderRowView => ({
   id: p.id,
-  label: p.label,
+  label: providerDisplayLabel(p),
   status: rowStatus(p),
   tone: stateTone(p),
   experimental: p.experimental === true,
@@ -83,7 +106,16 @@ export function providerGroups(providers: readonly Provider[], opts: { expanded?
     if (members.length === 0) return [];
     const fold = id === "not_set_up" && anyConnected && !opts.expanded && !members.some((m) => m.id === opts.selectedId);
     const foldable = id === "not_set_up" && anyConnected && !fold;
-    return [{ id, label: GROUP_LABEL[id], rows: fold ? [] : members.map(rowOf), foldedLabel: fold ? foldedLabel(members) : null, foldable }];
+    return [
+      {
+        id,
+        label: GROUP_LABEL[id],
+        count: members.length,
+        rows: fold ? [] : members.map(rowOf),
+        foldedLabel: fold ? foldedLabel(members) : null,
+        foldable,
+      },
+    ];
   });
 }
 

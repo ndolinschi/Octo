@@ -73,7 +73,7 @@ export function AccountRow({ name, folder, provider, onOpen }: { name: string; f
         )}
       </div>
       {draft === null && (
-        <div className="flex flex-wrap items-center gap-x-1">
+        <div className="-ml-2 flex flex-wrap items-center gap-x-1">
           {provider.state !== "not_installed" && <LoginButton provider={provider} size="xs" quiet />}
           {bridge.renameAgentAccount && (
             <Button variant="quiet" size="xs" onClick={() => setDraft(name)}>

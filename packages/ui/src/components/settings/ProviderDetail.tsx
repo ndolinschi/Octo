@@ -1,7 +1,18 @@
 import type { Provider } from "@octo/agent-client";
 import { SETTING_IDS } from "@octo/agent-client";
 import { useState } from "react";
-import { billingLine, commandsIn, extraReason, primaryAction, reasonLine, recheckAgent, refreshProviders, stateTone, takesAccounts } from "../../lib/providers";
+import {
+  billingLine,
+  commandsIn,
+  extraReason,
+  primaryAction,
+  providerStateText,
+  reasonLine,
+  recheckAgent,
+  refreshProviders,
+  stateTone,
+  takesAccounts,
+} from "../../lib/providers";
 import { cn } from "../../lib/cn";
 import { useApp } from "../../state/app";
 import { Button } from "../primitives/Button";
@@ -15,7 +26,7 @@ import { ProviderKey } from "./ProviderKey";
 import { ProviderModels } from "./ProviderModels";
 import { useHarnessSettings } from "./harnessSettings";
 import { CONTROL_CAP } from "./parts";
-import { ProviderTitle, RouterFacts, SectionTitle } from "./ProviderParts";
+import { ProviderStatusPill, ProviderTitle, RouterFacts, SectionTitle } from "./ProviderParts";
 
 /**
  * Decision 89 d, in this order: title row (mark, name, state, the state's one action), the reason with the commands to run,
@@ -52,27 +63,30 @@ export function ProviderDetail({ provider: p, onRouter, onSelect }: { provider: 
   };
   const reason = reasonLine(p);
   const restartNeeded = p.kind === "api" && harness.needsRestart(SETTING_IDS.anthropicApiKey);
+  const statusTone = restartNeeded ? "warn" : stateTone(p);
+  const statusLabel = restartNeeded ? "Restart needed" : providerStateText(p);
+  const showBilling = p.state !== "not_installed" && p.state !== "not_connected";
   return (
-    // S1/S5: the right half of the Providers surface (no frame of its own): the title line, then groups in the page's
-    // style — a meta caption over its rows, 24 apart.
-    <div data-provider-detail className="@container flex min-w-0 flex-1 flex-col gap-6 p-card">
-      <div className="flex min-h-ctl-md flex-wrap items-center gap-x-4 gap-y-2">
-        <ProviderTitle provider={p} tone={restartNeeded ? "warn" : stateTone(p)} {...(restartNeeded ? { stateLabel: "Restart needed" } : {})} />
-        {action && (
-          <div className="flex items-center gap-2">
-            {checked && !checking && p.state !== "ready" && <Notice tone="warn">Still not ready.</Notice>}
+    <div data-provider-detail className="@container flex min-w-0 flex-1 flex-col">
+      <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 border-b border-line px-5 py-4">
+        <ProviderTitle provider={p} />
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <ProviderStatusPill tone={statusTone} label={statusLabel} />
+          {action && (
             <Button
               variant="primary"
+              size="sm"
               // Not `disabled` while checking: a disabled button drops focus to the page (part 8, finding 3).
               aria-busy={checking}
               onClick={() => (checking ? undefined : action === "Check again" ? void check() : connect())}
             >
               {checking ? "Checking…" : action}
             </Button>
-          </div>
-        )}
-      </div>
-      <div className={cn("flex max-w-measure min-w-0 flex-col gap-6", CONTROL_CAP)}>
+          )}
+        </div>
+      </header>
+      <div className={cn("flex min-w-0 flex-1 flex-col gap-6 px-5 py-5", CONTROL_CAP)}>
+        {checked && !checking && p.state !== "ready" && <Notice tone="warn">Still not ready.</Notice>}
         {reason && <Reason provider={p} text={reason} />}
         {p.kind === "agent" && !p.account_of && !p.account_env && p.account_unsupported && p.state !== "not_installed" && (
           <OneAccountOnly provider={p} withLogin={!loginInReason(p, reason)} />
@@ -83,13 +97,13 @@ export function ProviderDetail({ provider: p, onRouter, onSelect }: { provider: 
         {takesAccounts(p) && p.state !== "not_installed" && <AgentAccounts agent={p} {...(onSelect ? { onOpen: onSelect } : {})} />}
         {p.kind === "agent" && p.state === "ready" && <AgentPrefs agent={p} />}
         {p.kind === "router" && <RouterFacts provider={p} checking={rechecking} onCheck={() => void recheckRouter()} onSettings={onRouter} />}
-        {p.state !== "not_installed" && p.state !== "not_connected" && (
-          <section className="flex flex-col gap-1">
-            <SectionTitle>Billing</SectionTitle>
-            <p className="text-sm text-fg-2">{billingLine(p)}</p>
-          </section>
-        )}
       </div>
+      {showBilling && (
+        <footer className="mt-auto flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-t border-line px-5 py-3">
+          <span className="text-xs text-fg-3">Billing</span>
+          <p className="text-xs text-fg-2">{billingLine(p)}</p>
+        </footer>
+      )}
     </div>
   );
 }
@@ -142,42 +156,47 @@ function Reason({ provider: p, text }: { provider: Provider; text: string }) {
   // "Not installed" and the reason line says nothing new.
   const extra = p.kind === "api" || p.state === "not_running" || (p.state === "not_installed" && /not installed/i.test(extraReason(p))) ? "" : extraReason(p);
   return (
-    <section className="flex flex-col gap-3">
-      <p className="text-sm text-fg-2">
-        <Rich text={text} />
-      </p>
-      {extra && p.state !== "error" && (
-        <p className="text-xs text-fg-3">
-          <Rich text={extra} />
+    <section className="flex flex-col gap-4">
+      <div className="flex flex-col gap-1">
+        <p className="text-sm text-fg-2">
+          <Rich text={text} />
         </p>
+        {extra && p.state !== "error" && (
+          <p className="text-xs text-fg-3">
+            <Rich text={extra} />
+          </p>
+        )}
+      </div>
+      {p.state !== "error" && steps.length > 0 && (
+        <div className="flex flex-col gap-4 border-t border-line pt-4">
+          {steps.map((s) => {
+            const commands = commandsIn(s.hint);
+            const slash = SLASH_STEP.exec(s.hint)?.[1];
+            return (
+              <div key={s.title} className="flex flex-col gap-1.5">
+                <SectionTitle>{s.title}</SectionTitle>
+                {commands.map((c) => (
+                  <CommandLine key={c} command={c} label={`${s.title.toLowerCase()} command`} />
+                ))}
+                {commands.length > 0 && (
+                  <p className="text-xs text-fg-3">
+                    {commands.length > 1 ? "Run one of these in a terminal" : "Run this in a terminal"}
+                    {slash && s.title === "Log in" ? `, then type ${slash} and follow the steps` : ""}.
+                  </p>
+                )}
+                {s.title === "Log in" && loginInReason(p, text) && (
+                  <div className="flex pt-1">
+                    <LoginButton provider={p} />
+                  </div>
+                )}
+                {commands.length === 0 && (
+                  <p className="text-sm text-fg-2">{s.hint ? <HintProse text={s.hint} /> : "No setup steps are available; see the agent's documentation."}</p>
+                )}
+              </div>
+            );
+          })}
+        </div>
       )}
-      {p.state !== "error" &&
-        steps.map((s) => {
-          const commands = commandsIn(s.hint);
-          const slash = SLASH_STEP.exec(s.hint)?.[1];
-          return (
-            <div key={s.title} className="flex flex-col gap-1">
-              <SectionTitle>{s.title}</SectionTitle>
-              {commands.map((c) => (
-                <CommandLine key={c} command={c} label={`${s.title.toLowerCase()} command`} />
-              ))}
-              {commands.length > 0 && (
-                <p className="text-xs text-fg-3">
-                  {commands.length > 1 ? "Run one of these in a terminal" : "Run this in a terminal"}
-                  {slash && s.title === "Log in" ? `, then type ${slash} and follow the steps` : ""}.
-                </p>
-              )}
-              {s.title === "Log in" && loginInReason(p, text) && (
-                <div className="flex pt-1">
-                  <LoginButton provider={p} />
-                </div>
-              )}
-              {commands.length === 0 && (
-                <p className="text-sm text-fg-2">{s.hint ? <HintProse text={s.hint} /> : "No setup steps are available; see the agent's documentation."}</p>
-              )}
-            </div>
-          );
-        })}
     </section>
   );
 }

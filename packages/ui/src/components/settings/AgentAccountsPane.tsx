@@ -51,10 +51,10 @@ export function AgentAccounts({ agent, onOpen }: { agent: Provider; onOpen?: (id
     setBusy(false);
   };
   return (
-    <section aria-label="Accounts" className="flex flex-col gap-3">
-      <div className="flex flex-col gap-1">
+    <section aria-label="Accounts" className="flex flex-col gap-3 border-t border-line pt-5">
+      <div className="flex flex-col gap-2">
         <SectionTitle>Accounts</SectionTitle>
-        <ul className="flex flex-col">
+        <ul className="flex flex-col rounded-md bg-raised px-3 py-1">
           <AccountRow name={defaultAccountName(agent)} folder={agent.account_default ?? "The CLI's own folder"} provider={agent} />
           {accounts.map((a) => (
             <AccountRow
