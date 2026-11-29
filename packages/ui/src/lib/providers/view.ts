@@ -68,6 +68,26 @@ export function providerKindSubtitle(p: Pick<Provider, "kind" | "flat_rate">): s
   }
 }
 
+/** One calm description line for a full-width provider SettingsRow (matching the Models tab pattern). */
+export function providerSummaryLine(p: Pick<Provider, "kind" | "state" | "flat_rate" | "models">): string {
+  if (p.state === "ready") {
+    const models = p.models.length > 0 ? count(p.models.length, "model") : "";
+    switch (p.kind) {
+      case "ollama":
+        return models ? `Local model server · ${models}` : "Local model server";
+      case "router":
+        return models ? `Local model router · ${models}` : "Local model router";
+      case "api":
+        return models ? `API key · ${models} · Per token` : "API key · Per token";
+      case "agent": {
+        const parts = ["Coding agent", ...(models ? [models] : []), ...(p.flat_rate ? ["Subscription"] : [])];
+        return parts.join(" · ");
+      }
+    }
+  }
+  return providerKindSubtitle(p);
+}
+
 export type ProviderRowView = { id: string; label: string; status: string; tone: Tone; experimental: boolean };
 export type ProviderGroupView = {
   id: ProviderGroupId;
