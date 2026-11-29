@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ndolinschi/Octo/apps/harness/internal/acp"
 	"github.com/ndolinschi/Octo/apps/harness/internal/inputs"
 	"github.com/ndolinschi/Octo/apps/harness/internal/projectstore"
 )
@@ -122,5 +123,35 @@ func TestFormatJudgeConversationLabelsAndPinning(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Errorf("formatJudgeConversation missing %q in:\n%s", want, got)
 		}
+	}
+}
+
+func TestPickJudgeACPMode(t *testing.T) {
+	askAndPlan := []acp.SessionMode{
+		{ID: "auto", Name: "Auto"},
+		{ID: "plan", Name: "Plan"},
+		{ID: "ask", Name: "Ask"},
+		{ID: "default", Name: "Default"},
+	}
+	if got := pickJudgeACPMode(askAndPlan, "auto"); got != "ask" {
+		t.Fatalf("got %q, want ask", got)
+	}
+	planOnly := []acp.SessionMode{
+		{ID: "auto", Name: "Auto"},
+		{ID: "plan", Name: "Plan"},
+		{ID: "default", Name: "Default"},
+	}
+	if got := pickJudgeACPMode(planOnly, "auto"); got != "plan" {
+		t.Fatalf("got %q, want plan", got)
+	}
+	selfApproveFallback := []acp.SessionMode{
+		{ID: "bypassPermissions", Name: "Bypass"},
+		{ID: "default", Name: "Default"},
+	}
+	if got := pickJudgeACPMode(selfApproveFallback, "bypassPermissions"); got != "default" {
+		t.Fatalf("got %q, want default", got)
+	}
+	if got := pickJudgeACPMode(selfApproveFallback, "default"); got != "" {
+		t.Fatalf("already non-self-approving got %q, want empty", got)
 	}
 }

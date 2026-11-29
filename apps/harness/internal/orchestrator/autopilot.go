@@ -114,19 +114,55 @@ func (o *Orchestrator) bumpAutopilotSteps(key string) int {
 	return o.autopilotSteps[key]
 }
 
+func (o *Orchestrator) decAutopilotSteps(key string) {
+	o.autopilotMu.Lock()
+	if o.autopilotSteps[key] > 1 {
+		o.autopilotSteps[key]--
+	} else {
+		delete(o.autopilotSteps, key)
+	}
+	o.autopilotMu.Unlock()
+}
+
 func (o *Orchestrator) resetAutopilotSteps(key string) {
 	o.autopilotMu.Lock()
 	delete(o.autopilotSteps, key)
 	o.autopilotMu.Unlock()
 }
 
-func (o *Orchestrator) resetProjectAutopilotSteps(pid string) {
+func (o *Orchestrator) markAutopilotCancelled(key string) {
+	o.autopilotMu.Lock()
+	delete(o.autopilotSteps, key)
+	o.autopilotEpoch[key]++
+	o.autopilotMu.Unlock()
+}
+
+func (o *Orchestrator) markProjectAutopilotCancelled(pid string) {
 	o.autopilotMu.Lock()
 	for k := range o.autopilotSteps {
 		if ofProject(k, pid) {
 			delete(o.autopilotSteps, k)
 		}
 	}
+	for k := range o.autopilotEpoch {
+		if ofProject(k, pid) {
+			o.autopilotEpoch[k]++
+		}
+	}
+	o.autopilotProjEpoch[pid]++
+	o.autopilotMu.Unlock()
+}
+
+func (o *Orchestrator) autopilotCancelToken(pid, key string) (uint64, uint64) {
+	o.autopilotMu.Lock()
+	defer o.autopilotMu.Unlock()
+	return o.autopilotEpoch[key], o.autopilotProjEpoch[pid]
+}
+
+func (o *Orchestrator) forgetAutopilotSession(key string) {
+	o.autopilotMu.Lock()
+	delete(o.autopilotSteps, key)
+	delete(o.autopilotEpoch, key)
 	o.autopilotMu.Unlock()
 }
 
@@ -305,7 +341,7 @@ func (rt *runtime) runJudgeACP(ctx context.Context, t acpTarget, system, userPro
 	if err != nil {
 		return "", acpFailure(ag, false, err)
 	}
-	if target := pickSessionMode(sess.Modes, projectstore.ModeAsk); target != "" && target != sess.Mode {
+	if target := pickJudgeACPMode(sess.Modes, sess.Mode); target != "" && target != sess.Mode {
 		_ = client.SetMode(ctx, sess.ID, target)
 	}
 	prompt := system + "\n\n" + rt.redact(userPrompt) +
@@ -319,6 +355,22 @@ func (rt *runtime) runJudgeACP(ctx context.Context, t acpTarget, system, userPro
 		return "", fmt.Errorf("judge agent stopped with %q", stop)
 	}
 	return h.answer(), nil
+}
+
+// pickJudgeACPMode chooses the safest non-self-approving session mode for the
+// ephemeral tool-less ACP judge: ask/read-only first, then plan, then an asking
+// (non-self-approving) mode if the agent started in a self-approving mode.
+func pickJudgeACPMode(modes []acp.SessionMode, current string) string {
+	if target := pickSessionMode(modes, projectstore.ModeAsk); target != "" {
+		return target
+	}
+	if target := pickSessionMode(modes, projectstore.ModePlan); target != "" {
+		return target
+	}
+	if selfApproving(current) {
+		return askingMode(modes)
+	}
+	return ""
 }
 
 type judgeACPHandler struct {
@@ -377,9 +429,11 @@ func (rt *runtime) buildAutopilotContext(ctx context.Context, orchID, latestRepl
 	if err == nil && len(msgs) > 0 {
 		comp, ok, _ := rt.db.LatestCompaction(c, orchID)
 		if hasUsableCompaction(comp, ok) {
-			b.WriteString("\nEarlier conversation summary:\n")
-			b.WriteString(clipMiddleChars(strings.TrimSpace(comp.Summary), 4000))
-			b.WriteString("\n")
+			if summary := strings.TrimSpace(comp.Summary); summary != "" {
+				b.WriteString("\nEarlier conversation summary:\n")
+				b.WriteString(clipMiddleChars(summary, 4000))
+				b.WriteString("\n")
+			}
 			var post []projectstore.Message
 			for _, m := range msgs {
 				if m.ID > comp.UptoMessageID {
@@ -485,7 +539,7 @@ func formatJudgeConversation(msgs []projectstore.Message) string {
 		raw[i] = recapEntry{line: e.line, isUserRequest: e.isHumanReq}
 	}
 	packed := packRecapEntries(raw, autopilotContextCap, autopilotMaxEntries)
-	if firstHumanIdx >= 0 && firstHumanIdx < len(entries)-autopilotMaxEntries {
+	if firstHumanIdx >= 0 {
 		firstLine := clipMiddleChars(entries[firstHumanIdx].line, autopilotEntryCap)
 		if !strings.Contains(packed, firstLine) {
 			packed = firstLine + "\n…\n" + packed
@@ -542,6 +596,11 @@ func (rt *runtime) judgeInputForm(ctx context.Context, a projectstore.Agent, in 
 		return inputs.Result{}, false
 	}
 	if hasPasswordField(schema) {
+		return inputs.Result{}, false
+	}
+	rt.autopilotInputMu.Lock()
+	defer rt.autopilotInputMu.Unlock()
+	if ctx.Err() != nil {
 		return inputs.Result{}, false
 	}
 	if int(rt.autopilotInputs.Load()) >= maxAutopilotInputsPerTurn {

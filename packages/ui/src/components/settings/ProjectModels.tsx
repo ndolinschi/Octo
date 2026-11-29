@@ -41,6 +41,14 @@ export function ProjectModels(props: { project: Project; list: ProviderList; upd
   );
 }
 
+const JUDGE_TIER_OPTIONS = [
+  { value: "fast", label: "Fast tier", group: "Tiers" },
+  { value: "balanced", label: "Balanced tier", group: "Tiers" },
+  { value: "deep", label: "Deep tier", group: "Tiers" },
+] as const;
+
+const JUDGE_TIERS: ReadonlySet<string> = new Set(JUDGE_TIER_OPTIONS.map((o) => o.value));
+
 function ProjectJudgeRow(props: { project: Project; list: ProviderList; update(id: string, patch: Partial<ProjectInput>): Promise<void> }) {
   const { project, list } = props;
   const [saved, run] = useSave();
@@ -48,14 +56,19 @@ function ProjectJudgeRow(props: { project: Project; list: ProviderList; update(i
   const id = useId();
   const raw = project.models.judge?.trim() ?? "";
   const value = raw || "auto";
-  const options = useMemo(() => [{ value: "auto", label: "Automatic (default)" }, ...modelOptions(list, new Set(hidden), raw)], [list, hidden, raw]);
+  const isTier = JUDGE_TIERS.has(raw);
+  const options = useMemo(
+    () => [{ value: "auto", label: "Automatic (default)" }, ...JUDGE_TIER_OPTIONS, ...modelOptions(list, new Set(hidden), isTier ? "" : raw)],
+    [list, hidden, raw, isTier],
+  );
   const set = (model: string) => void run(() => props.update(project.id, { models: { judge: model } }));
+  const chosenLabel = isTier ? (JUDGE_TIER_OPTIONS.find((o) => o.value === raw)?.label ?? raw) : chipLabel(raw, list);
   return (
     <SettingsRow
       rowId="project-autopilot-judge"
       title="Autopilot judge"
       htmlFor={id}
-      description={raw ? `Judge for Autopilot turns (${chipLabel(raw, list)}).` : "Answers questions and continues turns in Autopilot mode."}
+      description={raw ? `Judge for Autopilot turns (${chosenLabel}).` : "Answers questions and continues turns in Autopilot mode."}
       status={<SaveStatus state={saved} />}
       control={
         <>

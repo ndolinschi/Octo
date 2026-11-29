@@ -165,10 +165,11 @@ type Orchestrator struct {
 	ollamaURL     atomic.Pointer[string] // overrides Options.OllamaBaseURL (SetOllama)
 	smallModel    atomic.Pointer[string] // overrides Options.SmallCompletionModel (SetOllama)
 
-	// autopilotMu guards autopilotSteps, counting consecutive Autopilot judge
-	// follow-up turns per session key (reset on human message/cancel/clear/rewind).
-	autopilotMu    sync.Mutex
-	autopilotSteps map[string]int
+	// autopilotMu guards autopilotSteps and cancel epochs (reset/bumped on cancel/clear/rewind).
+	autopilotMu        sync.Mutex
+	autopilotSteps     map[string]int
+	autopilotEpoch     map[string]uint64
+	autopilotProjEpoch map[string]uint64
 
 	// qmu serializes queue decisions (see queue.go); sendNow marks a project
 	// whose running turn was cancelled by SendNow. Lock order: qmu before mu.
@@ -202,6 +203,7 @@ func New(store *projectstore.Store, hub *events.Hub, notes NoteBook, opts Option
 		waiting:  make(map[string]bool),
 		trackers: make(map[string]*changes.Tracker), memories: make(map[string]*memory.Service), sendNow: make(map[string]bool),
 		steer: make(map[string]*steerBox), autopilotSteps: make(map[string]int),
+		autopilotEpoch: make(map[string]uint64), autopilotProjEpoch: make(map[string]uint64),
 	}
 	o.approvals = approval.New(o.hub.Publish, o.publishAttention, opts.ApprovalTimeout)
 	o.inputs = inputs.New(o.hub.Publish, o.publishAttention)
@@ -296,7 +298,7 @@ func (o *Orchestrator) countLocked(projectID string) (project, total int) {
 
 // Cancel aborts every running turn of the project (POST /cancel?all=true, shutdown paths).
 func (o *Orchestrator) Cancel(projectID string) {
-	o.resetProjectAutopilotSteps(projectID)
+	o.markProjectAutopilotCancelled(projectID)
 	o.mu.Lock()
 	var cancels []context.CancelFunc
 	for k, t := range o.turns {
@@ -316,7 +318,7 @@ func (o *Orchestrator) CancelSession(ctx context.Context, projectID, sessionID s
 	if err != nil {
 		return err
 	}
-	o.resetAutopilotSteps(skey(projectID, sid))
+	o.markAutopilotCancelled(skey(projectID, sid))
 	o.mu.Lock()
 	t := o.turns[skey(projectID, sid)]
 	o.mu.Unlock()
@@ -382,6 +384,7 @@ func (o *Orchestrator) StartWith(ctx context.Context, projectID, text string, op
 		cancel()
 		return projectstore.Message{}, err
 	}
+	cancelSessEpoch, cancelProjEpoch := o.autopilotCancelToken(projectID, key)
 	msg, rt, orch, err := o.begin(ctx, db, sid, text, opts)
 	if err != nil {
 		cancel()
@@ -409,7 +412,9 @@ func (o *Orchestrator) StartWith(ctx context.Context, projectID, text string, op
 		// the session's state kept it until some later event.
 		o.finish(key, finished, o.endedView(db, sid))
 		startedNext := false
-		if nextAutopilot != "" && turnCtx.Err() == nil && o.baseCtx.Err() == nil && !o.hasPendingQueue(db, sid) {
+		curSessEpoch, curProjEpoch := o.autopilotCancelToken(projectID, key)
+		cancelled := turnCtx.Err() != nil || curSessEpoch != cancelSessEpoch || curProjEpoch != cancelProjEpoch
+		if nextAutopilot != "" && !cancelled && o.baseCtx.Err() == nil && !o.hasPendingQueue(db, sid) {
 			o.bumpAutopilotSteps(key)
 			if _, err := o.StartWith(context.Background(), projectID, nextAutopilot, StartOpts{
 				SessionID: sid,
@@ -419,11 +424,16 @@ func (o *Orchestrator) StartWith(ctx context.Context, projectID, text string, op
 			}); err == nil {
 				startedNext = true
 			} else {
+				o.decAutopilotSteps(key)
 				slog.Warn("autopilot: could not start follow-up turn", "project", projectID, "session", sid, "err", err)
 			}
 		}
 		if !startedNext {
-			o.advance(projectID, sid, status)
+			advanceStatus := status
+			if cancelled {
+				advanceStatus = projectstore.StatusCancelled
+			}
+			o.advance(projectID, sid, advanceStatus)
 		}
 		o.qmu.Unlock()
 	}()
@@ -667,7 +677,7 @@ func (o *Orchestrator) runTurn(ctx context.Context, rt *runtime, orch projectsto
 	if status == projectstore.StatusCompleted && rt.mode == projectstore.ModeAutopilot && !rt.modeAborted.Load() && ctx.Err() == nil && !o.hasPendingQueue(rt.db, rt.sessionID) {
 		var judgeNotice *usererr.Error
 		nextAutopilot, judgeNotice = rt.judgeNextStep(ctx, orch, res.Text)
-		if judgeNotice != nil && notice == nil {
+		if judgeNotice != nil {
 			notice = judgeNotice
 		}
 	}

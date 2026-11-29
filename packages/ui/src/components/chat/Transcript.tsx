@@ -499,11 +499,14 @@ const UserPrompt = memo(function UserPrompt({
   return (
     <div data-prompt className="relative">
       {/* The bubble's meta (who sent it, that it landed mid-reply) sits above it, outside the fill, in the meta tone. */}
-      {external ? <div className="mb-1 text-xs text-fg-3">From {author}</div> : <span className="sr-only">{autopilot ? "Autopilot" : author}: </span>}
-      {autopilot && !external && (
+      {external ? (
+        <div className="mb-1 text-xs text-fg-3">From {author}</div>
+      ) : autopilot ? (
         <div data-autopilot className="mb-1 text-xs text-fg-3">
           Autopilot
         </div>
+      ) : (
+        <span className="sr-only">{author}: </span>
       )}
       {steered && (
         <div data-steered className="mb-1 text-xs text-fg-3">
