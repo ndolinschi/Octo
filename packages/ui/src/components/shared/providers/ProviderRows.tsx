@@ -3,7 +3,7 @@ import { useRef } from "react";
 import { cn } from "../../../lib/cn";
 import { useRowKeys } from "../../../lib/hooksMore";
 import { useRovingRows } from "../../../lib/rovingRows";
-import type { ProviderGroupView, ProviderRowView, Tone } from "../../../lib/providers";
+import { EXPERIMENTAL_TIP, type ProviderGroupView, type ProviderRowView, type Tone } from "../../../lib/providers";
 import { Glyph } from "../../primitives/Glyph";
 import { ListRow } from "../../primitives/ListRow";
 import { ProviderMark } from "../../primitives/ProviderMark";
@@ -46,16 +46,14 @@ export function ProviderRows(props: {
       aria-label="Providers"
       data-unpicked={props.unpicked || undefined}
       className={cn(
-        "flex flex-col p-1",
+        "flex flex-col p-2",
         props.framed !== false && "overflow-hidden rounded-xl border border-panel-edge bg-panel shadow-panel",
         props.className,
       )}
     >
-      {/* The side columns' caption rule: on the rows' glyph column, a 20px line 16px under the row above and 4px over its
-          first row (the first 8px under the list's top, so it lines up with the detail's 12px inset). */}
       {props.groups.map((g, i) => (
-        <div key={g.id} role="group" aria-label={g.label} className={cn("flex flex-col", i === 0 ? "mt-2" : "mt-4")}>
-          <SectionHeader inset as="h3" line="tight" className="mb-1">
+        <div key={g.id} role="group" aria-label={g.label} className={cn("flex flex-col", i === 0 ? "mt-1" : "mt-3 border-t border-line pt-3")}>
+          <SectionHeader inset as="h3" line="tight" className="mb-1" aside={<span className="text-xs text-fg-3 tabular-nums">{g.count}</span>}>
             {g.label}
           </SectionHeader>
           {g.rows.map((r) => (
@@ -87,10 +85,19 @@ function Row({ row, selected, onSelect }: { row: ProviderRowView; selected: bool
       id={`row-provider-${row.id}`}
       selected={selected}
       onClick={onSelect}
-      leading={<ProviderMark id={row.id} label={row.label} className="text-fg-2" />}
+      leading={<ProviderMark id={row.id} label={row.label} className={selected ? "text-fg" : "text-fg-2"} />}
       title={row.label}
-      description={`${row.status}${row.experimental ? " · Experimental" : ""}`}
-      meta={<ToneDot tone={row.tone} />}
+      description={row.status}
+      meta={
+        <span className="flex items-center gap-2">
+          {row.experimental && (
+            <span title={EXPERIMENTAL_TIP} className="rounded-xs bg-hover px-1.5 text-xs leading-4 text-fg-3">
+              Exp
+            </span>
+          )}
+          <ToneDot tone={row.tone} />
+        </span>
+      }
     />
   );
 }

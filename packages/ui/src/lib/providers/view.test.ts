@@ -171,3 +171,23 @@ test("not running: says so, needs attention in the warn tone, offers Check again
   const api = p("api", "not_running", { kind: "api", problem: { message: "The model server is not running.", hint: "Start it, then check again." } });
   assert.equal(primaryAction(api), "Check again");
 });
+
+test("providerDisplayLabel strips redundant (experimental) suffix only when marked experimental", () => {
+  const gemini = p("gemini", "ready", { label: "Gemini CLI (experimental)", experimental: true });
+  const row = providerGroups([gemini])[0]?.rows[0];
+  assert.equal(row?.label, "Gemini CLI");
+  assert.equal(row?.experimental, true);
+  assert.equal(providerGroups([p("x", "ready", { label: "Tool (experimental)", experimental: false })])[0]?.rows[0]?.label, "Tool (experimental)");
+});
+
+test("providerGroups includes total member count even when folded", () => {
+  const g = providerGroups(set);
+  assert.deepEqual(
+    g.map((x) => [x.id, x.count]),
+    [
+      ["connected", 2],
+      ["attention", 2],
+      ["not_set_up", 3],
+    ],
+  );
+});

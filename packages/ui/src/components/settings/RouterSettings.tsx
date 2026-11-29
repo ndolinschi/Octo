@@ -7,6 +7,7 @@ import { Switch } from "../primitives/Switch";
 import { TextField } from "../primitives/TextField";
 import { useHarnessSettings } from "./harnessSettings";
 import { useSettingsActions } from "./pageContext";
+import { ProviderStatusPill } from "./ProviderParts";
 import { CONTROL_W, LoadErrorRow, SaveStatus, SettingsGroup, SettingsRow } from "./parts";
 import { useSave } from "./useSave";
 
@@ -17,6 +18,8 @@ export function RouterSettings(props: { open?: boolean; onOpen?(open: boolean): 
   const setOpen = (next: (o: boolean) => boolean) => (props.onOpen ? props.onOpen(next(open)) : setOwn(next));
   const harness = useHarnessSettings();
   const panelId = useId();
+  const enabledSetting = harness.load.status === "ready" ? harness.get(SETTING_IDS.routerEnabled) : undefined;
+  const routerOn = enabledSetting?.value === true;
   // S1: a group like every other (caption over one surface), folded to one row until it is opened (decision 89).
   return (
     <SettingsGroup label="Router" id="row-router-group">
@@ -24,6 +27,7 @@ export function RouterSettings(props: { open?: boolean; onOpen?(open: boolean): 
         title="Octo router"
         // B7: the router by what it does for a person, and what happens without it.
         description="Optional. Uses cheaper models for small tasks and can cap spending. When off, each task uses its tier's model."
+        status={enabledSetting ? <ProviderStatusPill tone={routerOn ? "ok" : "muted"} label={routerOn ? "On" : "Off"} /> : null}
         control={
           <Button
             variant="quiet"

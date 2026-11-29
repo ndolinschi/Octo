@@ -76,7 +76,7 @@ export function ProvidersSection() {
               />
               {selected && (
                 <div className={cn("flex min-w-0 flex-col", !detailOpen && "@max-2xl/providers:hidden")}>
-                  <div className={cn("px-2 pt-2 @2xl/providers:hidden", phone && "hidden")}>
+                  <div className={cn("border-b border-line px-3 py-2 @2xl/providers:hidden", phone && "hidden")}>
                     <Button variant="quiet" size="sm" icon={ArrowLeft} onClick={() => setDetailOpen(false)}>
                       Providers
                     </Button>

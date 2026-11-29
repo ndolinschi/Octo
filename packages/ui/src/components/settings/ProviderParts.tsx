@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { EXPERIMENTAL_TIP, providerStateText, stateText, type Tone } from "../../lib/providers";
+import { EXPERIMENTAL_TIP, providerDisplayLabel, providerKindSubtitle, stateText, type Tone } from "../../lib/providers";
 import { modelName } from "../../lib/models";
 import { Button } from "../primitives/Button";
 import type { Provider } from "@octo/agent-client";
@@ -19,27 +19,36 @@ export function SectionTitle({ children, aside }: { children: ReactNode; aside?:
   );
 }
 
-/** Mark, name, state and the dim "Experimental": the detail's title (without its buttons). */
-export function ProviderTitle({ provider, tone, stateLabel }: { provider: Provider; tone: Tone; stateLabel?: string }) {
+/** Mark in a quiet tonal tile, clean name, optional Experimental badge, and kind subtitle: the detail header's left anchor. */
+export function ProviderTitle({ provider }: { provider: Provider }) {
+  const label = providerDisplayLabel(provider);
   return (
-    // It does not shrink below its content (up to the line's width): in a narrow pane the action wraps under it instead of
-    // cutting the name ("GitH…").
-    <div className="flex max-w-full min-w-0 flex-[1_0_auto] items-center gap-3">
-      <ProviderMark id={provider.id} label={provider.label} size={20} className="text-fg-2" />
-      <h2 className="min-w-0 truncate text-title text-fg">{provider.label}</h2>
-      {/* S5: the state once, glyph + word; "Experimental" once after it. */}
-      <span className="flex shrink-0 items-center gap-2 text-sm text-fg-2">
-        <ToneDot tone={tone} />
-        <span>
-          {stateLabel ?? providerStateText(provider)}
+    <div className="flex min-w-0 flex-1 items-center gap-3">
+      <span className="grid size-8 shrink-0 place-items-center rounded-md bg-raised text-fg">
+        <ProviderMark id={provider.id} label={label} size={20} />
+      </span>
+      <div className="flex min-w-0 flex-1 flex-col">
+        <div className="flex min-w-0 items-center gap-2">
+          <h2 className="min-w-0 truncate text-title text-fg">{label}</h2>
           {provider.experimental && (
-            <span title={EXPERIMENTAL_TIP} className="text-fg-3">
-              {" · Experimental"}
+            <span title={EXPERIMENTAL_TIP} className="shrink-0 rounded-xs bg-raised px-1.5 py-0.5 text-xs leading-4 text-fg-3">
+              Experimental
             </span>
           )}
-        </span>
-      </span>
+        </div>
+        <span className="truncate text-xs text-fg-3">{providerKindSubtitle(provider)}</span>
+      </div>
     </div>
+  );
+}
+
+/** Neutral pill carrying the semantic state dot and status text (decision 81: tone on dot only, no coloured frame). */
+export function ProviderStatusPill({ tone, label }: { tone: Tone; label: string }) {
+  return (
+    <span className="inline-flex h-ctl-xs shrink-0 items-center gap-2 rounded-full bg-raised px-3 text-xs text-fg-2">
+      <ToneDot tone={tone} />
+      <span>{label}</span>
+    </span>
   );
 }
 
