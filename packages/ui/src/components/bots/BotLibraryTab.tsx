@@ -5,6 +5,7 @@ import { CLOCK_MINUTE_MS } from "../../lib/constants";
 import { errorMessage, formatRelative } from "../../lib/format";
 import { useNow } from "../../lib/hooks";
 import { useCopy } from "../../lib/hooksMore";
+import { PANEL_COLUMN } from "../../lib/panelColumn";
 import { useBots } from "../../state/bots";
 import { Button } from "../primitives/Button";
 import { Card } from "../primitives/Card";
@@ -221,7 +222,7 @@ export function BotLibraryTab(props: BotLibraryTabProps) {
   ];
 
   return (
-    <div data-bot-library className="flex flex-col gap-3 px-pane pt-2 pb-4">
+    <div data-bot-library className={`flex flex-col gap-3 py-3 ${PANEL_COLUMN}`}>
       <div data-library-filters>
         <FilterTabs<LibraryFilter> label="Library filter" bare options={filterOptions} value={filter} onChange={setFilter} />
       </div>
@@ -257,7 +258,6 @@ export function BotLibraryTab(props: BotLibraryTabProps) {
                   {group.label}
                 </SectionHeader>
                 {visible.map((item) => {
-                  const isBusy = busyId === item.id;
                   const metaParts = [item.size_bytes > 0 ? formatByteSize(item.size_bytes) : null, formatRelative(item.created_at, now)].filter(Boolean);
                   const safeThumb = item.kind === "media" && item.preview_url && isSafeMediaUrl(item.preview_url) ? item.preview_url : null;
                   const leading = safeThumb ? (
@@ -275,19 +275,7 @@ export function BotLibraryTab(props: BotLibraryTabProps) {
                         description={metaParts.join(" · ")}
                         meta={item.pinned ? <Glyph icon={Pin} size={14} className="text-fg-3" /> : undefined}
                         onClick={() => openItem(item)}
-                        trailing={
-                          <>
-                            <IconButton
-                              icon={Pin}
-                              size="xs"
-                              pressed={item.pinned}
-                              disabled={isBusy}
-                              label={item.pinned ? `Unpin ${item.title}` : `Pin ${item.title}`}
-                              onClick={() => void togglePin(item)}
-                            />
-                            <IconMenu size="xs" label={`More actions for ${item.title}`} items={buildMenuItems(item)} />
-                          </>
-                        }
+                        trailing={<IconMenu size="xs" label={`More actions for ${item.title}`} items={buildMenuItems(item)} />}
                       />
                     </div>
                   );

@@ -2190,6 +2190,19 @@ export const GROUPS = {
       },
     },
     {
+      name: "bot-tab-picker",
+      text: "Opening the tab strip + picker inside Atlas API showing the monochrome Bots section alongside tools.",
+      sizes: "one",
+      run: async (page, env) => {
+        await boot(page, env);
+        await project(page, env, "Atlas API");
+        const plus = page.locator("[data-tab-plus]").filter({ visible: true }).first();
+        await need(page, plus, "tab picker trigger");
+        await plus.click({ timeout: 8000 });
+        await need(page, page.getByRole("option", { name: /Octo Bot/i }).first(), "Octo Bot option in TabPicker");
+      },
+    },
+    {
       name: "bot-tab-in-project",
       text: "Opening Octo Bot as a multi-instance Dock tab (bot:bot_octo) right inside Atlas API alongside the project.",
       sizes: "one",
@@ -2208,30 +2221,22 @@ export const GROUPS = {
     },
     {
       name: "bot-tab-config",
-      text: "Inside bot:bot_octo tab switched to Config — editing instructions, model, access, and linked projects inside the bot.",
-      sizes: "one",
+      text: "Inside bot:bot_octo switched to Config — editing instructions, model, access, and linked projects inside the bot.",
+      sizes: "all",
       run: async (page, env) => {
-        await boot(page, env);
-        await project(page, env, "Atlas API");
-        const plus = page.locator("[data-tab-plus]").filter({ visible: true }).first();
-        await plus.click({ timeout: 8000 });
-        await page.getByRole("option", { name: /Octo Bot/i }).first().click({ timeout: 8000 });
+        await boot(page, env, "demo=1", "#/bots/bot_octo");
         const tab = page.locator("[data-bot-tab='bot_octo']");
-        await need(page, tab, "bot dock tab");
+        await need(page, tab, "bot workspace tab");
         await tab.getByRole("tab", { name: "Config" }).click({ timeout: 8000 });
         await need(page, tab.locator("[data-bot-config-panel]"), "bot config panel");
       },
     },
     {
       name: "bot-tab-routines-detail",
-      text: "Inside bot:bot_release tab switched to Routines with RoutineDetailSheet open (webhook URL & run history).",
+      text: "Inside bot:bot_release switched to Routines with RoutineDetailSheet open (webhook URL & run history).",
       sizes: "one",
       run: async (page, env) => {
-        await boot(page, env);
-        await project(page, env, "Atlas API");
-        const plus = page.locator("[data-tab-plus]").filter({ visible: true }).first();
-        await plus.click({ timeout: 8000 });
-        await page.getByRole("option", { name: /Release Watch/i }).first().click({ timeout: 8000 });
+        await boot(page, env, "demo=1", "#/bots/bot_release");
         const tab = page.locator("[data-bot-tab='bot_release']");
         await need(page, tab, "release watch bot tab");
         await tab.getByRole("tab", { name: "Routines" }).click({ timeout: 8000 });
@@ -2244,19 +2249,27 @@ export const GROUPS = {
     },
     {
       name: "bot-tab-library",
-      text: "Inside bot:bot_octo tab switched to Library with FilterTabs and recency-grouped items.",
-      sizes: "one",
+      text: "Inside bot:bot_octo switched to Library with FilterTabs and recency-grouped items constrained to PANEL_COLUMN.",
+      sizes: "all",
       run: async (page, env) => {
-        await boot(page, env);
-        await project(page, env, "Atlas API");
-        const plus = page.locator("[data-tab-plus]").filter({ visible: true }).first();
-        await plus.click({ timeout: 8000 });
-        await page.getByRole("option", { name: /Octo Bot/i }).first().click({ timeout: 8000 });
+        await boot(page, env, "demo=1", "#/bots/bot_octo");
         const tab = page.locator("[data-bot-tab='bot_octo']");
-        await need(page, tab, "bot dock tab");
+        await need(page, tab, "bot workspace tab");
         await tab.getByRole("tab", { name: "Library" }).click({ timeout: 8000 });
         await need(page, tab.locator("[data-bot-library]"), "bot library view");
         await need(page, tab.locator("[data-library-item='lib_octo_shot_settings']"), "library items");
+      },
+    },
+    {
+      name: "add-skill-dialog",
+      text: "Settings → Bots: Add skill modal dialog.",
+      sizes: "one",
+      run: async (page, env) => {
+        await boot(page, env, "demo=1", "#/settings/bots");
+        const addBtn = page.locator("[data-add-skill]").filter({ visible: true }).first();
+        await need(page, addBtn, "add skill button");
+        await addBtn.click({ timeout: 8000 });
+        await need(page, page.getByRole("dialog"), "new skill dialog");
       },
     },
   ],

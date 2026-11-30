@@ -269,7 +269,7 @@ function createDemoBotsRuntime(firstProjectId?: string): DemoBotsRuntime {
       pinned: true,
       hidden: false,
       enabled: true,
-      model: "claude-sonnet-5-5",
+      model: "acp:claude-code/claude-sonnet-5-5",
       access_mode: "supervised",
       unattended_policy: "draft_only",
       session_id: "ses_bot_hub",
@@ -318,7 +318,7 @@ function createDemoBotsRuntime(firstProjectId?: string): DemoBotsRuntime {
       pinned: true,
       hidden: false,
       enabled: true,
-      model: "claude-sonnet-5-5",
+      model: "acp:claude-code/claude-sonnet-5-5",
       access_mode: "supervised",
       unattended_policy: "draft_only",
       session_id: "ses_bot_octo",
@@ -361,7 +361,7 @@ function createDemoBotsRuntime(firstProjectId?: string): DemoBotsRuntime {
       pinned: false,
       hidden: false,
       enabled: true,
-      model: "claude-haiku-5-5",
+      model: "acp:claude-code/claude-haiku-5-5",
       access_mode: "supervised",
       unattended_policy: "draft_only",
       session_id: "ses_bot_admin",
@@ -398,7 +398,7 @@ function createDemoBotsRuntime(firstProjectId?: string): DemoBotsRuntime {
       pinned: false,
       hidden: false,
       enabled: true,
-      model: "claude-haiku-5-5",
+      model: "acp:claude-code/claude-haiku-5-5",
       access_mode: "supervised",
       unattended_policy: "draft_only",
       session_id: "ses_bot_release",
@@ -1903,10 +1903,10 @@ function createDemoBotsRuntime(firstProjectId?: string): DemoBotsRuntime {
   };
 
   const hostModels = {
-    orchestrator: "claude-sonnet-5-5",
-    fast: "claude-haiku-5-5",
-    balanced: "claude-sonnet-5-5",
-    deep: "claude-opus-5-5",
+    orchestrator: "acp:claude-code/claude-sonnet-5-5",
+    fast: "acp:claude-code/claude-haiku-5-5",
+    balanced: "acp:claude-code/claude-sonnet-5-5",
+    deep: "acp:claude-code/claude-opus-5-5",
   };
   let hostAccess: AccessMode = "supervised";
   let hostInstructions = "";
@@ -1915,7 +1915,7 @@ function createDemoBotsRuntime(firstProjectId?: string): DemoBotsRuntime {
     const hub = bots.find((b) => b.id === settings.hub_bot_id) ?? bots[0];
     return {
       id: HOST_PROJECT_ID,
-      name: "Bots Workspace",
+      name: "Bots",
       description: "Internal execution host for Octo Bots",
       status: bots.some((b) => b.state === "working") ? "running" : "idle",
       folder_count: 1,

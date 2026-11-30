@@ -11,7 +11,7 @@ import { TOOL_PURPOSE } from "../../lib/toolPurpose";
 import { type FileKey, splitKey } from "../../lib/files";
 import type { GlyphState } from "../../lib/stateGlyph";
 import { terminalTabName } from "../../state/terminalTabs";
-import { getBotTabState, type BotTabEntry } from "../../state/botTabs";
+import { findBotTabBySession, getBotTabState, type BotTabEntry } from "../../state/botTabs";
 
 export type TabInfo = {
   /** Shown on the tab (long file names are shortened in the middle). */
@@ -112,8 +112,34 @@ export function conversationLabel(project: string, topic: string, projectsInTabs
   return projectsInTabs > 1 ? { label: middleTruncate(project, 28), detail: middleTruncate(topic, 40) } : { label: middleTruncate(topic, 40) };
 }
 
+function botTabInfo(entry: BotTabEntry | undefined): TabInfo {
+  const name = entry?.name.trim() || "Bot";
+  const working = entry?.state === "working";
+  const glyph: GlyphState | null = working
+    ? "working"
+    : entry?.state === "waiting" || entry?.needsYou
+      ? "needs"
+      : entry?.state === "failed"
+        ? "failed"
+        : entry?.state === "queued"
+          ? "queued"
+          : null;
+  return {
+    label: middleTruncate(name, 28),
+    name,
+    title: `Bot: ${name}`,
+    icon: GLYPH.agent,
+    status: working ? "running" : null,
+    glyph,
+    comments: 0,
+  };
+}
+
 /** A conversation tab: Chat, or a main session's own tab (decision 96); the state ring is its root agent's. */
 function conversationInfo(ctx: ConversationCtx, sessionId: string | null): TabInfo {
+  const effectiveSid = sessionId ?? ctx.state.sessions.defaultId;
+  const bot = effectiveSid ? findBotTabBySession(effectiveSid) : undefined;
+  if (bot) return botTabInfo(bot);
   const root = (sessionId !== null ? sessionRoot(ctx.state, sessionId) : "") || (sessionId === ctx.state.sessions.defaultId ? ctx.orchestratorId : undefined);
   const status = root ? ctx.state.agents[root]?.status : undefined;
   const running = status === "running";
@@ -254,27 +280,7 @@ export function tabInfo(
     };
   }
   if (ref.kind === "bot") {
-    const entry = ctx.bot?.(ref.botId) ?? getBotTabState(ref.botId);
-    const name = entry?.name.trim() || "Bot";
-    const working = entry?.state === "working";
-    const glyph: GlyphState | null = working
-      ? "working"
-      : entry?.state === "waiting" || entry?.needsYou
-        ? "needs"
-        : entry?.state === "failed"
-          ? "failed"
-          : entry?.state === "queued"
-            ? "queued"
-            : null;
-    return {
-      label: middleTruncate(name, 28),
-      name,
-      title: `Bot: ${name}`,
-      icon: GLYPH.agent,
-      status: working ? "running" : null,
-      glyph,
-      comments: 0,
-    };
+    return botTabInfo(ctx.bot?.(ref.botId) ?? getBotTabState(ref.botId));
   }
   const f = ctx.file(ref.key);
   const { folder, path } = splitKey(ref.key);

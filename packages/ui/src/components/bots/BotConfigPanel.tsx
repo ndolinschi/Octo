@@ -1,6 +1,7 @@
 import type { AccessMode, Bot, BotRoutine, BotRoutineNotifyOn, BotRoutineTriggerKind, BotUnattendedPolicy } from "@octo/agent-client";
-import { Clock, Plus, Square, Trash2, Webhook, Zap } from "lucide-react";
+import { Clock, Plus, Square, Trash2, Webhook, X, Zap } from "lucide-react";
 import { useEffect, useId, useMemo, useState } from "react";
+import { ACCESS_DETAIL, ACCESS_LABEL, ACCESS_MODES } from "../../lib/access";
 import { errorMessage } from "../../lib/format";
 import { PANEL_COLUMN } from "../../lib/panelColumn";
 import { useApp } from "../../state/app";
@@ -12,6 +13,7 @@ import { Dialog } from "../primitives/Dialog";
 import { EmptyState } from "../primitives/EmptyState";
 import { Field } from "../primitives/Field";
 import { Glyph } from "../primitives/Glyph";
+import { IconButton } from "../primitives/IconButton";
 import { ListRow } from "../primitives/ListRow";
 import { Notice } from "../primitives/Notice";
 import { Panel, PanelBody } from "../primitives/Panel";
@@ -35,15 +37,9 @@ const CONFIG_TABS: readonly ViewTab<BotConfigTab>[] = [
   { id: "library", label: "Library" },
 ];
 
-const ACCESS_SEGMENTS: readonly Segment<AccessMode>[] = [
-  { id: "supervised", label: "Supervised" },
-  { id: "accept_edits", label: "Accept edits" },
-  { id: "full", label: "Full access" },
-];
-
 const UNATTENDED_SEGMENTS: readonly Segment<BotUnattendedPolicy>[] = [
   { id: "draft_only", label: "Draft only" },
-  { id: "supervised", label: "Supervised" },
+  { id: "supervised", label: "Ask first" },
   { id: "autopilot", label: "Autopilot" },
 ];
 
@@ -229,19 +225,42 @@ function BotConfigForm(props: { bot: Bot; onDeleted?: (() => void) | undefined }
         <SectionHeader level="caption">Execution</SectionHeader>
         <Field label="Model" hint="Leave empty to inherit Octo's default orchestrator model.">
           <div className="flex items-center gap-2">
-            <ModelPicker variant="field" side="bottom" custom label="Model" value={model} onChoose={setModel} className="min-w-0 flex-1" />
-            {model && (
-              <Button variant="quiet" size="sm" onClick={() => setModel("")}>
-                Default
-              </Button>
-            )}
+            <ModelPicker
+              variant="field"
+              side="bottom"
+              custom
+              label="Model"
+              value={model}
+              tip={model ? undefined : "Model: Inherit default"}
+              onChoose={setModel}
+              className="min-w-0 flex-1"
+            >
+              {model ? undefined : "Inherit default"}
+            </ModelPicker>
+            {model && <IconButton icon={X} size="sm" label="Use default model" onClick={() => setModel("")} />}
           </div>
         </Field>
-        <Field label="Access" hint="Supervised pauses before edits and shell commands; Accept edits approves file edits automatically.">
-          <Segmented<AccessMode> label="Access mode" options={ACCESS_SEGMENTS} value={accessMode} onChange={setAccessMode} />
+        <Field
+          label="Access"
+          hint={
+            <span className="grid gap-0.5">
+              {ACCESS_MODES.map((m) => (
+                <span key={m}>
+                  <span className={m === accessMode ? "text-fg-2" : undefined}>{ACCESS_LABEL[m]}:</span> {ACCESS_DETAIL[m]}.
+                </span>
+              ))}
+            </span>
+          }
+        >
+          <Segmented<AccessMode>
+            label="Access"
+            options={ACCESS_MODES.map((m) => ({ id: m, label: ACCESS_LABEL[m], title: ACCESS_DETAIL[m] }))}
+            value={accessMode}
+            onChange={setAccessMode}
+          />
         </Field>
-        <Field label="Unattended policy" hint="Applies when routines run on a schedule, webhook, or workspace event.">
-          <Segmented<BotUnattendedPolicy> label="Unattended policy" options={UNATTENDED_SEGMENTS} value={unattended} onChange={setUnattended} />
+        <Field label="Unattended routines" hint="Applies when routines run on a schedule, webhook, or workspace event.">
+          <Segmented<BotUnattendedPolicy> label="Unattended routines" options={UNATTENDED_SEGMENTS} value={unattended} onChange={setUnattended} />
         </Field>
       </section>
 
@@ -259,7 +278,7 @@ function BotConfigForm(props: { bot: Bot; onDeleted?: (() => void) | undefined }
             <div className="flex items-center justify-between gap-4">
               <label htmlFor={delegateId} className="min-w-0 text-sm text-fg">
                 Allow delegation
-                <span className="block text-xs text-fg-3">Let the Hub bot delegate scoped handoffs to spoke bots.</span>
+                <span className="block text-xs text-fg-3">Allow bots to delegate scoped tasks to other bots.</span>
               </label>
               <Switch id={delegateId} label="Allow delegation" checked={delegationEnabled} onChange={(next) => void handleToggleDelegation(next)} />
             </div>
@@ -281,13 +300,16 @@ function BotConfigForm(props: { bot: Bot; onDeleted?: (() => void) | undefined }
       </section>
 
       {dirty && (
-        <div className="flex items-center justify-end gap-2 border-t border-line pt-4">
-          <Button variant="quiet" size="sm" disabled={saving} onClick={resetDraft}>
-            Discard
-          </Button>
-          <Button variant="primary" size="sm" loading={saving} onClick={() => void handleSave()}>
-            Save changes
-          </Button>
+        <div className="bg-bg sticky bottom-0 z-10 flex items-center justify-between gap-2 border-t border-line py-3">
+          <span className="text-xs text-fg-2">Unsaved changes</span>
+          <div className="flex items-center gap-2">
+            <Button variant="quiet" size="sm" disabled={saving} onClick={resetDraft}>
+              Discard
+            </Button>
+            <Button variant="primary" size="sm" loading={saving} onClick={() => void handleSave()}>
+              Save changes
+            </Button>
+          </div>
         </div>
       )}
 
@@ -397,14 +419,18 @@ function BotRoutinesView(props: { bot: Bot; onEditInChat?: ((prompt: string) => 
   };
 
   return (
-    <div className={`flex flex-col gap-3 px-2 py-4 ${PANEL_COLUMN}`}>
-      <div className="flex items-center justify-between gap-2">
+    <div className={`flex flex-col gap-3 py-3 ${PANEL_COLUMN}`}>
+      <div className="flex items-center justify-between gap-2 px-2">
         <SectionHeader level="caption">Routines ({routines.length})</SectionHeader>
         <Button variant="secondary" size="sm" icon={Plus} onClick={() => setCreating(true)}>
           New routine
         </Button>
       </div>
-      {error && <Notice tone="error">{error}</Notice>}
+      {error && (
+        <div className="px-2">
+          <Notice tone="error">{error}</Notice>
+        </div>
+      )}
 
       {routines.length === 0 ? (
         <EmptyState
@@ -545,9 +571,7 @@ export function BotConfigPanel(props: BotConfigPanelProps) {
       ) : view === "routines" ? (
         <BotRoutinesView bot={bot} onEditInChat={onEditRoutineInChat} />
       ) : (
-        <div className="px-2 py-4">
-          <BotLibraryTab bot={bot} library={library} onOpenMedia={setLightbox} />
-        </div>
+        <BotLibraryTab bot={bot} library={library} onOpenMedia={setLightbox} />
       )}
       <MediaLightbox media={lightbox} onClose={() => setLightbox(null)} />
     </PanelBody>

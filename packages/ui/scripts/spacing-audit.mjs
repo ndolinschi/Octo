@@ -1111,6 +1111,175 @@ const STATES = [
       await settle(page, 600);
     },
   },
+  {
+    id: "settings-bots",
+    viewports: HOME_VPS,
+    async run(page) {
+      await goHome(page);
+      await page.evaluate(() => {
+        window.location.hash = "#/settings/bots";
+      });
+      try {
+        await page.locator("[data-bots-settings]").first().waitFor({ timeout: T });
+        await page.getByText("Octo Hub").first().waitFor({ timeout: T });
+      } catch {
+        skip("Settings → Bots did not render");
+      }
+      await settle(page, 500);
+    },
+  },
+  {
+    id: "bot-create-dialog",
+    viewports: HOME_VPS,
+    async run(page) {
+      await goHome(page);
+      await page.evaluate(() => {
+        window.location.hash = "#/settings/bots";
+      });
+      try {
+        const addBtn = page.locator("[data-add-bot]").filter({ visible: true }).first();
+        await addBtn.waitFor({ timeout: T });
+        await addBtn.click({ timeout: T });
+        await page.getByRole("dialog").first().waitFor({ timeout: T });
+      } catch {
+        skip("New bot dialog did not open");
+      }
+      await settle(page, 400);
+    },
+  },
+  {
+    id: "bot-skill-dialog",
+    viewports: HOME_VPS,
+    async run(page) {
+      await goHome(page);
+      await page.evaluate(() => {
+        window.location.hash = "#/settings/bots";
+      });
+      try {
+        const addBtn = page.locator("[data-add-skill]").filter({ visible: true }).first();
+        await addBtn.waitFor({ timeout: T });
+        await addBtn.click({ timeout: T });
+        await page.getByRole("dialog").first().waitFor({ timeout: T });
+      } catch {
+        skip("New skill dialog did not open");
+      }
+      await settle(page, 400);
+    },
+  },
+  {
+    id: "bot-workspace",
+    viewports: HOME_VPS,
+    async run(page) {
+      await goHome(page);
+      await page.evaluate(() => {
+        window.location.hash = "#/bots/bot_octo";
+      });
+      try {
+        await page.locator("[data-bot-tab='bot_octo']").first().waitFor({ timeout: T });
+      } catch {
+        skip("Bot workspace did not render");
+      }
+      await settle(page, 600);
+    },
+  },
+  {
+    id: "bot-tab-config",
+    viewports: HOME_VPS,
+    async run(page) {
+      await goHome(page);
+      await page.evaluate(() => {
+        window.location.hash = "#/bots/bot_octo";
+      });
+      try {
+        const botTab = page.locator("[data-bot-tab='bot_octo']").first();
+        await botTab.waitFor({ timeout: T });
+        await botTab.getByRole("tab", { name: "Config" }).click({ timeout: T });
+        await botTab.locator("[data-bot-config-panel]").first().waitFor({ timeout: T });
+      } catch {
+        skip("Bot Config tab did not render");
+      }
+      await settle(page, 400);
+    },
+  },
+  {
+    id: "bot-tab-routines",
+    viewports: HOME_VPS,
+    async run(page) {
+      await goHome(page);
+      await page.evaluate(() => {
+        window.location.hash = "#/bots/bot_release";
+      });
+      try {
+        const botTab = page.locator("[data-bot-tab='bot_release']").first();
+        await botTab.waitFor({ timeout: T });
+        await botTab.getByRole("tab", { name: "Routines" }).click({ timeout: T });
+        await botTab.locator("[data-routine-row]").first().waitFor({ timeout: T });
+      } catch {
+        skip("Bot Routines tab did not render");
+      }
+      await settle(page, 400);
+    },
+  },
+  {
+    id: "bot-routine-detail",
+    viewports: HOME_VPS,
+    async run(page) {
+      await goHome(page);
+      await page.evaluate(() => {
+        window.location.hash = "#/bots/bot_release";
+      });
+      try {
+        const botTab = page.locator("[data-bot-tab='bot_release']").first();
+        await botTab.waitFor({ timeout: T });
+        await botTab.getByRole("tab", { name: "Routines" }).click({ timeout: T });
+        const row = botTab.locator("[data-routine-row='rtn_release_hook']").first();
+        await row.waitFor({ timeout: T });
+        await row.getByText("Release webhook listener").click({ timeout: T });
+        await page.locator("[data-routine-detail]").first().waitFor({ timeout: T });
+      } catch {
+        skip("Routine detail sheet did not open");
+      }
+      await settle(page, 400);
+    },
+  },
+  {
+    id: "bot-tab-library",
+    viewports: HOME_VPS,
+    async run(page) {
+      await goHome(page);
+      await page.evaluate(() => {
+        window.location.hash = "#/bots/bot_octo";
+      });
+      try {
+        const botTab = page.locator("[data-bot-tab='bot_octo']").first();
+        await botTab.waitFor({ timeout: T });
+        await botTab.getByRole("tab", { name: "Library" }).click({ timeout: T });
+        await botTab.locator("[data-bot-library]").first().waitFor({ timeout: T });
+      } catch {
+        skip("Bot Library tab did not render");
+      }
+      await settle(page, 400);
+    },
+  },
+  {
+    id: "bot-dock-in-project",
+    viewports: WIDE,
+    async run(page, ctx) {
+      await openProject(page, ctx, "Atlas API");
+      const plus = page.locator("[data-tab-plus]:visible").last();
+      if (!(await plus.count())) skip('no "+" in the tab strip');
+      await plus.click({ timeout: T });
+      const opt = page.getByRole("option", { name: /Octo Bot/i }).first();
+      try {
+        await opt.waitFor({ timeout: T });
+        await opt.click({ timeout: T });
+        await page.locator("[data-bot-tab='bot_octo']").first().waitFor({ timeout: T });
+      } catch {
+        skip("Octo Bot dock tab did not open");
+      }
+      await settle(page, 500);
+    },
+  },
   ...PHONE_STATES(),
 ];
 

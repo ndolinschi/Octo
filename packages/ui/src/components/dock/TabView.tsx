@@ -16,6 +16,7 @@ import { FloatingBlockContext, useFloatingHere } from "../../state/workspace/use
 import { ConversationView } from "../chat/ConversationView";
 import { transcriptPart } from "../chat/transcriptPart";
 import { useNow } from "../../lib/hooks";
+import { findBotTabBySession, useBotTabsRevision } from "../../state/botTabs";
 import { useOptionalWorkspace } from "../../state/workspace/WorkspaceProvider";
 import type { BotChatSlot } from "../bots/BotTabView";
 import type { TranscriptSlot } from "../sessions/parts";
@@ -147,7 +148,13 @@ function BotDockTab(props: { botId: string; tab: TabId }) {
   const ws = useOptionalWorkspace();
   return (
     <Suspense fallback={null}>
-      <BotTabView botId={props.botId} tab={props.tab} renderChat={renderBotChat} onClose={ws ? () => ws.dropTab(props.tab) : undefined} />
+      <BotTabView
+        key={props.botId}
+        botId={props.botId}
+        tab={props.tab}
+        renderChat={renderBotChat}
+        onClose={props.tab === "chat" ? undefined : ws ? () => ws.dropTab(props.tab) : undefined}
+      />
     </Suspense>
   );
 }
@@ -291,7 +298,14 @@ function SessionsToolTab() {
 /** Chat: the conversation of the main session the workspace shows there (decision 96), else the project's own. */
 function ChatTab({ tab }: { tab: TabId }) {
   const ws = useOptionalWorkspace();
+  const { projectId, state } = useProject();
   const sid = ws?.chatSessionId ?? null;
+  useBotTabsRevision();
+  const effectiveSid = sid ?? state.sessions.defaultId;
+  const bot = projectId === "__bots__" && effectiveSid ? findBotTabBySession(effectiveSid) : undefined;
+  if (bot) {
+    return <BotDockTab botId={bot.id} tab={tab} />;
+  }
   return <SessionConversation sessionId={sid} tab={tab} onFollow={(next) => ws?.followSession(sid, next)} />;
 }
 

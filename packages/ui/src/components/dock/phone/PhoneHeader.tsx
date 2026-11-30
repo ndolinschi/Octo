@@ -1,6 +1,7 @@
 import { ArrowLeft, Ellipsis, Menu as MenuIcon } from "lucide-react";
 import { lazy, Suspense, useState } from "react";
 import { useOptionalComments } from "../../../state/comments";
+import { useBotTabsRevision } from "../../../state/botTabs";
 import { getBrowserTabPins, getBrowserTabState, useBrowserTabsRevision } from "../../../state/browserTabs";
 import { getTerminalTabState, useTerminalTabsRevision } from "../../../state/terminalTabs";
 import { getPlanTabState, usePlanTabsRevision } from "../../../state/planTabs";
@@ -34,6 +35,7 @@ export default function PhoneHeader() {
   const props = { active: focusedGroup(ws.layout).active, tabs: allTabs(ws.layout) };
   const code = useCode();
   const { state, project, projectId } = useProject();
+  useBotTabsRevision();
   useBrowserTabsRevision(projectId);
   useTerminalTabsRevision(projectId);
   usePlanTabsRevision(projectId);
@@ -71,7 +73,7 @@ export default function PhoneHeader() {
   });
   const sid = conversationSession(props.active, ws.chatSessionId, state);
   const session = sid !== null ? state.sessions.list.find((s) => s.id === sid) : undefined;
-  const glyph = session ? sessionGlyph(session) : info.glyph;
+  const glyph = projectId === "__bots__" ? info.glyph : session ? sessionGlyph(session) : info.glyph;
   const projectName = project?.name ?? "";
   const full = info.name ?? info.label;
   // A conversation's name is "Project / topic": the topic is the title, the project the meta line.

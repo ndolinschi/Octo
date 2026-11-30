@@ -1,14 +1,11 @@
-import type { Bot } from "@octo/agent-client";
 import { Square } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import type { GlyphState } from "../../lib/stateGlyph";
 import { useApp } from "../../state/app";
 import { useOptionalBots } from "../../state/bots";
 import type { TabId } from "../../state/workspace/layout";
 import { Button } from "../primitives/Button";
 import { EmptyState } from "../primitives/EmptyState";
 import { SkeletonList } from "../primitives/Skeleton";
-import { StateGlyph } from "../primitives/StateGlyph";
 import { ViewTabs, type ViewTab } from "../primitives/ViewTabs";
 import { BotConfigPanel, type BotConfigTab } from "./BotConfigPanel";
 
@@ -29,14 +26,6 @@ export type BotTabViewProps = {
   renderChat: BotChatSlot;
   onClose?: (() => void) | undefined;
 };
-
-function botGlyph(bot: Bot): GlyphState | null {
-  if (bot.state === "working") return "working";
-  if (bot.state === "waiting" || bot.needs_you) return "needs";
-  if (bot.state === "failed") return "failed";
-  if (bot.state === "queued") return "queued";
-  return null;
-}
 
 /**
  * Native multi-instance Bot dock tab (`bot:<botId>`).
@@ -79,7 +68,6 @@ export function BotTabView(props: BotTabViewProps) {
   }
 
   const hostProjectId = bot.host_project_id || bots.state.hostProjectId || "__bots__";
-  const glyph = botGlyph(bot);
 
   const handleStop = async () => {
     setStopping(true);
@@ -98,20 +86,15 @@ export function BotTabView(props: BotTabViewProps) {
         value={view}
         onChange={setView}
         trailing={
-          glyph !== null || bot.state === "working" ? (
-            <div className="flex items-center gap-2">
-              {glyph !== null && <StateGlyph state={glyph} size={12} box={16} label />}
-              {bot.state === "working" && (
-                <Button variant="quiet" size="xs" icon={Square} loading={stopping} onClick={() => void handleStop()}>
-                  Stop
-                </Button>
-              )}
-            </div>
+          bot.state === "working" ? (
+            <Button variant="quiet" size="xs" icon={Square} loading={stopping} onClick={() => void handleStop()}>
+              Stop
+            </Button>
           ) : undefined
         }
       />
       {view === "chat" ? (
-        <div className="flex min-h-0 flex-1 flex-col">{renderChat({ hostProjectId, sessionId: bot.session_id, tab })}</div>
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">{renderChat({ hostProjectId, sessionId: bot.session_id, tab })}</div>
       ) : (
         <BotConfigPanel
           bot={bot}

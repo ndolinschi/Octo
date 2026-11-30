@@ -19,7 +19,7 @@ export function screenTitle(hash: string, projectShown: boolean): string | null 
   const known = section ? SECTIONS.find((s) => s.id === section) : undefined;
   if (known) return known.label;
   if (hash.startsWith("#/settings")) return "Settings";
-  if (hash.startsWith("#/bots")) return "Bots";
+  if (hash.startsWith("#/bots")) return projectShown ? null : "Bots";
   if (!hash.startsWith("#/p/")) return "Home";
   return projectShown ? null : "Octo";
 }

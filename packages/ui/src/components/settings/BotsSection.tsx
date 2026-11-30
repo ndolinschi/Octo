@@ -1,7 +1,8 @@
 import type { Bot, BotSkill, BotUnattendedPolicy } from "@octo/agent-client";
-import { Pin, PinOff, Plus } from "lucide-react";
+import { Pin, PinOff } from "lucide-react";
 import { useId, useMemo, useState } from "react";
 import { errorMessage } from "../../lib/format";
+import { chipLabel } from "../../lib/providers/providers";
 import { navigateToBot } from "../../lib/route";
 import type { GlyphState } from "../../lib/stateGlyph";
 import { useOptionalBots } from "../../state/bots";
@@ -86,7 +87,8 @@ function botSummary(bot: Bot): string {
   if (bot.routine_count > 0) {
     parts.push(bot.routine_count === 1 ? "1 routine" : `${bot.routine_count} routines`);
   }
-  parts.push(bot.model.trim() || "Default model");
+  const rawModel = bot.model.trim();
+  parts.push(rawModel ? chipLabel(rawModel, null) : "Default model");
   if (!bot.enabled) parts.push("Disabled");
   return parts.join(" · ");
 }
@@ -246,25 +248,9 @@ export function BotsSection() {
     <div data-bots-settings className="flex flex-col gap-6">
       {rowError && <Notice tone="error">{rowError}</Notice>}
 
-      <SettingsGroup
-        label="Bots"
-        id="row-bots-roster"
-        aside={
-          <Button variant="secondary" size="sm" icon={Plus} data-add-bot onClick={openCreate}>
-            New bot
-          </Button>
-        }
-      >
+      <SettingsGroup label="Bots" id="row-bots-roster">
         {allBots.length === 0 ? (
-          <SettingsRow
-            title="No bots yet"
-            description="Bots are persistent sessions with their own instructions, routines, and shared workspace."
-            control={
-              <Button variant="primary" size="sm" onClick={openCreate}>
-                New bot
-              </Button>
-            }
-          />
+          <SettingsRow title="No bots yet" description="Bots are persistent sessions with their own instructions, routines, and shared workspace." />
         ) : (
           allBots.map((bot) => (
             <SettingsRow
@@ -298,6 +284,15 @@ export function BotsSection() {
             />
           ))
         )}
+        <SettingsRow
+          title="Add a bot"
+          description="Create a persistent bot session from a template or start blank."
+          control={
+            <Button variant="secondary" size="sm" data-add-bot onClick={openCreate}>
+              Add
+            </Button>
+          }
+        />
       </SettingsGroup>
 
       <SettingsGroup label="Defaults" id="row-bots-hub">
@@ -424,15 +419,7 @@ export function BotsSection() {
         />
       </SettingsGroup>
 
-      <SettingsGroup
-        label="Skills"
-        id="row-bots-skills"
-        aside={
-          <Button variant="secondary" size="sm" icon={Plus} onClick={() => setSkillDialog({ open: true, skill: null })}>
-            Add skill
-          </Button>
-        }
-      >
+      <SettingsGroup label="Skills" id="row-bots-skills">
         {bots.skills.length === 0 ? (
           <SettingsRow title="No skills yet" description="Create reusable markdown instructions that bots and routines can follow." />
         ) : (
@@ -472,6 +459,15 @@ export function BotsSection() {
             );
           })
         )}
+        <SettingsRow
+          title="Add a skill"
+          description="Save reusable markdown instructions that bots and routines can follow."
+          control={
+            <Button variant="secondary" size="sm" data-add-skill onClick={() => setSkillDialog({ open: true, skill: null })}>
+              Add
+            </Button>
+          }
+        />
       </SettingsGroup>
 
       <BotEditorSheet open={botSheet.open} bot={botSheet.bot} onClose={() => setBotSheet({ open: false, bot: null })} />
