@@ -153,3 +153,28 @@ func TestNoReachProbeKeepsTheOldPicture(t *testing.T) {
 		t.Fatalf("ollama = %+v", ol)
 	}
 }
+
+// Cold probes of both a local API server and Ollama run concurrently rather than
+// stacking their timeouts sequentially.
+func TestColdReachProbesRunConcurrently(t *testing.T) {
+	const local = "http://127.0.0.1:8791"
+	const probeDelay = 80 * time.Millisecond
+	svc := providers.New(providers.Options{
+		Builtin:    func() (bool, string) { return true, "" },
+		Ollama:     func() (string, string) { return ollamaURL, "qwen2.5-coder:1.5b" },
+		APIBaseURL: func() string { return local },
+		Reach: func(context.Context, string) error {
+			time.Sleep(probeDelay)
+			return nil
+		},
+	})
+	start := time.Now()
+	resp := svc.Snapshot()
+	elapsed := time.Since(start)
+	if byID(t, resp, providers.IDAPI).Reach != providers.ReachOK || byID(t, resp, providers.IDOllama).Reach != providers.ReachOK {
+		t.Fatalf("expected both probes ok: %+v", resp.Providers)
+	}
+	if elapsed >= 2*probeDelay {
+		t.Fatalf("cold Snapshot took %v for two %v probes; expected concurrent probing", elapsed, probeDelay)
+	}
+}

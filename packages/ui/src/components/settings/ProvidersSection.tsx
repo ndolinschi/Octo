@@ -1,7 +1,15 @@
 import { SETTING_IDS, type Provider } from "@octo/agent-client";
 import { ChevronDown, ChevronRight } from "lucide-react";
-import { Fragment, useId, useMemo, useState } from "react";
-import { EXPERIMENTAL_TIP, providerDisplayLabel, providerGroups, providerStateText, providerSummaryLine, stateTone, useProviders } from "../../lib/providers";
+import { Fragment, memo, useCallback, useId, useMemo, useState } from "react";
+import {
+  EXPERIMENTAL_TIP,
+  providerDisplayLabel,
+  providerSettingsGroups,
+  providerStateText,
+  providerSummaryLine,
+  stateTone,
+  useProviders,
+} from "../../lib/providers";
 import { useApp } from "../../state/app";
 import { Button } from "../primitives/Button";
 import { Notice } from "../primitives/Notice";
@@ -13,6 +21,8 @@ import { ProviderStatusPill } from "./ProviderParts";
 import { RouterSettings } from "./RouterSettings";
 import { SettingsGroup, SettingsRow } from "./parts";
 
+const EMPTY_PROVIDERS: readonly Provider[] = [];
+
 /**
  * Settings → Providers following the same single-column SettingsGroup + SettingsRow pattern as Settings → Models and Router:
  * full-width grouped surfaces (`Connected`, `Needs attention`, `Not set up`, `Router`), each provider row expandable inline.
@@ -20,46 +30,40 @@ import { SettingsGroup, SettingsRow } from "./parts";
 export function ProvidersSection() {
   const { bridge } = useApp();
   const providers = useProviders(bridge);
+  const harness = useHarnessSettings();
   const list = providers.status === "loading" ? null : providers.list;
   const [openIds, setOpenIds] = useState<ReadonlySet<string>>(() => new Set());
   const [expanded, setExpanded] = useState(false);
   const [routerOpen, setRouterOpen] = useState(false);
 
-  const openRouter = () => {
+  const openRouter = useCallback(() => {
     setRouterOpen(true);
     window.setTimeout(() => document.getElementById("row-router-group")?.scrollIntoView({ block: "start", behavior: "smooth" }), 50);
-  };
+  }, []);
 
-  const toggleOpen = (id: string) => {
+  const toggleOpen = useCallback((id: string) => {
     setOpenIds((prev) => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
       else next.add(id);
       return next;
     });
-  };
+  }, []);
 
-  const focusProvider = (id: string) => {
+  const focusProvider = useCallback((id: string) => {
     setExpanded(true);
     setOpenIds((prev) => {
+      if (prev.has(id)) return prev;
       const next = new Set(prev);
       next.add(id);
       return next;
     });
     window.setTimeout(() => document.getElementById(`row-provider-${id}`)?.scrollIntoView({ block: "center", behavior: "smooth" }), 50);
-  };
+  }, []);
 
-  const all = useMemo(() => list?.providers ?? [], [list]);
-  const byId = useMemo(() => new Map(all.map((p) => [p.id, p])), [all]);
-  const groups = useMemo(() => providerGroups(all, { expanded }), [all, expanded]);
-  const notSetUpNames = useMemo(
-    () =>
-      all
-        .filter((p) => p.state === "not_installed" || p.state === "not_connected" || p.state === "not_supported")
-        .map((p) => providerDisplayLabel(p))
-        .join(", "),
-    [all],
-  );
+  const all = list?.providers ?? EMPTY_PROVIDERS;
+  const groups = useMemo(() => providerSettingsGroups(all, { expanded }), [all, expanded]);
+  const apiRestartNeeded = harness.needsRestart(SETTING_IDS.anthropicApiKey);
 
   return (
     <>
@@ -103,7 +107,7 @@ export function ProvidersSection() {
             {g.foldedLabel ? (
               <SettingsRow
                 title={g.foldedLabel}
-                description={notSetUpNames}
+                description={g.foldedNames}
                 control={
                   <Button variant="quiet" size="sm" icon={ChevronRight} aria-expanded={false} onClick={() => setExpanded(true)} className="-mr-2">
                     Show
@@ -111,20 +115,17 @@ export function ProvidersSection() {
                 }
               />
             ) : (
-              g.rows.map((r) => {
-                const provider = byId.get(r.id);
-                if (!provider) return null;
-                return (
-                  <ProviderSettingsItem
-                    key={provider.id}
-                    provider={provider}
-                    open={openIds.has(provider.id)}
-                    onToggle={() => toggleOpen(provider.id)}
-                    onRouter={openRouter}
-                    onSelect={focusProvider}
-                  />
-                );
-              })
+              g.providers.map((provider) => (
+                <ProviderSettingsItem
+                  key={provider.id}
+                  provider={provider}
+                  open={openIds.has(provider.id)}
+                  restartNeeded={provider.kind === "api" && apiRestartNeeded}
+                  onToggle={toggleOpen}
+                  onRouter={openRouter}
+                  onSelect={focusProvider}
+                />
+              ))
             )}
           </SettingsGroup>
         ))}
@@ -133,23 +134,23 @@ export function ProvidersSection() {
   );
 }
 
-function ProviderSettingsItem({
+const ProviderSettingsItem = memo(function ProviderSettingsItem({
   provider: p,
   open,
+  restartNeeded,
   onToggle,
   onRouter,
   onSelect,
 }: {
   provider: Provider;
   open: boolean;
-  onToggle(): void;
+  restartNeeded: boolean;
+  onToggle(id: string): void;
   onRouter(): void;
   onSelect(id: string): void;
 }) {
-  const harness = useHarnessSettings();
   const panelId = useId();
   const label = providerDisplayLabel(p);
-  const restartNeeded = p.kind === "api" && harness.needsRestart(SETTING_IDS.anthropicApiKey);
   const tone = restartNeeded ? "warn" : stateTone(p);
   const statusLabel = restartNeeded ? "Restart needed" : providerStateText(p);
 
@@ -180,7 +181,7 @@ function ProviderSettingsItem({
             aria-expanded={open}
             aria-controls={panelId}
             aria-label={`${open ? "Hide" : "Show"} ${label}`}
-            onClick={onToggle}
+            onClick={() => onToggle(p.id)}
             className="-mr-2"
           >
             {open ? "Hide" : "Show"}
@@ -194,4 +195,4 @@ function ProviderSettingsItem({
       )}
     </Fragment>
   );
-}
+});

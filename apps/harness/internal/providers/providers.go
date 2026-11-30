@@ -315,7 +315,28 @@ func (s *Service) Snapshot() Response {
 		agents = s.opts.Agents()
 	}
 
-	resp := Response{Providers: []Provider{}}
+	var apiLocalBase string
+	if !routerOn && builtinOK {
+		apiLocalBase = s.localAPIBase()
+	}
+	var ollamaBase, ollamaSmall string
+	hasOllama := s.opts.Ollama != nil
+	if hasOllama {
+		ollamaBase, ollamaSmall = s.opts.Ollama()
+		ollamaBase = strings.TrimSpace(ollamaBase)
+		if ollamaBase == "" {
+			ollamaBase = config.DefaultOllamaBaseURL
+		}
+		if strings.TrimSpace(ollamaSmall) == "" {
+			ollamaSmall = defaults.SmallModel()
+		}
+	}
+	// When both local URLs are uncached on a cold snapshot, probe them concurrently instead of blocking sequentially.
+	if apiLocalBase != "" && hasOllama && apiLocalBase != ollamaBase && s.opts.Reach != nil {
+		s.warmReach(apiLocalBase, ollamaBase)
+	}
+
+	resp := Response{Providers: make([]Provider, 0, len(agents)+3)}
 	api := Provider{
 		ID: IDAPI, Kind: KindAPI, Label: "Anthropic API", Models: catalogueFor(defaults), DefaultModel: apiDefault(defaults),
 		LoginHint: "Add an API key in Settings (ANTHROPIC_API_KEY).",
@@ -325,12 +346,12 @@ func (s *Service) Snapshot() Response {
 		api.State, api.Reason = StateNotConnected, "The built-in loop runs through the Octo router."
 	case builtinOK:
 		api.State = StateReady
-		if base := s.localAPIBase(); base != "" {
-			reach, r := s.reachOf(base)
+		if apiLocalBase != "" {
+			reach, r := s.reachOf(apiLocalBase)
 			api.Reach = reach
 			if reach == ReachNotRunning {
 				api.State = StateNotRunning
-				api.Problem = notRunning("The model server", base, r, "")
+				api.Problem = notRunning("The model server", apiLocalBase, r, "")
 				api.Reason = api.Problem.Message
 			}
 		}
@@ -346,32 +367,24 @@ func (s *Service) Snapshot() Response {
 			Models: catalogueFor(defaults), DefaultModel: apiDefault(defaults),
 		})
 	}
-	if s.opts.Ollama != nil {
-		baseURL, smallModel := s.opts.Ollama()
-		baseURL = strings.TrimSpace(baseURL)
-		if baseURL == "" {
-			baseURL = config.DefaultOllamaBaseURL
-		}
-		if strings.TrimSpace(smallModel) == "" {
-			smallModel = defaults.SmallModel()
-		}
+	if hasOllama {
 		ol := Provider{
 			ID:                 IDOllama,
 			Kind:               KindOllama,
 			Label:              "Ollama",
 			State:              StateReady,
 			FlatRate:           true,
-			Models:             ollamaCatalogueFor(smallModel),
-			DefaultModel:       smallModel,
+			Models:             ollamaCatalogueFor(ollamaSmall),
+			DefaultModel:       ollamaSmall,
 			AcceptsCustomModel: true,
-			ModelsNote:         "Dedicated small tier (" + baseURL + ") for inline editor completions.",
+			ModelsNote:         "Dedicated small tier (" + ollamaBase + ") for inline editor completions.",
 		}
 		// The list is a catalogue: only a probe of the server says whether any of it can run.
-		reach, r := s.reachOf(baseURL)
+		reach, r := s.reachOf(ollamaBase)
 		ol.Reach = reach
 		if reach == ReachNotRunning {
 			ol.State = StateNotRunning
-			ol.Problem = notRunning(ol.Label, baseURL, r, "ollama serve")
+			ol.Problem = notRunning(ol.Label, ollamaBase, r, "ollama serve")
 			ol.Reason = ol.Problem.Message
 		}
 		resp.Providers = append(resp.Providers, ol)
@@ -428,22 +441,32 @@ func apiDefault(d config.Models) string {
 // orderAgents lists the agents of listFirst first, then the rest in manifest
 // order; the accounts of an agent follow it directly.
 func orderAgents(in []plugins.Agent) []plugins.Agent {
+	if len(in) <= 1 {
+		return in
+	}
 	out := make([]plugins.Agent, 0, len(in))
 	used := make([]bool, len(in))
-	// An agent's accounts follow it wherever it is listed.
+	children := make(map[string][]int)
+	idxByID := make(map[string]int, len(in))
+	for i, a := range in {
+		if a.AccountOf != "" {
+			children[a.AccountOf] = append(children[a.AccountOf], i)
+		}
+		if _, exists := idxByID[a.ID]; !exists {
+			idxByID[a.ID] = i
+		}
+	}
 	take := func(i int) {
 		out, used[i] = append(out, in[i]), true
-		for j, b := range in {
-			if b.AccountOf == in[i].ID && !used[j] {
-				out, used[j] = append(out, b), true
+		for _, j := range children[in[i].ID] {
+			if !used[j] {
+				out, used[j] = append(out, in[j]), true
 			}
 		}
 	}
 	for _, id := range listFirst {
-		for i, a := range in {
-			if a.ID == id && !used[i] {
-				take(i)
-			}
+		if i, ok := idxByID[id]; ok && !used[i] {
+			take(i)
 		}
 	}
 	for i := range in {

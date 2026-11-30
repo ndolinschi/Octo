@@ -1,6 +1,6 @@
 import type { Provider } from "@octo/agent-client";
 import { RefreshCw } from "lucide-react";
-import { useState } from "react";
+import { memo, useMemo, useState } from "react";
 import { agentModelLabel } from "../../lib/models";
 import { foldModels, modelsSummary, refreshProviders } from "../../lib/providers";
 import { useApp } from "../../state/app";
@@ -9,12 +9,12 @@ import { Notice } from "../primitives/Notice";
 import { SectionTitle } from "./ProviderParts";
 
 /** Decision 89 d: "Models" — the count and when they were looked up, Refresh, the list folded after six. */
-export function ProviderModels({ provider: p }: { provider: Provider }) {
+export const ProviderModels = memo(function ProviderModels({ provider: p }: { provider: Provider }) {
   const { bridge } = useApp();
   const [open, setOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [now] = useState(() => Date.now());
-  const { shown, hidden } = foldModels(p.models, open);
+  const { shown, hidden } = useMemo(() => foldModels(p.models, open), [p.models, open]);
   const refresh = async () => {
     if (!bridge.refreshProviderModels || refreshing) return;
     setRefreshing(true);
@@ -70,4 +70,4 @@ export function ProviderModels({ provider: p }: { provider: Provider }) {
       )}
     </section>
   );
-}
+});
