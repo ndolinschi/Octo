@@ -102,6 +102,17 @@ export type ProviderGroupView = {
   foldable: boolean;
 };
 
+export type ProviderSettingsGroupView = {
+  id: ProviderGroupId;
+  label: string;
+  count: number;
+  providers: readonly Provider[];
+  foldedLabel: string | null;
+  /** Comma-separated display names when folded, else "". */
+  foldedNames: string;
+  foldable: boolean;
+};
+
 const rowOf = (p: Provider): ProviderRowView => ({
   id: p.id,
   label: providerDisplayLabel(p),
@@ -115,28 +126,59 @@ function foldedLabel(members: readonly Provider[]): string {
   return `${members.length} more ${noun}${members.length === 1 ? "" : "s"} can be added`;
 }
 
+/** Single-pass bucket partition by ProviderGroupId (avoids repeated filter scans across GROUP_ORDER). */
+function bucketProviders(providers: readonly Provider[]): Record<ProviderGroupId, Provider[]> {
+  const buckets: Record<ProviderGroupId, Provider[]> = { connected: [], attention: [], not_set_up: [] };
+  for (const p of providers) buckets[groupOf(p)].push(p);
+  return buckets;
+}
+
 /**
  * The list's groups in their fixed order, empty ones left out. "Not set up" is folded to one summary row when something is
  * connected, unless it was opened (`expanded`) or holds the selected provider.
  */
 export function providerGroups(providers: readonly Provider[], opts: { expanded?: boolean; selectedId?: string | undefined } = {}): ProviderGroupView[] {
-  const anyConnected = providers.some((p) => groupOf(p) === "connected");
-  return GROUP_ORDER.flatMap((id): ProviderGroupView[] => {
-    const members = providers.filter((p) => groupOf(p) === id);
-    if (members.length === 0) return [];
+  const buckets = bucketProviders(providers);
+  const anyConnected = buckets.connected.length > 0;
+  const out: ProviderGroupView[] = [];
+  for (const id of GROUP_ORDER) {
+    const members = buckets[id];
+    if (members.length === 0) continue;
     const fold = id === "not_set_up" && anyConnected && !opts.expanded && !members.some((m) => m.id === opts.selectedId);
     const foldable = id === "not_set_up" && anyConnected && !fold;
-    return [
-      {
-        id,
-        label: GROUP_LABEL[id],
-        count: members.length,
-        rows: fold ? [] : members.map(rowOf),
-        foldedLabel: fold ? foldedLabel(members) : null,
-        foldable,
-      },
-    ];
-  });
+    out.push({
+      id,
+      label: GROUP_LABEL[id],
+      count: members.length,
+      rows: fold ? [] : members.map(rowOf),
+      foldedLabel: fold ? foldedLabel(members) : null,
+      foldable,
+    });
+  }
+  return out;
+}
+
+/** Single-pass grouped view for Settings → Providers (avoids redundant row formatting and Map lookups). */
+export function providerSettingsGroups(providers: readonly Provider[], opts: { expanded?: boolean } = {}): ProviderSettingsGroupView[] {
+  const buckets = bucketProviders(providers);
+  const anyConnected = buckets.connected.length > 0;
+  const out: ProviderSettingsGroupView[] = [];
+  for (const id of GROUP_ORDER) {
+    const members = buckets[id];
+    if (members.length === 0) continue;
+    const fold = id === "not_set_up" && anyConnected && !opts.expanded;
+    const foldable = id === "not_set_up" && anyConnected && !fold;
+    out.push({
+      id,
+      label: GROUP_LABEL[id],
+      count: members.length,
+      providers: fold ? [] : members,
+      foldedLabel: fold ? foldedLabel(members) : null,
+      foldedNames: fold ? members.map((m) => providerDisplayLabel(m)).join(", ") : "",
+      foldable,
+    });
+  }
+  return out;
 }
 
 /**
@@ -222,7 +264,7 @@ export function modelsSummary(p: Pick<Provider, "models" | "models_refreshed_at"
 export const MODELS_FOLDED = 6;
 
 /** The models shown: all of them when `open`, else the first six; `hidden` is what "Show all" would add. */
-export function foldModels(models: readonly ProviderModel[], open: boolean, limit = MODELS_FOLDED): { shown: ProviderModel[]; hidden: number } {
-  if (open || models.length <= limit) return { shown: [...models], hidden: 0 };
+export function foldModels(models: readonly ProviderModel[], open: boolean, limit = MODELS_FOLDED): { shown: readonly ProviderModel[]; hidden: number } {
+  if (open || models.length <= limit) return { shown: models, hidden: 0 };
   return { shown: models.slice(0, limit), hidden: models.length - limit };
 }

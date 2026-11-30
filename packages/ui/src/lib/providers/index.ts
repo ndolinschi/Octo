@@ -68,11 +68,13 @@ export {
   providerDisplayLabel,
   providerGroups,
   providerKindSubtitle,
+  providerSettingsGroups,
   providerSummaryLine,
   reasonLine,
   stateTone,
   type ProviderGroupView,
   type ProviderRowView,
+  type ProviderSettingsGroupView,
   type Tone,
 } from "./view";
 export { USE_ANYWAY_NOTE, canForce, recheckAgent, refusedProvider } from "./recheck";

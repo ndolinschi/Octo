@@ -10,6 +10,7 @@ import {
   modelsSummary,
   primaryAction,
   providerGroups,
+  providerSettingsGroups,
   providerSummaryLine,
   reasonLine,
   rowStatus,
@@ -199,4 +200,23 @@ test("providerSummaryLine produces concise one-line descriptions for SettingsRow
   assert.equal(providerSummaryLine(p("gemini", "ready")), "Coding agent · Subscription");
   assert.equal(providerSummaryLine(p("copilot", "not_logged_in")), "Coding agent · Subscription");
   assert.equal(providerSummaryLine(p("api", "not_connected", { kind: "api", flat_rate: false })), "API key · Per token");
+});
+
+test("providerSettingsGroups partitions in one pass and computes foldedNames", () => {
+  const folded = providerSettingsGroups(set);
+  assert.deepEqual(
+    folded.map((g) => [g.id, g.count, g.providers.length, g.foldedLabel, g.foldedNames, g.foldable]),
+    [
+      ["connected", 2, 2, null, "", false],
+      ["attention", 2, 2, null, "", false],
+      ["not_set_up", 3, 0, "3 more providers can be added", "api, cursor, pi", false],
+    ],
+  );
+  const open = providerSettingsGroups(set, { expanded: true });
+  assert.deepEqual(
+    open[2]?.providers.map((x) => x.id),
+    ["api", "cursor", "pi"],
+  );
+  assert.equal(open[2]?.foldable, true);
+  assert.equal(open[2]?.foldedNames, "");
 });

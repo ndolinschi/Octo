@@ -3,10 +3,12 @@ package providers
 import (
 	"context"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/ndolinschi/Octo/apps/harness/internal/usererr"
@@ -53,6 +55,7 @@ func HTTPReach(ctx context.Context, rawURL string) error {
 		}
 		return err
 	}
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 	_ = resp.Body.Close()
 	return nil
 }
@@ -88,6 +91,37 @@ func (s *Service) localAPIBase() string {
 		return b
 	}
 	return ""
+}
+
+// warmReach probes any uncached URLs in urls concurrently so a cold Snapshot
+// does not block sequentially on multiple unreachable local servers.
+func (s *Service) warmReach(urls ...string) {
+	if s.opts.Reach == nil {
+		return
+	}
+	var cold []string
+	s.mu.Lock()
+	for _, u := range urls {
+		if u == "" {
+			continue
+		}
+		if _, seen := s.reach[u]; !seen {
+			cold = append(cold, u)
+		}
+	}
+	s.mu.Unlock()
+	if len(cold) <= 1 {
+		return
+	}
+	var wg sync.WaitGroup
+	wg.Add(len(cold))
+	for _, u := range cold {
+		go func(target string) {
+			defer wg.Done()
+			s.probeReach(context.Background(), target)
+		}(u)
+	}
+	wg.Wait()
 }
 
 // reachOf is the cached reachability of u. The first look probes at once

@@ -59,10 +59,12 @@ export function HarnessSettingsProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<HarnessSettings>(() => {
     const view = load.status === "ready" ? load.view : null;
+    const byId = view ? new Map(view.settings.map((s) => [s.id, s])) : null;
+    const restartSet = view && view.restart_required.length > 0 ? new Set(view.restart_required) : null;
     return {
       load,
-      get: (id) => view?.settings.find((s) => s.id === id),
-      needsRestart: (id) => view?.restart_required.includes(id) ?? false,
+      get: (id) => byId?.get(id),
+      needsRestart: (id) => restartSet?.has(id) ?? false,
       save,
       reload,
     };
