@@ -42,7 +42,6 @@ export function BotsSidebarSection(props: BotsSidebarSectionProps) {
   const phone = usePhone();
   const [expanded, setExpanded] = useState(false);
   const [editorOpen, setEditorOpen] = useState(false);
-  const [editingBot, setEditingBot] = useState<Bot | null>(null);
   const [deletingBot, setDeletingBot] = useState<Bot | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [menu, setMenu] = useState<{ bot: Bot; x: number; y: number } | null>(null);
@@ -69,10 +68,14 @@ export function BotsSidebarSection(props: BotsSidebarSectionProps) {
     setMenu({ bot, x, y });
   };
 
-  const openInTab = (bot: Bot) => {
+  const openInTab = (bot: Bot, section?: "config" | "routines" | "library") => {
     const ws = nav.workspace();
-    if (ws?.openBot) ws.openBot(bot.id);
-    else navigateToBot(bot.id);
+    if (ws?.openBot) {
+      ws.openBot(bot.id, section);
+    } else {
+      if (section) nav.requestBotSection(bot.id, section);
+      navigateToBot(bot.id);
+    }
     props.onPick();
   };
 
@@ -87,14 +90,10 @@ export function BotsSidebarSection(props: BotsSidebarSectionProps) {
 
   const menuItems = (bot: Bot): MenuItem[] => [
     { id: "open-tab", label: "Open in new tab", run: () => openInTab(bot) },
-    {
-      id: "edit",
-      label: "Edit bot…",
-      run: () => {
-        setEditingBot(bot);
-        setEditorOpen(true);
-      },
-    },
+    { id: "config", label: "Config", run: () => openInTab(bot, "config") },
+    { id: "routines", label: "Routines", run: () => openInTab(bot, "routines") },
+    { id: "library", label: "Library", run: () => openInTab(bot, "library") },
+    { id: "sep-pin", separator: true },
     {
       id: "pin",
       label: bot.pinned ? "Unpin" : "Pin",
@@ -140,17 +139,7 @@ export function BotsSidebarSection(props: BotsSidebarSectionProps) {
     <section data-sidebar-bots aria-label="Bots" className="flex shrink-0 flex-col">
       <div data-side-caption className="mt-4 mb-1 flex h-5 shrink-0 items-center pr-0.5 pl-2">
         <h2 className="text-xs text-fg-3">Bots</h2>
-        <IconButton
-          icon={Plus}
-          size="sm"
-          label="New bot"
-          disabled={offline}
-          className="-my-1 ml-auto"
-          onClick={() => {
-            setEditingBot(null);
-            setEditorOpen(true);
-          }}
-        />
+        <IconButton icon={Plus} size="sm" label="New bot" disabled={offline} className="-my-1 ml-auto" onClick={() => setEditorOpen(true)} />
       </div>
       {error && (
         <Notice tone="error" className="px-2 pb-1">
@@ -164,10 +153,7 @@ export function BotsSidebarSection(props: BotsSidebarSectionProps) {
           disabled={offline}
           leading={<Glyph icon={Plus} size={14} className="text-fg-3" />}
           title="New bot"
-          onClick={() => {
-            setEditingBot(null);
-            setEditorOpen(true);
-          }}
+          onClick={() => setEditorOpen(true)}
         />
       ) : (
         <ul className="flex flex-col">
@@ -242,14 +228,10 @@ export function BotsSidebarSection(props: BotsSidebarSectionProps) {
         <Suspense fallback={null}>
           <BotEditorSheet
             open={editorOpen}
-            bot={editingBot}
-            onClose={() => {
-              setEditorOpen(false);
-              setEditingBot(null);
-            }}
+            bot={null}
+            onClose={() => setEditorOpen(false)}
             onSaved={(saved) => {
               setEditorOpen(false);
-              setEditingBot(null);
               navigateToBot(saved.id);
               props.onPick();
             }}

@@ -1175,7 +1175,8 @@ const STATES = [
         window.location.hash = "#/bots/bot_octo";
       });
       try {
-        await page.locator("[data-bot-tab='bot_octo']").first().waitFor({ timeout: T });
+        await page.locator("[data-tab-id='chat'], [data-phone-header]").first().waitFor({ timeout: T });
+        await page.getByText("QA Pass 6 complete").first().waitFor({ timeout: T });
       } catch {
         skip("Bot workspace did not render");
       }
@@ -1191,12 +1192,18 @@ const STATES = [
         window.location.hash = "#/bots/bot_octo";
       });
       try {
-        const botTab = page.locator("[data-bot-tab='bot_octo']").first();
-        await botTab.waitFor({ timeout: T });
-        await botTab.getByRole("tab", { name: "Config" }).click({ timeout: T });
-        await botTab.locator("[data-bot-config-panel]").first().waitFor({ timeout: T });
+        await page.locator("[data-tab-id='chat'], [data-phone-header]").first().waitFor({ timeout: T });
+        const plus = page.locator("[data-tab-plus]:visible").first();
+        if (await plus.count()) {
+          await plus.click({ timeout: T });
+          await page.getByRole("option", { name: /^Config$/i }).first().click({ timeout: T });
+        } else {
+          await page.locator("[data-phone-header] button[aria-label='More']").first().click({ timeout: T });
+          await page.locator("[data-phone-more]").getByText("Config", { exact: true }).first().click({ timeout: T });
+        }
+        await page.locator("[data-bot-section='config'] [data-bot-config-panel]").first().waitFor({ timeout: T });
       } catch {
-        skip("Bot Config tab did not render");
+        skip("Bot Config dock tab did not render");
       }
       await settle(page, 400);
     },
@@ -1210,12 +1217,18 @@ const STATES = [
         window.location.hash = "#/bots/bot_release";
       });
       try {
-        const botTab = page.locator("[data-bot-tab='bot_release']").first();
-        await botTab.waitFor({ timeout: T });
-        await botTab.getByRole("tab", { name: "Routines" }).click({ timeout: T });
-        await botTab.locator("[data-routine-row]").first().waitFor({ timeout: T });
+        await page.locator("[data-tab-id='chat'], [data-phone-header]").first().waitFor({ timeout: T });
+        const plus = page.locator("[data-tab-plus]:visible").first();
+        if (await plus.count()) {
+          await plus.click({ timeout: T });
+          await page.getByRole("option", { name: /^Routines$/i }).first().click({ timeout: T });
+        } else {
+          await page.locator("[data-phone-header] button[aria-label='More']").first().click({ timeout: T });
+          await page.locator("[data-phone-more]").getByText("Routines", { exact: true }).first().click({ timeout: T });
+        }
+        await page.locator("[data-bot-section='routines'] [data-routine-row]").first().waitFor({ timeout: T });
       } catch {
-        skip("Bot Routines tab did not render");
+        skip("Bot Routines dock tab did not render");
       }
       await settle(page, 400);
     },
@@ -1229,10 +1242,16 @@ const STATES = [
         window.location.hash = "#/bots/bot_release";
       });
       try {
-        const botTab = page.locator("[data-bot-tab='bot_release']").first();
-        await botTab.waitFor({ timeout: T });
-        await botTab.getByRole("tab", { name: "Routines" }).click({ timeout: T });
-        const row = botTab.locator("[data-routine-row='rtn_release_hook']").first();
+        await page.locator("[data-tab-id='chat'], [data-phone-header]").first().waitFor({ timeout: T });
+        const plus = page.locator("[data-tab-plus]:visible").first();
+        if (await plus.count()) {
+          await plus.click({ timeout: T });
+          await page.getByRole("option", { name: /^Routines$/i }).first().click({ timeout: T });
+        } else {
+          await page.locator("[data-phone-header] button[aria-label='More']").first().click({ timeout: T });
+          await page.locator("[data-phone-more]").getByText("Routines", { exact: true }).first().click({ timeout: T });
+        }
+        const row = page.locator("[data-bot-section='routines'] [data-routine-row='rtn_release_hook']").first();
         await row.waitFor({ timeout: T });
         await row.getByText("Release webhook listener").click({ timeout: T });
         await page.locator("[data-routine-detail]").first().waitFor({ timeout: T });
@@ -1251,12 +1270,18 @@ const STATES = [
         window.location.hash = "#/bots/bot_octo";
       });
       try {
-        const botTab = page.locator("[data-bot-tab='bot_octo']").first();
-        await botTab.waitFor({ timeout: T });
-        await botTab.getByRole("tab", { name: "Library" }).click({ timeout: T });
-        await botTab.locator("[data-bot-library]").first().waitFor({ timeout: T });
+        await page.locator("[data-tab-id='chat'], [data-phone-header]").first().waitFor({ timeout: T });
+        const plus = page.locator("[data-tab-plus]:visible").first();
+        if (await plus.count()) {
+          await plus.click({ timeout: T });
+          await page.getByRole("option", { name: /^Library$/i }).first().click({ timeout: T });
+        } else {
+          await page.locator("[data-phone-header] button[aria-label='More']").first().click({ timeout: T });
+          await page.locator("[data-phone-more]").getByText("Library", { exact: true }).first().click({ timeout: T });
+        }
+        await page.locator("[data-bot-section='library'] [data-bot-library]").first().waitFor({ timeout: T });
       } catch {
-        skip("Bot Library tab did not render");
+        skip("Bot Library dock tab did not render");
       }
       await settle(page, 400);
     },

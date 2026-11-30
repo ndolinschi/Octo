@@ -17,7 +17,7 @@ import { getPlanTabState, usePlanTabsRevision } from "../../../state/planTabs";
 import { useProject } from "../../../state/project";
 import { useRunsSelector, useRunsStore } from "../../../state/projectRuns";
 import { StatusSlotsContext } from "../../../state/statusSlots";
-import { parseTab, toolTab, type TabId, type ToolTab } from "../../../state/workspace/layout";
+import { botTab, parseTab, toolTab, type BotTabSection, type TabId, type ToolTab } from "../../../state/workspace/layout";
 import { TOOL_PURPOSE } from "../../../lib/toolPurpose";
 import { useWorkspace } from "../../../state/workspace/WorkspaceProvider";
 import type { FileKey } from "../../../lib/files";
@@ -31,7 +31,7 @@ import { Spinner } from "../../primitives/Status";
 import { StateGlyph } from "../../primitives/StateGlyph";
 import { ProjectStatus } from "../../status/ProjectStatus";
 import { RemoteIndicator } from "../../status/RemoteIndicator";
-import { tabInfo, TOOL_TABS } from "../tabInfo";
+import { BOT_SECTION_TABS, tabInfo, TOOL_TABS } from "../tabInfo";
 import { runPhoneMoreCommand, runPhoneMoreCreateSession, type PhoneMoreAsyncHooks } from "./phoneMoreActions";
 
 /** The panels the phone reaches from "⋯", in this order (direction 7). */
@@ -221,10 +221,27 @@ export default function PhoneMoreSheet(props: { active: TabId; tabs: TabId[]; se
         )}
         {(() => {
           const enabledPanels = PANELS.filter((tool) => ws.toolEnabled(tool));
+          const activeBotId = ws.activeBotId;
+          const botSections: readonly BotTabSection[] = activeBotId ? ["config", "routines", "library"] : [];
           return (
-            enabledPanels.length > 0 && (
+            (enabledPanels.length > 0 || botSections.length > 0) && (
               <Group title="Panels">
                 <div className="grid grid-cols-2 gap-1">
+                  {activeBotId &&
+                    botSections.map((sec) => {
+                      const meta = BOT_SECTION_TABS[sec];
+                      const tabId = botTab(activeBotId, sec);
+                      return (
+                        <ListRow
+                          key={tabId}
+                          size="lg"
+                          selected={props.active === tabId}
+                          leading={<Glyph icon={meta.icon} size={16} />}
+                          title={meta.label}
+                          onClick={then(() => ws.openBot(activeBotId, sec))}
+                        />
+                      );
+                    })}
                   {enabledPanels.map((tool) => {
                     const t = TOOL_TABS[tool];
                     return (

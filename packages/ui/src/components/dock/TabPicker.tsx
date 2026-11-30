@@ -21,7 +21,7 @@ import { useOptionalComments } from "../../state/comments";
 import { getBrowserTabPins, getBrowserTabState, useBrowserTabsRevision } from "../../state/browserTabs";
 import { getTerminalTabState, useTerminalTabsRevision } from "../../state/terminalTabs";
 import { getPlanTabState, usePlanTabsRevision } from "../../state/planTabs";
-import { allTabs, botTab, CHAT, parseTab, sessionTab, toolTab, type ToolTab } from "../../state/workspace/layout";
+import { allTabs, botTab, CHAT, parseTab, sessionTab, toolTab, type BotTabSection, type ToolTab } from "../../state/workspace/layout";
 import { useWorkspace } from "../../state/workspace/WorkspaceProvider";
 import { fileIcon } from "../primitives/fileIcons";
 import { Glyph } from "../primitives/Glyph";
@@ -31,7 +31,9 @@ import { Picker } from "../primitives/Picker";
 import { StateGlyph } from "../primitives/StateGlyph";
 import { useShowFiles } from "../files/useShowFiles";
 import { useCreateProjectSession, useSyncProjectSessions } from "../shell/sessionSwitcher";
-import { tabInfo, TOOL_TABS } from "./tabInfo";
+import { BOT_SECTION_TABS, tabInfo, TOOL_TABS } from "./tabInfo";
+
+const BOT_SECTIONS: readonly BotTabSection[] = ["config", "routines", "library"];
 
 const AGENTS_SHOWN = 6;
 const FILES_SHOWN = 6;
@@ -185,7 +187,7 @@ export function TabPicker({ anchor, onClose }: { anchor: RefObject<HTMLElement |
         if (ref.kind === "bot") {
           const entry = getBotTabState(ref.botId);
           if (!entry?.visible) return false;
-          if (isBots && entry.sessionId === chatSid) return false;
+          if (!ref.section && isBots && entry.sessionId === chatSid) return false;
         }
         return true;
       })
@@ -219,6 +221,26 @@ export function TabPicker({ anchor, onClose }: { anchor: RefObject<HTMLElement |
 
   const isBotsHost = projectId === "__bots__";
   const activeChatSid = ws.chatSessionId ?? state.sessions.defaultId;
+  const activeBot = useMemo(() => {
+    if (!ws.activeBotId || !botsCtx?.available || botsCtx.state.settings?.enabled === false) return null;
+    return botsCtx.state.bots.find((b) => b.id === ws.activeBotId && b.enabled && !b.hidden) ?? null;
+  }, [ws.activeBotId, botsCtx]);
+
+  const botSectionRows = useMemo<PickerRow[]>(() => {
+    if (!activeBot) return [];
+    return BOT_SECTIONS.map((sec) => {
+      const meta = BOT_SECTION_TABS[sec];
+      const tabId = botTab(activeBot.id, sec);
+      return {
+        id: `bot-section:${activeBot.id}:${sec}`,
+        label: meta.label,
+        ...(open.has(tabId) ? { detail: "open" } : {}),
+        lead: <Glyph icon={meta.icon} size={14} />,
+        title: `${activeBot.name} — ${meta.label}: ${meta.purpose}`,
+        run: () => ws.openBot(activeBot.id, sec),
+      };
+    });
+  }, [activeBot, open, ws]);
 
   const toolRows = useMemo<PickerRow[]>(() => {
     const tools: PickerRow[] = (Object.entries(TOOL_TABS) as [ToolTab, (typeof TOOL_TABS)[ToolTab]][])
@@ -358,6 +380,7 @@ export function TabPicker({ anchor, onClose }: { anchor: RefObject<HTMLElement |
       const rest = filterSections(
         [
           ...(recentRows.length > 0 ? [{ title: "Recent", rows: recentRows }] : []),
+          ...(activeBot && botSectionRows.length > 0 ? [{ title: activeBot.name, rows: botSectionRows }] : []),
           { title: "Open", rows: toolRows },
           ...(botRows.length > 0 ? [{ title: "Bots", rows: botRows }] : []),
           ...(sessionRows.length > 0 ? [{ title: "Sessions", rows: sessionRows }] : []),
@@ -386,6 +409,8 @@ export function TabPicker({ anchor, onClose }: { anchor: RefObject<HTMLElement |
       otherProjects,
       handleNewSessionInProject,
       recentRows,
+      activeBot,
+      botSectionRows,
       toolRows,
       botRows,
       agentRows,

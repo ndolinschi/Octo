@@ -46,7 +46,23 @@ export function workspaceActions(ws: PaletteWorkspace): WorkspaceCommand[] {
   const enabled = (t: ToolTab) => (ws.toolEnabled ? ws.toolEnabled(t) : !(t === "memory" && ws.memoryBlocked));
   const maybeTool = (t: PurposeTool & ToolTab, text: string, shortcut?: string): WorkspaceCommand[] =>
     enabled(t) ? [{ ...tool(t, text), ...(shortcut ? { shortcut } : {}) }] : [];
+  const botId = ws.activeBotId;
+  const openBot = ws.openBot;
+  const botCommands: WorkspaceCommand[] =
+    botId && openBot
+      ? [
+          {
+            id: "bot-config",
+            label: "Show bot config",
+            detail: "Identity, instructions, model, permissions, and workspace.",
+            run: () => openBot(botId, "config"),
+          },
+          { id: "bot-routines", label: "Show bot routines", detail: "Scheduled, webhook, and workspace-event runs.", run: () => openBot(botId, "routines") },
+          { id: "bot-library", label: "Show bot library", detail: "Media, files, pages, and links saved by this bot.", run: () => openBot(botId, "library") },
+        ]
+      : [];
   const out: WorkspaceCommand[] = [
+    ...botCommands,
     ...maybeTool("sessions", "Show sessions"),
     ...maybeTool("agents", "Show agents"),
     ...maybeTool("notes", "Show notes"),

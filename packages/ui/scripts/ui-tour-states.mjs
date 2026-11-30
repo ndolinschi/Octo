@@ -2221,26 +2221,56 @@ export const GROUPS = {
     },
     {
       name: "bot-tab-config",
-      text: "Inside bot:bot_octo switched to Config — editing instructions, model, access, and linked projects inside the bot.",
+      text: "Octo Bot with Config / Octo Bot opened as its own dock tab in the tab strip.",
       sizes: "all",
       run: async (page, env) => {
         await boot(page, env, "demo=1", "#/bots/bot_octo");
-        const tab = page.locator("[data-bot-tab='bot_octo']");
-        await need(page, tab, "bot workspace tab");
-        await tab.getByRole("tab", { name: "Config" }).click({ timeout: 8000 });
-        await need(page, tab.locator("[data-bot-config-panel]"), "bot config panel");
+        await need(page, page.locator("[data-tab-id='chat'], [data-phone-header]"), "bot workspace");
+        await need(page, page.getByText("QA Pass 6 complete"), "bot transcript");
+        const plus = page.locator("[data-tab-plus]:visible").first();
+        if (await plus.count()) {
+          await plus.click({ timeout: 8000 });
+          await page.getByRole("option", { name: /^Config$/i }).first().click({ timeout: 8000 });
+        } else {
+          await page.locator("[data-phone-header] button[aria-label='More']").first().click({ timeout: 8000 });
+          await page.locator("[data-phone-more]").getByText("Config", { exact: true }).first().click({ timeout: 8000 });
+        }
+        await need(page, page.locator("[data-bot-section='config'] [data-bot-config-panel]"), "bot config dock tab");
+      },
+    },
+    {
+      name: "bot-tab-group",
+      text: "Octo Bot tab group holding [ Octo Bot ] [ Config / Octo Bot ] [ Routines / Octo Bot ] [ Library / Octo Bot ] in the native tab strip.",
+      sizes: "one",
+      run: async (page, env) => {
+        await boot(page, env, "demo=1", "#/bots/bot_octo");
+        await need(page, page.locator("[data-tab-id='chat']"), "bot workspace");
+        await need(page, page.getByText("QA Pass 6 complete"), "bot transcript");
+        for (const [sec, label] of [
+          ["config", "Config"],
+          ["routines", "Routines"],
+          ["library", "Library"],
+        ]) {
+          await page.locator("[data-tab-plus]:visible").last().click({ timeout: 8000 });
+          const opt = page.getByRole("option", { name: new RegExp(`^${label}$`, "i") }).first();
+          await need(page, opt, `${label} option in TabPicker`);
+          await opt.click({ timeout: 8000 });
+          await need(page, page.locator(`[data-tab-id='bot:bot_octo:${sec}']`), `${sec} dock tab`);
+        }
+        await page.locator("[data-tab-id='bot:bot_octo:config']").click({ timeout: 8000 });
+        await need(page, page.locator("[data-bot-section='config'] [data-bot-config-panel]"), "active config tab in group");
       },
     },
     {
       name: "bot-tab-routines-detail",
-      text: "Inside bot:bot_release switched to Routines with RoutineDetailSheet open (webhook URL & run history).",
+      text: "Release Watch with Routines / Release Watch opened as a dock tab and RoutineDetailSheet open.",
       sizes: "one",
       run: async (page, env) => {
         await boot(page, env, "demo=1", "#/bots/bot_release");
-        const tab = page.locator("[data-bot-tab='bot_release']");
-        await need(page, tab, "release watch bot tab");
-        await tab.getByRole("tab", { name: "Routines" }).click({ timeout: 8000 });
-        const row = tab.locator("[data-routine-row='rtn_release_hook']").first();
+        await need(page, page.locator("[data-tab-id='chat']"), "release watch workspace");
+        await page.locator("[data-tab-plus]:visible").first().click({ timeout: 8000 });
+        await page.getByRole("option", { name: /^Routines$/i }).first().click({ timeout: 8000 });
+        const row = page.locator("[data-bot-section='routines'] [data-routine-row='rtn_release_hook']").first();
         await need(page, row, "webhook routine row");
         await row.getByText("Release webhook listener").click({ timeout: 8000 });
         await need(page, page.locator("[data-routine-detail]"), "routine detail sheet");
@@ -2249,15 +2279,22 @@ export const GROUPS = {
     },
     {
       name: "bot-tab-library",
-      text: "Inside bot:bot_octo switched to Library with FilterTabs and recency-grouped items constrained to PANEL_COLUMN.",
+      text: "Octo Bot with Library / Octo Bot opened as its own dock tab.",
       sizes: "all",
       run: async (page, env) => {
         await boot(page, env, "demo=1", "#/bots/bot_octo");
-        const tab = page.locator("[data-bot-tab='bot_octo']");
-        await need(page, tab, "bot workspace tab");
-        await tab.getByRole("tab", { name: "Library" }).click({ timeout: 8000 });
-        await need(page, tab.locator("[data-bot-library]"), "bot library view");
-        await need(page, tab.locator("[data-library-item='lib_octo_shot_settings']"), "library items");
+        await need(page, page.locator("[data-tab-id='chat'], [data-phone-header]"), "bot workspace");
+        await need(page, page.getByText("QA Pass 6 complete"), "bot transcript");
+        const plus = page.locator("[data-tab-plus]:visible").first();
+        if (await plus.count()) {
+          await plus.click({ timeout: 8000 });
+          await page.getByRole("option", { name: /^Library$/i }).first().click({ timeout: 8000 });
+        } else {
+          await page.locator("[data-phone-header] button[aria-label='More']").first().click({ timeout: 8000 });
+          await page.locator("[data-phone-more]").getByText("Library", { exact: true }).first().click({ timeout: 8000 });
+        }
+        await need(page, page.locator("[data-bot-section='library'] [data-bot-library]"), "bot library dock tab");
+        await need(page, page.locator("[data-library-item='lib_octo_shot_settings']"), "library items");
       },
     },
     {

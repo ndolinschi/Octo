@@ -11,13 +11,12 @@ import { FileViewSkeleton } from "../files/EditorSkeleton";
 import { ProjectProvider, useProject } from "../../state/project";
 import { FloatRoomContext } from "../primitives/floatRoom";
 import { SkeletonList } from "../primitives/Skeleton";
-import { parseTab, sessionTab, type TabId } from "../../state/workspace/layout";
+import { botTab, parseTab, sessionTab, type BotTabSection, type TabId } from "../../state/workspace/layout";
 import { FloatingBlockContext, useFloatingHere } from "../../state/workspace/useFloatingHere";
 import { prefillComposer } from "../chat/composerDraft";
 import { ConversationView } from "../chat/ConversationView";
 import { transcriptPart } from "../chat/transcriptPart";
 import { useNow } from "../../lib/hooks";
-import { findBotTabBySession, useBotTabsRevision } from "../../state/botTabs";
 import { useOptionalWorkspace } from "../../state/workspace/WorkspaceProvider";
 import type { BotChatSlot } from "../bots/BotTabView";
 import type { TranscriptSlot } from "../sessions/parts";
@@ -145,20 +144,23 @@ function BotConversation(props: { hostProjectId: string; sessionId: string; tab:
 
 const renderBotChat: BotChatSlot = (props) => <BotConversation {...props} />;
 
-function BotDockTab(props: { botId: string; tab: TabId }) {
+function BotDockTab(props: { botId: string; section?: BotTabSection | undefined; tab: TabId }) {
   const ws = useOptionalWorkspace();
   return (
     <Suspense fallback={null}>
       <BotTabView
-        key={props.botId}
+        key={props.section ? `${props.botId}:${props.section}` : props.botId}
         botId={props.botId}
+        section={props.section}
         tab={props.tab}
         renderChat={renderBotChat}
+        onOpenSection={ws ? (sec) => ws.openBot(props.botId, sec) : undefined}
+        onFocusChat={ws ? () => ws.openBot(props.botId) : undefined}
         onPrefillChat={
           ws
             ? (sessionId, text) => {
                 if (sessionId) prefillComposer(ws.memory, sessionTab(sessionId), text);
-                prefillComposer(ws.memory, props.tab, text);
+                prefillComposer(ws.memory, botTab(props.botId), text);
               }
             : undefined
         }
@@ -210,7 +212,7 @@ export const TabView = memo(function TabView({ tab }: { tab: TabId }) {
         </Suspense>
       );
     case "bot":
-      return <BotDockTab botId={ref.botId} tab={tab} />;
+      return <BotDockTab botId={ref.botId} section={ref.section} tab={tab} />;
     case "browser":
       if (!tabFlags.browser) return null;
       return (
@@ -307,14 +309,7 @@ function SessionsToolTab() {
 /** Chat: the conversation of the main session the workspace shows there (decision 96), else the project's own. */
 function ChatTab({ tab }: { tab: TabId }) {
   const ws = useOptionalWorkspace();
-  const { projectId, state } = useProject();
   const sid = ws?.chatSessionId ?? null;
-  useBotTabsRevision();
-  const effectiveSid = sid ?? state.sessions.defaultId;
-  const bot = projectId === "__bots__" && effectiveSid ? findBotTabBySession(effectiveSid) : undefined;
-  if (bot) {
-    return <BotDockTab botId={bot.id} tab={tab} />;
-  }
   return <SessionConversation sessionId={sid} tab={tab} onFollow={(next) => ws?.followSession(sid, next)} />;
 }
 

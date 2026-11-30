@@ -368,7 +368,7 @@ export function TabStrip(props: {
               />
             </Suspense>
           )}
-          {projectId !== "__bots__" && <ProjectActions />}
+          <ProjectActions />
         </>
       )}
       <Presence show={pickerHere} exitMs={0}>
