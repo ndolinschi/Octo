@@ -17,16 +17,29 @@ var _ orchestrator.SessionExtension = (*Service)(nil)
 // Names of the Hub-and-Spoke tools exposed exclusively inside __bots__ sessions.
 const (
 	ToolListBots           = "list_bots"
+	ToolGetBotConfig       = "get_bot_config"
+	ToolUpdateBotConfig    = "update_bot_config"
 	ToolDelegateToBot      = "delegate_to_bot"
 	ToolMessageBot         = "message_bot"
 	ToolBotHandoffComplete = "bot_handoff_complete"
 	ToolCreateRoutine      = "create_routine"
+	ToolDeleteRoutine      = "delete_routine"
 	ToolSaveSkill          = "save_skill"
 	ToolPublishLibraryItem = "publish_library_item"
 )
 
 const (
 	listBotsSchema = `{"type":"object","properties":{}}`
+
+	getBotConfigSchema = `{"type":"object","properties":{}}`
+
+	updateBotConfigSchema = `{"type":"object","properties":{` +
+		`"name":{"type":"string","description":"Updated display name for this bot."},` +
+		`"charter":{"type":"string","description":"Updated charter / persistent instructions for this bot."},` +
+		`"model":{"type":"string","description":"Preferred model identifier (empty string resets to default)."},` +
+		`"unattended_policy":{"type":"string","enum":["draft_only","supervised","autopilot"],"description":"Policy for unattended routine runs."},` +
+		`"linked_projects":{"type":"array","items":{"type":"string"},"description":"Linked Octo project IDs."}` +
+		`}}`
 
 	delegateToBotSchema = `{"type":"object","properties":{` +
 		`"to_bot":{"type":"string","description":"Target bot id, slug, or name."},` +
@@ -57,6 +70,10 @@ const (
 		`"notify_on":{"type":"string","enum":["always","changes_only"],"description":"Notification policy (default: changes_only)."},` +
 		`"enabled":{"type":"boolean","description":"Whether the routine is enabled immediately (default: true)."}` +
 		`},"required":["name","instruction"]}`
+
+	deleteRoutineSchema = `{"type":"object","properties":{` +
+		`"routine_id":{"type":"string","description":"ID of a routine owned by this bot to delete (rtn_...)."}` +
+		`},"required":["routine_id"]}`
 
 	saveSkillSchema = `{"type":"object","properties":{` +
 		`"name":{"type":"string","description":"Reusable skill name."},` +
@@ -136,6 +153,103 @@ func (s *Service) ExtraTools(projectID, sessionID string) []tools.Def {
 					})
 				}
 				return map[string]any{"bots": items}, nil
+			}),
+		},
+		{
+			Name:        ToolGetBotConfig,
+			Description: "Return this bot's full current configuration, including charter, model, access mode, unattended policy, linked projects, routines, and applicable skills.",
+			InputSchema: json.RawMessage(getBotConfigSchema),
+			Handle: wrap(func(ctx context.Context, self Bot, _ json.RawMessage) (any, error) {
+				routines, err := s.store.ListRoutines(ctx, self.ID)
+				if err != nil {
+					return nil, err
+				}
+				if routines == nil {
+					routines = []BotRoutine{}
+				}
+				allSkills, err := s.store.ListSkills(ctx)
+				if err != nil {
+					return nil, err
+				}
+				matchedSkills := make([]BotSkill, 0, len(allSkills))
+				for _, sk := range allSkills {
+					if skillAppliesToBot(sk.Scope, self) {
+						matchedSkills = append(matchedSkills, sk)
+					}
+				}
+				linked := self.LinkedProjects
+				if linked == nil {
+					linked = []string{}
+				}
+				return map[string]any{
+					"id":                self.ID,
+					"slug":              self.Slug,
+					"name":              self.Name,
+					"role":              self.Role,
+					"charter":           self.Charter,
+					"model":             self.Model,
+					"access_mode":       self.AccessMode,
+					"unattended_policy": self.UnattendedPolicy,
+					"linked_projects":   linked,
+					"routines":          routines,
+					"skills":            matchedSkills,
+				}, nil
+			}),
+		},
+		{
+			Name:        ToolUpdateBotConfig,
+			Description: "Update this bot's own configuration (name, charter, model, unattended_policy, linked_projects). Cannot modify access_mode, role, or another bot.",
+			InputSchema: json.RawMessage(updateBotConfigSchema),
+			Handle: wrap(func(ctx context.Context, self Bot, raw json.RawMessage) (any, error) {
+				var rawMap map[string]json.RawMessage
+				if err := json.Unmarshal(raw, &rawMap); err != nil {
+					return nil, fmt.Errorf("%w: %v", ErrInvalid, err)
+				}
+				if _, ok := rawMap["access_mode"]; ok {
+					return nil, fmt.Errorf("%w: access_mode cannot be changed via update_bot_config; it is owner-only in Octo settings", ErrInvalid)
+				}
+				if _, ok := rawMap["role"]; ok {
+					return nil, fmt.Errorf("%w: role cannot be changed via update_bot_config; it is owner-only in Octo settings", ErrInvalid)
+				}
+				for _, key := range []string{"bot_id", "id", "target_bot", "to_bot"} {
+					if v, ok := rawMap[key]; ok {
+						var target string
+						if err := json.Unmarshal(v, &target); err != nil || strings.TrimSpace(target) != self.ID {
+							return nil, fmt.Errorf("%w: update_bot_config can only modify this bot's own configuration", ErrInvalid)
+						}
+					}
+				}
+				if v, ok := rawMap["slug"]; ok {
+					var targetSlug string
+					if err := json.Unmarshal(v, &targetSlug); err != nil || strings.TrimSpace(targetSlug) != self.Slug {
+						return nil, fmt.Errorf("%w: update_bot_config cannot change slug or target another bot", ErrInvalid)
+					}
+				}
+
+				var in struct {
+					Name             *string           `json:"name"`
+					Charter          *string           `json:"charter"`
+					Model            *string           `json:"model"`
+					UnattendedPolicy *UnattendedPolicy `json:"unattended_policy"`
+					LinkedProjects   *[]string         `json:"linked_projects"`
+				}
+				if err := json.Unmarshal(raw, &in); err != nil {
+					return nil, fmt.Errorf("%w: %v", ErrInvalid, err)
+				}
+				if in.Name == nil && in.Charter == nil && in.Model == nil && in.UnattendedPolicy == nil && in.LinkedProjects == nil {
+					return nil, fmt.Errorf("%w: provide at least one field to update (name, charter, model, unattended_policy, linked_projects)", ErrInvalid)
+				}
+				updated, err := s.UpdateBot(ctx, self.ID, UpdateBotInput{
+					Name:             in.Name,
+					Charter:          in.Charter,
+					Model:            in.Model,
+					UnattendedPolicy: in.UnattendedPolicy,
+					LinkedProjects:   in.LinkedProjects,
+				})
+				if err != nil {
+					return nil, err
+				}
+				return map[string]any{"bot": updated}, nil
 			}),
 		},
 		{
@@ -240,6 +354,27 @@ func (s *Service) ExtraTools(projectID, sessionID string) []tools.Def {
 			}),
 		},
 		{
+			Name:        ToolDeleteRoutine,
+			Description: "Delete one of this bot's own routines by routine_id.",
+			InputSchema: json.RawMessage(deleteRoutineSchema),
+			Handle: wrap(func(ctx context.Context, self Bot, raw json.RawMessage) (any, error) {
+				var in struct {
+					RoutineID string `json:"routine_id"`
+				}
+				if err := json.Unmarshal(raw, &in); err != nil {
+					return nil, fmt.Errorf("%w: %v", ErrInvalid, err)
+				}
+				rid := strings.TrimSpace(in.RoutineID)
+				if rid == "" {
+					return nil, fmt.Errorf("%w: routine_id is required", ErrInvalid)
+				}
+				if err := s.DeleteRoutine(ctx, self.ID, rid); err != nil {
+					return nil, err
+				}
+				return map[string]any{"deleted": true, "routine_id": rid}, nil
+			}),
+		},
+		{
 			Name:        ToolSaveSkill,
 			Description: "Save a reusable markdown workflow playbook skill for bots.",
 			InputSchema: json.RawMessage(saveSkillSchema),
@@ -328,6 +463,7 @@ func (s *Service) ExtraPrompt(ctx context.Context, projectID, sessionID string) 
 	} else {
 		b.WriteString("- Spoke role: execute delegated tasks carefully, publish deliverables with `publish_library_item`, and close received handoffs with `bot_handoff_complete`.\n")
 	}
+	b.WriteString("- Self-configuration: use `get_bot_config` to inspect your instructions, model, linked projects, routines, and skills, and `update_bot_config` to update your own name, charter, model, unattended policy, or linked projects when asked (`access_mode` and `role` remain owner-only). Manage your routines and skills with `create_routine`, `delete_routine`, and `save_skill`.\n")
 
 	if skills, err := s.store.ListSkills(ctx); err == nil {
 		var matched []BotSkill

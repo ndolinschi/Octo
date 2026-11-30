@@ -2141,7 +2141,7 @@ export const GROUPS = {
   bots: [
     {
       name: "settings-bots",
-      text: "Settings → Bots: global toggle, Hub selection, bot roster, delegation, skills, and Shared Computer.",
+      text: "Settings → Bots: monochrome SettingsGroup/SettingsRow roster, defaults, workspace, and skills (zero AI slop).",
       sizes: "all",
       run: async (page, env) => {
         await boot(page, env, "demo=1", "#/settings/bots");
@@ -2151,20 +2151,20 @@ export const GROUPS = {
     },
     {
       name: "create-bot-sheet",
-      text: "Settings → Bots: Create bot sheet with starter templates.",
+      text: "Settings → Bots: minimal ProjectDialog-style New Bot modal.",
       sizes: "one",
       run: async (page, env) => {
         await boot(page, env, "demo=1", "#/settings/bots");
         const addBtn = page.locator("[data-add-bot]").filter({ visible: true }).first();
         await need(page, addBtn, "add bot button");
         await addBtn.click({ timeout: 8000 });
-        await need(page, page.getByRole("dialog"), "create bot sheet");
-        await need(page, page.getByText("Workspace Hub"), "bot templates");
+        await need(page, page.getByRole("dialog"), "create bot dialog");
+        await need(page, page.getByRole("dialog").getByText("Instructions"), "instructions field");
       },
     },
     {
       name: "sidebar-bots",
-      text: "Home with the sidebar Bots section expanded so all 4 seeded bots are visible.",
+      text: "Home with the monochrome sidebar Bots section aligned identically to Sessions.",
       sizes: "one",
       run: async (page, env) => {
         await boot(page, env);
@@ -2180,77 +2180,83 @@ export const GROUPS = {
       },
     },
     {
-      name: "workspace-hub-spoke",
-      text: "Bots Workspace for Octo Bot (#/bots/bot_octo): rail, thread with handoff card and routine badge, and inspector.",
+      name: "bot-workspace",
+      text: "Clicking Octo Bot (#/bots/bot_octo) opens Octo's real ProjectWorkspace + TabStrip + ConversationView + Composer.",
       sizes: "all",
       run: async (page, env) => {
         await boot(page, env, "demo=1", "#/bots/bot_octo");
-        await need(page, page.locator("[data-bots-workspace]"), "bots workspace");
-        await need(page, page.locator("[data-bot-thread='bot_octo']"), "octo bot thread");
-        await need(page, page.locator("[data-bot-message]"), "bot thread messages");
-        await need(page, page.locator("[data-handoff-card], [data-routine-run-badge]"), "handoff card or routine run badge");
-        if (env.width >= 1120) {
-          await need(page, page.locator("[data-bot-inspector]"), "bot inspector");
-        }
+        await need(page, page.locator("[data-tab-id='chat'], [data-phone-header]"), "native workspace chrome");
+        await need(page, page.getByText("QA Pass 6 complete"), "bot real transcript");
       },
     },
     {
-      name: "inspector-library",
-      text: "Bots Workspace (#/bots/bot_octo): Inspector switched to the Library tab with recency-grouped artifacts.",
+      name: "bot-tab-in-project",
+      text: "Opening Octo Bot as a multi-instance Dock tab (bot:bot_octo) right inside Atlas API alongside the project.",
       sizes: "one",
       run: async (page, env) => {
-        await boot(page, env, "demo=1", "#/bots/bot_octo");
-        await need(page, page.locator("[data-bot-message]"), "bot thread messages");
-        const tabs = page.locator("[data-inspector-tabs]").filter({ visible: true }).first();
-        await need(page, tabs, "inspector tabs");
-        await tabs.getByText("Library", { exact: true }).click({ timeout: 8000 });
-        await need(page, page.locator("[data-bot-library]"), "bot library tab");
-        await need(page, page.locator("[data-library-item='lib_octo_shot_settings']"), "library items");
+        await boot(page, env);
+        await project(page, env, "Atlas API");
+        const plus = page.locator("[data-tab-plus]").filter({ visible: true }).first();
+        await need(page, plus, "tab picker trigger");
+        await plus.click({ timeout: 8000 });
+        const botOpt = page.getByRole("option", { name: /Octo Bot/i }).first();
+        await need(page, botOpt, "Octo Bot option in TabPicker");
+        await botOpt.click({ timeout: 8000 });
+        await need(page, page.locator("[data-bot-tab='bot_octo']"), "bot dock tab");
+        await need(page, page.getByText("QA Pass 6 complete"), "bot tab transcript");
       },
     },
     {
-      name: "media-lightbox",
-      text: "Bots Workspace: MediaLightbox opened on a screenshot artifact from Octo Bot's Library.",
+      name: "bot-tab-config",
+      text: "Inside bot:bot_octo tab switched to Config — editing instructions, model, access, and linked projects inside the bot.",
       sizes: "one",
       run: async (page, env) => {
-        await boot(page, env, "demo=1", "#/bots/bot_octo");
-        await need(page, page.locator("[data-bot-message]"), "bot thread messages");
-        const tabs = page.locator("[data-inspector-tabs]").filter({ visible: true }).first();
-        await need(page, tabs, "inspector tabs");
-        await tabs.getByText("Library", { exact: true }).click({ timeout: 8000 });
-        const item = page.locator("[data-library-item='lib_octo_shot_settings']").filter({ visible: true }).first();
-        await need(page, item, "media library item");
-        await item.getByText("PR #61 Settings QA Preview").click({ timeout: 8000 });
-        await need(page, page.locator("[data-media-lightbox]"), "media lightbox");
+        await boot(page, env);
+        await project(page, env, "Atlas API");
+        const plus = page.locator("[data-tab-plus]").filter({ visible: true }).first();
+        await plus.click({ timeout: 8000 });
+        await page.getByRole("option", { name: /Octo Bot/i }).first().click({ timeout: 8000 });
+        const tab = page.locator("[data-bot-tab='bot_octo']");
+        await need(page, tab, "bot dock tab");
+        await tab.getByRole("tab", { name: "Config" }).click({ timeout: 8000 });
+        await need(page, tab.locator("[data-bot-config-panel]"), "bot config panel");
       },
     },
     {
-      name: "routine-detail",
-      text: "Bots Workspace (#/bots/bot_release): Routine detail sheet showing webhook URL, bearer secret status, and run history.",
+      name: "bot-tab-routines-detail",
+      text: "Inside bot:bot_release tab switched to Routines with RoutineDetailSheet open (webhook URL & run history).",
       sizes: "one",
       run: async (page, env) => {
-        await boot(page, env, "demo=1", "#/bots/bot_release");
-        await need(page, page.locator("[data-bot-message]"), "bot thread messages");
-        const row = page.locator("[data-routine-row='rtn_release_hook']").filter({ visible: true }).first();
-        await need(page, row, "routine row");
+        await boot(page, env);
+        await project(page, env, "Atlas API");
+        const plus = page.locator("[data-tab-plus]").filter({ visible: true }).first();
+        await plus.click({ timeout: 8000 });
+        await page.getByRole("option", { name: /Release Watch/i }).first().click({ timeout: 8000 });
+        const tab = page.locator("[data-bot-tab='bot_release']");
+        await need(page, tab, "release watch bot tab");
+        await tab.getByRole("tab", { name: "Routines" }).click({ timeout: 8000 });
+        const row = tab.locator("[data-routine-row='rtn_release_hook']").first();
+        await need(page, row, "webhook routine row");
         await row.getByText("Release webhook listener").click({ timeout: 8000 });
         await need(page, page.locator("[data-routine-detail]"), "routine detail sheet");
-        await need(page, page.locator("[data-routine-detail]").getByText("Bearer secret configured"), "webhook section");
-        await page.waitForTimeout(400);
+        await page.waitForTimeout(300);
       },
     },
     {
-      name: "computer-view",
-      text: "Bots Workspace (#/bots/bot_octo): Bot's shared computer split/sheet view.",
+      name: "bot-tab-library",
+      text: "Inside bot:bot_octo tab switched to Library with FilterTabs and recency-grouped items.",
       sizes: "one",
       run: async (page, env) => {
-        await boot(page, env, "demo=1", "#/bots/bot_octo");
-        await need(page, page.locator("[data-bot-message]"), "bot thread messages");
-        const card = page.locator("[data-computer-card]").filter({ visible: true }).first();
-        await need(page, card, "computer card");
-        await card.getByText("Bot's computer").click({ timeout: 8000 });
-        await need(page, page.locator("[data-bot-computer-view]"), "bot computer view");
-        await page.waitForTimeout(400);
+        await boot(page, env);
+        await project(page, env, "Atlas API");
+        const plus = page.locator("[data-tab-plus]").filter({ visible: true }).first();
+        await plus.click({ timeout: 8000 });
+        await page.getByRole("option", { name: /Octo Bot/i }).first().click({ timeout: 8000 });
+        const tab = page.locator("[data-bot-tab='bot_octo']");
+        await need(page, tab, "bot dock tab");
+        await tab.getByRole("tab", { name: "Library" }).click({ timeout: 8000 });
+        await need(page, tab.locator("[data-bot-library]"), "bot library view");
+        await need(page, tab.locator("[data-library-item='lib_octo_shot_settings']"), "library items");
       },
     },
   ],

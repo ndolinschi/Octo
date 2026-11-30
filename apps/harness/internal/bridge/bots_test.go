@@ -247,14 +247,21 @@ func TestBotsDeleteWhileRunningReturns409AndStopWorks(t *testing.T) {
 		t.Fatalf("expected message in 202 response, got %+v", msgRes)
 	}
 
+	var working bool
+	var lastState bots.BotState
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		var d bots.BotDetail
 		e.into(t, "GET", "/v1/bots/"+botID, nil, http.StatusOK, &d)
+		lastState = d.Bot.State
 		if d.Bot.State == bots.StateWorking {
+			working = true
 			break
 		}
 		time.Sleep(20 * time.Millisecond)
+	}
+	if !working {
+		t.Fatalf("bot %s did not enter working state before deadline (last state=%q)", botID, lastState)
 	}
 
 	// Deleting a working bot returns 409 bot_running.
@@ -267,14 +274,20 @@ func TestBotsDeleteWhileRunningReturns409AndStopWorks(t *testing.T) {
 	e.into(t, "POST", "/v1/bots/"+botID+"/stop", nil, http.StatusOK, &stopped)
 	close(gate)
 
+	var settled bool
 	deadline = time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		var d bots.BotDetail
 		e.into(t, "GET", "/v1/bots/"+botID, nil, http.StatusOK, &d)
+		lastState = d.Bot.State
 		if d.Bot.State != bots.StateWorking && d.Bot.State != bots.StateWaiting {
+			settled = true
 			break
 		}
 		time.Sleep(20 * time.Millisecond)
+	}
+	if !settled {
+		t.Fatalf("bot %s did not settle after stop before deadline (last state=%q)", botID, lastState)
 	}
 
 	e.into(t, "DELETE", "/v1/bots/"+botID, nil, http.StatusNoContent, nil)
@@ -291,17 +304,24 @@ func TestBotsThreadRoutinesLibrarySkillsHandoffsAndComputer(t *testing.T) {
 
 	// Send message and read thread.
 	e.into(t, "POST", "/v1/bots/"+botID+"/messages", map[string]any{"text": "summarize status"}, http.StatusAccepted, nil)
+	var gotReply bool
+	var lastMsgCount int
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		var thread bots.BotThread
 		e.into(t, "GET", "/v1/bots/"+botID+"/thread", nil, http.StatusOK, &thread)
+		lastMsgCount = len(thread.Messages)
 		if len(thread.Messages) >= 2 {
 			if thread.HostProjectID != bots.HostProjectID || thread.SessionID != created.Bot.SessionID {
 				t.Fatalf("unexpected thread host/session: %+v", thread)
 			}
+			gotReply = true
 			break
 		}
 		time.Sleep(25 * time.Millisecond)
+	}
+	if !gotReply {
+		t.Fatalf("bot %s thread did not receive assistant reply before deadline (messages=%d)", botID, lastMsgCount)
 	}
 
 	// Routines CRUD + validation + remote edit restriction.
@@ -386,16 +406,25 @@ func TestBotsThreadRoutinesLibrarySkillsHandoffsAndComputer(t *testing.T) {
 	}
 
 	// Wait for the dispatched manual test run to settle before deleting the routine.
+	var runSettled bool
+	var lastRunStatus bots.RoutineRunStatus
 	deadline = time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		var cur struct {
 			Runs []bots.BotRoutineRun `json:"runs"`
 		}
 		e.into(t, "GET", "/v1/bots/"+botID+"/routines/"+rid+"/runs", nil, http.StatusOK, &cur)
-		if len(cur.Runs) > 0 && cur.Runs[0].Status != bots.RunRunning {
-			break
+		if len(cur.Runs) > 0 {
+			lastRunStatus = cur.Runs[0].Status
+			if cur.Runs[0].Status != bots.RunRunning {
+				runSettled = true
+				break
+			}
 		}
 		time.Sleep(25 * time.Millisecond)
+	}
+	if !runSettled {
+		t.Fatalf("manual test run for routine %s did not settle before deadline (last status=%q)", rid, lastRunStatus)
 	}
 	e.into(t, "DELETE", "/v1/bots/"+botID+"/routines/"+rid, nil, http.StatusNoContent, nil)
 

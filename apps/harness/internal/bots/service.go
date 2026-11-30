@@ -246,7 +246,7 @@ func (s *Service) EnsureHostProject(ctx context.Context) error {
 	}
 
 	db, err := s.projectStore.CreateWithID(ctx, HostProjectID, projectstore.NewProject{
-		Name:              "Bots Computer",
+		Name:              "Bots",
 		Description:       "Internal host project for Always-On Bots",
 		ModelsJSON:        string(modelsJSON),
 		MaxDepth:          maxDepth,
@@ -486,7 +486,12 @@ func (s *Service) UpdateBot(ctx context.Context, id string, in UpdateBotInput) (
 				patch.Model = &model
 			}
 			if _, perr := s.projects.PatchSessionWith(ctx, HostProjectID, bot.SessionID, patch); perr != nil {
-				s.logger.Debug("sync bot session metadata skipped", "bot_id", bot.ID, "err", perr)
+				s.logger.Warn("sync bot session metadata failed", "bot_id", bot.ID, "session_id", bot.SessionID, "err", perr)
+				if patch.Title != nil && patch.Model != nil {
+					if _, terr := s.projects.PatchSession(ctx, HostProjectID, bot.SessionID, patch.Title, nil); terr != nil {
+						s.logger.Warn("sync bot session title fallback failed", "bot_id", bot.ID, "session_id", bot.SessionID, "err", terr)
+					}
+				}
 			}
 		}
 	}
@@ -1450,6 +1455,9 @@ func buildRoutinePrompt(routine scheduler.RoutineRecord, run scheduler.RunRecord
 
 	fmt.Fprintf(&b, "[Routine Run: %s (routine_id=%s, run_id=%s, trigger=%s)]\n",
 		routine.Name, routine.ID, run.ID, fromSchedulerTriggerSource(run.TriggerSource))
+	if RoutineNotifyOn(routine.NotifyOn) == NotifyChangesOnly {
+		b.WriteString("If nothing meaningful changed since the last run, respond briefly with 'No changes' and avoid unnecessary actions.\n")
+	}
 	if skillText != "" {
 		b.WriteString("\n")
 		b.WriteString(skillText)

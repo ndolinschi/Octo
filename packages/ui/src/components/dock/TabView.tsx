@@ -8,14 +8,16 @@ import { isTabEnabled } from "../../lib/tabFlags";
 import { SessionScope } from "../../state/session";
 import { useTabFlags } from "../../state/tabFlags";
 import { FileViewSkeleton } from "../files/EditorSkeleton";
-import { useProject } from "../../state/project";
+import { ProjectProvider, useProject } from "../../state/project";
 import { FloatRoomContext } from "../primitives/floatRoom";
+import { SkeletonList } from "../primitives/Skeleton";
 import { parseTab, type TabId } from "../../state/workspace/layout";
 import { FloatingBlockContext, useFloatingHere } from "../../state/workspace/useFloatingHere";
 import { ConversationView } from "../chat/ConversationView";
 import { transcriptPart } from "../chat/transcriptPart";
 import { useNow } from "../../lib/hooks";
 import { useOptionalWorkspace } from "../../state/workspace/WorkspaceProvider";
+import type { BotChatSlot } from "../bots/BotTabView";
 import type { TranscriptSlot } from "../sessions/parts";
 import type { FloatingSlot } from "../files/FileView";
 
@@ -106,6 +108,49 @@ const SidePanel = lazy(() => import("../side/SidePanel").then((m) => ({ default:
 const UsagePanel = lazy(() => import("../usage/UsagePanel").then((m) => ({ default: m.UsagePanel })));
 /** Plan reading tab opened from a PlanCard ("Open in tab"). */
 const PlanTab = lazy(() => import("../chat/PlanTab").then((m) => ({ default: m.PlanTab })));
+/** Multi-instance Bot dock tab (`bot:<botId>`): its own lazy chunk. */
+const BotTabView = warmedTool("tool:bot", () => import("../bots/BotTabView").then((m) => m.BotTabView));
+
+function BotSessionConversation(props: { sessionId: string; tab: TabId }) {
+  const { project, state, parallel } = useProject();
+  if (!project) {
+    return (
+      <div className="p-4">
+        <SkeletonList count={4} size="md" />
+      </div>
+    );
+  }
+  const root = (parallel ? sessionRoot(state, props.sessionId) : "") || project.orchestrator_agent_id;
+  return (
+    <SessionScope sessionId={props.sessionId} keyed>
+      <ConversationView key={props.sessionId} agentId={root} tab={props.tab} />
+    </SessionScope>
+  );
+}
+
+/** Composes Octo's real `ConversationView` inside a `bot:<botId>` tab, reusing outer `ProjectProvider` when already on `__bots__`. */
+function BotConversation(props: { hostProjectId: string; sessionId: string; tab: TabId }) {
+  const outer = useProject();
+  if (outer.projectId === props.hostProjectId) {
+    return <BotSessionConversation sessionId={props.sessionId} tab={props.tab} />;
+  }
+  return (
+    <ProjectProvider key={props.hostProjectId} projectId={props.hostProjectId}>
+      <BotSessionConversation sessionId={props.sessionId} tab={props.tab} />
+    </ProjectProvider>
+  );
+}
+
+const renderBotChat: BotChatSlot = (props) => <BotConversation {...props} />;
+
+function BotDockTab(props: { botId: string; tab: TabId }) {
+  const ws = useOptionalWorkspace();
+  return (
+    <Suspense fallback={null}>
+      <BotTabView botId={props.botId} tab={props.tab} renderChat={renderBotChat} onClose={ws ? () => ws.dropTab(props.tab) : undefined} />
+    </Suspense>
+  );
+}
 
 function ScopedDetailsPanel() {
   const ws = useOptionalWorkspace();
@@ -148,6 +193,8 @@ export const TabView = memo(function TabView({ tab }: { tab: TabId }) {
           <PlanTab planId={ref.planId} />
         </Suspense>
       );
+    case "bot":
+      return <BotDockTab botId={ref.botId} tab={tab} />;
     case "browser":
       if (!tabFlags.browser) return null;
       return (

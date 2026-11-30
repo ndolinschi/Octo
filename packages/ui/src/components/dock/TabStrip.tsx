@@ -8,6 +8,7 @@ import { useOptionalComments } from "../../state/comments";
 import { getBrowserTabPins, getBrowserTabState, useBrowserTabsRevision } from "../../state/browserTabs";
 import { getTerminalTabState, useTerminalTabsRevision } from "../../state/terminalTabs";
 import { getPlanTabState, usePlanTabsRevision } from "../../state/planTabs";
+import { getBotTabState, useBotTabsRevision } from "../../state/botTabs";
 import { useLatest, useScrollFade } from "../../lib/hooks";
 import { useCode } from "../../state/code";
 import { useProject } from "../../state/project";
@@ -91,6 +92,7 @@ export function TabStrip(props: {
   useBrowserTabsRevision(projectId);
   useTerminalTabsRevision(projectId);
   usePlanTabsRevision(projectId);
+  useBotTabsRevision();
   const list = useRef<HTMLDivElement>(null);
   const wrap = useRef<HTMLDivElement>(null);
   const plus = useRef<HTMLButtonElement>(null);
@@ -146,6 +148,7 @@ export function TabStrip(props: {
     },
     terminal: (id: string) => getTerminalTabState(projectId, id),
     plan: (id: string) => getPlanTabState(projectId, id),
+    bot: (id: string) => getBotTabState(id),
   };
 
   // Tab count and the active tab do not change during a drag, so sizes hold still under the pointer. The tabs get the

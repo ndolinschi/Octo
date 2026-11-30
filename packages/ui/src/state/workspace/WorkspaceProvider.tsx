@@ -1,7 +1,7 @@
 import { focusSoon, focusSurfaceSoon } from "../../lib/focus";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useMediaQuery, useLatest } from "../../lib/hooks";
-import { hrefFor } from "../../lib/route";
+import { botHref, hrefFor } from "../../lib/route";
 import { loadPref, newTabTargetCodec, numberCodec, PREFS, readPref, usePersistentState, writePref } from "../../lib/storage";
 import { lastSessionCodec } from "../projectCache";
 import { changedFileCount } from "../../lib/statusBar";
@@ -11,6 +11,7 @@ import { useNav, type WorkspaceApi } from "../nav";
 import { useProject } from "../project";
 import { useTabFlags } from "../tabFlags";
 import { sessionRoot } from "@octo/agent-client";
+import { findBotTabBySession, getBotTabState } from "../botTabs";
 import { updateBrowserTabState } from "../browserTabs";
 import { closeTerminalTab, getTerminalTabState, terminalTabName, updateTerminalTabState } from "../terminalTabs";
 import { hasQueuedSession } from "./sessionsStart";
@@ -132,6 +133,8 @@ export type WorkspaceValue = {
   openSession(sessionId: string): void;
   /** Opens (or focuses) a Plan reading tab beside the conversation. */
   openPlan(planId: string): void;
+  /** Opens (or focuses) a Bot tab (`bot:<botId>`) beside the conversation. */
+  openBot(botId: string): void;
   /** Opens (or focuses) a tab in a given group. */
   openIn(tab: TabId, groupId: string): void;
   /** Removes a tab without asking (a restored file that no longer exists). */
@@ -335,6 +338,16 @@ export function WorkspaceProvider({
       if (agent === undefined && session === undefined) return;
       setLastConversation(active);
       if (options.route === false) return;
+      if (projectId === "__bots__") {
+        const bot = session ? findBotTabBySession(session) : undefined;
+        if (!bot) return;
+        const hash = botHref(bot.id);
+        if (window.location.hash !== hash) {
+          selfNav.current = session ? `s:${session}` : "";
+          window.location.hash = hash;
+        }
+        return;
+      }
       const hash = agent ? hrefFor(projectId, agent) : hrefFor(projectId, null, session ?? null);
       if (window.location.hash !== hash) {
         selfNav.current = agent ? `a:${agent}` : session ? `s:${session}` : "";
@@ -693,6 +706,11 @@ export function WorkspaceProvider({
         openSide(tab, fileFraction());
         ensureRoomy(tab);
       },
+      openBot: (botId) => {
+        const tab = L.botTab(botId);
+        openSide(tab, fileFraction());
+        ensureRoomy(tab);
+      },
       openIn: (tab, groupId) => {
         const r = L.parseTab(tab);
         if (r?.kind === "session" && r.sessionId === effectiveChatRef.current) {
@@ -716,7 +734,13 @@ export function WorkspaceProvider({
       },
       tabName: (tab) => {
         const r = L.parseTab(tab);
-        return r?.kind === "terminal" ? terminalTabName(getTerminalTabState(projectId, r.terminalId)) : r?.kind === "browser" ? "Browser" : undefined;
+        return r?.kind === "terminal"
+          ? terminalTabName(getTerminalTabState(projectId, r.terminalId))
+          : r?.kind === "browser"
+            ? "Browser"
+            : r?.kind === "bot"
+              ? (getBotTabState(r.botId)?.name ?? "Bot")
+              : undefined;
       },
       canMoveToOtherSide: (tab) => {
         const g = L.groupOf(layout, tab);
@@ -930,6 +954,11 @@ export function WorkspaceProvider({
     }
     if (routeSessionId) {
       const current = layoutRef.current;
+      if (projectId === "__bots__") {
+        handled.current = routeKey;
+        if (chatSessionRef.current !== routeSessionId) setChatSession(routeSessionId);
+        return commit(L.activate(current, L.CHAT), { route: false });
+      }
       if (routeSessionId === effectiveChatRef.current) {
         handled.current = routeKey;
         return commit(L.activate(current, L.CHAT), { route: false });
@@ -968,6 +997,7 @@ export function WorkspaceProvider({
     sessionsKnown,
     state.agents,
     state.sessions.list,
+    chatSessionRef,
     effectiveChatRef,
     projectId,
     commit,
@@ -1064,6 +1094,7 @@ export function WorkspaceProvider({
       showSession: (id) => valueRef.current.showSession(id),
       dropTab: (tab) => valueRef.current.dropTab(tab),
       openFile: (folder, path, line) => code.current?.openFile?.(folder, path, line),
+      openBot: (id) => valueRef.current.openBot(id),
       current: () => valueRef.current,
     };
     nav.setWorkspace(api);

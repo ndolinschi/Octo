@@ -21,9 +21,10 @@ import {
   type UpdateRoutineInput,
   type UpdateSkillInput,
 } from "@octo/agent-client";
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { errorMessage } from "../lib/format";
 import { useApp } from "./app";
+import { syncBotTabStates } from "./botTabs";
 
 export type BotsContextValue = {
   available: boolean;
@@ -38,6 +39,7 @@ export type BotsContextValue = {
   createBot(input: CreateBotInput): Promise<Bot>;
   updateBot(botId: string, patch: UpdateBotInput): Promise<Bot>;
   deleteBot(botId: string): Promise<void>;
+  stopBot(botId: string): Promise<Bot>;
   loadBotDetail(botId: string): Promise<BotDetail | null>;
   createRoutine(botId: string, input: CreateRoutineInput): Promise<RoutineWithSecret>;
   updateRoutine(botId: string, routineId: string, patch: UpdateRoutineInput): Promise<BotRoutine>;
@@ -58,6 +60,26 @@ export type BotsContextValue = {
 };
 
 const BotsContext = createContext<BotsContextValue | null>(null);
+
+let sharedBots: BotsContextValue | null = null;
+const sharedSubs = new Set<() => void>();
+
+function publishSharedBots(next: BotsContextValue | null): void {
+  if (sharedBots === next) return;
+  sharedBots = next;
+  sharedSubs.forEach((fn) => fn());
+}
+
+function subscribeSharedBots(cb: () => void): () => void {
+  sharedSubs.add(cb);
+  return () => {
+    sharedSubs.delete(cb);
+  };
+}
+
+function getSharedBots(): BotsContextValue | null {
+  return sharedBots;
+}
 
 export function BotsProvider(props: { children: ReactNode }) {
   const { bridge, health } = useApp();
@@ -157,6 +179,11 @@ export function BotsProvider(props: { children: ReactNode }) {
         await requireApi().delete(botId);
         setState((prev) => applyBotEvent(prev, { type: "bot.deleted", seq: 0, bot_id: botId }));
       },
+      stopBot: async (botId) => {
+        const bot = await requireApi().stop(botId);
+        setState((prev) => applyBotEvent(prev, { type: "bot.updated", seq: 0, bot }));
+        return bot;
+      },
       loadBotDetail: async (botId) => {
         if (!api) return null;
         const detail = await api.get(botId);
@@ -253,17 +280,34 @@ export function BotsProvider(props: { children: ReactNode }) {
     [api, available, error, loading, refresh, refreshSkills, requireApi, skills, state],
   );
 
+  useEffect(() => {
+    syncBotTabStates(state.bots);
+  }, [state.bots]);
+
+  useLayoutEffect(() => {
+    publishSharedBots(value);
+  }, [value]);
+
+  useEffect(
+    () => () => {
+      publishSharedBots(null);
+    },
+    [],
+  );
+
   return <BotsContext.Provider value={value}>{props.children}</BotsContext.Provider>;
 }
 
-/** Returns the Bots context when mounted inside `BotsProvider`, or null otherwise. */
+/** Returns the Bots context when mounted inside `BotsProvider` (or via the lazy host store), or null otherwise. */
 export function useOptionalBots(): BotsContextValue | null {
-  return useContext(BotsContext);
+  const ctx = useContext(BotsContext);
+  const shared = useSyncExternalStore(subscribeSharedBots, getSharedBots);
+  return ctx ?? shared;
 }
 
 /** Returns the Bots context (throws if used outside `BotsProvider`). */
 export function useBots(): BotsContextValue {
-  const ctx = useContext(BotsContext);
+  const ctx = useOptionalBots();
   if (!ctx) throw new Error("useBots must be used within BotsProvider");
   return ctx;
 }

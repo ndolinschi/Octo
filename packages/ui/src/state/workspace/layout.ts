@@ -23,7 +23,8 @@ export type TabRef =
   | { kind: "terminal"; terminalId: string }
   | { kind: "run"; name: string }
   | { kind: "session"; sessionId: string }
-  | { kind: "plan"; planId: string };
+  | { kind: "plan"; planId: string }
+  | { kind: "bot"; botId: string };
 
 // The brand is applied here and nowhere else: every call site below has just validated or built the string.
 const brand = (id: string) => id as TabId;
@@ -57,6 +58,8 @@ export const runTab = (name: string): TabId => brand(`run:${name}`);
 export const sessionTab = (sessionId: string): TabId => brand(`session:${sessionId}`);
 /** One plan from Plan mode opened in its own reading tab. */
 export const planTab = (planId: string): TabId => brand(`plan:${planId}`);
+/** One Bot opened as a multi-instance dock tab (Chat, Config, Routines, Library). */
+export const botTab = (botId: string): TabId => brand(`bot:${botId}`);
 
 /** What a tab id refers to; null for any string that is not a tab id (stored layouts, DOM attributes). */
 export function parseTab(id: string): TabRef | null {
@@ -69,6 +72,7 @@ export function parseTab(id: string): TabRef | null {
   if (id.startsWith("terminal:") && id.length > 9) return { kind: "terminal", terminalId: id.slice(9) };
   if (id.startsWith("run:") && id.length > 4) return { kind: "run", name: id.slice(4) };
   if (id.startsWith("plan:") && id.length > 5) return { kind: "plan", planId: id.slice(5) };
+  if (id.startsWith("bot:") && id.length > 4) return { kind: "bot", botId: id.slice(4) };
   const key = id.startsWith("file:") ? parseFileKey(id.slice(5)) : null;
   return key ? { kind: "file", key } : null;
 }

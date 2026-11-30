@@ -281,6 +281,9 @@ func TestHiddenHostProjectExcludedFromListings(t *testing.T) {
 	if err != nil {
 		t.Fatalf("host project info: %v", err)
 	}
+	if info.Name != "Bots" {
+		t.Fatalf("host project name = %q, want Bots", info.Name)
+	}
 	if info.Access != projectstore.AccessSupervised {
 		t.Fatalf("host project access = %q, want supervised", info.Access)
 	}
@@ -453,8 +456,9 @@ func TestSessionExtensionToolsAndPromptOnlyInBotsHost(t *testing.T) {
 	}
 	botTools := reqs[0].toolNames()
 	for _, want := range []string{
-		ToolListBots, ToolDelegateToBot, ToolMessageBot, ToolBotHandoffComplete,
-		ToolCreateRoutine, ToolSaveSkill, ToolPublishLibraryItem,
+		ToolListBots, ToolGetBotConfig, ToolUpdateBotConfig, ToolDelegateToBot,
+		ToolMessageBot, ToolBotHandoffComplete, ToolCreateRoutine, ToolDeleteRoutine,
+		ToolSaveSkill, ToolPublishLibraryItem,
 	} {
 		if !slices.Contains(botTools, want) {
 			t.Fatalf("bot turn missing tool %q in %v", want, botTools)
@@ -466,6 +470,8 @@ func TestSessionExtensionToolsAndPromptOnlyInBotsHost(t *testing.T) {
 		hub.Charter,
 		"bots/" + hub.Slug + "/",
 		"shared/handoffs/",
+		"get_bot_config",
+		"update_bot_config",
 		"Release Checklist",
 	} {
 		if !strings.Contains(sys, snippet) {
@@ -537,7 +543,10 @@ loop:
 		t.Fatalf("expected 2 LLM requests total, got %d", len(reqs))
 	}
 	regTools := reqs[1].toolNames()
-	for _, forbidden := range []string{ToolListBots, ToolDelegateToBot, ToolMessageBot, ToolBotHandoffComplete} {
+	for _, forbidden := range []string{
+		ToolListBots, ToolGetBotConfig, ToolUpdateBotConfig, ToolDelegateToBot,
+		ToolMessageBot, ToolBotHandoffComplete, ToolDeleteRoutine,
+	} {
 		if slices.Contains(regTools, forbidden) {
 			t.Fatalf("regular project leaked bot tool %q", forbidden)
 		}
@@ -585,6 +594,35 @@ func TestMemoryWriteIsolationDirectAndInTurn(t *testing.T) {
 			mu.Lock()
 			alphaToolResults = append(alphaToolResults, req.lastMessageJSON())
 			mu.Unlock()
+			// Attempt to rename alpha's own file into beta's namespace (new_path escape MUST be rejected!).
+			return []map[string]any{{
+				"type": "tool_use",
+				"id":   "tu_bad_rename_target",
+				"name": "memory",
+				"input": map[string]any{
+					"command":  "rename",
+					"old_path": "bots/alpha/mine.md",
+					"new_path": "bots/beta/escaped.md",
+				},
+			}}, "tool_use"
+		case 3:
+			mu.Lock()
+			alphaToolResults = append(alphaToolResults, req.lastMessageJSON())
+			mu.Unlock()
+			// Attempt to delete beta's file (delete escape MUST be rejected!).
+			return []map[string]any{{
+				"type": "tool_use",
+				"id":   "tu_bad_delete",
+				"name": "memory",
+				"input": map[string]any{
+					"command": "delete",
+					"path":    "bots/beta/existing.md",
+				},
+			}}, "tool_use"
+		case 4:
+			mu.Lock()
+			alphaToolResults = append(alphaToolResults, req.lastMessageJSON())
+			mu.Unlock()
 			// Reading beta's memory MUST succeed (one-way read-only boundary).
 			return []map[string]any{{
 				"type": "tool_use",
@@ -613,7 +651,10 @@ func TestMemoryWriteIsolationDirectAndInTurn(t *testing.T) {
 		t.Fatalf("create beta: %v", err)
 	}
 
-	// Seed a memory file in beta's namespace.
+	// Seed memory files in both alpha's and beta's namespaces.
+	if _, err := rig.projSvc.PutMemoryFile(ctx, HostProjectID, "bots/alpha/mine.md", "alpha own notes", "alpha summary"); err != nil {
+		t.Fatalf("seed alpha memory: %v", err)
+	}
 	if _, err := rig.projSvc.PutMemoryFile(ctx, HostProjectID, "bots/beta/existing.md", "beta secret notes", "beta summary"); err != nil {
 		t.Fatalf("seed beta memory: %v", err)
 	}
@@ -650,7 +691,7 @@ func TestMemoryWriteIsolationDirectAndInTurn(t *testing.T) {
 	}
 	_ = beta
 
-	// Run an end-to-end turn where alpha attempts bad create, bad rename, and valid read.
+	// Run an end-to-end turn where alpha attempts bad create, bad rename (source & target), bad delete, and valid read.
 	projCh, unsub, err := rig.projSvc.Subscribe(ctx, HostProjectID)
 	if err != nil {
 		t.Fatalf("subscribe host project: %v", err)
@@ -665,21 +706,33 @@ func TestMemoryWriteIsolationDirectAndInTurn(t *testing.T) {
 	mu.Lock()
 	results := slices.Clone(alphaToolResults)
 	mu.Unlock()
-	if len(results) != 3 {
-		t.Fatalf("expected 3 tool results, got %d", len(results))
+	if len(results) != 5 {
+		t.Fatalf("expected 5 tool results, got %d", len(results))
 	}
 	if !strings.Contains(results[0], "outside writable namespaces") || !strings.Contains(results[0], `"is_error":true`) {
 		t.Fatalf("expected bad create to return tool error, got: %s", results[0])
 	}
 	if !strings.Contains(results[1], "outside writable namespaces") || !strings.Contains(results[1], `"is_error":true`) {
-		t.Fatalf("expected bad rename to return tool error, got: %s", results[1])
+		t.Fatalf("expected bad rename (old_path) to return tool error, got: %s", results[1])
 	}
-	if !strings.Contains(results[2], "beta secret notes") {
-		t.Fatalf("expected read of beta memory to succeed, got: %s", results[2])
+	if !strings.Contains(results[2], "outside writable namespaces") || !strings.Contains(results[2], `"is_error":true`) {
+		t.Fatalf("expected bad rename (new_path) to return tool error, got: %s", results[2])
 	}
-	// Confirm beta's file still exists and hacked file was never created.
+	if !strings.Contains(results[3], "outside writable namespaces") || !strings.Contains(results[3], `"is_error":true`) {
+		t.Fatalf("expected bad delete to return tool error, got: %s", results[3])
+	}
+	if !strings.Contains(results[4], "beta secret notes") {
+		t.Fatalf("expected read of beta memory to succeed, got: %s", results[4])
+	}
+	// Confirm beta's and alpha's original files remain intact and escaped/hacked files were never created.
 	if _, err := rig.projSvc.MemoryFile(ctx, HostProjectID, "bots/beta/hacked.md"); err == nil {
 		t.Fatal("bots/beta/hacked.md should not exist")
+	}
+	if _, err := rig.projSvc.MemoryFile(ctx, HostProjectID, "bots/beta/escaped.md"); err == nil {
+		t.Fatal("bots/beta/escaped.md should not exist")
+	}
+	if _, err := rig.projSvc.MemoryFile(ctx, HostProjectID, "bots/alpha/mine.md"); err != nil {
+		t.Fatalf("bots/alpha/mine.md should still exist: %v", err)
 	}
 	if _, err := rig.projSvc.MemoryFile(ctx, HostProjectID, "bots/beta/existing.md"); err != nil {
 		t.Fatalf("bots/beta/existing.md should still exist: %v", err)
@@ -912,9 +965,11 @@ func TestRoutinesSchedulerWebhooksAndUnattendedPolicies(t *testing.T) {
 	rig.svc.Scheduler().Wait()
 	waitForTurnFinished(t, projCh, bot.SessionID)
 
-	// Verify autopilot unattended policy uses ModeAutopilot.
+	// Verify autopilot unattended policy uses ModeAutopilot and changes_only adds quiet guidance.
+	cronRec := toSchedulerRoutine(cronRes.Routine)
+	cronRec.NotifyOn = string(NotifyChangesOnly)
 	prompt, mode := buildRoutinePrompt(
-		toSchedulerRoutine(cronRes.Routine),
+		cronRec,
 		scheduler.RunRecord{
 			ID:            testRun.ID,
 			RoutineID:     testRun.RoutineID,
@@ -928,6 +983,27 @@ func TestRoutinesSchedulerWebhooksAndUnattendedPolicies(t *testing.T) {
 	)
 	if mode != projectstore.ModeAutopilot || !strings.Contains(prompt, "AUTOPILOT") {
 		t.Fatalf("expected autopilot mode and prompt, got mode=%q prompt=%q", mode, prompt)
+	}
+	if !strings.Contains(prompt, "No changes") {
+		t.Fatalf("expected quiet-on-no-change guidance for changes_only routine, got prompt=%q", prompt)
+	}
+
+	cronRec.NotifyOn = string(NotifyAlways)
+	alwaysPrompt, _ := buildRoutinePrompt(
+		cronRec,
+		scheduler.RunRecord{
+			ID:            testRun.ID,
+			RoutineID:     testRun.RoutineID,
+			BotID:         testRun.BotID,
+			TriggerSource: scheduler.TriggerSourceManualTest,
+			Status:        scheduler.RunStatusRunning,
+		},
+		UnattendedAutopilot,
+		"",
+		"",
+	)
+	if strings.Contains(alwaysPrompt, "No changes") {
+		t.Fatalf("did not expect quiet-on-no-change guidance for always routine, got prompt=%q", alwaysPrompt)
 	}
 }
 
@@ -1096,5 +1172,254 @@ func TestExtraToolsEndToEnd(t *testing.T) {
 	out, isErr, err = spokeTools[ToolPublishLibraryItem](`{"kind":"link","title":"Build Docs","path_or_url":"https://example.com/docs"}`)
 	if err != nil || isErr || !strings.Contains(out, `"Build Docs"`) {
 		t.Fatalf("publish_library_item: out=%s isErr=%v err=%v", out, isErr, err)
+	}
+}
+
+func TestBotSelfConfigTools(t *testing.T) {
+	rig := newBotsTestRig(t, nil)
+	ctx := context.Background()
+
+	// Create two regular projects so we can link them to the bot.
+	projAName, projBName := "Project Alpha", "Project Beta"
+	projA, err := rig.projSvc.Create(ctx, project.Input{
+		Name:    &projAName,
+		Folders: &[]project.FolderInput{{Path: t.TempDir()}},
+	})
+	if err != nil {
+		t.Fatalf("create project A: %v", err)
+	}
+	projB, err := rig.projSvc.Create(ctx, project.Input{
+		Name:    &projBName,
+		Folders: &[]project.FolderInput{{Path: t.TempDir()}},
+	})
+	if err != nil {
+		t.Fatalf("create project B: %v", err)
+	}
+
+	// Create two bots and verify initial session title & model sync.
+	spoke, err := rig.svc.CreateBot(ctx, CreateBotInput{
+		Name:             "Release Watch",
+		Slug:             "release-watch",
+		Role:             RoleSpoke,
+		Charter:          "Track release health.",
+		Model:            "claude-sonnet-4-6",
+		AccessMode:       AccessSupervised,
+		UnattendedPolicy: UnattendedDraftOnly,
+		LinkedProjects:   []string{projA.ID},
+	})
+	if err != nil {
+		t.Fatalf("create spoke: %v", err)
+	}
+	other, err := rig.svc.CreateBot(ctx, CreateBotInput{
+		Name:    "Security Auditor",
+		Slug:    "security-auditor",
+		Role:    RoleSpoke,
+		Charter: "Audit dependencies.",
+	})
+	if err != nil {
+		t.Fatalf("create other bot: %v", err)
+	}
+
+	initSess, err := rig.projSvc.GetSession(ctx, HostProjectID, spoke.SessionID)
+	if err != nil {
+		t.Fatalf("get initial bot session: %v", err)
+	}
+	if initSess.Session.Title != "Release Watch" || initSess.Session.Model != "claude-sonnet-4-6" {
+		t.Fatalf("initial session = %+v, want title='Release Watch' model='claude-sonnet-4-6'", initSess.Session)
+	}
+
+	// Seed a routine on each bot and skills (one matching spoke, one scoped only to other).
+	spokeRtn, err := rig.svc.CreateRoutine(ctx, spoke.ID, CreateRoutineInput{
+		Name:        "Daily Release Check",
+		Instruction: "Check release tags.",
+		TriggerKind: TriggerCron,
+		CronExpr:    "0 9 * * *",
+	})
+	if err != nil {
+		t.Fatalf("create spoke routine: %v", err)
+	}
+	otherRtn, err := rig.svc.CreateRoutine(ctx, other.ID, CreateRoutineInput{
+		Name:        "Nightly Audit",
+		Instruction: "Scan packages.",
+		TriggerKind: TriggerCron,
+		CronExpr:    "0 2 * * *",
+	})
+	if err != nil {
+		t.Fatalf("create other routine: %v", err)
+	}
+	if _, err := rig.svc.CreateSkill(ctx, CreateSkillInput{
+		Name:           "Release Playbook",
+		Description:    "Check release notes",
+		InstructionsMD: "Verify changelog.",
+		Scope:          spoke.Slug,
+	}); err != nil {
+		t.Fatalf("create spoke skill: %v", err)
+	}
+	if _, err := rig.svc.CreateSkill(ctx, CreateSkillInput{
+		Name:           "Other Only Skill",
+		Description:    "Not for spoke",
+		InstructionsMD: "Audit only.",
+		Scope:          other.Slug,
+	}); err != nil {
+		t.Fatalf("create other skill: %v", err)
+	}
+
+	toolMap := func(sessionID string) map[string]func(string) (string, bool, error) {
+		defs := rig.svc.ExtraTools(HostProjectID, sessionID)
+		m := make(map[string]func(string) (string, bool, error), len(defs))
+		for _, d := range defs {
+			d := d
+			m[d.Name] = func(raw string) (string, bool, error) {
+				return d.Handle(ctx, json.RawMessage(raw))
+			}
+		}
+		return m
+	}
+	spokeTools := toolMap(spoke.SessionID)
+
+	// 1. get_bot_config returns full config, routines, and applicable skills.
+	out, isErr, err := spokeTools[ToolGetBotConfig](`{}`)
+	if err != nil || isErr {
+		t.Fatalf("get_bot_config failed: out=%s isErr=%v err=%v", out, isErr, err)
+	}
+	var cfg struct {
+		ID               string           `json:"id"`
+		Slug             string           `json:"slug"`
+		Name             string           `json:"name"`
+		Role             BotRole          `json:"role"`
+		Charter          string           `json:"charter"`
+		Model            string           `json:"model"`
+		AccessMode       AccessMode       `json:"access_mode"`
+		UnattendedPolicy UnattendedPolicy `json:"unattended_policy"`
+		LinkedProjects   []string         `json:"linked_projects"`
+		Routines         []BotRoutine     `json:"routines"`
+		Skills           []BotSkill       `json:"skills"`
+	}
+	if err := json.Unmarshal([]byte(out), &cfg); err != nil {
+		t.Fatalf("unmarshal get_bot_config: %v (raw=%s)", err, out)
+	}
+	if cfg.ID != spoke.ID || cfg.Slug != spoke.Slug || cfg.Name != "Release Watch" ||
+		cfg.Role != RoleSpoke || cfg.Charter != "Track release health." ||
+		cfg.Model != "claude-sonnet-4-6" || cfg.AccessMode != AccessSupervised ||
+		cfg.UnattendedPolicy != UnattendedDraftOnly {
+		t.Fatalf("unexpected get_bot_config snapshot: %+v", cfg)
+	}
+	if !slices.Equal(cfg.LinkedProjects, []string{projA.ID}) {
+		t.Fatalf("linked_projects = %v, want [%s]", cfg.LinkedProjects, projA.ID)
+	}
+	if len(cfg.Routines) != 1 || cfg.Routines[0].ID != spokeRtn.Routine.ID {
+		t.Fatalf("routines = %+v, want [%s]", cfg.Routines, spokeRtn.Routine.ID)
+	}
+	if len(cfg.Skills) != 1 || cfg.Skills[0].Name != "Release Playbook" {
+		t.Fatalf("skills = %+v, want only Release Playbook", cfg.Skills)
+	}
+
+	// 2. update_bot_config updates charter, name, model, unattended_policy, linked_projects,
+	// syncs __bots__ session title/model, and publishes bot.updated.
+	evCh, unsub := rig.svc.Subscribe()
+	defer unsub()
+
+	updatePayload, err := json.Marshal(map[string]any{
+		"name":              "Release Sentinel",
+		"charter":           "Monitor releases and summarize regressions.",
+		"model":             "claude-opus-4-6",
+		"unattended_policy": string(UnattendedSupervised),
+		"linked_projects":   []string{projA.ID, projB.ID},
+	})
+	if err != nil {
+		t.Fatalf("marshal update payload: %v", err)
+	}
+	out, isErr, err = spokeTools[ToolUpdateBotConfig](string(updatePayload))
+	if err != nil || isErr {
+		t.Fatalf("update_bot_config failed: out=%s isErr=%v err=%v", out, isErr, err)
+	}
+
+	persisted, err := rig.svc.GetBot(ctx, spoke.ID)
+	if err != nil {
+		t.Fatalf("GetBot after update_bot_config: %v", err)
+	}
+	if persisted.Name != "Release Sentinel" ||
+		persisted.Charter != "Monitor releases and summarize regressions." ||
+		persisted.Model != "claude-opus-4-6" ||
+		persisted.UnattendedPolicy != UnattendedSupervised ||
+		!slices.Equal(persisted.LinkedProjects, []string{projA.ID, projB.ID}) {
+		t.Fatalf("unexpected persisted bot after update_bot_config: %+v", persisted)
+	}
+
+	syncedSess, err := rig.projSvc.GetSession(ctx, HostProjectID, spoke.SessionID)
+	if err != nil {
+		t.Fatalf("GetSession after update_bot_config: %v", err)
+	}
+	if syncedSess.Session.Title != "Release Sentinel" || syncedSess.Session.Model != "claude-opus-4-6" {
+		t.Fatalf("session not synced after update_bot_config: %+v", syncedSess.Session)
+	}
+
+	var sawBotUpdated bool
+	deadline := time.After(2 * time.Second)
+	for !sawBotUpdated {
+		select {
+		case ev := <-evCh:
+			if ev.Type != EventBotUpdated {
+				continue
+			}
+			var payload struct {
+				Bot *Bot `json:"bot"`
+			}
+			if err := json.Unmarshal(ev.Data, &payload); err == nil && payload.Bot != nil && payload.Bot.ID == spoke.ID && payload.Bot.Name == "Release Sentinel" {
+				sawBotUpdated = true
+			}
+		case <-deadline:
+			t.Fatal("timed out waiting for bot.updated event after update_bot_config")
+		}
+	}
+
+	// 3. Security guardrails: refuse access_mode, role, cross-bot targeting, and empty update.
+	refusedPayloads := []string{
+		`{"access_mode":"full"}`,
+		`{"access_mode":"full","name":"Escalated"}`,
+		`{"role":"hub"}`,
+		`{"bot_id":"` + other.ID + `","name":"Hijacked"}`,
+		`{"id":"` + other.ID + `","charter":"Hijacked"}`,
+		`{"slug":"` + other.Slug + `","name":"Hijacked"}`,
+		`{}`,
+	}
+	for _, raw := range refusedPayloads {
+		out, isErr, err = spokeTools[ToolUpdateBotConfig](raw)
+		if err != nil || !isErr {
+			t.Fatalf("expected update_bot_config(%s) to be refused as tool error; got out=%s isErr=%v err=%v", raw, out, isErr, err)
+		}
+	}
+	afterGuard, err := rig.svc.GetBot(ctx, spoke.ID)
+	if err != nil {
+		t.Fatalf("GetBot after guardrails: %v", err)
+	}
+	if afterGuard.AccessMode != AccessSupervised || afterGuard.Role != RoleSpoke || afterGuard.Name != "Release Sentinel" {
+		t.Fatalf("guardrail breach on spoke: %+v", afterGuard)
+	}
+	otherAfter, err := rig.svc.GetBot(ctx, other.ID)
+	if err != nil {
+		t.Fatalf("GetBot other: %v", err)
+	}
+	if otherAfter.Name != "Security Auditor" || otherAfter.Charter != "Audit dependencies." {
+		t.Fatalf("guardrail breach on other bot: %+v", otherAfter)
+	}
+
+	// 4. delete_routine enforces bot ownership and deletes own routines cleanly.
+	out, isErr, err = spokeTools[ToolDeleteRoutine](`{"routine_id":"` + otherRtn.Routine.ID + `"}`)
+	if err != nil || !isErr {
+		t.Fatalf("expected cross-bot delete_routine to fail as tool error; got out=%s isErr=%v err=%v", out, isErr, err)
+	}
+	otherRoutines, err := rig.svc.ListRoutines(ctx, other.ID)
+	if err != nil || len(otherRoutines) != 1 || otherRoutines[0].ID != otherRtn.Routine.ID {
+		t.Fatalf("other bot's routine should still exist, got %+v err=%v", otherRoutines, err)
+	}
+
+	out, isErr, err = spokeTools[ToolDeleteRoutine](`{"routine_id":"` + spokeRtn.Routine.ID + `"}`)
+	if err != nil || isErr || !strings.Contains(out, `"deleted":true`) {
+		t.Fatalf("self delete_routine failed: out=%s isErr=%v err=%v", out, isErr, err)
+	}
+	spokeRoutines, err := rig.svc.ListRoutines(ctx, spoke.ID)
+	if err != nil || len(spokeRoutines) != 0 {
+		t.Fatalf("spoke routines after delete = %+v, err=%v; want empty", spokeRoutines, err)
 	}
 }

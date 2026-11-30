@@ -11,6 +11,7 @@ import { TOOL_PURPOSE } from "../../lib/toolPurpose";
 import { type FileKey, splitKey } from "../../lib/files";
 import type { GlyphState } from "../../lib/stateGlyph";
 import { terminalTabName } from "../../state/terminalTabs";
+import { getBotTabState, type BotTabEntry } from "../../state/botTabs";
 
 export type TabInfo = {
   /** Shown on the tab (long file names are shortened in the middle). */
@@ -157,6 +158,8 @@ export function tabInfo(
     terminal?(terminalId: string): { shell: string; folder: string; title: string; ordinal?: number } | undefined;
     /** Plan tab metadata (cached plan and derived title). */
     plan?(planId: string): { title: string; plan: { status: string } } | undefined;
+    /** Bot tab metadata (cached name and live state). */
+    bot?(botId: string): BotTabEntry | undefined;
   },
 ): TabInfo {
   const ref = parseTab(tab);
@@ -247,6 +250,29 @@ export function tabInfo(
       icon: GLYPH.plan,
       status: null,
       glyph: entry?.plan.status === "pending" ? "needs" : null,
+      comments: 0,
+    };
+  }
+  if (ref.kind === "bot") {
+    const entry = ctx.bot?.(ref.botId) ?? getBotTabState(ref.botId);
+    const name = entry?.name.trim() || "Bot";
+    const working = entry?.state === "working";
+    const glyph: GlyphState | null = working
+      ? "working"
+      : entry?.state === "waiting" || entry?.needsYou
+        ? "needs"
+        : entry?.state === "failed"
+          ? "failed"
+          : entry?.state === "queued"
+            ? "queued"
+            : null;
+    return {
+      label: middleTruncate(name, 28),
+      name,
+      title: `Bot: ${name}`,
+      icon: GLYPH.agent,
+      status: working ? "running" : null,
+      glyph,
       comments: 0,
     };
   }

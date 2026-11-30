@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { hrefFor, parseHash, parseSettingsHash, resolveProjectRoute, resolveSessionRoute, settingsHref } from "./route";
+import { botHref, hrefFor, parseBotHash, parseHash, parseSettingsHash, resolveProjectRoute, resolveSessionRoute, settingsHref } from "./route";
 
 test("project and agent routes parse", () => {
   assert.deepEqual(parseHash("#/p/atlas"), { projectId: "atlas", agentId: null, sessionId: null });
@@ -75,4 +75,17 @@ test("an unknown or deleted session is a gone state once the sessions are read; 
   assert.equal(resolveSessionRoute("s1", null), "loading");
   assert.equal(resolveSessionRoute("s1", [{ id: "s1" }]), "show");
   assert.equal(resolveSessionRoute("gone", [{ id: "s1" }]), "missing");
+});
+
+test("bot hashes: #/bots, #/bots/<id>, escaping, malformed escapes, and non-bot hashes", () => {
+  assert.deepEqual(parseBotHash("#/bots"), { botId: null });
+  assert.deepEqual(parseBotHash("#/bots/"), { botId: null });
+  assert.deepEqual(parseBotHash("#/bots/bot_octo"), { botId: "bot_octo" });
+  assert.deepEqual(parseBotHash("#/bots/bot_octo/"), { botId: "bot_octo" });
+  assert.equal(botHref(), "#/bots");
+  assert.equal(botHref("bot/1"), "#/bots/bot%2F1");
+  assert.deepEqual(parseBotHash(botHref("bot/1")), { botId: "bot/1" });
+  assert.deepEqual(parseBotHash("#/bots/%E0%A4%A"), { botId: null });
+  for (const hash of ["", "#/", "#/p/atlas", "#/botsx", "#/bots/a/b"]) assert.equal(parseBotHash(hash), null, hash);
+  assert.deepEqual(parseHash("#/bots/bot_octo"), { projectId: null, agentId: null, sessionId: null });
 });

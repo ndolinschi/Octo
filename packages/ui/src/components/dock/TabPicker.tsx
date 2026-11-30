@@ -10,8 +10,10 @@ import { filterSections, type PickerRow, type PickerSection } from "../../lib/pi
 import { navigate } from "../../lib/route";
 import { sessionChoiceMeta, sessionChoices } from "../../lib/sessions/picker";
 import { sessionGlyph, sessionTitle } from "../../lib/sessions/tree";
-import { agentGlyph } from "../../lib/stateGlyph";
+import { agentGlyph, type GlyphState } from "../../lib/stateGlyph";
 import { useApp } from "../../state/app";
+import { useOptionalBots } from "../../state/bots";
+import { getBotTabState, useBotTabsRevision } from "../../state/botTabs";
 import { useCode } from "../../state/code";
 import { useHost } from "../../state/host";
 import { useProject } from "../../state/project";
@@ -19,7 +21,7 @@ import { useOptionalComments } from "../../state/comments";
 import { getBrowserTabPins, getBrowserTabState, useBrowserTabsRevision } from "../../state/browserTabs";
 import { getTerminalTabState, useTerminalTabsRevision } from "../../state/terminalTabs";
 import { getPlanTabState, usePlanTabsRevision } from "../../state/planTabs";
-import { allTabs, CHAT, parseTab, sessionTab, toolTab, type ToolTab } from "../../state/workspace/layout";
+import { allTabs, botTab, CHAT, parseTab, sessionTab, toolTab, type ToolTab } from "../../state/workspace/layout";
 import { useWorkspace } from "../../state/workspace/WorkspaceProvider";
 import { fileIcon } from "../primitives/fileIcons";
 import { Glyph } from "../primitives/Glyph";
@@ -67,11 +69,12 @@ function topMatchingFiles(files: readonly SearchableFile[], q: string, limit: nu
 /**
  * The "+" at the end of a strip (and `Ctrl/Cmd+T`, decision 25): one searchable list — recent tabs (closed and MRU),
  * the tools (Agents, Notes, Files, Details, Usage, Side question), "Open file…" and, once something is typed, matching
- * project files; project sessions and "New session"; running and recent agents; the project's settings and
+ * project files; project sessions and "New session"; Bots; running and recent agents; the project's settings and
  * "Open in editor". This replaces the tool buttons the strip used to carry (decision 24: the strip carries tabs only).
  */
 export function TabPicker({ anchor, onClose }: { anchor: RefObject<HTMLElement | null>; onClose(): void }) {
   const { projects, bridge } = useApp();
+  const botsCtx = useOptionalBots();
   const ws = useWorkspace();
   const code = useCode();
   const files = useShowFiles();
@@ -79,6 +82,7 @@ export function TabPicker({ anchor, onClose }: { anchor: RefObject<HTMLElement |
   const browserRev = useBrowserTabsRevision(projectId);
   const terminalRev = useTerminalTabsRevision(projectId);
   const planRev = usePlanTabsRevision(projectId);
+  const botRev = useBotTabsRevision();
   const commentCounts = useOptionalComments()?.counts;
   const { openProjectInEditor } = useHost();
   const createSession = useCreateProjectSession();
@@ -147,6 +151,7 @@ export function TabPicker({ anchor, onClose }: { anchor: RefObject<HTMLElement |
     void browserRev;
     void terminalRev;
     void planRev;
+    void botRev;
     const infoCtx = {
       state,
       projectName: project?.name,
@@ -161,6 +166,7 @@ export function TabPicker({ anchor, onClose }: { anchor: RefObject<HTMLElement |
       },
       terminal: (id: string) => getTerminalTabState(projectId, id),
       plan: (id: string) => getPlanTabState(projectId, id),
+      bot: (id: string) => getBotTabState(id),
     };
     return ws
       .recentTabs()
@@ -174,6 +180,7 @@ export function TabPicker({ anchor, onClose }: { anchor: RefObject<HTMLElement |
         if (ref.kind === "agent" && !state.agents[ref.agentId]) return false;
         if (ref.kind === "session" && knownSessions && !knownSessions.has(ref.sessionId)) return false;
         if (ref.kind === "run" && !commands.has(ref.name.toLowerCase())) return false;
+        if (ref.kind === "bot" && !getBotTabState(ref.botId)) return false;
         return true;
       })
       .slice(0, RECENT_SHOWN)
@@ -188,7 +195,21 @@ export function TabPicker({ anchor, onClose }: { anchor: RefObject<HTMLElement |
           run: () => ws.reopenTab(tab),
         };
       });
-  }, [browserRev, terminalRev, planRev, state, project?.name, project?.orchestrator_agent_id, ws, codeFile, commentCounts, projectId, knownSessions, commands]);
+  }, [
+    browserRev,
+    terminalRev,
+    planRev,
+    botRev,
+    state,
+    project?.name,
+    project?.orchestrator_agent_id,
+    ws,
+    codeFile,
+    commentCounts,
+    projectId,
+    knownSessions,
+    commands,
+  ]);
 
   const toolRows = useMemo<PickerRow[]>(() => {
     const tools: PickerRow[] = (Object.entries(TOOL_TABS) as [ToolTab, (typeof TOOL_TABS)[ToolTab]][])
@@ -226,6 +247,32 @@ export function TabPicker({ anchor, onClose }: { anchor: RefObject<HTMLElement |
     }
     return tools;
   }, [ws, open, files]);
+
+  const botRows = useMemo<PickerRow[]>(() => {
+    if (!botsCtx?.available || botsCtx.state.settings?.enabled === false) return [];
+    return botsCtx.state.bots
+      .filter((b) => b.enabled && !b.hidden)
+      .map((b) => {
+        const glyph: GlyphState | null =
+          b.state === "working"
+            ? "working"
+            : b.state === "waiting" || b.needs_you
+              ? "needs"
+              : b.state === "failed"
+                ? "failed"
+                : b.state === "queued"
+                  ? "queued"
+                  : null;
+        return {
+          id: `bot:${b.id}`,
+          label: b.name,
+          ...(open.has(botTab(b.id)) ? { detail: "open" } : {}),
+          lead: glyph ? <StateGlyph state={glyph} size={12} box={16} /> : <Glyph icon={GLYPH.agent} size={14} />,
+          title: b.charter ? `${b.name} — ${b.charter}` : b.name,
+          run: () => ws.openBot(b.id),
+        };
+      });
+  }, [botsCtx, open, ws]);
 
   const allMains = useMemo(() => sessionChoices(state.sessions.list), [state.sessions.list]);
   const otherProjects = useMemo(() => (projects ?? []).filter((p) => p.id !== projectId), [projects, projectId]);
@@ -309,6 +356,7 @@ export function TabPicker({ anchor, onClose }: { anchor: RefObject<HTMLElement |
         [
           ...(recentRows.length > 0 ? [{ title: "Recent", rows: recentRows }] : []),
           { title: "Open", rows: toolRows },
+          ...(botRows.length > 0 ? [{ title: "Bots", rows: botRows }] : []),
           { title: "Sessions", rows: sessionRows },
           { title: "Agents", rows: agentRows },
           { title: "Project", rows: projectRows },
@@ -335,6 +383,7 @@ export function TabPicker({ anchor, onClose }: { anchor: RefObject<HTMLElement |
       handleNewSessionInProject,
       recentRows,
       toolRows,
+      botRows,
       agentRows,
       projectRows,
     ],
@@ -344,7 +393,7 @@ export function TabPicker({ anchor, onClose }: { anchor: RefObject<HTMLElement |
     <Picker
       anchor={anchor}
       label="Open a tab"
-      placeholder="Open a tool, session, file or agent"
+      placeholder="Open a tool, session, bot, file or agent"
       sections={sections}
       onQuery={onQuery}
       onClose={onClose}

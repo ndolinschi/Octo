@@ -1,7 +1,6 @@
 import type { Bot, BotLibraryItem, BotLibraryKind } from "@octo/agent-client";
 import { Check, Copy, ExternalLink, FileText, Image as ImageIcon, LayoutDashboard, Link2, Pin, PinOff, Trash2 } from "lucide-react";
 import { useState } from "react";
-import { cn } from "../../lib/cn";
 import { CLOCK_MINUTE_MS } from "../../lib/constants";
 import { errorMessage, formatRelative } from "../../lib/format";
 import { useNow } from "../../lib/hooks";
@@ -44,8 +43,26 @@ const KIND_LABEL: Record<BotLibraryKind, string> = {
   link: "Link",
 };
 
+function hasControlChars(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    if (value.charCodeAt(i) < 32) return true;
+  }
+  return false;
+}
+
 function isHttpUrl(value: string): boolean {
-  return /^https?:\/\//i.test(value);
+  const trimmed = value.trim();
+  return !hasControlChars(trimmed) && /^https?:\/\//i.test(trimmed);
+}
+
+/** Allow only http(s), data:image/, or relative paths (reject javascript:, data:text/html, protocol-relative //, etc.). */
+function isSafeMediaUrl(value: string): boolean {
+  const trimmed = value.trim();
+  if (!trimmed || hasControlChars(trimmed)) return false;
+  if (/^https?:\/\//i.test(trimmed)) return true;
+  if (/^data:image\//i.test(trimmed)) return true;
+  if (trimmed.startsWith("//")) return false;
+  return !/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed);
 }
 
 function previewMarkdownFor(item: BotLibraryItem): string | null {
@@ -72,8 +89,15 @@ function LibraryPreviewDialog(props: { item: BotLibraryItem; busy: boolean; onCl
       reading
       onClose={onClose}
       footer={
-        <div className="flex w-full flex-wrap items-center gap-2">
-          <Button variant="danger" size="sm" icon={Trash2} disabled={busy} className="mr-auto" onClick={onDelete}>
+        <>
+          <Button
+            variant="quiet"
+            size="sm"
+            icon={Trash2}
+            disabled={busy}
+            className="text-err! hover:text-err! min-[421px]:mr-auto min-[421px]:-ml-3"
+            onClick={onDelete}
+          >
             Delete
           </Button>
           <Button variant="secondary" size="sm" icon={item.pinned ? PinOff : Pin} disabled={busy} onClick={onTogglePin}>
@@ -84,11 +108,11 @@ function LibraryPreviewDialog(props: { item: BotLibraryItem; busy: boolean; onCl
               Open URL
             </Button>
           )}
-        </div>
+        </>
       }
     >
       <div data-library-preview className="flex flex-col gap-3">
-        <div className="octo-code-surface flex min-h-ctl-md min-w-0 items-center gap-2 py-1 pr-1 pl-2.5">
+        <div className="octo-code-surface flex min-h-ctl-md min-w-0 items-center gap-2 py-1 pr-1 pl-3">
           <code className="min-w-0 flex-1 truncate font-mono text-xs text-fg-2" title={item.path_or_url}>
             {item.path_or_url}
           </code>
@@ -136,12 +160,15 @@ export function BotLibraryTab(props: BotLibraryTabProps) {
 
   const openItem = (item: BotLibraryItem) => {
     if (item.kind === "media") {
-      onOpenMedia({
-        src: item.preview_url || item.path_or_url,
-        title: item.title,
-        subtitle: item.path_or_url,
-      });
-      return;
+      const src = item.preview_url || item.path_or_url;
+      if (isSafeMediaUrl(src)) {
+        onOpenMedia({
+          src,
+          title: item.title,
+          subtitle: item.path_or_url,
+        });
+        return;
+      }
     }
     setPreviewId(item.id);
   };
@@ -232,12 +259,12 @@ export function BotLibraryTab(props: BotLibraryTabProps) {
                 {visible.map((item) => {
                   const isBusy = busyId === item.id;
                   const metaParts = [item.size_bytes > 0 ? formatByteSize(item.size_bytes) : null, formatRelative(item.created_at, now)].filter(Boolean);
-                  const leading =
-                    item.kind === "media" && item.preview_url ? (
-                      <img src={item.preview_url} alt="" className="size-5 max-w-none shrink-0 rounded-xs object-cover ring-1 ring-line" />
-                    ) : (
-                      <Glyph icon={KIND_ICON[item.kind]} size={16} />
-                    );
+                  const safeThumb = item.kind === "media" && item.preview_url && isSafeMediaUrl(item.preview_url) ? item.preview_url : null;
+                  const leading = safeThumb ? (
+                    <img src={safeThumb} alt="" className="size-5 max-w-none shrink-0 rounded-xs object-cover ring-1 ring-line" />
+                  ) : (
+                    <Glyph icon={KIND_ICON[item.kind]} size={16} />
+                  );
 
                   return (
                     <div key={item.id} data-library-item={item.id}>
@@ -246,7 +273,7 @@ export function BotLibraryTab(props: BotLibraryTabProps) {
                         leading={leading}
                         title={item.title}
                         description={metaParts.join(" · ")}
-                        meta={item.pinned ? <Glyph icon={Pin} size={12} className="text-accent" /> : undefined}
+                        meta={item.pinned ? <Glyph icon={Pin} size={14} className="text-fg-3" /> : undefined}
                         onClick={() => openItem(item)}
                         trailing={
                           <>
@@ -256,7 +283,6 @@ export function BotLibraryTab(props: BotLibraryTabProps) {
                               pressed={item.pinned}
                               disabled={isBusy}
                               label={item.pinned ? `Unpin ${item.title}` : `Pin ${item.title}`}
-                              className={cn(item.pinned && "text-accent")}
                               onClick={() => void togglePin(item)}
                             />
                             <IconMenu size="xs" label={`More actions for ${item.title}`} items={buildMenuItems(item)} />
