@@ -42,6 +42,7 @@ import { withDemoCommands } from "./commands";
 import { withDemoTerminals } from "./terminal";
 import { withDemoSessions } from "./sessions";
 import { withDemoBranches } from "./branches";
+import { withDemoBots } from "./bots";
 import { sideModeFromUrl, withDemoSide } from "./side";
 import { withDemoReview } from "./review";
 import { withDemoParity } from "./parity";
@@ -997,6 +998,8 @@ export function createDemoBridge(options: DemoOptions = {}): Bridge {
     await ensureSeeded(get(id));
     return readDemoFileBytes(get(id), folder, path);
   };
-  const withBytes: Bridge & FileBytesReader = { ...wrapped, readFileBytes };
+  const firstProjectId = atlasId ?? records.values().next().value?.project.id;
+  const withBots = withDemoBots(wrapped, firstProjectId);
+  const withBytes: Bridge & FileBytesReader = { ...withBots, readFileBytes };
   return withBytes;
 }

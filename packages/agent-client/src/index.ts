@@ -9,3 +9,4 @@ export * from "./sessionBridge";
 export * from "./fileBytes";
 export * from "./remoteAccess";
 export * from "./readDeadline";
+export * from "./bots";

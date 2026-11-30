@@ -1,6 +1,7 @@
 package orchestrator
 
 import (
+	"context"
 	"fmt"
 	"strings"
 
@@ -66,6 +67,13 @@ How you work:
 - Answer the user concisely in markdown from the sub-agent reports: what was found or changed, and what remains.
 ` + memoryGuidance)
 	b.WriteString(rt.acpPrompt())
+	if ext := rt.o.sessionExtension(); ext != nil {
+		if extra := strings.TrimSpace(ext.ExtraPrompt(context.Background(), rt.pid(), rt.sessionID)); extra != "" {
+			b.WriteString("\n\n")
+			b.WriteString(extra)
+			b.WriteString("\n")
+		}
+	}
 	// Notes change whenever write_note runs, so they come last: everything above
 	// stays byte-identical and the prompt-cache prefix (tools + static system)
 	// survives a note change.

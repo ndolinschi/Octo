@@ -26,6 +26,8 @@ import (
 	"github.com/ndolinschi/Octo/apps/harness/internal/agentlogin"
 	"github.com/ndolinschi/Octo/apps/harness/internal/anthropicclient"
 	"github.com/ndolinschi/Octo/apps/harness/internal/apitoken"
+	"github.com/ndolinschi/Octo/apps/harness/internal/bots"
+	"github.com/ndolinschi/Octo/apps/harness/internal/bots/computer"
 	"github.com/ndolinschi/Octo/apps/harness/internal/bridge"
 	"github.com/ndolinschi/Octo/apps/harness/internal/browserproxy"
 	"github.com/ndolinschi/Octo/apps/harness/internal/childenv"
@@ -366,6 +368,36 @@ func serve(ctx context.Context, cfg config.Config, addr string) error {
 		return fmt.Errorf("restart recovery: %w", err)
 	}
 
+	botsStore, err := bots.OpenStore(cfg.DataDir)
+	if err != nil {
+		return fmt.Errorf("open bots store: %w", err)
+	}
+	defer func() {
+		if err := botsStore.Close(); err != nil {
+			slog.Error("close bots store", "err", err)
+		}
+	}()
+	botsComputer, err := computer.NewLocalWorkspaceBackend(cfg.DataDir, computer.WithActiveProcsFunc(func() int {
+		return len(orch.WorkerProcesses(bots.HostProjectID))
+	}))
+	if err != nil {
+		return fmt.Errorf("init bots computer: %w", err)
+	}
+	botsSvc, err := bots.NewService(bots.ServiceConfig{
+		Store:        botsStore,
+		Computer:     botsComputer,
+		Projects:     svc,
+		ProjectStore: store,
+	})
+	if err != nil {
+		return fmt.Errorf("init bots service: %w", err)
+	}
+	orch.SetSessionExtension(botsSvc)
+	if err := botsSvc.Start(ctx); err != nil {
+		return fmt.Errorf("start bots service: %w", err)
+	}
+	defer botsSvc.Stop()
+
 	lspMgr := lsp.NewManager(lsp.Options{})
 	termMgr := terminal.NewManager(terminal.Options{Children: children})
 	loginSvc := agentlogin.New(ctx, pluginReg, termMgr, agentlogin.Options{})
@@ -416,6 +448,7 @@ func serve(ctx context.Context, cfg config.Config, addr string) error {
 		bridge.WithReviews(reviews), bridge.WithCommands(cmds), bridge.WithBrowserProxy(browserMgr), bridge.WithWorkerProcesses(orch),
 		bridge.WithPlugins(pluginReg), bridge.WithAccounts(accountSvc), bridge.WithLSP(pluginReg, lspMgr), bridge.WithTerminals(termMgr), bridge.WithLimits(limitStore), bridge.WithRouter(octo), bridge.WithFeatures(featureStore),
 		bridge.WithSettings(settingsMgr, isLoopbackAddr(ln.Addr())), bridge.WithBuiltinLoopFunc(builtin), bridge.WithProviders(provSvc), bridge.WithDefaultOrchestrator(orch.DefaultOrchestrator),
+		bridge.WithBots(botsSvc),
 		bridge.WithDiagnostics(func() any {
 			ok, why := builtin()
 			c := cfg
@@ -453,6 +486,7 @@ func serve(ctx context.Context, cfg config.Config, addr string) error {
 
 	slog.Info("shutting down")
 	remote.Close()
+	botsSvc.Stop()
 	cancelRequests()
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()

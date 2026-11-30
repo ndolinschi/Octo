@@ -110,6 +110,18 @@ func (rt *runtime) memoryDefs(a projectstore.Agent) []tools.Def {
 				}
 				switch in.Command {
 				case "create", "str_replace", "insert", "delete", "rename":
+					if ext := rt.o.sessionExtension(); ext != nil {
+						if in.Command == "rename" {
+							if err := ext.CheckMemoryWrite(ctx, rt.pid(), rt.sessionID, in.OldPath); err != nil {
+								return "", fmt.Errorf("%w: %v", memory.ErrInvalid, err)
+							}
+							if err := ext.CheckMemoryWrite(ctx, rt.pid(), rt.sessionID, in.NewPath); err != nil {
+								return "", fmt.Errorf("%w: %v", memory.ErrInvalid, err)
+							}
+						} else if err := ext.CheckMemoryWrite(ctx, rt.pid(), rt.sessionID, in.Path); err != nil {
+							return "", fmt.Errorf("%w: %v", memory.ErrInvalid, err)
+						}
+					}
 					path := strings.TrimSpace(in.Path)
 					if in.Command == "rename" {
 						path = strings.TrimSpace(in.OldPath) + " -> " + strings.TrimSpace(in.NewPath)

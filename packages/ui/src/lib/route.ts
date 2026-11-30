@@ -124,3 +124,40 @@ const subscribeHash = (cb: () => void) => {
 export function useSettingsSection(): string | null {
   return useSyncExternalStore(subscribeHash, () => parseSettingsHash(window.location.hash));
 }
+
+/**
+ * Bots workspace route: `#/bots` (opens default hub or first bot) or `#/bots/<botId>`.
+ * Returns `null` when not on a bots route, or `{ botId: string | null }` when on a bots route.
+ */
+export type BotRoute = { botId: string | null };
+
+export function parseBotHash(hash: string): BotRoute | null {
+  const m = /^#\/bots(?:\/([^/?#]*))?\/?$/.exec(hash);
+  if (!m) return null;
+  const raw = m[1];
+  if (!raw) return { botId: null };
+  try {
+    return { botId: decodeURIComponent(raw) };
+  } catch {
+    return { botId: null };
+  }
+}
+
+export function botHref(botId?: string | null): string {
+  return botId ? `#/bots/${encodeURIComponent(botId)}` : "#/bots";
+}
+
+export function navigateToBot(botId?: string | null): void {
+  const next = botHref(botId);
+  if (window.location.hash !== next) window.location.hash = next;
+}
+
+/** The active bots route in the location hash, or null when not on `#/bots`. */
+export function useBotRoute(): BotRoute | null {
+  const raw = useSyncExternalStore(subscribeHash, () => {
+    const parsed = parseBotHash(window.location.hash);
+    if (!parsed) return null;
+    return parsed.botId ?? "";
+  });
+  return raw === null ? null : { botId: raw === "" ? null : raw };
+}

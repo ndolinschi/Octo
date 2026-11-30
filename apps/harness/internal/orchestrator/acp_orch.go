@@ -585,6 +585,13 @@ Harness tools: the harness gives you an MCP server named "octo-harness" with spa
 - Answer the user concisely in markdown: what was found or changed, and what remains.
 ` + memoryGuidance)
 	b.WriteString(rt.acpPrompt())
+	if ext := rt.o.sessionExtension(); ext != nil {
+		if extra := strings.TrimSpace(ext.ExtraPrompt(context.Background(), rt.pid(), rt.sessionID)); extra != "" {
+			b.WriteString("\n\n")
+			b.WriteString(extra)
+			b.WriteString("\n")
+		}
+	}
 	return b.String()
 }
 

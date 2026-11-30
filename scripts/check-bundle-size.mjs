@@ -91,8 +91,14 @@ import { gzipSync } from "node:zlib";
  * keep mounted tabs (Browser iframes, terminals, Monaco file shells, chats) at permanent React keys and DOM positions across
  * strip reorders, cross-group moves, and splits so nothing remounts or reloads on drag (163.88 -> 164.77 kB gzip, +0.89 kB).
  * Budget raised from 164.0 to 165.5.
+ *
+ * Bots (Hub-and-Spoke teammates, 2026-11-30): `BotsWorkspace` (22.29 kB), `BotsSection` (5.48 kB), `BotEditorSheet`
+ * (3.65 kB), `BotAvatar` (3.01 kB), `BotsHost`/`BotsProvider`, and `botsClient` (~35+ kB gzip total) all load in lazy
+ * chunks; first-paint entry carries only `#/bots` route parsing (`lib/route.ts`), the lazy `bots` Proxy in `client.ts`,
+ * and `BotsHost`/`BotsWorkspace` lazy-mount glue in `AppShell.tsx` (164.77 -> 165.76 kB gzip, +0.99 kB).
+ * Budget raised from 165.5 to 166.5.
  */
-const BUDGET_KB = 165.5;
+const BUDGET_KB = 166.5;
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const dist = path.resolve(process.argv[2] ?? path.join(root, "apps/desktop/dist"));

@@ -3,7 +3,7 @@ import { SECTIONS, type SectionId } from "./settingsIndex";
 /** G14: the settings sections in three quiet groups (the nav's order, and its keyboard order). Every section once. */
 export const NAV_GROUPS: readonly { title: string; ids: readonly SectionId[] }[] = [
   { title: "App", ids: ["general", "appearance", "privacy", "remote", "about"] },
-  { title: "Models and agents", ids: ["providers", "models", "integrations"] },
+  { title: "Models and agents", ids: ["providers", "models", "bots", "integrations"] },
   { title: "Workspace", ids: ["editor", "commands", "memory", "usage"] },
 ];
 

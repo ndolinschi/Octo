@@ -15,9 +15,9 @@ import (
 // headers. An empty token leaves the bridge open (tests, --no-api-token).
 func WithAPIToken(token string) Option { return func(s *Server) { s.apiToken = token } }
 
-// sseRoute matches the routes a browser opens with EventSource: the project
+// sseRoute matches the routes a browser opens with EventSource: the bots event stream, the project
 // event stream, a language-server session's stream, a terminal session's stream, and an agent login's stream.
-var sseRoute = regexp.MustCompile(`^/v1/(projects/[^/]+(/events|/lsp/sessions/[^/]+/events|/terminals/[^/]+/events)|providers/[^/]+/login/[^/]+/events)$`)
+var sseRoute = regexp.MustCompile(`^/v1/(bots/events|projects/[^/]+(/events|/lsp/sessions/[^/]+/events|/terminals/[^/]+/events)|providers/[^/]+/login/[^/]+/events)$`)
 
 const unauthorizedMessage = "missing or invalid API token: send Authorization: Bearer <token> " +
 	"(the token is HARNESS_API_TOKEN, or the file api-token in the harness data directory)"
@@ -31,7 +31,8 @@ func (s *Server) requireToken(next http.Handler) http.Handler {
 		return next
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !strings.HasPrefix(r.URL.Path, "/v1/") {
+		// Routine webhooks perform their own constant-time SHA-256 bearer verification.
+		if !strings.HasPrefix(r.URL.Path, "/v1/") || strings.HasPrefix(r.URL.Path, "/v1/webhooks/routines/") {
 			next.ServeHTTP(w, r)
 			return
 		}

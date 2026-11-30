@@ -1,6 +1,7 @@
 import { RARE_METHODS, type RareMethod } from "./rareNames";
 import { abortingReads } from "./readDeadline";
 import { watchStream } from "./streamWatch";
+import type { BotsApi } from "./bots";
 import type { RemoteAccessApi } from "./remoteAccess";
 import type { AdhocCommandInput, CommandRun, CommandSuggestion, StartedCommandRun, WorkerProcess } from "./commands";
 import type {
@@ -403,6 +404,8 @@ export interface Bridge {
   getDiagnostics?(): Promise<Diagnostics>;
   /** Remote access: the computer's `/v1/remote` control routes (local token only), loaded on first use. Optional; HTTP only. */
   remoteAccess?(): Promise<RemoteAccessApi>;
+  /** Bots (Hub-and-Spoke always-on teammates): `/v1/bots` and `/v1/bot-skills`, loaded on first use. Optional. */
+  bots?: BotsApi;
   /**
    * Decision 53: every provider (API key, router, agent CLIs) with its state and models. Optional: a harness that
    * predates `GET /v1/providers` answers 404, and the UI then derives the list from the config and the plugins.
@@ -833,6 +836,7 @@ export type HttpBridge = Bridge &
       | "renameAgentAccount"
       | "removeAgentAccount"
       | "startAgentLogin"
+      | "bots"
     >
   >;
 
@@ -919,6 +923,50 @@ export function createHttpBridge(options: HttpBridgeOptions): HttpBridge {
     RARE_METHODS.map((name) => [name, (...args: never[]) => loadRare().then((m) => (m[name] as Forward)(...args))] as const),
   );
 
+  let botsMod: Promise<BotsApi> | undefined;
+  const loadBots = () => {
+    botsMod ??= import("./botsClient").then((m) =>
+      m.createBotsApi({
+        request,
+        unwrap,
+        openStream: sessionDeps().openStream,
+        timers,
+        streamStaleMs: options.streamStaleMs,
+      }),
+    );
+    botsMod.catch(() => (botsMod = undefined));
+    return botsMod;
+  };
+  const subscribeBots: BotsApi["subscribe"] = (onEvent, onError) => {
+    let closed = false;
+    let unsub: (() => void) | undefined;
+    void loadBots().then(
+      (api) => {
+        if (closed) return;
+        try {
+          unsub = api.subscribe(onEvent, onError);
+        } catch (e) {
+          onError?.(e instanceof Error ? e : new BridgeError(0, "stream_error", String(e)));
+        }
+      },
+      (e: unknown) => {
+        if (!closed) onError?.(e instanceof Error ? e : new BridgeError(0, "stream_error", String(e)));
+      },
+    );
+    return () => {
+      closed = true;
+      unsub?.();
+      unsub = undefined;
+    };
+  };
+  const bots = new Proxy({ subscribe: subscribeBots } as BotsApi, {
+    get(target, prop) {
+      if (prop === "subscribe") return target.subscribe;
+      if (typeof prop !== "string" || prop === "then" || prop === "toJSON") return undefined;
+      return (...args: never[]) => loadBots().then((api) => (api[prop as Exclude<keyof BotsApi, "subscribe">] as Forward)(...args));
+    },
+  });
+
   return {
     // The keys come from RARE_METHODS and `createRareMethods` returns exactly that Pick, so each forwarder has its method's type.
     ...(forwarded as Pick<Bridge, RareMethod> &
@@ -976,6 +1024,7 @@ export function createHttpBridge(options: HttpBridgeOptions): HttpBridge {
     putSettings: (update) => request("PUT", "/v1/settings", update) as Promise<SettingsView>,
     listProviders: () => request("GET", "/v1/providers") as Promise<ProvidersResponse>,
     remoteAccess: async () => (await import("./remoteAccess")).remoteAccessApi(request),
+    bots,
     // Only the editor and terminal tab open SSE sessions: each session module is its own lazy chunk.
     openLanguageServer: async (id, serverId, opts) => (await import("./lspSession")).openLspSession(sessionDeps(), p(id), serverId, opts),
     openTerminal: async (id, opts) => (await import("./terminalSession")).openTerminalSession(sessionDeps(), p(id), opts),
