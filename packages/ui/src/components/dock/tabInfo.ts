@@ -11,6 +11,7 @@ import { TOOL_PURPOSE } from "../../lib/toolPurpose";
 import { type FileKey, splitKey } from "../../lib/files";
 import type { GlyphState } from "../../lib/stateGlyph";
 import { terminalTabName } from "../../state/terminalTabs";
+import { findBotTabBySession, getBotTabState, type BotTabEntry } from "../../state/botTabs";
 
 export type TabInfo = {
   /** Shown on the tab (long file names are shortened in the middle). */
@@ -111,8 +112,25 @@ export function conversationLabel(project: string, topic: string, projectsInTabs
   return projectsInTabs > 1 ? { label: middleTruncate(project, 28), detail: middleTruncate(topic, 40) } : { label: middleTruncate(topic, 40) };
 }
 
+function botTabInfo(entry: BotTabEntry | undefined): TabInfo {
+  const name = entry?.name.trim() || "Bot";
+  const working = entry?.state === "working";
+  return {
+    label: middleTruncate(name, 28),
+    name,
+    title: `Bot: ${name}`,
+    icon: GLYPH.chat,
+    status: working ? "running" : null,
+    glyph: entry && entry.glyph !== "idle" ? entry.glyph : null,
+    comments: 0,
+  };
+}
+
 /** A conversation tab: Chat, or a main session's own tab (decision 96); the state ring is its root agent's. */
 function conversationInfo(ctx: ConversationCtx, sessionId: string | null): TabInfo {
+  const effectiveSid = sessionId ?? ctx.state.sessions.defaultId;
+  const bot = effectiveSid ? findBotTabBySession(effectiveSid) : undefined;
+  if (bot) return botTabInfo(bot);
   const root = (sessionId !== null ? sessionRoot(ctx.state, sessionId) : "") || (sessionId === ctx.state.sessions.defaultId ? ctx.orchestratorId : undefined);
   const status = root ? ctx.state.agents[root]?.status : undefined;
   const running = status === "running";
@@ -157,6 +175,8 @@ export function tabInfo(
     terminal?(terminalId: string): { shell: string; folder: string; title: string; ordinal?: number } | undefined;
     /** Plan tab metadata (cached plan and derived title). */
     plan?(planId: string): { title: string; plan: { status: string } } | undefined;
+    /** Bot tab metadata (cached name and live state). */
+    bot?(botId: string): BotTabEntry | undefined;
   },
 ): TabInfo {
   const ref = parseTab(tab);
@@ -249,6 +269,9 @@ export function tabInfo(
       glyph: entry?.plan.status === "pending" ? "needs" : null,
       comments: 0,
     };
+  }
+  if (ref.kind === "bot") {
+    return botTabInfo(ctx.bot?.(ref.botId) ?? getBotTabState(ref.botId));
   }
   const f = ctx.file(ref.key);
   const { folder, path } = splitKey(ref.key);

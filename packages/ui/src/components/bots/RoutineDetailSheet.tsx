@@ -9,12 +9,12 @@ import { useCopy } from "../../lib/hooksMore";
 import { useApp } from "../../state/app";
 import { useBots } from "../../state/bots";
 import { Button } from "../primitives/Button";
-import { Card } from "../primitives/Card";
 import { Dialog } from "../primitives/Dialog";
 import { Glyph } from "../primitives/Glyph";
 import { IconButton } from "../primitives/IconButton";
 import { Notice } from "../primitives/Notice";
 import { SectionHeader } from "../primitives/SectionHeader";
+import { StateGlyph } from "../primitives/StateGlyph";
 import { Spinner } from "../primitives/Status";
 import { Switch } from "../primitives/Switch";
 
@@ -39,13 +39,32 @@ const SOURCE_LABEL: Record<BotRoutineTriggerSource, string> = {
   manual_test: "Manual test",
 };
 
-const RUN_STATUS_META: Record<BotRoutineRunStatus, { label: string; dot: string; text: string }> = {
-  succeeded: { label: "Succeeded", dot: "bg-ok", text: "text-ok" },
-  failed: { label: "Failed", dot: "bg-err", text: "text-err" },
-  running: { label: "Running", dot: "bg-accent", text: "text-accent" },
-  queued: { label: "Queued", dot: "bg-fg-3", text: "text-fg-3" },
-  skipped_rate_limit: { label: "Rate limited", dot: "bg-warn", text: "text-warn" },
+const RUN_STATUS_META: Record<BotRoutineRunStatus, { label: string; text: string }> = {
+  succeeded: { label: "Succeeded", text: "text-ok" },
+  failed: { label: "Failed", text: "text-err" },
+  running: { label: "Running", text: "text-fg" },
+  queued: { label: "Queued", text: "text-fg-3" },
+  skipped_rate_limit: { label: "Rate limited", text: "text-warn" },
 };
+
+function RunStatusGlyph({ status }: { status: BotRoutineRunStatus }) {
+  switch (status) {
+    case "running":
+      return <StateGlyph state="working" size={12} box={16} />;
+    case "queued":
+      return <StateGlyph state="queued" size={12} box={16} />;
+    case "failed":
+      return <StateGlyph state="failed" size={12} box={16} />;
+    case "skipped_rate_limit":
+      return <StateGlyph state="needs" size={12} box={16} />;
+    case "succeeded":
+      return (
+        <span className="grid size-4 shrink-0 place-items-center text-ok">
+          <Glyph icon={Check} size={12} />
+        </span>
+      );
+  }
+}
 
 function formatDateTime(iso: string): string {
   const d = new Date(iso);
@@ -55,14 +74,15 @@ function formatDateTime(iso: string): string {
 
 function buildWebhookUrl(bridgeUrl: string, path: string | undefined, routineId: string): string {
   const target = path || `/v1/webhooks/routines/${routineId}`;
-  if (/^https?:\/\//.test(target)) return target;
+  if (/^https?:\/\//i.test(target)) return target;
   const base = bridgeUrl.replace(/\/+$/, "");
-  return `${base}${target.startsWith("/") ? target : `/${target}`}`;
+  const origin = /^https?:\/\//i.test(base) ? base : "http://127.0.0.1:8790";
+  return `${origin}${target.startsWith("/") ? target : `/${target}`}`;
 }
 
 function DetailFieldRow(props: { label: string; value: string; mono?: boolean }) {
   return (
-    <div className="flex items-baseline justify-between gap-3 py-1 text-sm">
+    <div className="flex items-baseline justify-between gap-3 py-1.5 text-sm">
       <span className="shrink-0 text-xs text-fg-3">{props.label}</span>
       <span className={cn("min-w-0 truncate text-right text-fg", props.mono && "font-mono text-xs")}>{props.value}</span>
     </div>
@@ -74,6 +94,7 @@ export function RoutineDetailSheet(props: RoutineDetailSheetProps) {
   const { bot, routine, onClose, onEditInChat } = props;
   const { bridgeUrl } = useApp();
   const bots = useBots();
+  const { loadRoutineRuns } = bots;
   const now = useNow(true, CLOCK_MINUTE_MS);
 
   const [toggling, setToggling] = useState(false);
@@ -91,8 +112,7 @@ export function RoutineDetailSheet(props: RoutineDetailSheetProps) {
 
   useEffect(() => {
     let live = true;
-    bots
-      .loadRoutineRuns(bot.id, routine.id)
+    loadRoutineRuns(bot.id, routine.id)
       .then(() => {
         if (live) setRunsLoaded(true);
       })
@@ -105,7 +125,7 @@ export function RoutineDetailSheet(props: RoutineDetailSheetProps) {
     return () => {
       live = false;
     };
-  }, [bot.id, routine.id, bots]);
+  }, [bot.id, routine.id, loadRoutineRuns]);
 
   const runs = (bots.state.runsByRoutine[routine.id] ?? []).slice(0, 20);
   const trigger = TRIGGER_META[routine.trigger_kind];
@@ -169,45 +189,47 @@ export function RoutineDetailSheet(props: RoutineDetailSheetProps) {
       width="md"
       onClose={onClose}
       footer={
-        <div className="flex w-full flex-wrap items-center gap-2">
-          {confirmDelete ? (
-            <div className="mr-auto flex items-center gap-1.5">
-              <Button variant="danger" size="sm" loading={deleting} onClick={() => void handleDelete()}>
-                Confirm delete
-              </Button>
-              <Button variant="quiet" size="sm" disabled={deleting} onClick={() => setConfirmDelete(false)}>
-                Cancel
-              </Button>
-            </div>
-          ) : (
-            <Button variant="danger" size="sm" icon={Trash2} className="mr-auto" onClick={() => setConfirmDelete(true)}>
+        confirmDelete ? (
+          <>
+            <p className="basis-full text-sm text-fg-2 max-[420px]:order-last max-[420px]:basis-auto sm:flex-1 sm:basis-0">
+              Delete <span className="text-fg">{routine.name}</span>? Run history will be removed.
+            </p>
+            <Button variant="quiet" size="sm" disabled={deleting} onClick={() => setConfirmDelete(false)}>
+              Cancel
+            </Button>
+            <Button variant="danger" size="sm" autoFocus loading={deleting} disabled={deleting} onClick={() => void handleDelete()}>
+              Delete routine
+            </Button>
+          </>
+        ) : (
+          <>
+            <Button variant="danger" size="sm" icon={Trash2} className="min-[421px]:mr-auto" onClick={() => setConfirmDelete(true)}>
               Delete
             </Button>
-          )}
-          <Button
-            variant="secondary"
-            size="sm"
-            icon={MessageSquare}
-            onClick={() => {
-              onEditInChat(`Edit your routine ${routine.name}: `);
-              onClose();
-            }}
-          >
-            Edit in chat
-          </Button>
-          <Button data-routine-test variant="primary" size="sm" icon={Play} loading={testing} onClick={() => void handleTest()}>
-            {testing ? "Running…" : "Test"}
-          </Button>
-        </div>
+            <Button
+              variant="secondary"
+              size="sm"
+              icon={MessageSquare}
+              onClick={() => {
+                onEditInChat(`Edit your routine ${routine.name}: `);
+                onClose();
+              }}
+            >
+              Edit in chat
+            </Button>
+            <Button data-routine-test variant="primary" size="sm" icon={Play} loading={testing} onClick={() => void handleTest()}>
+              {testing ? "Running…" : "Test"}
+            </Button>
+          </>
+        )
       }
     >
-      <div data-routine-detail className="flex flex-col gap-4">
-        <div className="flex items-center justify-between gap-3 rounded-md bg-raised px-card py-2">
+      <div data-routine-detail className="flex flex-col gap-5">
+        <div className="flex items-center justify-between gap-3 border-b border-line pb-3">
           <div className="flex min-w-0 items-center gap-2">
-            <span className="inline-flex h-ctl-xs shrink-0 items-center gap-1.5 rounded-full bg-panel px-2.5 text-xs font-medium text-fg-2">
-              <Glyph icon={trigger.icon} size={12} className="text-fg-3" />
-              {trigger.label}
-            </span>
+            <Glyph icon={trigger.icon} size={14} className="shrink-0 text-fg-3" />
+            <span className="text-sm text-fg">{trigger.label}</span>
+            <span className="text-fg-3">·</span>
             <span className="truncate text-xs text-fg-2">{routine.enabled ? "Active" : "Paused"}</span>
           </div>
           <Switch checked={routine.enabled} disabled={toggling} label={`Toggle ${routine.name}`} onChange={(next) => void handleToggle(next)} />
@@ -231,63 +253,57 @@ export function RoutineDetailSheet(props: RoutineDetailSheetProps) {
 
         <section className="flex flex-col gap-1">
           <SectionHeader as="h3">When to run</SectionHeader>
-          <Card surface="raised" padding="md">
-            <div className="flex flex-col divide-y divide-line">
-              <DetailFieldRow label="Schedule" value={routine.schedule_summary || "Not specified"} />
-              {routine.cron_expr && <DetailFieldRow label="Cron" value={routine.cron_expr} mono />}
-              <DetailFieldRow label="Timezone" value={routine.timezone || "UTC"} />
-              {routine.next_run_at && <DetailFieldRow label="Next run" value={formatDateTime(routine.next_run_at)} />}
-              <DetailFieldRow label="Notify" value={routine.notify_on === "changes_only" ? "Only on changes" : "Always"} />
-            </div>
-          </Card>
+          <div className="flex flex-col divide-y divide-line border-t border-line">
+            <DetailFieldRow label="Schedule" value={routine.schedule_summary || "Not specified"} />
+            {routine.cron_expr && <DetailFieldRow label="Cron" value={routine.cron_expr} mono />}
+            <DetailFieldRow label="Timezone" value={routine.timezone || "UTC"} />
+            {routine.next_run_at && <DetailFieldRow label="Next run" value={formatDateTime(routine.next_run_at)} />}
+            <DetailFieldRow label="Notify" value={routine.notify_on === "changes_only" ? "Only on changes" : "Always"} />
+          </div>
         </section>
 
         <section className="flex flex-col gap-1">
           <SectionHeader as="h3">Instruction</SectionHeader>
-          <Card surface="raised" padding="md">
-            <p className="text-sm leading-relaxed whitespace-pre-wrap text-fg">{routine.instruction}</p>
-          </Card>
+          <p className="border-t border-line pt-2 text-sm leading-relaxed whitespace-pre-wrap text-fg">{routine.instruction}</p>
         </section>
 
         {routine.trigger_kind === "webhook" && (
-          <section className="flex flex-col gap-1.5">
+          <section className="flex flex-col gap-1">
             <SectionHeader as="h3">Webhook</SectionHeader>
-            <Card surface="raised" padding="md">
-              <div className="flex flex-col gap-3">
-                <div className="octo-code-surface flex min-h-ctl-md min-w-0 items-center gap-2 py-1 pr-1 pl-2.5">
-                  <span className="shrink-0 rounded-xs bg-panel px-1.5 py-0.5 font-mono text-xs font-medium text-accent">POST</span>
-                  <code className="min-w-0 flex-1 truncate font-mono text-xs text-fg" title={webhookUrl}>
-                    {webhookUrl}
-                  </code>
-                  <IconButton icon={urlCopied ? Check : Copy} size="xs" label={urlCopied ? "Copied" : "Copy webhook URL"} onClick={() => copyUrl(webhookUrl)} />
-                </div>
-
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="flex items-center gap-1.5 text-xs text-fg-2">
-                    <Glyph icon={ShieldCheck} size={14} className={routine.has_webhook_secret ? "text-ok" : "text-fg-3"} />
-                    {routine.has_webhook_secret ? "Bearer secret configured" : "No bearer secret configured"}
-                  </span>
-                  <Button variant="secondary" size="xs" icon={RefreshCw} loading={rotating} onClick={() => void handleRotate()}>
-                    Rotate secret
-                  </Button>
-                </div>
-
-                {freshSecret && (
-                  <Notice tone="warn" form="block" title="New bearer secret (shown once)">
-                    <p className="mb-2 text-xs text-fg-2">Store this token now. Send it in the Authorization: Bearer header.</p>
-                    <div className="octo-code-surface flex min-h-ctl-md min-w-0 items-center gap-2 py-1 pr-1 pl-2.5">
-                      <code className="min-w-0 flex-1 font-mono text-xs break-all text-fg">{freshSecret}</code>
-                      <IconButton
-                        icon={secretCopied ? Check : Copy}
-                        size="xs"
-                        label={secretCopied ? "Copied" : "Copy bearer secret"}
-                        onClick={() => copySecret(freshSecret)}
-                      />
-                    </div>
-                  </Notice>
-                )}
+            <div className="flex flex-col gap-3 border-t border-line pt-2">
+              <div className="octo-code-surface flex min-h-ctl-md min-w-0 items-center gap-2 py-1 pr-1 pl-3">
+                <span className="shrink-0 rounded-xs bg-active px-1.5 py-0.5 font-mono text-xs font-medium text-fg">POST</span>
+                <code className="min-w-0 flex-1 truncate font-mono text-xs text-fg" title={webhookUrl}>
+                  {webhookUrl}
+                </code>
+                <IconButton icon={urlCopied ? Check : Copy} size="xs" label={urlCopied ? "Copied" : "Copy webhook URL"} onClick={() => copyUrl(webhookUrl)} />
               </div>
-            </Card>
+
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="flex items-center gap-1.5 text-xs text-fg-2">
+                  <Glyph icon={ShieldCheck} size={14} className={routine.has_webhook_secret ? "text-ok" : "text-fg-3"} />
+                  {routine.has_webhook_secret ? "Bearer secret configured" : "No bearer secret configured"}
+                </span>
+                <Button variant="secondary" size="xs" icon={RefreshCw} loading={rotating} onClick={() => void handleRotate()}>
+                  Rotate secret
+                </Button>
+              </div>
+
+              {freshSecret && (
+                <Notice tone="warn" form="block" title="New bearer secret (shown once)">
+                  <p className="mb-2 text-xs text-fg-2">Store this token now. Send it in the Authorization: Bearer header.</p>
+                  <div className="octo-code-surface flex min-h-ctl-md min-w-0 items-center gap-2 py-1 pr-1 pl-3">
+                    <code className="min-w-0 flex-1 font-mono text-xs break-all text-fg">{freshSecret}</code>
+                    <IconButton
+                      icon={secretCopied ? Check : Copy}
+                      size="xs"
+                      label={secretCopied ? "Copied" : "Copy bearer secret"}
+                      onClick={() => copySecret(freshSecret)}
+                    />
+                  </div>
+                </Notice>
+              )}
+            </div>
           </section>
         )}
 
@@ -295,44 +311,38 @@ export function RoutineDetailSheet(props: RoutineDetailSheetProps) {
           <SectionHeader as="h3" aside={<span className="text-xs text-fg-3 tabular-nums">{runs.length}</span>}>
             Run history
           </SectionHeader>
-          {!runsLoaded && runs.length === 0 ? (
-            <div className="flex items-center gap-2 px-1 py-3 text-xs text-fg-3">
-              <Spinner size="xs" />
-              <span>Loading runs…</span>
-            </div>
-          ) : runs.length === 0 ? (
-            <Card surface="raised" padding="md">
-              <p className="text-xs text-fg-3">No runs recorded yet. Use Test to verify this routine now.</p>
-            </Card>
-          ) : (
-            <Card surface="raised" padding="none">
+          <div className="border-t border-line">
+            {!runsLoaded && runs.length === 0 ? (
+              <div className="flex items-center gap-2 py-3 text-xs text-fg-3">
+                <Spinner size="xs" />
+                <span>Loading runs…</span>
+              </div>
+            ) : runs.length === 0 ? (
+              <p className="py-3 text-xs text-fg-3">No runs recorded yet. Use Test to verify this routine now.</p>
+            ) : (
               <ul className="divide-y divide-line">
                 {runs.map((run) => {
                   const status = RUN_STATUS_META[run.status];
                   return (
-                    <li key={run.id} className="flex flex-col gap-1 px-card py-2.5">
+                    <li key={run.id} className="flex flex-col gap-1 py-2">
                       <div className="flex items-center gap-2 text-xs">
-                        {run.status === "running" ? (
-                          <Spinner size="xs" className="text-accent" />
-                        ) : (
-                          <span aria-hidden className={cn("size-2 shrink-0 rounded-full", status.dot)} />
-                        )}
+                        <RunStatusGlyph status={run.status} />
                         <span className={cn("font-medium", status.text)}>{status.label}</span>
                         <span className="text-fg-3">·</span>
                         <span className="text-fg-2">{SOURCE_LABEL[run.trigger_source]}</span>
                         <span className="ml-auto shrink-0 text-fg-3 tabular-nums">{timeAgo(run.started_at, now)}</span>
                       </div>
                       {run.error ? (
-                        <p className="pl-4 text-xs break-words text-err">{run.error}</p>
+                        <p className="pl-6 text-xs break-words text-err">{run.error}</p>
                       ) : run.summary ? (
-                        <p className="pl-4 text-xs break-words text-fg-2">{run.summary}</p>
+                        <p className="pl-6 text-xs break-words text-fg-2">{run.summary}</p>
                       ) : null}
                     </li>
                   );
                 })}
               </ul>
-            </Card>
-          )}
+            )}
+          </div>
         </section>
       </div>
     </Dialog>

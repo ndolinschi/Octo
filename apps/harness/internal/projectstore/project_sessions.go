@@ -784,6 +784,67 @@ func (d *DB) SessionMessages(ctx context.Context, id string) ([]Message, error) 
 	return out, nil
 }
 
+// LastSessionMessages returns up to the newest limit messages (oldest-first) of a session
+// without deserializing the entire transcript.
+func (d *DB) LastSessionMessages(ctx context.Context, id string, limit int) ([]Message, error) {
+	if limit <= 0 {
+		limit = 1
+	}
+	info, err := d.SessionInfoOf(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	var (
+		rows    *sql.Rows
+		agentID string
+	)
+	if info.Kind == KindAgent {
+		agentID = info.AgentID
+		rows, err = d.sql.QueryContext(ctx,
+			`SELECT id, role, content_json, created_at, stopped, command, session_id, tool_ms
+			 FROM messages
+			 WHERE agent_id = ? AND rewound_at IS NULL
+			 ORDER BY id DESC
+			 LIMIT ?`, agentID, limit)
+	} else {
+		if info.RootAgentID == "" {
+			return []Message{}, nil
+		}
+		agentID = info.RootAgentID
+		rows, err = d.sql.QueryContext(ctx,
+			`SELECT id, role, content_json, created_at, stopped, command, session_id, tool_ms
+			 FROM messages
+			 WHERE agent_id = ? AND session_id = ? AND rewound_at IS NULL
+			 ORDER BY id DESC
+			 LIMIT ?`, agentID, id, limit)
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]Message, 0, limit)
+	for rows.Next() {
+		var mid int64
+		var role, content, created, command, sid, toolMs string
+		var stopped bool
+		if err := rows.Scan(&mid, &role, &content, &created, &stopped, &command, &sid, &toolMs); err != nil {
+			return nil, err
+		}
+		m := newMessage(mid, agentID, role, []byte(content), created)
+		m.Stopped, m.Command, m.SessionID = stopped, command, sid
+		applyToolMs(m.Content, toolMs)
+		out = append(out, m)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	// Reverse to oldest-first to match SessionMessages ordering.
+	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
+		out[i], out[j] = out[j], out[i]
+	}
+	return out, nil
+}
+
 // SessionACP is the ACP session an agent kept for a session.
 type SessionACP struct{ Agent, Model, SessionID string }
 

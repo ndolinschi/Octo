@@ -105,7 +105,8 @@ type Service struct {
 	logger       *slog.Logger
 	now          func() time.Time
 
-	hostMu sync.Mutex
+	hostMu      sync.Mutex
+	bootstrapMu sync.Mutex
 
 	activeMu       sync.Mutex
 	activeReleases map[string][]func()
@@ -246,7 +247,7 @@ func (s *Service) EnsureHostProject(ctx context.Context) error {
 	}
 
 	db, err := s.projectStore.CreateWithID(ctx, HostProjectID, projectstore.NewProject{
-		Name:              "Bots Computer",
+		Name:              "Bots",
 		Description:       "Internal host project for Always-On Bots",
 		ModelsJSON:        string(modelsJSON),
 		MaxDepth:          maxDepth,
@@ -309,8 +310,10 @@ func (s *Service) Overview(ctx context.Context) (BotsOverview, error) {
 }
 
 // Bootstrap idempotently ensures the hidden host project exists and creates the
-// default "Octo Hub" bot from the octo-hub template if no bots exist yet.
+// default "Chief of Staff" coordinator bot from the octo-hub template if no bots exist yet.
 func (s *Service) Bootstrap(ctx context.Context) (BotsOverview, error) {
+	s.bootstrapMu.Lock()
+	defer s.bootstrapMu.Unlock()
 	if err := s.EnsureHostProject(ctx); err != nil {
 		return BotsOverview{}, err
 	}
@@ -322,7 +325,7 @@ func (s *Service) Bootstrap(ctx context.Context) (BotsOverview, error) {
 		pinned := true
 		if _, err := s.CreateBot(ctx, CreateBotInput{
 			TemplateID: "octo-hub",
-			Name:       "Octo Hub",
+			Name:       "Chief of Staff",
 			Role:       RoleHub,
 			Pinned:     &pinned,
 		}); err != nil {
@@ -392,6 +395,11 @@ func (s *Service) CreateBot(ctx context.Context, in CreateBotInput) (Bot, error)
 	}
 	in.SessionID = createdSess.Session.ID
 
+	var prevHubID string
+	if in.Role == RoleHub && settings.HubBotID != "" {
+		prevHubID = settings.HubBotID
+	}
+
 	bot, err := s.store.CreateBot(ctx, in)
 	if err != nil {
 		_ = s.projects.DeleteSession(ctx, HostProjectID, createdSess.Session.ID)
@@ -424,6 +432,9 @@ func (s *Service) CreateBot(ctx context.Context, in CreateBotInput) (Bot, error)
 
 	enriched := s.enrichBot(ctx, bot)
 	s.events.PublishBotUpdated(enriched)
+	if prevHubID != "" && prevHubID != enriched.ID {
+		s.publishBotRefresh(ctx, prevHubID)
+	}
 	if enriched.Role == RoleHub {
 		if updatedSettings, serr := s.store.GetSettings(ctx); serr == nil {
 			s.events.PublishSettingsUpdated(updatedSettings)
@@ -469,6 +480,17 @@ func (s *Service) GetBotDetail(ctx context.Context, id string) (BotDetail, error
 
 // UpdateBot updates a bot's persisted configuration and syncs its host session title/model.
 func (s *Service) UpdateBot(ctx context.Context, id string, in UpdateBotInput) (Bot, error) {
+	var prevHubID string
+	if in.Role != nil && *in.Role == RoleHub {
+		if existing, lerr := s.store.ListBots(ctx); lerr == nil {
+			for _, b := range existing {
+				if b.Role == RoleHub && b.ID != id {
+					prevHubID = b.ID
+					break
+				}
+			}
+		}
+	}
 	bot, err := s.store.UpdateBot(ctx, id, in)
 	if err != nil {
 		return Bot{}, err
@@ -486,13 +508,21 @@ func (s *Service) UpdateBot(ctx context.Context, id string, in UpdateBotInput) (
 				patch.Model = &model
 			}
 			if _, perr := s.projects.PatchSessionWith(ctx, HostProjectID, bot.SessionID, patch); perr != nil {
-				s.logger.Debug("sync bot session metadata skipped", "bot_id", bot.ID, "err", perr)
+				s.logger.Warn("sync bot session metadata failed", "bot_id", bot.ID, "session_id", bot.SessionID, "err", perr)
+				if patch.Title != nil && patch.Model != nil {
+					if _, terr := s.projects.PatchSession(ctx, HostProjectID, bot.SessionID, patch.Title, nil); terr != nil {
+						s.logger.Warn("sync bot session title fallback failed", "bot_id", bot.ID, "session_id", bot.SessionID, "err", terr)
+					}
+				}
 			}
 		}
 	}
 
 	enriched := s.enrichBot(ctx, bot)
 	s.events.PublishBotUpdated(enriched)
+	if prevHubID != "" {
+		s.publishBotRefresh(ctx, prevHubID)
+	}
 	if in.Role != nil {
 		if updatedSettings, serr := s.store.GetSettings(ctx); serr == nil {
 			s.events.PublishSettingsUpdated(updatedSettings)
@@ -938,12 +968,102 @@ func (s *Service) ListLibrary(ctx context.Context, botID string, filter LibraryF
 	return s.store.ListLibraryItems(ctx, botID, filter)
 }
 
+func isHTTPURL(raw string) bool {
+	s := strings.TrimSpace(raw)
+	if s == "" || hasControlChar(s) {
+		return false
+	}
+	lower := strings.ToLower(s)
+	return strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://")
+}
+
+func isSafeRasterDataURL(raw string) bool {
+	s := strings.TrimSpace(raw)
+	if s == "" || hasControlChar(s) {
+		return false
+	}
+	lower := strings.ToLower(s)
+	for _, prefix := range []string{
+		"data:image/png;",
+		"data:image/jpeg;",
+		"data:image/jpg;",
+		"data:image/webp;",
+		"data:image/gif;",
+		"data:image/avif;",
+	} {
+		if strings.HasPrefix(lower, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+func hasControlChar(s string) bool {
+	for _, r := range s {
+		if r < 32 || r == 127 {
+			return true
+		}
+	}
+	return false
+}
+
+// hasURIScheme reports whether s starts with a URI scheme (e.g. "javascript:", "data:", "file:")
+// or a protocol-relative prefix ("//"), which must never fall through to workspace ResolvePath.
+func hasURIScheme(s string) bool {
+	if strings.HasPrefix(s, "//") {
+		return true
+	}
+	colon := strings.IndexByte(s, ':')
+	if colon <= 0 {
+		return false
+	}
+	for i := 0; i < colon; i++ {
+		c := s[i]
+		if i == 0 {
+			if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) {
+				return false
+			}
+		} else if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '+' || c == '-' || c == '.') {
+			return false
+		}
+	}
+	return true
+}
+
 // CreateLibraryItem registers a file, media asset, page, or link in a bot's Library.
 func (s *Service) CreateLibraryItem(ctx context.Context, botID string, in CreateLibraryItemInput) (BotLibraryItem, error) {
-	if in.SizeBytes == 0 && (in.Kind == LibraryFile || in.Kind == LibraryMedia || in.Kind == LibraryPage) {
-		if abs, err := s.computer.ResolvePath(in.PathOrURL); err == nil {
+	target := strings.TrimSpace(in.PathOrURL)
+	if target == "" || hasControlChar(target) {
+		return BotLibraryItem{}, fmt.Errorf("%w: path_or_url is required", ErrInvalid)
+	}
+	if in.Kind == LibraryLink {
+		if !isHTTPURL(target) {
+			return BotLibraryItem{}, fmt.Errorf("%w: link path_or_url must be an http(s) URL", ErrInvalid)
+		}
+	} else if !isHTTPURL(target) {
+		if hasURIScheme(target) {
+			return BotLibraryItem{}, fmt.Errorf("%w: invalid library path scheme", ErrInvalid)
+		}
+		abs, err := s.computer.ResolvePath(target)
+		if err != nil {
+			return BotLibraryItem{}, fmt.Errorf("%w: invalid library path: %v", ErrInvalid, err)
+		}
+		if in.SizeBytes == 0 {
 			if info, serr := os.Stat(abs); serr == nil && !info.IsDir() {
 				in.SizeBytes = info.Size()
+			}
+		}
+	}
+	if preview := strings.TrimSpace(in.PreviewURL); preview != "" {
+		if hasControlChar(preview) {
+			return BotLibraryItem{}, fmt.Errorf("%w: preview_url contains invalid characters", ErrInvalid)
+		}
+		if !isHTTPURL(preview) && !isSafeRasterDataURL(preview) {
+			if hasURIScheme(preview) {
+				return BotLibraryItem{}, fmt.Errorf("%w: preview_url must be http(s), a raster image data URL, or a workspace-relative path", ErrInvalid)
+			}
+			if _, err := s.computer.ResolvePath(preview); err != nil {
+				return BotLibraryItem{}, fmt.Errorf("%w: preview_url must be http(s), a raster image data URL, or a workspace-relative path", ErrInvalid)
 			}
 		}
 	}
@@ -1095,7 +1215,7 @@ func (s *Service) enrichBot(ctx context.Context, bot Bot) Bot {
 				}
 			}
 			if db, err := s.projectStore.Get(ctx, HostProjectID); err == nil {
-				if msgs, err := db.SessionMessages(ctx, bot.SessionID); err == nil {
+				if msgs, err := db.LastSessionMessages(ctx, bot.SessionID, 8); err == nil {
 					if snippet := lastMessageSnippet(msgs); snippet != "" {
 						bot.LastMessage = snippet
 					}
@@ -1186,16 +1306,58 @@ func (s *Service) ensureHostWatcher() {
 
 	go func() {
 		defer s.watchWG.Done()
-		defer unsub()
+		defer func() {
+			s.watchMu.Lock()
+			s.watchRunning = false
+			s.watchCancel = nil
+			s.watchMu.Unlock()
+		}()
+		backoff := 200 * time.Millisecond
 		for {
+			curCh, curUnsub := ch, unsub
+			ch, unsub = nil, nil
+			if curCh == nil {
+				var serr error
+				curCh, curUnsub, serr = s.projects.Subscribe(watchCtx, HostProjectID)
+				if serr != nil {
+					if watchCtx.Err() != nil {
+						return
+					}
+					select {
+					case <-watchCtx.Done():
+						return
+					case <-time.After(backoff):
+					}
+					if backoff < 2*time.Second {
+						backoff *= 2
+					}
+					continue
+				}
+			}
+			backoff = 200 * time.Millisecond
+			closed := false
+			for !closed {
+				select {
+				case <-watchCtx.Done():
+					curUnsub()
+					return
+				case ev, ok := <-curCh:
+					if !ok {
+						curUnsub()
+						closed = true
+						break
+					}
+					s.handleHostEvent(watchCtx, ev)
+				}
+			}
+			if watchCtx.Err() != nil {
+				return
+			}
+			s.logger.Warn("bots host event subscriber dropped; re-subscribing")
 			select {
 			case <-watchCtx.Done():
 				return
-			case ev, ok := <-ch:
-				if !ok {
-					return
-				}
-				s.handleHostEvent(watchCtx, ev)
+			case <-time.After(backoff):
 			}
 		}
 	}()
@@ -1450,6 +1612,9 @@ func buildRoutinePrompt(routine scheduler.RoutineRecord, run scheduler.RunRecord
 
 	fmt.Fprintf(&b, "[Routine Run: %s (routine_id=%s, run_id=%s, trigger=%s)]\n",
 		routine.Name, routine.ID, run.ID, fromSchedulerTriggerSource(run.TriggerSource))
+	if RoutineNotifyOn(routine.NotifyOn) == NotifyChangesOnly {
+		b.WriteString("If nothing meaningful changed since the last run, respond briefly with 'No changes' and avoid unnecessary actions.\n")
+	}
 	if skillText != "" {
 		b.WriteString("\n")
 		b.WriteString(skillText)

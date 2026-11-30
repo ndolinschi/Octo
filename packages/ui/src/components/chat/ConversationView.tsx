@@ -143,7 +143,11 @@ function ConversationBody({ agentId, tab = CHAT, rewindRef }: { agentId: string;
     if (shown) restick();
   }, [shown, restick]);
 
+  const [scrolledTop, setScrolledTop] = useState(false);
   const stuck = useStuckTurn(scroll.ref);
+  useLayoutEffect(() => {
+    setScrolledTop((scroll.ref.current?.scrollTop ?? 0) > 2);
+  }, [messages, shown, scroll.ref]);
   const promptCount = useMemo(() => messages?.filter((m) => m.role === "user").length ?? 0, [messages]);
   // Sending always shows the sent message and follows from there: a reader who had scrolled up goes down to it (rule:
   // `scroll-on-send.mjs`). The first load of the transcript and a rewind (fewer requests) do not count as sending.
@@ -311,12 +315,16 @@ function ConversationBody({ agentId, tab = CHAT, rewindRef }: { agentId: string;
               />
             </Suspense>
           )}
+          {scrolledTop && !stuckPrompt && (
+            <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 z-10 h-5 bg-linear-to-b from-panel to-transparent" />
+          )}
           <div
             ref={scroll.ref}
             onScroll={(e) => {
               scroll.onScroll();
               spotStore.onScroll(e.currentTarget);
               stuck.onScroll();
+              setScrolledTop(e.currentTarget.scrollTop > 2);
             }}
             className="min-h-0 flex-1 overflow-y-auto scroll-quiet"
           >
@@ -352,7 +360,9 @@ function ConversationBody({ agentId, tab = CHAT, rewindRef }: { agentId: string;
                     <InlineNotes />
                   </Suspense>
                 )}
-                {isOrchestrator && slots?.approvals && <div ref={needsSlot}>{slots.approvals({ onOpenAgent: (id) => ws?.openAgent(id) })}</div>}
+                {isOrchestrator && slots?.approvals && (
+                  <div ref={needsSlot}>{slots.approvals({ onOpenAgent: project?.id === "__bots__" ? undefined : (id) => ws?.openAgent(id) })}</div>
+                )}
               </div>
             </div>
           </div>

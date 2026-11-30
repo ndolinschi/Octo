@@ -1,5 +1,6 @@
 import {
   BridgeError,
+  type AccessMode,
   type Agent,
   type Approval,
   type ApprovalAnswer,
@@ -17,11 +18,20 @@ import {
   type BotsSettings,
   type Bridge,
   type BridgeEvent,
+  type ContextBreakdown,
+  type FileContent,
+  type FileEntry,
+  type FileSearchMatch,
+  type FileSearchParams,
+  type FileStat,
   type InputAnswer,
   type InputRequest,
   type Message,
   type Project,
+  type ProjectInput,
+  type ProjectSession,
   type SubscribeHandlers,
+  type WriteFileInput,
 } from "@octo/agent-client";
 import { clone } from "./store";
 
@@ -31,80 +41,28 @@ const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
 const LATENCY_MS = 45;
 
-function svgDataUri(svg: string): string {
-  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg.trim())}`;
+function generateWebhookSecret(): string {
+  let hex = "";
+  while (hex.length < 32) {
+    hex += Math.floor(Math.random() * 0xffffffff)
+      .toString(16)
+      .padStart(8, "0");
+  }
+  return `octo_whk_${hex.slice(0, 32)}`;
 }
 
-const QA_SETTINGS_PREVIEW_SVG = svgDataUri(`
-<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360" viewBox="0 0 640 360">
-  <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#14161d"/>
-      <stop offset="100%" stop-color="#1c2030"/>
-    </linearGradient>
-  </defs>
-  <rect width="640" height="360" rx="14" fill="url(#bg)"/>
-  <rect x="20" y="20" width="600" height="320" rx="10" fill="#181b25" stroke="#2d3347"/>
-  <circle cx="42" cy="40" r="5" fill="#f43f5e"/>
-  <circle cx="58" cy="40" r="5" fill="#f59e0b"/>
-  <circle cx="74" cy="40" r="5" fill="#10b981"/>
-  <text x="96" y="44" fill="#cbd5e1" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" font-weight="600">PR #61 · Settings QA Pass 6</text>
-  <rect x="492" y="30" width="110" height="20" rx="10" fill="#064e3b"/>
-  <text x="547" y="44" text-anchor="middle" fill="#6ee7b7" font-family="ui-sans-serif, system-ui, sans-serif" font-size="11" font-weight="600">0 Regressions</text>
-  <rect x="36" y="68" width="136" height="252" rx="8" fill="#12151e" stroke="#252b3d"/>
-  <rect x="48" y="84" width="112" height="24" rx="6" fill="#2e2652"/>
-  <text x="60" y="100" fill="#c4b5fd" font-family="ui-sans-serif, system-ui, sans-serif" font-size="11" font-weight="600">Providers</text>
-  <text x="60" y="130" fill="#94a3b8" font-family="ui-sans-serif, system-ui, sans-serif" font-size="11">Models &amp; Router</text>
-  <text x="60" y="156" fill="#94a3b8" font-family="ui-sans-serif, system-ui, sans-serif" font-size="11">Bots &amp; Routines</text>
-  <text x="60" y="182" fill="#94a3b8" font-family="ui-sans-serif, system-ui, sans-serif" font-size="11">Remote Access</text>
-  <rect x="188" y="68" width="416" height="116" rx="8" fill="#12151e" stroke="#252b3d"/>
-  <text x="206" y="94" fill="#f8fafc" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13" font-weight="600">Provider Readiness Grid</text>
-  <text x="206" y="116" fill="#94a3b8" font-family="ui-monospace, monospace" font-size="11">spacing-audit: total=0 · contrast &gt;= 4.5:1</text>
-  <rect x="206" y="132" width="118" height="36" rx="6" fill="#1d2333" stroke="#334155"/>
-  <text x="220" y="154" fill="#6ee7b7" font-family="ui-sans-serif, system-ui, sans-serif" font-size="11">Claude · Ready</text>
-  <rect x="336" y="132" width="118" height="36" rx="6" fill="#1d2333" stroke="#334155"/>
-  <text x="350" y="154" fill="#6ee7b7" font-family="ui-sans-serif, system-ui, sans-serif" font-size="11">Router · Active</text>
-  <rect x="466" y="132" width="122" height="36" rx="6" fill="#1d2333" stroke="#334155"/>
-  <text x="480" y="154" fill="#fbbf24" font-family="ui-sans-serif, system-ui, sans-serif" font-size="11">Copilot · Login</text>
-  <rect x="188" y="200" width="416" height="120" rx="8" fill="#12151e" stroke="#252b3d"/>
-  <text x="206" y="226" fill="#f8fafc" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13" font-weight="600">Checks Summary</text>
-  <text x="206" y="252" fill="#34d399" font-family="ui-monospace, monospace" font-size="11">PASS  Desktop 1440px — layout aligned (0px drift)</text>
-  <text x="206" y="274" fill="#34d399" font-family="ui-monospace, monospace" font-size="11">PASS  Narrow 768px  — action bar wraps cleanly</text>
-  <text x="206" y="296" fill="#34d399" font-family="ui-monospace, monospace" font-size="11">PASS  Keyboard nav  — roving focus + Escape close</text>
-</svg>
-`);
+const QA_SETTINGS_PREVIEW_PNG =
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAUAAAAC0CAYAAADl5PURAAAEOElEQVR42u3dMUoDQRSA4ZxBQlgURUREgiwIi0UKSSEiHsDaU1hKzmBhJdbpbFKlllxrrSwkQVh3d9yZ+Yr/AC8kX/NmMqO98X4tSTk28iFIAqAkAVCSAChJAJQkAEoSACUJgJIEQElKFsBpOZOkKOoFwElxrAadTa/q4uBUUsAACEAJgAAEoARAAAJQAiAAASgBEIAAlOri8S6eAJg+gK/vHwoUAAEIQAACEIAABCAAAQhAAAIQgAAEIAABCEAAAhCAAAQgAAEIQKg5BiMAAlAAlByEFgAlAAqAEgAFQAmAAqAEwLwBlBQ2AA4IwPHkUFLAAAhACYAABKAEQAACUAJgfwCel9fZBUAJgAAEoARAAAJQAiAAASgBEIC+kBIAASgJgAD8vYvLuaQdATATAF1ol34GQABKAAQgACUAAhCAEgABCEAJgAAEoARA/wYT77/BAFACIAAlARCAkgAIwJ2t1hsNJFABUAAEoAAoAAJQAAQgAAEoAAIQgAAUAAEIQAAqbQDntw/R5hiMBEAAAlACIAABKAEQgACUAAhAAEoAFAAlAAqAEgAFQAmACgFgNbtPNnOnPTcAAdgawKOTMtnMnfbcAAQgAEEAQAACEIAABCAAAQhAAAIQgAAEoLkBCEAAgsDcAAQgAEFgbgC6C+wucIMfRLVcDKaQEOQ69+fbzb8HQAACEIAABCAAAQhAAAIQgAAEIAABCEAAAhCAtsC2wLbAtqG2wAAEIAABCEAAAhCAAAQgAAEIQAACEIAABKC5AQhAAILA3AAEIABBYG4AAhCA3sYwtzdBAOhVOMmrcAAEoARAAAJQAqC7wDncBZYACEAASgAEIAAlAAIQgBIAAQhACYC2wLbAEgABCEAJgAAEoARAAA4LQEnbATADACW1C4AAlAAIQABKAAQgACUAAhCAEgABCEAJgAAEoARAAAJQAiAAASgBEIBugkhuggDQXWDJXWCoAVACoAAoAVAAlAAoAEoAFAAlAAqAEgABCEAJgAAEoARAAHYG4Gq9UcOAAkAAAhCAAiAAAQhAARCAAASgAAhAAAJQAASgLbAEQAACUAIg1AAoAVAAlAAoAEoAFAAlAAqAEgAFQAmAAASgBEAAdg9gtVx00tPzi/SnACgACoAAFAAFQAAKgAIgAAFoCSIBEIAAlAAIQABKAAQgACUAAhCAEgABCEAJgACUBEAASgIgAB2EloPQAAQgAAVAAAIQgAIgAAEIQAEQgJYgkiUIAAEoARCAAJQACEAASgAEIAAlAAIQgBIAAQhACYAABKAEQAACUAIgAAEoARCAAJQACDUASgBUnwBK2g6AGQAoqV0ABKAEQAACUAIgAAEoARCAAJQACEAASgAEIAAlAAIQgBIAAQhACYAABKAEwG8AJSmGOgdQklILgJIAKEkAlCQAShIAJQmAkgRASQKgJAFQkqLrC7Y4eRgVbhY3AAAAAElFTkSuQmCC";
 
-const QA_DIFF_PREVIEW_SVG = svgDataUri(`
-<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360" viewBox="0 0 640 360">
-  <rect width="640" height="360" rx="14" fill="#11131a"/>
-  <rect x="20" y="20" width="292" height="320" rx="10" fill="#171a24" stroke="#2b3145"/>
-  <rect x="328" y="20" width="292" height="320" rx="10" fill="#171a24" stroke="#2d4c3e"/>
-  <text x="36" y="46" fill="#fda4af" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" font-weight="600">Before · Pass 5 (768px)</text>
-  <text x="344" y="46" fill="#6ee7b7" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" font-weight="600">After · Pass 6 (768px)</text>
-  <rect x="36" y="66" width="260" height="64" rx="8" fill="#1e2230" stroke="#7f1d1d"/>
-  <rect x="48" y="80" width="132" height="14" rx="4" fill="#334155"/>
-  <rect x="192" y="78" width="116" height="24" rx="6" fill="#9f1239"/>
-  <text x="48" y="116" fill="#fda4af" font-family="ui-monospace, monospace" font-size="10">overflow-x: +12px clipped badge</text>
-  <rect x="344" y="66" width="260" height="64" rx="8" fill="#1e2230" stroke="#065f46"/>
-  <rect x="356" y="80" width="132" height="14" rx="4" fill="#334155"/>
-  <rect x="506" y="78" width="84" height="24" rx="6" fill="#065f46"/>
-  <text x="356" y="116" fill="#6ee7b7" font-family="ui-monospace, monospace" font-size="10">min-w-0 truncate · 0px overflow</text>
-  <rect x="36" y="150" width="260" height="170" rx="8" fill="#12151e"/>
-  <text x="52" y="182" fill="#94a3b8" font-family="ui-monospace, monospace" font-size="11">spacing-audit: 2 warnings</text>
-  <text x="52" y="208" fill="#94a3b8" font-family="ui-monospace, monospace" font-size="11">CLS score: 0.04</text>
-  <rect x="344" y="150" width="260" height="170" rx="8" fill="#12151e"/>
-  <text x="360" y="182" fill="#34d399" font-family="ui-monospace, monospace" font-size="11">spacing-audit: total=0</text>
-  <text x="360" y="208" fill="#34d399" font-family="ui-monospace, monospace" font-size="11">CLS score: 0.00</text>
-  <text x="360" y="234" fill="#34d399" font-family="ui-monospace, monospace" font-size="11">Bundle delta: +0.4 kB gzip</text>
-</svg>
-`);
+const QA_DIFF_PREVIEW_PNG =
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAUAAAAC0CAYAAADl5PURAAAEPUlEQVR42u3csUrDUBiG4d6CCFJRpJROoYiDiIg4OItzJxGnjB3EwUm8AGevRrwzHZwdepom58//DO8NJB/PcpIz2ds//JGkjE08BEkAlCQAShIAJQmAkgRASQKgJAFQkgAoSaMF8GJ5Lm3VJsNsbq+k4nYC4MF0JhVVAqDnppIAKAAKgAAUAAVAAAqAAiAABUABEIACoAAIQAFQAASgACgAAlAAFACLAPx6eVfHAfD/2u9P7TgAAhCAAAQgAAEIQAACEIAABCAAAQhAAAIQgAAEoOQUWACUACgASgAUACUACoACIAAFQAEQgAKgAAhAAVAABKAAKAACUAAUAD03AVAAlGIA+Hx6qWQNCeDi6U5JCgPgyaxRkmoA8HjeaOQBUAAEIAABKAACEIAAFAABCEAACoACIAAFQAEQgAKgAAjAMH001+ECYPzm7X01pQDwsX1NGwD7BzDz3gAIQAACEIAABCAAAQhAAAIQgAAEIAABCEAAAhCAAAQgAAEIQJ/B+AzGZzA+gwEgAAEIQAACEIAABCAAAQhAAAIQgAAEoPwLLP8CA1AAFAABCEAACoAABCAABUAAAhCAAqAACEABUAAEoAAoAAJQABQAASgACoAAFAAFQAAKgAIgAAVAARCACgigcjU0gMpRCAClPgGUACgASgAUAAVAAAqAAiAABUABEIACoAAIQAFQAASgACgAAlAAFAABKAAKgAAUAAXAAgCXZzdK1pAAev52Vh2A06OFklQDgN6DnQFQABQAASgACoAAFAAFQAAKgAIgAAVAARCAAqAACEABUAAEoAAoAAJQABQAASgACoAAFAAFQAAKgAJgJ4NcPaxVWWMGcPW2VmUBUAAEIAABKAACEIAAFAABCECHIHIIYm8CoABob3YGQAHQ3uwMgAKgvdkZAAVAe7MzAAqAsjMACoACIAAFQAEQgAKgAAhAAVAABKAAKAACUAAUAF2GIJchyGUIAAQgAAVAAAIQgAIgAAEIQAHQIYgcgsghiEEKgAKgQQqAAqBBGiYABUCDNEwACoBemGECUACUYQJQABQAASgACoAAFAAFQAAKgAIgAAVAARCAchmCXIbgMgSXIQBQAAQgAAEoAAIQgAAUAAEIQIcgcghib3YGQAHQe7AzAAqAsjMACoACIAAFQAEQgAKgAAhAAVAABKAAKAACUAAUAAEoAAqAABQABUAACoACIAAFQAEQgAKgAGiQAqAAaJACoABokIYJQAHQIA0TgAKgF2aYABQAZZgAFAAFQAAKgAIgAAVAARCAAqAACEABUAAEoAAoAAJQUQFUroYGUHZWDYBSnwBKABQAJQAKgAIgAAVAARCAAqAACEABUAAEoAAoAAJQABQAASgACoAAFAAFQAAKgAIgAAVAAfAPQGmbNgVQKq1zACVpbAFQEgAlCYCSBEBJAqAkAVCSAChJAJQkAEpSuH4B2/1dRy0FZyYAAAAASUVORK5CYII=";
 
 const BOT_TEMPLATES: BotTemplate[] = [
   {
-    id: "tpl_hub",
-    name: "Workspace Hub",
+    id: "octo-hub",
+    name: "Chief of Staff",
     role: "hub",
-    summary: "Primary coordinator that summarizes workspace status and delegates specialized tasks to spoke bots.",
+    summary: "Primary coordinator that summarizes workspace status and delegates focused tasks to other bots.",
     charter: "Coordinate workspace teammates, deliver morning briefs, and delegate scoped QA or release tasks.",
     avatar_icon: "sparkles",
     avatar_color: "accent",
@@ -118,8 +76,8 @@ const BOT_TEMPLATES: BotTemplate[] = [
     },
   },
   {
-    id: "tpl_pr_qa",
-    name: "PR & QA Maintainer",
+    id: "repo-engineer",
+    name: "Repo Engineer",
     role: "spoke",
     summary: "Runs visual QA passes, checks responsive layouts, and drafts PR release checklists.",
     charter: "Maintain linked repository PRs, verify visual QA reports, and publish structured findings to Library.",
@@ -135,24 +93,7 @@ const BOT_TEMPLATES: BotTemplate[] = [
     },
   },
   {
-    id: "tpl_release_watch",
-    name: "Release Watch",
-    role: "spoke",
-    summary: "Monitors release branches, CI pipelines, and webhook events for regressions.",
-    charter: "Track release readiness, monitor CI status and webhook pings, and escalate blockers before tagging.",
-    avatar_icon: "radar",
-    avatar_color: "emerald",
-    access_mode: "supervised",
-    unattended_policy: "draft_only",
-    starter_routine: {
-      name: "Weekday release watch",
-      instruction: "Inspect release branch checks and flag any failing jobs or unreviewed cherry-picks.",
-      cron_expr: "0 10 * * 1-5",
-      schedule_summary: "Weekdays around 10:00 AM",
-    },
-  },
-  {
-    id: "tpl_admin",
+    id: "computer-admin",
     name: "Computer Admin",
     role: "spoke",
     summary: "Keeps the shared workspace tidy, audits dependencies, and watches disk usage.",
@@ -168,6 +109,23 @@ const BOT_TEMPLATES: BotTemplate[] = [
       schedule_summary: "Daily around 7:00 AM",
     },
   },
+  {
+    id: "digest-watch",
+    name: "Digest Watch",
+    role: "spoke",
+    summary: "Monitors release branches, CI pipelines, and webhook events for regressions.",
+    charter: "Track release readiness, monitor CI status and webhook pings, and escalate blockers before tagging.",
+    avatar_icon: "radar",
+    avatar_color: "emerald",
+    access_mode: "supervised",
+    unattended_policy: "draft_only",
+    starter_routine: {
+      name: "Weekday release watch",
+      instruction: "Inspect release branch checks and flag any failing jobs or unreviewed cherry-picks.",
+      cron_expr: "0 10 * * 1-5",
+      schedule_summary: "Weekdays around 10:00 AM",
+    },
+  },
 ];
 
 type BotEventBody = BotEvent extends infer E ? (E extends BotEvent ? Omit<E, "seq"> : never) : never;
@@ -176,6 +134,8 @@ type ProjectEventBody = BridgeEvent extends infer E ? (E extends BridgeEvent ? O
 type DemoBotsRuntime = {
   api: BotsApi;
   getHostProject(): Project;
+  updateHostProject(patch: Partial<ProjectInput>): Project;
+  listSessions(): ProjectSession[];
   listAgents(): Agent[];
   getAgent(agentId: string): Agent | undefined;
   listMessages(agentId: string): Message[];
@@ -184,8 +144,15 @@ type DemoBotsRuntime = {
   resolveApproval(approvalId: string, answer: ApprovalAnswer): void;
   listInputs(sessionId?: string): InputRequest[];
   submitInput(inputId: string, answer: InputAnswer): void;
+  sendDefaultMessage(text: string): Message;
   sendSessionMessage(sessionId: string, text: string, opts?: { mode?: "agent" | "autopilot" | "ask" | "plan"; attachments?: string[] }): Message;
+  stopDefault(): void;
   stopSession(sessionId: string): Bot | undefined;
+  listFiles(folder: string, path: string): FileEntry[];
+  readFile(folder: string, path: string): FileContent;
+  writeFile(input: WriteFileInput): FileStat;
+  searchFiles(params: FileSearchParams): FileSearchMatch[];
+  getContext(agentId?: string): ContextBreakdown;
   subscribeProject(handlers: SubscribeHandlers): () => void;
 };
 
@@ -231,16 +198,16 @@ function createDemoBotsRuntime(firstProjectId?: string): DemoBotsRuntime {
   const bots: Bot[] = [
     {
       id: "bot_hub",
-      slug: "octo-hub",
-      name: "Octo Hub",
+      slug: "chief-of-staff",
+      name: "Chief of Staff",
       role: "hub",
-      charter: "Primary workspace Hub. Summarizes daily status, coordinates spoke bots, and routes PR QA and release handoffs.",
+      charter: "Primary coordinator. Summarizes daily status, coordinates other bots, and routes PR QA and release handoffs.",
       avatar_icon: "sparkles",
       avatar_color: "accent",
       pinned: true,
       hidden: false,
       enabled: true,
-      model: "claude-sonnet-5-5",
+      model: "acp:claude-code/claude-sonnet-5-5",
       access_mode: "supervised",
       unattended_policy: "draft_only",
       session_id: "ses_bot_hub",
@@ -289,7 +256,7 @@ function createDemoBotsRuntime(firstProjectId?: string): DemoBotsRuntime {
       pinned: true,
       hidden: false,
       enabled: true,
-      model: "claude-sonnet-5-5",
+      model: "acp:claude-code/claude-sonnet-5-5",
       access_mode: "supervised",
       unattended_policy: "draft_only",
       session_id: "ses_bot_octo",
@@ -332,7 +299,7 @@ function createDemoBotsRuntime(firstProjectId?: string): DemoBotsRuntime {
       pinned: false,
       hidden: false,
       enabled: true,
-      model: "claude-haiku-5-5",
+      model: "acp:claude-code/claude-haiku-5-5",
       access_mode: "supervised",
       unattended_policy: "draft_only",
       session_id: "ses_bot_admin",
@@ -369,7 +336,7 @@ function createDemoBotsRuntime(firstProjectId?: string): DemoBotsRuntime {
       pinned: false,
       hidden: false,
       enabled: true,
-      model: "claude-haiku-5-5",
+      model: "acp:claude-code/claude-haiku-5-5",
       access_mode: "supervised",
       unattended_policy: "draft_only",
       session_id: "ses_bot_release",
@@ -687,7 +654,7 @@ function createDemoBotsRuntime(firstProjectId?: string): DemoBotsRuntime {
     {
       id: "hnd_qa_pass6",
       from_bot_id: "bot_hub",
-      from_bot_name: "Octo Hub",
+      from_bot_name: "Chief of Staff",
       to_bot_id: "bot_octo",
       to_bot_name: "Octo Bot",
       title: "Run QA pass 6 on PR #61",
@@ -773,12 +740,12 @@ function createDemoBotsRuntime(firstProjectId?: string): DemoBotsRuntime {
           bot_id: "bot_octo",
           kind: "media",
           title: "PR #61 Settings QA Preview",
-          path_or_url: "bots/octo-bot/pr61-settings-preview.svg",
-          mime_type: "image/svg+xml",
+          path_or_url: "bots/octo-bot/pr61-settings-preview.png",
+          mime_type: "image/png",
           size_bytes: 28_400,
           message_id: 115,
           pinned: false,
-          preview_url: QA_SETTINGS_PREVIEW_SVG,
+          preview_url: QA_SETTINGS_PREVIEW_PNG,
           created_at: iso(-17 * MIN),
         },
         {
@@ -786,12 +753,12 @@ function createDemoBotsRuntime(firstProjectId?: string): DemoBotsRuntime {
           bot_id: "bot_octo",
           kind: "media",
           title: "PR #61 Responsive Diff",
-          path_or_url: "bots/octo-bot/pr61-responsive-diff.svg",
-          mime_type: "image/svg+xml",
+          path_or_url: "bots/octo-bot/pr61-responsive-diff.png",
+          mime_type: "image/png",
           size_bytes: 24_100,
           message_id: 115,
           pinned: false,
-          preview_url: QA_DIFF_PREVIEW_SVG,
+          preview_url: QA_DIFF_PREVIEW_PNG,
           created_at: iso(-17 * MIN),
         },
         {
@@ -856,7 +823,7 @@ function createDemoBotsRuntime(firstProjectId?: string): DemoBotsRuntime {
       slug: "weekly-pr-health",
       name: "Weekly PR health",
       description: "Checks open pull requests, flaky CI jobs, and stale review threads across linked repositories.",
-      scope: "global",
+      scope: "all",
       instructions_md:
         "# Weekly PR Health\n\n1. Inspect open PRs and CI check runs.\n2. Group blockers by repository and age.\n3. Highlight PRs waiting on review or approval.\n4. Save a concise markdown summary to Library without mutating git state.",
       requires_approval: false,
@@ -868,7 +835,7 @@ function createDemoBotsRuntime(firstProjectId?: string): DemoBotsRuntime {
       slug: "qa-screenshot-pass",
       name: "QA screenshot pass",
       description: "Runs spacing audit and captures desktop + narrow-viewport preview screenshots for UI pull requests.",
-      scope: "global",
+      scope: "all",
       instructions_md:
         "# QA Screenshot Pass\n\n1. Verify `spacing-audit` reports `total=0`.\n2. Capture 1440px desktop and 768px narrow previews.\n3. Publish `QA_PASS<N>.md` and preview images to Library.\n4. Pause for approval before posting any comment to GitHub.",
       requires_approval: false,
@@ -880,7 +847,7 @@ function createDemoBotsRuntime(firstProjectId?: string): DemoBotsRuntime {
       slug: "morning-brief",
       name: "Morning brief",
       description: "Compiles a concise weekday briefing of overnight routine runs, pending approvals, and delegated handoffs.",
-      scope: "global",
+      scope: "all",
       instructions_md:
         "# Morning Brief\n\n1. Summarize succeeded and rate-limited routine runs from the past 24 hours.\n2. List any bot waiting on user approval or input.\n3. Propose at most three concrete next actions.",
       requires_approval: false,
@@ -1007,7 +974,7 @@ function createDemoBotsRuntime(firstProjectId?: string): DemoBotsRuntime {
           content: [
             {
               type: "text",
-              text: "Handoff from Octo Hub — Run QA pass 6 on PR #61: Re-verify provider settings alignment at 768px and 1440px, capture preview screenshots, and save QA_PASS6.md to Library.",
+              text: "Handoff from Chief of Staff — Run QA pass 6 on PR #61: Re-verify provider settings alignment at 768px and 1440px, capture preview screenshots, and save QA_PASS6.md to Library.",
             },
           ],
           created_at: iso(-35 * MIN),
@@ -1033,7 +1000,7 @@ function createDemoBotsRuntime(firstProjectId?: string): DemoBotsRuntime {
             },
             {
               type: "text",
-              text: `**QA Pass 6 complete — 0 regressions.**\n\nI verified both 1440px and 768px layouts, compiled \`PR61_Metrics.html\`, and saved \`QA_PASS6.md\` plus two preview captures to Library:\n\n![PR #61 Settings QA Preview](${QA_SETTINGS_PREVIEW_SVG})\n\nThe draft release checklist is ready. Approve the command below to post it to **PR #61**.`,
+              text: "**QA Pass 6 complete — 0 regressions.**\n\nI verified both 1440px and 768px layouts and saved the artifacts to Library:\n\n- `QA_PASS6.md` — full spacing audit and checklist\n- `PR61_Metrics.html` — latency and bundle metrics summary\n- Two UI preview captures (`Settings QA`, `Workspace diff`)\n\nThe draft release checklist is ready. Approve the command below to post it to **PR #61**.",
             },
           ],
           created_at: iso(-12 * MIN),
@@ -1178,7 +1145,7 @@ function createDemoBotsRuntime(firstProjectId?: string): DemoBotsRuntime {
   const buildReplyText = (bot: Bot, userText: string): string => {
     const lower = userText.toLowerCase();
     if (lower.includes("routine") || lower.includes("schedule")) {
-      return `I can set that up as a recurring routine under **${bot.name}**. Open the **Routines** drawer to pick the cron schedule or webhook trigger, and I'll run it in \`${bot.unattended_policy}\` mode by default.`;
+      return `I can set that up as a recurring routine under **${bot.name}**. Open the **Routines** tab to pick the cron schedule or webhook trigger, and I'll run it in \`${bot.unattended_policy}\` mode by default.`;
     }
     if (bot.role === "hub" && (lower.includes("delegate") || lower.includes("qa") || lower.includes("pr"))) {
       return `Got it — I'll coordinate with **Octo Bot** and keep you posted here once the scoped handoff finishes.`;
@@ -1187,6 +1154,53 @@ function createDemoBotsRuntime(firstProjectId?: string): DemoBotsRuntime {
       return `Current shared workspace usage is **${(computer.disk_used_bytes / (1024 * 1024)).toFixed(1)} MB** with \`${computer.active_procs}\` active processes. Everything looks healthy.`;
     }
     return `Acknowledged from **${bot.name}**: "${userText.trim()}". I've logged this in my persistent thread and updated my workspace context.`;
+  };
+
+  const toAgent = (bot: Bot): Agent => ({
+    id: `agt_${bot.id}`,
+    project_id: HOST_PROJECT_ID,
+    session_id: bot.session_id,
+    parent_id: null,
+    depth: 0,
+    role: "orchestrator",
+    title: bot.name,
+    task: bot.charter,
+    model: bot.model || "acp:claude-code/claude-sonnet-5-5",
+    tier: null,
+    status: bot.state === "working" ? "running" : bot.state === "failed" ? "failed" : "idle",
+    result: null,
+    error: null,
+    spawn_tool_use_id: null,
+    input_tokens: 0,
+    output_tokens: 0,
+    created_at: bot.created_at,
+    started_at: bot.created_at,
+    finished_at: bot.last_activity_at ?? null,
+  });
+
+  const toSession = (bot: Bot): ProjectSession => {
+    const msgs = messagesByBot.get(bot.id) ?? [];
+    const exchanges = msgs.filter((m) => m.role === "user").length;
+    const isDefault = bot.id === (settings.hub_bot_id || bots[0]?.id);
+    return {
+      id: bot.session_id,
+      kind: "main",
+      title: bot.name,
+      state: bot.state,
+      model: bot.model || "acp:claude-code/claude-sonnet-5-5",
+      started_at: bot.created_at,
+      last_activity_at: bot.last_activity_at ?? bot.updated_at,
+      exchanges,
+      children: 0,
+      current: isDefault,
+      default: isDefault,
+      archived: false,
+      root_agent_id: `agt_${bot.id}`,
+      can_message: true,
+      needs_you: bot.needs_you,
+      pending_approvals: bot.pending_approvals,
+      pending_inputs: bot.pending_inputs,
+    };
   };
 
   const enqueueBotTurn = (bot: Bot, text: string): Message => {
@@ -1213,6 +1227,8 @@ function createDemoBotsRuntime(firstProjectId?: string): DemoBotsRuntime {
     bot.last_message = text;
     bot.last_activity_at = userMsg.created_at;
     bot.updated_at = userMsg.created_at;
+    emitProject({ type: "agent.updated", agent: clone(toAgent(bot)) });
+    emitProject({ type: "session.updated", session: clone(toSession(bot)) });
     emitBot({ type: "bot.updated", bot: clone(bot) });
     setActiveInComputer(bot.id, true);
 
@@ -1230,13 +1246,15 @@ function createDemoBotsRuntime(firstProjectId?: string): DemoBotsRuntime {
       };
       msgs.push(reply);
       emitProject({ type: "message.created", message: clone(reply) });
-      emitProject({ type: "turn.finished", agent_id: agentId, status: "completed", error: null });
 
       syncBotCounts(bot);
       bot.state = bot.needs_you ? "waiting" : "idle";
       bot.last_message = replyText;
       bot.last_activity_at = reply.created_at;
       bot.updated_at = reply.created_at;
+      emitProject({ type: "agent.updated", agent: clone(toAgent(bot)) });
+      emitProject({ type: "turn.finished", agent_id: agentId, status: "completed", error: null });
+      emitProject({ type: "session.updated", session: clone(toSession(bot)) });
       emitBot({ type: "bot.updated", bot: clone(bot) });
       setActiveInComputer(bot.id, false);
     }, 600);
@@ -1250,11 +1268,14 @@ function createDemoBotsRuntime(firstProjectId?: string): DemoBotsRuntime {
       clearTimeout(timer);
       pendingTimers.delete(bot.id);
     }
+    const agentId = `agt_${bot.id}`;
     bot.state = "stopped";
     bot.updated_at = nowIso();
+    emitProject({ type: "agent.updated", agent: clone(toAgent(bot)) });
+    emitProject({ type: "turn.finished", agent_id: agentId, status: "cancelled", error: null });
+    emitProject({ type: "session.updated", session: clone(toSession(bot)) });
     emitBot({ type: "bot.updated", bot: clone(bot) });
     setActiveInComputer(bot.id, false);
-    emitProject({ type: "turn.finished", agent_id: `agt_${bot.id}`, status: "cancelled", error: null });
     return clone(bot);
   };
 
@@ -1325,9 +1346,9 @@ function createDemoBotsRuntime(firstProjectId?: string): DemoBotsRuntime {
       await delay();
       if (!bots.some((b) => b.role === "hub")) {
         const created = await api.create({
-          name: "Octo Hub",
+          name: "Chief of Staff",
           role: "hub",
-          charter: BOT_TEMPLATES[0]?.charter ?? "Primary workspace Hub.",
+          charter: BOT_TEMPLATES[0]?.charter ?? "Primary workspace coordinator.",
           avatar_icon: "sparkles",
           avatar_color: "accent",
           pinned: true,
@@ -1517,7 +1538,7 @@ function createDemoBotsRuntime(firstProjectId?: string): DemoBotsRuntime {
       const id = nextId("rtn");
       const ts = nowIso();
       const isWebhook = input.trigger_kind === "webhook";
-      const secret = isWebhook ? `octo_whsec_${id}_${Math.random().toString(36).slice(2, 10)}` : undefined;
+      const secret = isWebhook ? generateWebhookSecret() : undefined;
       const routine: BotRoutine = {
         id,
         bot_id: botId,
@@ -1663,7 +1684,7 @@ function createDemoBotsRuntime(firstProjectId?: string): DemoBotsRuntime {
       findBot(botId);
       const routine = (routinesByBot.get(botId) ?? []).find((r) => r.id === routineId);
       if (!routine) throw new BridgeError(404, "not_found", `routine ${routineId} not found`);
-      const secret = `octo_whsec_${routineId}_${Math.random().toString(36).slice(2, 10)}`;
+      const secret = generateWebhookSecret();
       routine.has_webhook_secret = true;
       routine.webhook_url ??= `/v1/webhooks/routines/${routineId}`;
       routine.updated_at = nowIso();
@@ -1754,7 +1775,7 @@ function createDemoBotsRuntime(firstProjectId?: string): DemoBotsRuntime {
         slug: slugify(input.slug ?? input.name),
         name: input.name,
         description: input.description,
-        scope: input.scope ?? "global",
+        scope: input.scope ?? "all",
         instructions_md: input.instructions_md,
         requires_approval: input.requires_approval ?? false,
         created_at: ts,
@@ -1819,53 +1840,122 @@ function createDemoBotsRuntime(firstProjectId?: string): DemoBotsRuntime {
     },
   };
 
-  const toAgent = (bot: Bot): Agent => ({
-    id: `agt_${bot.id}`,
-    project_id: HOST_PROJECT_ID,
-    session_id: bot.session_id,
-    parent_id: null,
-    depth: 0,
-    role: "orchestrator",
-    title: bot.name,
-    task: bot.charter,
-    model: bot.model || "claude-sonnet-5-5",
-    tier: null,
-    status: bot.state === "working" || bot.state === "waiting" ? "running" : bot.state === "failed" ? "failed" : "idle",
-    result: null,
-    error: null,
-    spawn_tool_use_id: null,
-    input_tokens: 0,
-    output_tokens: 0,
-    created_at: bot.created_at,
-    started_at: bot.created_at,
-    finished_at: bot.last_activity_at ?? null,
+  const hostModels = {
+    orchestrator: "acp:claude-code/claude-sonnet-5-5",
+    fast: "acp:claude-code/claude-haiku-5-5",
+    balanced: "acp:claude-code/claude-sonnet-5-5",
+    deep: "acp:claude-code/claude-opus-5-5",
+  };
+  let hostAccess: AccessMode = "supervised";
+  let hostInstructions = "";
+
+  const getHostProject = (): Project => {
+    const hub = bots.find((b) => b.id === settings.hub_bot_id) ?? bots[0];
+    return {
+      id: HOST_PROJECT_ID,
+      name: "Bots",
+      description: "Internal execution host for Octo Bots",
+      status: bots.some((b) => b.state === "working") ? "running" : "idle",
+      folder_count: 1,
+      agent_count: bots.length,
+      created_at: iso(-14 * DAY),
+      updated_at: nowIso(),
+      instructions: hostInstructions,
+      folders: [{ id: "fld_bots_workspace", label: "workspace", path: computer.workspace_path }],
+      models: { ...hostModels },
+      max_depth: 3,
+      access: hostAccess,
+      memory: { context: "full", recent_exchanges: 5, auto_memory: "off" },
+      orchestrator_agent_id: hub ? `agt_${hub.id}` : "agt_bot_hub",
+      accepts_images: true,
+    };
+  };
+
+  // Seeded virtual workspace files so opening Files in the __bots__ Dock shows real bot outputs.
+  const virtualFiles = new Map<string, { content: string; mtime: string }>();
+  for (const list of libraryByBot.values()) {
+    for (const item of list) {
+      if (item.preview_text && !/^https?:\/\//i.test(item.path_or_url)) {
+        virtualFiles.set(item.path_or_url.replace(/^\/+/, ""), { content: item.preview_text, mtime: item.created_at });
+      }
+    }
+  }
+  virtualFiles.set("shared/handoffs/hnd_qa_pass6.md", {
+    content: "# Handoff — Run QA pass 6 on PR #61\n\n- **From**: Chief of Staff\n- **To**: Octo Bot\n- **Status**: Completed (0 regressions)\n",
+    mtime: iso(-18 * MIN),
   });
 
-  const getHostProject = (): Project => ({
-    id: HOST_PROJECT_ID,
-    name: "Bots Workspace",
-    description: "Internal execution host for Octo Bots",
-    status: bots.some((b) => b.state === "working") ? "running" : "idle",
-    folder_count: 1,
-    agent_count: bots.length,
-    created_at: iso(-14 * DAY),
-    updated_at: nowIso(),
-    instructions: "",
-    folders: [{ id: "fld_bots_workspace", label: "workspace", path: computer.workspace_path }],
-    models: {
-      orchestrator: "claude-sonnet-5-5",
-      fast: "claude-haiku-5-5",
-      balanced: "claude-sonnet-5-5",
-      deep: "claude-opus-5-5",
-    },
-    max_depth: 3,
-    access: "supervised",
-    orchestrator_agent_id: bots[0] ? `agt_${bots[0].id}` : "agt_bot_hub",
-  });
+  const listFiles = (_folder: string, dirPath: string): FileEntry[] => {
+    const prefix = dirPath ? `${dirPath.replace(/^\/+|\/+$/g, "")}/` : "";
+    const dirs = new Set<string>();
+    const files: FileEntry[] = [];
+    for (const [fullPath, entry] of virtualFiles.entries()) {
+      if (!fullPath.startsWith(prefix)) continue;
+      const rest = fullPath.slice(prefix.length);
+      const slash = rest.indexOf("/");
+      if (slash >= 0) {
+        dirs.add(rest.slice(0, slash));
+      } else {
+        files.push({ name: rest, path: fullPath, type: "file", size: entry.content.length });
+      }
+    }
+    const dirEntries: FileEntry[] = [...dirs].sort().map((name) => ({ name, path: `${prefix}${name}`, type: "dir", size: 0 }));
+    files.sort((a, b) => a.name.localeCompare(b.name));
+    return [...dirEntries, ...files];
+  };
+
+  const readFile = (folder: string, filePath: string): FileContent => {
+    const clean = filePath.replace(/^\/+/, "");
+    const entry = virtualFiles.get(clean);
+    if (!entry) throw new BridgeError(404, "not_found", `file ${clean} not found`);
+    return { folder, path: clean, content: entry.content, size: entry.content.length, mtime: entry.mtime };
+  };
+
+  const writeFile = (input: WriteFileInput): FileStat => {
+    const clean = input.path.replace(/^\/+/, "");
+    const mtime = nowIso();
+    virtualFiles.set(clean, { content: input.content, mtime });
+    return { folder: input.folder, path: clean, size: input.content.length, mtime };
+  };
+
+  const searchFiles = (params: FileSearchParams): FileSearchMatch[] => {
+    const q = params.q.trim().toLowerCase();
+    if (!q) return [];
+    const out: FileSearchMatch[] = [];
+    for (const [fullPath, entry] of virtualFiles.entries()) {
+      if (params.mode === "name") {
+        if (fullPath.toLowerCase().includes(q)) out.push({ folder: "workspace", path: fullPath });
+      } else {
+        const lines = entry.content.split("\n");
+        for (let i = 0; i < lines.length; i++) {
+          const text = lines[i] ?? "";
+          if (text.toLowerCase().includes(q)) {
+            out.push({ folder: "workspace", path: fullPath, line: i + 1, preview: text });
+            break;
+          }
+        }
+      }
+      if (params.limit && out.length >= params.limit) break;
+    }
+    return out;
+  };
+
+  const defaultBot = (): Bot => {
+    const bot = bots.find((b) => b.id === settings.hub_bot_id) ?? bots[0];
+    if (!bot) throw new BridgeError(404, "not_found", "no bots available");
+    return bot;
+  };
 
   return {
     api,
     getHostProject,
+    updateHostProject: (patch) => {
+      if (patch.models) Object.assign(hostModels, patch.models);
+      if (patch.access) hostAccess = patch.access;
+      if (patch.instructions !== undefined) hostInstructions = patch.instructions;
+      return getHostProject();
+    },
+    listSessions: () => bots.map(toSession),
     listAgents: () => bots.map(toAgent),
     getAgent: (agentId) => {
       const bot = bots.find((b) => `agt_${b.id}` === agentId);
@@ -1889,14 +1979,40 @@ function createDemoBotsRuntime(firstProjectId?: string): DemoBotsRuntime {
       return clone(sessionId ? all.filter((i) => i.session_id === sessionId) : all);
     },
     submitInput: submitBotInput,
+    sendDefaultMessage: (text) => enqueueBotTurn(defaultBot(), text),
     sendSessionMessage: (sessionId, text) => {
       const bot = findBotBySession(sessionId);
       if (!bot) throw new BridgeError(404, "not_found", `bot session ${sessionId} not found`);
       return enqueueBotTurn(bot, text);
     },
+    stopDefault: () => {
+      const bot = bots.find((b) => b.id === settings.hub_bot_id) ?? bots[0];
+      if (bot) stopBotTurn(bot);
+    },
     stopSession: (sessionId) => {
       const bot = findBotBySession(sessionId);
       return bot ? stopBotTurn(bot) : undefined;
+    },
+    listFiles,
+    readFile,
+    writeFile,
+    searchFiles,
+    getContext: (agentId) => {
+      const bot = agentId ? bots.find((b) => `agt_${b.id}` === agentId) : bots[0];
+      const msgs = bot ? (messagesByBot.get(bot.id) ?? []) : [];
+      const chars = msgs.reduce((n, m) => n + JSON.stringify(m.content).length, 0);
+      const tokens = Math.max(420, Math.round(chars / 4));
+      return {
+        agent_id: bot ? `agt_${bot.id}` : "agt_bot_hub",
+        model: bot?.model || hostModels.orchestrator,
+        window_tokens: 200_000,
+        used_tokens: tokens + 800,
+        estimated: true,
+        parts: [
+          { key: "system", tokens: 800 },
+          { key: "messages", tokens },
+        ],
+      };
     },
     subscribeProject(handlers) {
       let active = true;
@@ -1915,7 +2031,7 @@ function createDemoBotsRuntime(firstProjectId?: string): DemoBotsRuntime {
 
 /**
  * Attaches the seeded interactive Bots API to a demo bridge and handles internal `__bots__` host project calls
- * (approvals, inputs, transcripts, session turns, and SSE) without exposing `__bots__` in `listProjects()`.
+ * (sessions, agents, transcripts, files, queue, approvals, inputs, and SSE) without exposing `__bots__` in `listProjects()`.
  */
 export function withDemoBots(base: Bridge, firstProjectId?: string): Bridge {
   const rt = createDemoBotsRuntime(firstProjectId);
@@ -1925,6 +2041,7 @@ export function withDemoBots(base: Bridge, firstProjectId?: string): Bridge {
     ...base,
     bots: rt.api,
     getProject: async (id) => (id === HOST_PROJECT_ID ? (await delay(), rt.getHostProject()) : base.getProject(id)),
+    updateProject: async (id, patch) => (id === HOST_PROJECT_ID ? (await delay(), rt.updateHostProject(patch)) : base.updateProject(id, patch)),
     listAgents: async (id) => (id === HOST_PROJECT_ID ? (await delay(), rt.listAgents()) : base.listAgents(id)),
     getAgent: async (id, agentId) => {
       if (id !== HOST_PROJECT_ID) return base.getAgent(id, agentId);
@@ -1932,6 +2049,14 @@ export function withDemoBots(base: Bridge, firstProjectId?: string): Bridge {
       const agent = rt.getAgent(agentId);
       if (!agent) throw new BridgeError(404, "not_found", "agent not found");
       return agent;
+    },
+    listNotes: async (id) => (id === HOST_PROJECT_ID ? (await delay(), []) : base.listNotes(id)),
+    listSessions: async (id, params) => {
+      if (id === HOST_PROJECT_ID) {
+        await delay();
+        return rt.listSessions();
+      }
+      return base.listSessions ? base.listSessions(id, params) : [];
     },
     listMessages: async (id, agentId) => (id === HOST_PROJECT_ID ? (await delay(), rt.listMessages(agentId)) : base.listMessages(id, agentId)),
     getTranscript: async (id, agentId, opts) => {
@@ -1948,6 +2073,16 @@ export function withDemoBots(base: Bridge, firstProjectId?: string): Bridge {
       if (base.getSessionTranscript) return base.getSessionTranscript(id, sessionId);
       return { messages: [], compactions: [] };
     },
+    sendMessage: async (id, text) => (id === HOST_PROJECT_ID ? (await delay(), rt.sendDefaultMessage(text)) : base.sendMessage(id, text)),
+    sendOrQueueMessage: async (id, text, opts) => {
+      if (id === HOST_PROJECT_ID) {
+        await delay();
+        return { message: rt.sendDefaultMessage(text) };
+      }
+      if (base.sendOrQueueMessage) return base.sendOrQueueMessage(id, text, opts);
+      return { message: await base.sendMessage(id, text) };
+    },
+    cancelTurn: async (id) => (id === HOST_PROJECT_ID ? (await delay(), rt.stopDefault()) : base.cancelTurn(id)),
     sendSessionMessage: async (id, sessionId, text, opts) => {
       if (id === HOST_PROJECT_ID) {
         await delay();
@@ -1960,6 +2095,8 @@ export function withDemoBots(base: Bridge, firstProjectId?: string): Bridge {
         await delay();
         const bot = rt.stopSession(sessionId);
         if (!bot) throw new BridgeError(404, "not_found", `session ${sessionId} not found`);
+        const session = rt.listSessions().find((s) => s.id === sessionId);
+        if (session) return session;
         return {
           id: bot.session_id,
           kind: "main",
@@ -1981,6 +2118,63 @@ export function withDemoBots(base: Bridge, firstProjectId?: string): Bridge {
         };
       }
       return base.stopSession(id, sessionId);
+    },
+    listFiles: async (id, folder, path, opts) =>
+      id === HOST_PROJECT_ID ? (await delay(), rt.listFiles(folder, path)) : base.listFiles(id, folder, path, opts),
+    readFile: async (id, folder, path, opts) => (id === HOST_PROJECT_ID ? (await delay(), rt.readFile(folder, path)) : base.readFile(id, folder, path, opts)),
+    writeFile: async (id, input) => (id === HOST_PROJECT_ID ? (await delay(), rt.writeFile(input)) : base.writeFile(id, input)),
+    searchProjectFiles: async (id, params) => {
+      if (id === HOST_PROJECT_ID) {
+        await delay();
+        return rt.searchFiles(params);
+      }
+      return base.searchProjectFiles ? base.searchProjectFiles(id, params) : [];
+    },
+    listLanguageServers: async (id) => (id === HOST_PROJECT_ID ? (await delay(), []) : base.listLanguageServers(id)),
+    listSide: async (id) => (id === HOST_PROJECT_ID ? (await delay(), []) : base.listSide(id)),
+    clearSide: async (id) => (id === HOST_PROJECT_ID ? (await delay(), undefined) : base.clearSide(id)),
+    getContext: async (id, agentId) => (id === HOST_PROJECT_ID ? (await delay(), rt.getContext(agentId)) : base.getContext(id, agentId)),
+    getContextOverview: async (id) => {
+      if (id === HOST_PROJECT_ID) {
+        await delay();
+        return rt.getContext();
+      }
+      return base.getContextOverview ? base.getContextOverview(id) : base.getContext(id);
+    },
+    getQueue: async (id) => {
+      if (id === HOST_PROJECT_ID) {
+        await delay();
+        return { paused: false, messages: [] };
+      }
+      return base.getQueue ? base.getQueue(id) : { paused: false, messages: [] };
+    },
+    removeQueued: async (id, qid) => {
+      if (id === HOST_PROJECT_ID) return;
+      if (base.removeQueued) return base.removeQueued(id, qid);
+    },
+    clearQueue: async (id) => {
+      if (id === HOST_PROJECT_ID) return;
+      if (base.clearQueue) return base.clearQueue(id);
+    },
+    resumeQueue: async (id) => {
+      if (id === HOST_PROJECT_ID) return;
+      if (base.resumeQueue) return base.resumeQueue(id);
+    },
+    sendQueuedNow: async (id, qid, opts) => {
+      if (id === HOST_PROJECT_ID) return;
+      if (base.sendQueuedNow) return base.sendQueuedNow(id, qid, opts);
+    },
+    steerQueued: async (id, qid) => {
+      if (id === HOST_PROJECT_ID) return { steered: false };
+      if (base.steerQueued) return base.steerQueued(id, qid);
+      return { steered: false };
+    },
+    listChanges: async (id, turnId) => {
+      if (id === HOST_PROJECT_ID) {
+        await delay();
+        return [];
+      }
+      return base.listChanges ? base.listChanges(id, turnId) : [];
     },
     listApprovals: async (id, opts) => {
       if (id === HOST_PROJECT_ID) {
@@ -2011,6 +2205,35 @@ export function withDemoBots(base: Bridge, firstProjectId?: string): Bridge {
         return;
       }
       if (base.submitInput) return base.submitInput(id, inputId, answer);
+    },
+    listBranches: async (id, params) => {
+      if (id === HOST_PROJECT_ID) {
+        await delay();
+        return { workspace: params?.workspace ?? "shared", running_sessions: 0, repos: [] };
+      }
+      if (base.listBranches) return base.listBranches(id, params);
+      return { workspace: params?.workspace ?? "shared", running_sessions: 0, repos: [] };
+    },
+    listCommandRuns: async (id, opts) => {
+      if (id === HOST_PROJECT_ID) {
+        await delay();
+        return [];
+      }
+      return base.listCommandRuns ? base.listCommandRuns(id, opts) : [];
+    },
+    listWorkerProcesses: async (id) => {
+      if (id === HOST_PROJECT_ID) {
+        await delay();
+        return [];
+      }
+      return base.listWorkerProcesses ? base.listWorkerProcesses(id) : [];
+    },
+    getSlashCommands: async (id) => {
+      if (id === HOST_PROJECT_ID) {
+        await delay();
+        return { octo: [], agent: null };
+      }
+      return base.getSlashCommands ? base.getSlashCommands(id) : { octo: [], agent: null };
     },
     subscribe: (id, handlers) => (id === HOST_PROJECT_ID ? rt.subscribeProject(handlers) : base.subscribe(id, handlers)),
   };

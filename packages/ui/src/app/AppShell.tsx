@@ -4,7 +4,7 @@ import { loadPref, PREFS, sidebarViewCodec } from "../lib/storage";
 import { useEscape, useMediaQuery } from "../lib/hooks";
 import { palette as paletteGate } from "../lib/typeahead";
 import { visibleComposer } from "../lib/focus";
-import { navigate, navigateToBot, resolveProjectRoute, settingsHref, useBotRoute, useGuardedRoute, useSettingsSection } from "../lib/route";
+import { navigate, resolveProjectRoute, settingsHref, useBotRoute, useGuardedRoute, useSettingsSection } from "../lib/route";
 import { useRouteFocus } from "./routeFocus";
 import { useProviders } from "../lib/providers/useProviders";
 import { startupOpensLast, useStoredMotion } from "../components/settings/prefs";
@@ -13,6 +13,7 @@ import { useApp } from "../state/app";
 import { useHost } from "../state/host";
 import { NavProvider, useNav } from "../state/nav";
 import { ProjectProvider } from "../state/project";
+import { hasBotTabs, useBotTabsRevision } from "../state/botTabs";
 import { ShellContext } from "../state/shell";
 import { useTabFlags } from "../state/tabFlags";
 import { Presence } from "../components/primitives/Presence";
@@ -77,13 +78,11 @@ const SidebarDrawer = lazy(() => import("../components/shell/SidebarDrawer").the
 const loadTree = () => import("../components/sessions/SessionTree");
 const treeChunk = loadTree().catch(() => undefined);
 const SessionTree = lazy(() => treeChunk.then((m) => m ?? loadTree()).then((m) => ({ default: m.SessionTree })));
-/** Bots provider, sidebar section and workspace: lazy chunks so Bots state, BotAvatar and Bots UI stay out of the initial entry bundle. */
+/** Bots provider, sidebar section and route resolver: lazy chunk so Bots state and UI stay out of the initial entry bundle. */
 const loadBotsHost = () => import("../components/bots/BotsSidebarSection");
 const botsHostChunk = loadBotsHost().catch(() => undefined);
 const BotsHost = lazy(() => botsHostChunk.then((m) => m ?? loadBotsHost()).then((m) => ({ default: m.BotsHost })));
-const botsWorkspacePart = readyLazy(() => import("../components/bots/BotsWorkspace").then((m) => m.BotsWorkspace));
-const BotsWorkspace = botsWorkspacePart.Component;
-registerWarm("bots-workspace", botsWorkspacePart.fetch);
+const BotRouteWorkspace = lazy(() => botsHostChunk.then((m) => m ?? loadBotsHost()).then((m) => ({ default: m.BotRouteWorkspace })));
 /** Decision 99: reads a project switched to out of sight (its own chunk, warmed after the first paint). */
 const ProjectPreload = lazy(() => import("../state/projectPreload"));
 /** Direction 7: the phone layout's frame (the top bar off a project, keyboard and touch helpers); its own chunk, only in that mode. */
@@ -117,6 +116,7 @@ function Shell() {
   // Decision 59: Settings is a page at `#/settings/<section>`; "Back" returns to the hash it was opened from.
   const settings = useSettingsSection();
   const botRoute = useBotRoute();
+  const botTabsRev = useBotTabsRevision();
   const botRouteKey = botRoute === null ? null : (botRoute.botId ?? "");
   // Decision 96: what the sidebar lists (Settings → General); read again whenever the settings page opens or closes (the
   // sidebar is hidden while it is open).
@@ -156,7 +156,6 @@ function Shell() {
   const [settingsSlot, setSettingsSlot] = useState<HTMLDivElement | null>(null);
   const [botsInlineSlot, setBotsInlineSlot] = useState<HTMLDivElement | null>(null);
   const [botsDrawerSlot, setBotsDrawerSlot] = useState<HTMLDivElement | null>(null);
-  const [botsWorkspaceSlot, setBotsWorkspaceSlot] = useState<HTMLDivElement | null>(null);
   const sidebarOpen = drawerMode ? drawerOpen : inlineOpen;
 
   // P1-4: the route alone says which project is shown and sent to. An id the list lacks is looked up (list and project)
@@ -390,6 +389,7 @@ function Shell() {
   );
   const shellValue = useMemo(() => ({ sidebarOpen, toggleSidebar, openConnect }), [sidebarOpen, drawerMode, drawerOpen]);
   const statusSlotsValue = useMemo(() => ({ start: statusStart, end: statusEnd }), [statusStart, statusEnd]);
+  const botShown = botRoute !== null && !offlineFull && botTabsRev >= 0 && hasBotTabs();
 
   return (
     <ShellContext.Provider value={shellValue}>
@@ -411,8 +411,8 @@ function Shell() {
                 "relative flex min-w-0 flex-1 flex-col p-gutter pt-0 pb-0 max-sm:p-0 phone:px-0",
                 // Direction 7: the phone's window header lies over the panel's top (Home, the connect screen, the no-projects hero):
                 // their content and the streak band start under it, as Settings' do (decision 91a: nothing sits on the band).
-                !(workspace && shown.projectId) && "pt-bar phone:pt-bar",
-                !workspace && main === null && startsInProject && "max-sm:pt-bar phone:pt-bar",
+                !((workspace && shown.projectId) || botShown) && "pt-bar phone:pt-bar",
+                !workspace && botRoute === null && main === null && startsInProject && "max-sm:pt-bar phone:pt-bar",
               )}
               inert={drawerShown}
             >
@@ -422,9 +422,24 @@ function Shell() {
                 </Suspense>
               )}
               {botRoute !== null && !offlineFull ? (
-                <Panel className="flex-1">
-                  <div ref={setBotsWorkspaceSlot} className="flex min-h-0 flex-1 flex-col" />
-                </Panel>
+                <Suspense
+                  fallback={
+                    <Panel className="flex-1">
+                      <MainSkeleton />
+                    </Panel>
+                  }
+                >
+                  <BotRouteWorkspace
+                    botId={botRoute.botId}
+                    onOpenSettings={() => openSettings("bots")}
+                    renderCard={(children) => <Panel className="flex-1">{children}</Panel>}
+                    renderWorkspace={(hostProjectId, sessionId) => (
+                      <ProjectProvider key={hostProjectId} projectId={hostProjectId}>
+                        <ProjectWorkspace agentId={null} sessionId={sessionId} onLost={() => undefined} />
+                      </ProjectProvider>
+                    )}
+                  />
+                </Suspense>
               ) : workspace && shown.projectId ? (
                 <ProjectProvider key={shown.projectId} projectId={shown.projectId}>
                   {demo && tabFlags.memory && window.location.hash.endsWith("/memory") ? (
@@ -451,7 +466,7 @@ function Shell() {
           <StatusBar home={shown.projectId === null && settings === null && botRoute === null} startRef={setStatusStart} endRef={setStatusEnd} />
           {phone && (
             <Suspense fallback={null}>
-              <PhoneChrome projectShown={workspace && shown.projectId !== null} />
+              <PhoneChrome projectShown={(workspace && shown.projectId !== null) || botShown} />
             </Suspense>
           )}
           <Presence show={drawerShown}>
@@ -491,6 +506,7 @@ function Shell() {
           <Suspense fallback={null}>
             <BotsHost
               activeBotId={botRoute?.botId ?? null}
+              botRouteActive={botRoute !== null}
               onPick={() => setDrawerOpen(false)}
               inlineSlot={botsInlineSlot}
               drawerSlot={botsDrawerSlot}
@@ -504,20 +520,6 @@ function Shell() {
                       connect={setConnectTarget}
                       restart={host.restart}
                       projectId={openProject}
-                    />
-                  </Suspense>
-                ) : null
-              }
-              workspaceSlot={botsWorkspaceSlot}
-              workspaceNode={
-                botRoute !== null && !offlineFull ? (
-                  <Suspense fallback={<MainSkeleton />}>
-                    <BotsWorkspace
-                      botId={botRoute.botId}
-                      onOpenSettings={() => {
-                        window.location.hash = settingsHref("bots");
-                      }}
-                      onOpenBot={(id) => navigateToBot(id)}
                     />
                   </Suspense>
                 ) : null

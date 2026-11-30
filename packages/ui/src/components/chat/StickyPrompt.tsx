@@ -51,7 +51,7 @@ export function StickyPrompt(props: { text: string; author: string | null; onHei
         className={cn(
           "wrap-anywhere whitespace-pre-wrap",
           // No `block` here: line-clamp sets its own display (flow-root) and `block` would cancel it.
-          expanded ? "block max-h-[40vh] overflow-y-auto overscroll-contain" : "line-clamp-3 [@media(max-height:640px)]:line-clamp-1",
+          expanded ? "block max-h-[40vh] overflow-y-auto overscroll-contain" : "line-clamp-3 phone:line-clamp-1 [@media(max-height:640px)]:line-clamp-1",
         )}
       >
         {props.text}

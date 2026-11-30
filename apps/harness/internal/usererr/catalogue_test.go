@@ -151,6 +151,16 @@ func samples() map[string]*Error {
 		"AgentRateLimitedNoAccounts":  AgentRateLimited("OpenCode", "APIError: Upstream provider rate limit reached", false),
 		"AccountFolderNotOwned":       AccountFolderNotOwned(),
 		"LoginUnavailable":            LoginUnavailable("Grok", "grok login", "the manifest lists no auth.login command"),
+		"BotRunning":                  BotRunning("bot is running"),
+		"BotDisabled":                 BotDisabled("bot is disabled"),
+		"DelegationDisabled":          DelegationDisabled("delegation disabled"),
+		"RoutineDisabled":             RoutineDisabled("routine is disabled"),
+		"BotConflict":                 BotConflict("slug already exists"),
+		"BotRateLimited":              BotRateLimited("hourly cap reached"),
+		"WebhookUnauthorized":         WebhookUnauthorized("bad bearer token"),
+		"BotNotFound":                 BotNotFound("bot not found"),
+		"BotInvalidRequest":           BotInvalidRequest("name is required"),
+		"BotRemoteForbidden":          BotRemoteForbidden("remote devices may only toggle routine enabled"),
 	}
 }
 

@@ -7,7 +7,7 @@ import { createRequiredContext } from "../lib/context";
  * above the composer's text and its count on the send button. Absent slots render nothing.
  */
 export type ChatSlots = {
-  approvals?(props: { onOpenAgent(agentId: string): void }): ReactNode;
+  approvals?(props: { onOpenAgent?: ((agentId: string) => void) | undefined }): ReactNode;
   queue?(props: { onCount(count: number): void }): ReactNode;
   badge?(count: number): ReactNode;
 };

@@ -40,12 +40,30 @@ wait_bot_idle() {
   local bid=$1 end=$((SECONDS + WAIT)) st=""
   while [ $SECONDS -lt $end ]; do
     st=$(curl -fsS "$BASE/v1/bots/$bid" | jget 'd["bot"]["state"]')
-    if [ "$st" = idle ] || [ "$st" = failed ] || [ "$st" = stopped ]; then
+    if [ "$st" = failed ]; then
+      fail "bot $bid entered failed state"
+    fi
+    if [ "$st" = idle ] || [ "$st" = stopped ]; then
       return 0
     fi
     sleep 0.2
   done
   fail "bot $bid did not settle within ${WAIT}s (state=$st)"
+}
+
+wait_routine_run() {
+  local bid=$1 rid=$2 run_id=$3 end=$((SECONDS + WAIT)) st=""
+  while [ $SECONDS -lt $end ]; do
+    st=$(curl -fsS "$BASE/v1/bots/$bid/routines/$rid/runs" | python3 -c "import json,sys; runs=json.load(sys.stdin).get('runs',[]); m=[r['status'] for r in runs if r['id']==sys.argv[1]]; print(m[0] if m else '')" "$run_id")
+    if [ "$st" = succeeded ]; then
+      return 0
+    fi
+    if [ "$st" = failed ] || [ "$st" = skipped_rate_limit ]; then
+      fail "routine $rid run $run_id ended with status=$st"
+    fi
+    sleep 0.2
+  done
+  fail "routine $rid run $run_id did not reach succeeded within ${WAIT}s (status=$st)"
 }
 
 start_harness
@@ -56,6 +74,7 @@ echo "== auth: /v1/bots requires bridge API token"
 echo "== bootstrap: creates Octo Hub and keeps __bots__ hidden from /v1/projects"
 BOOT=$(post POST /v1/bots/bootstrap '{}')
 HUB_ID=$(echo "$BOOT" | jget 'd["bots"][0]["id"]')
+HUB_SID=$(echo "$BOOT" | jget 'd["bots"][0]["session_id"]')
 [ "$(echo "$BOOT" | jget 'd["bots"][0]["role"]')" = hub ] || fail "expected hub role"
 PROJS=$(curl -fsS "$BASE/v1/projects" | jget 'len(d["projects"])')
 [ "$PROJS" = 0 ] || fail "__bots__ leaked into /v1/projects (count=$PROJS)"
@@ -63,9 +82,21 @@ PROJS=$(curl -fsS "$BASE/v1/projects" | jget 'len(d["projects"])')
 echo "== spoke creation, skills, and settings update"
 SPOKE=$(post POST /v1/bots '{"name":"Octo Bot","role":"spoke","charter":"Maintains QA passes.","avatar_icon":"code","avatar_color":"violet","pinned":true}')
 SPOKE_ID=$(echo "$SPOKE" | jget 'd["bot"]["id"]')
+SPOKE_SID=$(echo "$SPOKE" | jget 'd["bot"]["session_id"]')
 post PATCH /v1/bots/settings '{"timezone":"UTC","max_concurrent":6}' | jget 'd["settings"]["max_concurrent"]' | grep -qx 6 || fail "settings update failed"
 SKILL_ID=$(post POST /v1/bot-skills '{"name":"QA Pass","description":"Verify layout and tests","instructions_md":"Run checks and summarize.","requires_approval":true}' | jget 'd["skill"]["id"]')
 [ -n "$SKILL_ID" ] || fail "skill creation failed"
+
+echo "== host project __bots__ metadata and named bot sessions"
+HOST_PROJ=$(curl -fsS "$BASE/v1/projects/__bots__")
+[ "$(echo "$HOST_PROJ" | jget 'd["id"]')" = "__bots__" ] || fail "unexpected __bots__ project id"
+[ "$(echo "$HOST_PROJ" | jget 'd["name"]')" = "Bots" ] || fail "expected __bots__ project name 'Bots', got $(echo "$HOST_PROJ" | jget 'd["name"]')"
+[ "$(echo "$HOST_PROJ" | jget 'len(d["folders"])')" -ge 1 ] || fail "expected workspace folder on __bots__"
+SESSIONS_JSON=$(curl -fsS "$BASE/v1/projects/__bots__/sessions")
+HUB_TITLE=$(echo "$SESSIONS_JSON" | python3 -c "import json,sys; ss=json.load(sys.stdin).get('sessions',[]); m=[s['title'] for s in ss if s['id']==sys.argv[1]]; print(m[0] if m else '')" "$HUB_SID")
+SPOKE_TITLE=$(echo "$SESSIONS_JSON" | python3 -c "import json,sys; ss=json.load(sys.stdin).get('sessions',[]); m=[s['title'] for s in ss if s['id']==sys.argv[1]]; print(m[0] if m else '')" "$SPOKE_SID")
+[ "$HUB_TITLE" = "Chief of Staff" ] || fail "expected coordinator session title 'Chief of Staff', got '$HUB_TITLE'"
+[ "$SPOKE_TITLE" = "Octo Bot" ] || fail "expected spoke session title 'Octo Bot', got '$SPOKE_TITLE'"
 
 echo "== persistent thread messaging against mockllm"
 post POST "/v1/bots/$SPOKE_ID/messages" '{"text":"Hello from E2E"}' >/dev/null
@@ -81,7 +112,9 @@ BAD_CODE=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/v1/bots/$SPOKE_
 
 CRON_RTN=$(post POST "/v1/bots/$SPOKE_ID/routines" '{"name":"Weekday digest","instruction":"Summarize open items","trigger_kind":"cron","cron_expr":"0 10 * * 1-5","timezone":"UTC","notify_on":"changes_only"}')
 CRON_ID=$(echo "$CRON_RTN" | jget 'd["routine"]["id"]')
-post POST "/v1/bots/$SPOKE_ID/routines/$CRON_ID/test" '{}' >/dev/null
+TEST_RUN_ID=$(post POST "/v1/bots/$SPOKE_ID/routines/$CRON_ID/test" '{}' | jget 'd["run"]["id"]')
+[ -n "$TEST_RUN_ID" ] || fail "missing manual test run id"
+wait_routine_run "$SPOKE_ID" "$CRON_ID" "$TEST_RUN_ID"
 wait_bot_idle "$SPOKE_ID"
 RUNS=$(curl -fsS "$BASE/v1/bots/$SPOKE_ID/routines/$CRON_ID/runs" | jget 'len(d["runs"])')
 [ "$RUNS" -ge 1 ] || fail "expected >=1 routine run, got $RUNS"
@@ -95,13 +128,21 @@ WH_SEC=$(echo "$WH" | jget 'd["webhook_secret"]')
 # Unauthorized without secret (even without bridge token)
 [ "$(command curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/v1/webhooks/routines/$WH_ID" -d '{}')" = 401 ] || fail "webhook accepted missing secret"
 # Authorized with valid secret (and NO bridge API token)
-[ "$(command curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/v1/webhooks/routines/$WH_ID" -H "Authorization: Bearer $WH_SEC" -H 'content-type: application/json' -d '{"tag":"v1.0.0"}')" = 202 ] || fail "webhook rejected valid secret"
+WH_OUT="$TMP/wh1.json"
+WH_CODE=$(command curl -s -o "$WH_OUT" -w '%{http_code}' -X POST "$BASE/v1/webhooks/routines/$WH_ID" -H "Authorization: Bearer $WH_SEC" -H 'content-type: application/json' -d '{"tag":"v1.0.0"}')
+[ "$WH_CODE" = 202 ] || fail "webhook rejected valid secret (code=$WH_CODE body=$(cat "$WH_OUT"))"
+WH_RUN1_ID=$(jget 'd["run"]["id"]' <"$WH_OUT")
+wait_routine_run "$SPOKE_ID" "$WH_ID" "$WH_RUN1_ID"
 wait_bot_idle "$SPOKE_ID"
 
 ROT=$(post POST "/v1/bots/$SPOKE_ID/routines/$WH_ID/rotate-webhook" '{}')
 NEW_SEC=$(echo "$ROT" | jget 'd["webhook_secret"]')
 [ "$(command curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/v1/webhooks/routines/$WH_ID" -H "Authorization: Bearer $WH_SEC" -d '{}')" = 401 ] || fail "old webhook secret still accepted after rotation"
-[ "$(command curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/v1/webhooks/routines/$WH_ID" -H "Authorization: Bearer $NEW_SEC" -d '{"tag":"v1.0.1"}')" = 202 ] || fail "new webhook secret rejected"
+WH_OUT2="$TMP/wh2.json"
+WH_CODE2=$(command curl -s -o "$WH_OUT2" -w '%{http_code}' -X POST "$BASE/v1/webhooks/routines/$WH_ID" -H "Authorization: Bearer $NEW_SEC" -d '{"tag":"v1.0.1"}')
+[ "$WH_CODE2" = 202 ] || fail "new webhook secret rejected (code=$WH_CODE2 body=$(cat "$WH_OUT2"))"
+WH_RUN2_ID=$(jget 'd["run"]["id"]' <"$WH_OUT2")
+wait_routine_run "$SPOKE_ID" "$WH_ID" "$WH_RUN2_ID"
 wait_bot_idle "$SPOKE_ID"
 
 echo "== library & computer controls"

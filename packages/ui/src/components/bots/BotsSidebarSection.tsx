@@ -1,128 +1,221 @@
 import type { Bot } from "@octo/agent-client";
-import { Bot as BotIcon, ChevronDown, ChevronUp, Pin, Plus } from "lucide-react";
-import { useMemo, useState, type ReactNode } from "react";
+import { ChevronDown, ChevronUp, Ellipsis, Plus } from "lucide-react";
+import { lazy, Suspense, useMemo, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { navigateToBot, settingsHref } from "../../lib/route";
-import { BotsProvider, useOptionalBots } from "../../state/bots";
-import { BotAvatar } from "../primitives/BotAvatar";
+import { errorMessage } from "../../lib/format";
+import { usePhone } from "../../lib/phone";
+import { botHref, navigateToBot } from "../../lib/route";
+import { useApp } from "../../state/app";
+import { botGlyphState, BotsProvider, sortBots, useOptionalBots } from "../../state/bots";
+import { useNav } from "../../state/nav";
+import { Button } from "../primitives/Button";
+import { Dialog } from "../primitives/Dialog";
+import { EmptyState } from "../primitives/EmptyState";
 import { Glyph } from "../primitives/Glyph";
 import { IconButton } from "../primitives/IconButton";
 import { ListRow } from "../primitives/ListRow";
+import { Menu, type MenuItem } from "../primitives/Menu";
+import { Notice } from "../primitives/Notice";
+import { Presence } from "../primitives/Presence";
+import { SkeletonList } from "../primitives/Skeleton";
 import { StateGlyph } from "../primitives/StateGlyph";
 
-const DEFAULT_VISIBLE = 3;
+const BotEditorSheet = lazy(() => import("../shared/BotEditorSheet").then((m) => ({ default: m.BotEditorSheet })));
 
-function activityTime(bot: Bot): number {
-  if (!bot.last_activity_at) return 0;
-  const parsed = Date.parse(bot.last_activity_at);
-  return Number.isFinite(parsed) ? parsed : 0;
-}
-
-/** Hub bot first, then pinned spokes, then remaining spokes by recent activity and name. */
-function sortSidebarBots(bots: readonly Bot[]): Bot[] {
-  return bots
-    .filter((b) => b.enabled && !b.hidden)
-    .sort((a, b) => {
-      const hubDiff = (a.role === "hub" ? 0 : 1) - (b.role === "hub" ? 0 : 1);
-      if (hubDiff !== 0) return hubDiff;
-      const pinDiff = (a.pinned ? 0 : 1) - (b.pinned ? 0 : 1);
-      if (pinDiff !== 0) return pinDiff;
-      const timeDiff = activityTime(b) - activityTime(a);
-      if (timeDiff !== 0) return timeDiff;
-      return a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
-    });
-}
-
-function botTrailing(bot: Bot): ReactNode | null {
-  if (bot.state === "working") {
-    return <StateGlyph state="working" size={12} box={16} label />;
-  }
-  if (bot.state === "waiting") {
-    return <StateGlyph state="needs" size={12} box={16} label />;
-  }
-  if (bot.state === "failed") {
-    return <StateGlyph state="failed" size={12} box={16} label />;
-  }
-  if (bot.needs_you) {
-    return (
-      <span className="grid size-4 shrink-0 place-items-center" title="Needs you">
-        <span aria-hidden className="size-2 rounded-full bg-warn" />
-        <span className="sr-only">Needs you</span>
-      </span>
-    );
-  }
-  if (bot.pinned) {
-    return (
-      <span className="grid size-4 shrink-0 place-items-center text-fg-3" aria-hidden>
-        <Pin size={12} />
-      </span>
-    );
-  }
-  return null;
-}
+const DEFAULT_VISIBLE = 5;
 
 export type BotsSidebarSectionProps = {
   activeBotId: string | null;
+  botRouteActive?: boolean | undefined;
   onPick(): void;
 };
 
 /**
- * Sidebar Bots section: Hub bot first, then pinned spokes, then remaining spokes (collapsed to 3 by default).
- * Lazy-loaded from `AppShell` so `BotAvatar` and its lucide icons stay out of the initial entry chunk.
+ * Monochrome sidebar Bots section matching `SessionTree.tsx` pixel-for-pixel:
+ * `data-side-caption` header with a quiet `+` button opening `BotEditorSheet` directly,
+ * `ListRow size="sm"` rows with `StateGlyph`, and hover/context/keyboard `⋯` menu.
  */
 export function BotsSidebarSection(props: BotsSidebarSectionProps) {
+  const { health } = useApp();
   const ctx = useOptionalBots();
+  const nav = useNav();
+  const phone = usePhone();
   const [expanded, setExpanded] = useState(false);
+  const [editorOpen, setEditorOpen] = useState(false);
+  const [editingBot, setEditingBot] = useState<Bot | null>(null);
+  const [deletingBot, setDeletingBot] = useState<Bot | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [menu, setMenu] = useState<{ bot: Bot; x: number; y: number } | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   const bots = ctx?.state.bots;
-  const visibleBots = useMemo(() => (bots ? sortSidebarBots(bots) : []), [bots]);
+  const visibleBots = useMemo(() => (bots ? sortBots(bots.filter((b) => b.enabled && !b.hidden)) : []), [bots]);
 
   if (!ctx?.available) return null;
   if (ctx.state.settings?.enabled === false) return null;
   if (ctx.state.settings === null && ctx.state.bots.length === 0) return null;
 
+  const effectiveActiveBotId = props.activeBotId ?? (props.botRouteActive ? (visibleBots[0]?.id ?? null) : null);
   const hasMore = visibleBots.length > DEFAULT_VISIBLE;
   const shownBots = expanded || !hasMore ? visibleBots : visibleBots.slice(0, DEFAULT_VISIBLE);
 
-  const openBotSettings = () => {
-    window.location.hash = settingsHref("bots");
+  const openMenu = (bot: Bot, e: MouseEvent | KeyboardEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const isCtx = e.type === "contextmenu" && "clientX" in e;
+    const x = isCtx ? e.clientX : rect.left;
+    const y = isCtx ? e.clientY : rect.bottom + 4;
+    setMenu({ bot, x, y });
+  };
+
+  const openInTab = (bot: Bot) => {
+    const ws = nav.workspace();
+    if (ws?.openBot) ws.openBot(bot.id);
+    else navigateToBot(bot.id);
     props.onPick();
   };
 
+  const runAction = async (fn: () => Promise<unknown>) => {
+    setError(null);
+    try {
+      await fn();
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  };
+
+  const menuItems = (bot: Bot): MenuItem[] => [
+    { id: "open-tab", label: "Open in new tab", run: () => openInTab(bot) },
+    {
+      id: "edit",
+      label: "Edit bot…",
+      run: () => {
+        setEditingBot(bot);
+        setEditorOpen(true);
+      },
+    },
+    {
+      id: "pin",
+      label: bot.pinned ? "Unpin" : "Pin",
+      run: () => void runAction(() => ctx.updateBot(bot.id, { pinned: !bot.pinned })),
+    },
+    ...(bot.state === "working" || bot.state === "waiting"
+      ? [
+          {
+            id: "stop",
+            label: "Stop",
+            run: () => void runAction(() => ctx.stopBot(bot.id)),
+          },
+        ]
+      : []),
+    { id: "sep-delete", separator: true },
+    {
+      id: "delete",
+      label: "Delete…",
+      disabled: bot.state === "working" || bot.state === "waiting",
+      run: () => setDeletingBot(bot),
+    },
+  ];
+
+  const handleConfirmDelete = async () => {
+    if (!deletingBot) return;
+    setDeleting(true);
+    setError(null);
+    try {
+      const targetId = deletingBot.id;
+      await ctx.deleteBot(targetId);
+      setDeletingBot(null);
+      if (props.activeBotId === targetId) navigateToBot(null);
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const offline = health !== "online";
+
   return (
     <section data-sidebar-bots aria-label="Bots" className="flex shrink-0 flex-col">
-      <div data-side-caption className="mb-1 flex h-5 shrink-0 items-center pr-0.5 pl-2">
+      <div data-side-caption className="mt-4 mb-1 flex h-5 shrink-0 items-center pr-0.5 pl-2">
         <h2 className="text-xs text-fg-3">Bots</h2>
-        <IconButton icon={Plus} size="xs" label="Add or manage bots" className="-my-0.5 ml-auto" data-warm="settings" onClick={openBotSettings} />
+        <IconButton
+          icon={Plus}
+          size="sm"
+          label="New bot"
+          disabled={offline}
+          className="-my-1 ml-auto"
+          onClick={() => {
+            setEditingBot(null);
+            setEditorOpen(true);
+          }}
+        />
       </div>
+      {error && (
+        <Notice tone="error" className="px-2 pb-1">
+          {error}
+        </Notice>
+      )}
       {shownBots.length === 0 ? (
         <ListRow
-          size="md"
+          size="sm"
           tone="quiet"
-          leading={<Glyph icon={BotIcon} size={16} className="text-fg-3" />}
-          title="Set up Bots"
-          data-warm="settings"
-          onClick={openBotSettings}
+          disabled={offline}
+          leading={<Glyph icon={Plus} size={14} className="text-fg-3" />}
+          title="New bot"
+          onClick={() => {
+            setEditingBot(null);
+            setEditorOpen(true);
+          }}
         />
       ) : (
         <ul className="flex flex-col">
           {shownBots.map((bot) => {
-            const trailing = botTrailing(bot);
+            const selected = effectiveActiveBotId === bot.id || effectiveActiveBotId === bot.slug;
             return (
-              <li key={bot.id}>
+              <li
+                key={bot.id}
+                data-tree-row
+                className="group/r relative"
+                onContextMenu={(e) => openMenu(bot, e)}
+                onKeyDown={(e) => {
+                  if (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) {
+                    openMenu(bot, e);
+                  }
+                }}
+              >
                 <ListRow
-                  size="md"
+                  size="sm"
+                  tone={selected ? "default" : "quiet"}
+                  selected={selected}
                   data-bot-row={bot.id}
-                  data-warm="bots-workspace"
-                  leading={<BotAvatar icon={bot.avatar_icon} color={bot.avatar_color} role={bot.role} size="sm" />}
+                  href={botHref(bot.id)}
+                  aria-haspopup="menu"
+                  leading={<StateGlyph state={botGlyphState(bot)} size={12} box={16} label />}
                   title={bot.name}
-                  selected={props.activeBotId === bot.id}
-                  {...(trailing !== null ? { trailing, trailingShown: true } : {})}
-                  onClick={() => {
-                    navigateToBot(bot.id);
+                  tip={bot.charter ? `${bot.name} — ${bot.charter}` : bot.name}
+                  onClick={(e) => {
+                    if ((e.metaKey || e.ctrlKey) && nav.workspace()?.openBot) {
+                      e.preventDefault();
+                      nav.workspace()?.openBot?.(bot.id);
+                      props.onPick();
+                      return;
+                    }
                     props.onPick();
                   }}
                 />
+                <span data-tree-actions role="none" className="absolute top-0.5 right-1 touch:top-2">
+                  <IconButton
+                    icon={Ellipsis}
+                    size={phone ? "lg" : "xs"}
+                    tabIndex={-1}
+                    aria-hidden="true"
+                    label={`Actions for ${bot.name}`}
+                    aria-haspopup="menu"
+                    onClick={(e) => openMenu(bot, e)}
+                  />
+                </span>
               </li>
             );
           })}
@@ -140,30 +233,143 @@ export function BotsSidebarSection(props: BotsSidebarSectionProps) {
           )}
         </ul>
       )}
+
+      <Presence show={menu !== null}>
+        {menu && <Menu label={`Actions for ${menu.bot.name}`} x={menu.x} y={menu.y} items={menuItems(menu.bot)} onClose={() => setMenu(null)} />}
+      </Presence>
+
+      {editorOpen && (
+        <Suspense fallback={null}>
+          <BotEditorSheet
+            open={editorOpen}
+            bot={editingBot}
+            onClose={() => {
+              setEditorOpen(false);
+              setEditingBot(null);
+            }}
+            onSaved={(saved) => {
+              setEditorOpen(false);
+              setEditingBot(null);
+              navigateToBot(saved.id);
+              props.onPick();
+            }}
+          />
+        </Suspense>
+      )}
+
+      <Presence show={deletingBot !== null}>
+        {deletingBot && (
+          <Dialog
+            title={`Delete ${deletingBot.name}?`}
+            description="This removes the bot, its routines, and its library index."
+            onClose={() => setDeletingBot(null)}
+            footer={
+              <>
+                <Button variant="quiet" size="sm" onClick={() => setDeletingBot(null)}>
+                  Cancel
+                </Button>
+                <Button variant="danger" size="sm" loading={deleting} onClick={() => void handleConfirmDelete()}>
+                  Delete bot
+                </Button>
+              </>
+            }
+          >
+            {deletingBot.state === "working" && <Notice tone="warn">Stop this bot before deleting it.</Notice>}
+          </Dialog>
+        )}
+      </Presence>
     </section>
   );
 }
 
 /**
+ * Resolves `#/bots` and `#/bots/<botId>` routes into the native Octo `ProjectWorkspace`
+ * for the `__bots__` host project on that bot's `session_id` (or a quiet monochrome empty state if 0 bots exist).
+ */
+export function BotRouteWorkspace(props: {
+  botId: string | null;
+  onOpenSettings(): void;
+  renderCard(children: ReactNode): ReactNode;
+  renderWorkspace(hostProjectId: string, sessionId: string): ReactNode;
+}) {
+  const bots = useOptionalBots();
+  const [creating, setCreating] = useState(false);
+
+  if (!bots || (bots.loading && bots.state.bots.length === 0)) {
+    return props.renderCard(
+      <div className="p-4">
+        <SkeletonList count={4} size="md" />
+      </div>,
+    );
+  }
+
+  const list = bots.state.bots;
+  const ordered = sortBots(list);
+  const activeBot =
+    (props.botId ? list.find((b) => b.id === props.botId || b.slug === props.botId) : undefined) ?? ordered.find((b) => b.enabled && !b.hidden) ?? ordered[0];
+
+  if (!activeBot) {
+    return (
+      <>
+        {props.renderCard(
+          <EmptyState
+            title="No bots yet"
+            actions={
+              <>
+                <Button variant="primary" size="sm" icon={Plus} onClick={() => setCreating(true)}>
+                  New bot
+                </Button>
+                <Button variant="quiet" size="sm" onClick={props.onOpenSettings}>
+                  Bot settings
+                </Button>
+              </>
+            }
+          >
+            Create a persistent teammate with its own conversation thread, routines, and library.
+          </EmptyState>,
+        )}
+        {creating && (
+          <Suspense fallback={null}>
+            <BotEditorSheet
+              open={creating}
+              onClose={() => setCreating(false)}
+              onSaved={(saved) => {
+                setCreating(false);
+                navigateToBot(saved.id);
+              }}
+            />
+          </Suspense>
+        )}
+      </>
+    );
+  }
+
+  const hostProjectId = activeBot.host_project_id || bots.state.hostProjectId || "__bots__";
+  return props.renderWorkspace(hostProjectId, activeBot.session_id);
+}
+
+/**
  * Lazy-mounted provider host: keeps `BotsProvider` and portal plumbing out of the entry bundle while
- * providing one shared Bots context to `BotsSidebarSection`, `BotsWorkspace`, and `SettingsPage`.
+ * providing one shared Bots context to `BotsSidebarSection`, `SettingsPage`, and Dock tabs via the shared store.
  */
 export function BotsHost(props: {
   activeBotId: string | null;
+  botRouteActive?: boolean;
   onPick(): void;
   inlineSlot: HTMLDivElement | null;
   drawerSlot: HTMLDivElement | null;
-  workspaceSlot: HTMLDivElement | null;
-  workspaceNode: ReactNode;
   settingsSlot: HTMLDivElement | null;
   settingsNode: ReactNode;
 }) {
   return (
     <BotsProvider>
       {props.settingsSlot && props.settingsNode ? createPortal(props.settingsNode, props.settingsSlot) : null}
-      {props.inlineSlot ? createPortal(<BotsSidebarSection activeBotId={props.activeBotId} onPick={props.onPick} />, props.inlineSlot) : null}
-      {props.drawerSlot ? createPortal(<BotsSidebarSection activeBotId={props.activeBotId} onPick={props.onPick} />, props.drawerSlot) : null}
-      {props.workspaceSlot && props.workspaceNode ? createPortal(props.workspaceNode, props.workspaceSlot) : null}
+      {props.inlineSlot
+        ? createPortal(<BotsSidebarSection activeBotId={props.activeBotId} botRouteActive={props.botRouteActive} onPick={props.onPick} />, props.inlineSlot)
+        : null}
+      {props.drawerSlot
+        ? createPortal(<BotsSidebarSection activeBotId={props.activeBotId} botRouteActive={props.botRouteActive} onPick={props.onPick} />, props.drawerSlot)
+        : null}
     </BotsProvider>
   );
 }

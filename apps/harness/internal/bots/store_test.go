@@ -388,8 +388,10 @@ func TestRoutinesRunsPruningRecoveryAndRateLimit(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CountRunsSince global: %v", err)
 	}
-	if perCount != 19 || globalCount != 19 {
-		t.Fatalf("CountRunsSince = (per=%d, global=%d), want (19, 19)", perCount, globalCount)
+	// All 25 non-skipped runs occurred within the last hour and must remain counted
+	// despite the 20-row ListRoutineRuns display cap and the skipped_rate_limit insert.
+	if perCount != 25 || globalCount != 25 {
+		t.Fatalf("CountRunsSince = (per=%d, global=%d), want (25, 25)", perCount, globalCount)
 	}
 
 	// RecoverInterruptedRuns marks the running run (run-24) as failed.
@@ -577,6 +579,98 @@ func TestJSONContractKeys(t *testing.T) {
 	}
 	if _, isSlice := m["linked_projects"].([]any); !isSlice {
 		t.Errorf("Bot.linked_projects serialized as %T, want JSON array", m["linked_projects"])
+	}
+}
+
+func TestRoutineRunPruningPreservesHourlyRateLimitWindow(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+
+	bot, err := st.CreateBot(ctx, CreateBotInput{Name: "Rate Bot"})
+	if err != nil {
+		t.Fatalf("CreateBot: %v", err)
+	}
+	rtn, err := st.CreateRoutine(ctx, bot.ID, CreateRoutineInput{
+		Name:        "Webhook Monitor",
+		Instruction: "Inspect event",
+		TriggerKind: TriggerWebhook,
+	})
+	if err != nil {
+		t.Fatalf("CreateRoutine: %v", err)
+	}
+
+	base := time.Now().UTC().Truncate(time.Second)
+
+	// Record 5 old runs (>2 hours ago) that should be pruned once >20 newer runs exist.
+	for i := 0; i < 5; i++ {
+		ts := base.Add(-3*time.Hour + time.Duration(i)*time.Minute)
+		if _, err := st.RecordRoutineRun(ctx, BotRoutineRun{
+			RoutineID:     rtn.ID,
+			BotID:         bot.ID,
+			TriggerSource: SourceWebhook,
+			Status:        RunSucceeded,
+			StartedAt:     ts.Format(time.RFC3339Nano),
+			FinishedAt:    ts.Format(time.RFC3339Nano),
+		}); err != nil {
+			t.Fatalf("RecordRoutineRun old %d: %v", i, err)
+		}
+	}
+
+	// Record 20 completed runs within the last hour, followed by 25 skipped_rate_limit runs.
+	// Pruning must NOT evict the completed runs inside the 1-hour window.
+	for i := 0; i < 20; i++ {
+		ts := base.Add(-30*time.Minute + time.Duration(i)*time.Second)
+		if _, err := st.RecordRoutineRun(ctx, BotRoutineRun{
+			RoutineID:     rtn.ID,
+			BotID:         bot.ID,
+			TriggerSource: SourceWebhook,
+			Status:        RunSucceeded,
+			StartedAt:     ts.Format(time.RFC3339Nano),
+			FinishedAt:    ts.Format(time.RFC3339Nano),
+		}); err != nil {
+			t.Fatalf("RecordRoutineRun completed %d: %v", i, err)
+		}
+	}
+	for i := 0; i < 25; i++ {
+		ts := base.Add(-5*time.Minute + time.Duration(i)*time.Second)
+		if _, err := st.RecordRoutineRun(ctx, BotRoutineRun{
+			RoutineID:     rtn.ID,
+			BotID:         bot.ID,
+			TriggerSource: SourceWebhook,
+			Status:        RunSkippedRateLimit,
+			StartedAt:     ts.Format(time.RFC3339Nano),
+			FinishedAt:    ts.Format(time.RFC3339Nano),
+		}); err != nil {
+			t.Fatalf("RecordRoutineRun skipped %d: %v", i, err)
+		}
+	}
+
+	since := base.Add(-time.Hour)
+	count, err := st.CountRunsSince(ctx, since, rtn.ID)
+	if err != nil {
+		t.Fatalf("CountRunsSince: %v", err)
+	}
+	if count != 20 {
+		t.Fatalf("CountRunsSince(1h) = %d, want 20 (rate-limit burst must not prune recent completed runs)", count)
+	}
+
+	// ListRoutineRuns still enforces the 20-row history display cap.
+	listed, err := st.ListRoutineRuns(ctx, rtn.ID)
+	if err != nil {
+		t.Fatalf("ListRoutineRuns: %v", err)
+	}
+	if len(listed) != 20 {
+		t.Fatalf("len(ListRoutineRuns) = %d, want 20", len(listed))
+	}
+
+	// Old runs outside the 1-hour window should have been pruned.
+	var oldRemaining int
+	if err := st.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM bot_routine_runs WHERE routine_id = ? AND started_at < ?`,
+		rtn.ID, since.Format(time.RFC3339Nano)).Scan(&oldRemaining); err != nil {
+		t.Fatalf("count old runs: %v", err)
+	}
+	if oldRemaining != 0 {
+		t.Fatalf("old runs remaining = %d, want 0", oldRemaining)
 	}
 }
 

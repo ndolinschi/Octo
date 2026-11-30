@@ -73,10 +73,13 @@ type LocalWorkspaceBackend struct {
 	wakingCount   int
 	activeRefs    map[string]int
 	diskUsedBytes int64
+	diskUsedAt    time.Time
 	lastActiveAt  time.Time
 	lastErr       string
 	onStatus      func(Status)
 }
+
+const diskUsageCacheTTL = 30 * time.Second
 
 // NewLocalWorkspaceBackend creates a LocalWorkspaceBackend rooted at {dataDir}/bots/workspace.
 func NewLocalWorkspaceBackend(dataDir string, opts ...LocalOption) (*LocalWorkspaceBackend, error) {
@@ -128,13 +131,23 @@ func (b *LocalWorkspaceBackend) Status(ctx context.Context) (Status, error) {
 	if err := ctx.Err(); err != nil {
 		return Status{}, err
 	}
-	used, err := b.diskUsage(ctx)
-	if err != nil {
-		return Status{}, err
+	now := b.now()
+	b.mu.Lock()
+	cached := !b.diskUsedAt.IsZero() && now.Sub(b.diskUsedAt) < diskUsageCacheTTL
+	b.mu.Unlock()
+
+	if !cached {
+		used, err := b.diskUsage(ctx)
+		if err != nil {
+			return Status{}, err
+		}
+		b.mu.Lock()
+		b.diskUsedBytes = used
+		b.diskUsedAt = b.now()
+		b.mu.Unlock()
 	}
 	procs := b.readActiveProcs()
 	b.mu.Lock()
-	b.diskUsedBytes = used
 	snap := b.snapshotLocked(procs)
 	b.mu.Unlock()
 	return snap, nil
@@ -193,6 +206,7 @@ func (b *LocalWorkspaceBackend) Wake(ctx context.Context) (Status, error) {
 	case readyErr == nil:
 		b.lastErr = ""
 		b.diskUsedBytes = used
+		b.diskUsedAt = b.now()
 		b.lastActiveAt = b.now().UTC()
 	case !errors.Is(readyErr, context.Canceled) && !errors.Is(readyErr, context.DeadlineExceeded):
 		b.lastErr = readyErr.Error()
@@ -342,6 +356,7 @@ func (b *LocalWorkspaceBackend) ResetTemp(ctx context.Context) error {
 	procs := b.readActiveProcs()
 	b.mu.Lock()
 	b.diskUsedBytes = used
+	b.diskUsedAt = b.now()
 	snap := b.snapshotLocked(procs)
 	cb := b.onStatus
 	b.mu.Unlock()

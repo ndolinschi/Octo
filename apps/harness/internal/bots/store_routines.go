@@ -344,16 +344,24 @@ UPDATE bot_routines SET last_run_at = ?, last_status = ?, updated_at = ? WHERE i
 		return BotRoutineRun{}, fmt.Errorf("update routine last_run: %w", err)
 	}
 
-	// Retain only the newest 20 runs per routine.
+	// Retain the newest 20 runs per routine AND every run within the last hour
+	// so hourly rate-limit accounting (CountRunsSince) cannot be bypassed by
+	// 20-row pruning or bursts of skipped_rate_limit inserts.
+	refTime := time.Now().UTC()
+	if parsed, perr := time.Parse(time.RFC3339Nano, run.StartedAt); perr == nil {
+		refTime = parsed.UTC()
+	}
+	rateLimitCutoff := Stamp(refTime.Add(-time.Hour))
 	if _, err := tx.ExecContext(ctx, `
 DELETE FROM bot_routine_runs
 WHERE routine_id = ?
+  AND started_at < ?
   AND id NOT IN (
     SELECT id FROM bot_routine_runs
     WHERE routine_id = ?
     ORDER BY started_at DESC, rowid DESC
     LIMIT ?
-  )`, run.RoutineID, run.RoutineID, maxRunsPerRoutine); err != nil {
+  )`, run.RoutineID, rateLimitCutoff, run.RoutineID, maxRunsPerRoutine); err != nil {
 		return BotRoutineRun{}, fmt.Errorf("prune routine runs: %w", err)
 	}
 

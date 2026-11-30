@@ -58,7 +58,7 @@ function Start() {
   const { project } = useProject();
   const ws = useOptionalWorkspace();
   const changed = useChangedFiles();
-  if (!project) return null;
+  if (!project || project.id === "__bots__") return null;
   const { folders } = project;
   const first = folders[0];
   return (

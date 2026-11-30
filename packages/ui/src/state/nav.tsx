@@ -49,6 +49,8 @@ export type WorkspaceApi = {
   dropTab?(tab: TabId): void;
   /** Opens a project file in the editor, optionally scrolling to 1-based `line`. */
   openFile?(folder: string, path: string, line?: number): void;
+  /** Opens a bot tab (`bot:<botId>`) in the current project's dock. */
+  openBot?(botId: string): void;
   /** The workspace as it is now, for the palette's tab actions and tab rows (`workspace/paletteCommands`). */
   current(): PaletteWorkspace;
 };
