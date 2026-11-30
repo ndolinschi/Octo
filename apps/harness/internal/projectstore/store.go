@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"database/sql"
+	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -25,8 +26,9 @@ type Store struct {
 	dir string
 	reg *sql.DB
 
-	mu  sync.Mutex
-	dbs map[string]*DB
+	createMu sync.Mutex
+	mu       sync.Mutex
+	dbs      map[string]*DB
 	// bad holds the projects whose database cannot be opened (unavailable.go).
 	bad map[string]*UnavailableError
 }
@@ -122,7 +124,27 @@ func (s *Store) projectDir(id string) string {
 
 // Create makes the project directory, database, orchestrator agent and registry row.
 func (s *Store) Create(ctx context.Context, in NewProject) (*DB, error) {
-	id := NewID("prj")
+	return s.CreateWithID(ctx, NewID("prj"), in)
+}
+
+// CreateWithID creates a project using an explicit ID (e.g. reserved internal host
+// projects like "__bots__"). IDs prefixed with "__" are excluded from IDs() so they
+// never surface in regular project listings.
+func (s *Store) CreateWithID(ctx context.Context, id string, in NewProject) (*DB, error) {
+	id = strings.TrimSpace(id)
+	if id == "" || strings.ContainsAny(id, `/\`) || strings.Contains(id, "..") {
+		return nil, fmt.Errorf("projectstore: invalid project id %q", id)
+	}
+	s.createMu.Lock()
+	defer s.createMu.Unlock()
+
+	exists, err := s.Has(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if exists {
+		return nil, ErrExists
+	}
 	if err := os.MkdirAll(s.projectDir(id), privateDir); err != nil {
 		return nil, err
 	}
@@ -193,7 +215,7 @@ func (s *Store) drop(id string) {
 }
 
 func (s *Store) IDs(ctx context.Context) ([]string, error) {
-	rows, err := s.reg.QueryContext(ctx, `SELECT id FROM projects ORDER BY created_at`)
+	rows, err := s.reg.QueryContext(ctx, `SELECT id FROM projects WHERE substr(id, 1, 2) != '__' ORDER BY created_at`)
 	if err != nil {
 		return nil, err
 	}

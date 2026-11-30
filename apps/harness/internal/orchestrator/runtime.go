@@ -261,6 +261,15 @@ func (rt *runtime) baseRegistry(a projectstore.Agent) (*tools.Registry, error) {
 				return nil, err
 			}
 		}
+		if ext := rt.o.sessionExtension(); ext != nil {
+			for _, d := range ext.ExtraTools(rt.pid(), rt.sessionID) {
+				if _, taken := reg.Get(d.Name); !taken {
+					if err := reg.Register(d); err != nil {
+						return nil, err
+					}
+				}
+			}
+		}
 		return reg, nil
 	}
 	// Sub-agents look notes up and write them like the orchestrator, but see no index.

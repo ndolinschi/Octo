@@ -23,6 +23,7 @@ agents. The only traffic that leaves your computer is the calls to the model or 
 | [Projects and sessions](projects-and-sessions.md) | Projects with one or several folders, sessions, the branch chip and worktrees. |
 | [Working with an agent](working-with-an-agent.md) | Modes, permission levels, the approval card, queue and stop, rewind. |
 | [The tool tabs](tool-tabs.md) | Files, Changes, Review, Terminal, Browser, Processes, side question. |
+| [Bots](bots.md) | Hub-and-Spoke always-on teammates, routines (cron/webhook/event), Library, and the shared Bot's computer workspace. |
 | [Settings worth knowing](settings.md) | The settings that change how Octo behaves. |
 | [Remote access](remote-access.md) | Using Octo from a phone, what it exposes, and what a paired phone may not do. |
 | [Privacy and data](privacy-and-data.md) | Where data lives, what is stored, what leaves your computer, how to delete it. |

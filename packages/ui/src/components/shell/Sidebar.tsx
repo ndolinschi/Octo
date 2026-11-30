@@ -61,6 +61,8 @@ export function Sidebar(props: {
   onPick(): void;
   /** Decision 96: in place of the project list, the tree of projects and sessions (or the flat sessions list). */
   tree?: ReactNode;
+  /** Optional Bots section passed in from AppShell so `shell` never imports `components/bots`. */
+  bots?: ReactNode;
 }) {
   const { projects, health } = useApp();
   const canCreate = health === "online";
@@ -109,6 +111,8 @@ export function Sidebar(props: {
             ))}
           {!device && <NavRow icon={Plus} label="New project" warm="project-dialog" onClick={props.onNewProject} disabled={!canCreate} />}
         </div>
+
+        {props.bots && <div className="mt-3 mb-1 shrink-0 empty:hidden has-[>:empty]:hidden">{props.bots}</div>}
 
         <div className="flex min-h-0 flex-1 flex-col">
           {props.tree ?? (

@@ -85,6 +85,23 @@ var rules = []rule{
 	{"POST", "/v1/projects/*/branches/switch", ClassDeny},
 	{"DELETE", "/v1/sessions", ClassDeny},
 	{"GET", "/v1/sessions/importable", ClassDeny},
+	// Bots: creating/deleting bots, editing settings/schedules/skills, rotating webhooks, computer mutations, and inbound webhooks are local only.
+	{"POST", "/v1/bots", ClassDeny},
+	{"POST", "/v1/bots/bootstrap", ClassDeny},
+	{"PATCH", "/v1/bots/settings", ClassDeny},
+	{"PATCH", "/v1/bots/*", ClassDeny},
+	{"DELETE", "/v1/bots/*", ClassDeny},
+	{"POST", "/v1/bots/*/routines", ClassDeny},
+	{"DELETE", "/v1/bots/*/routines/*", ClassDeny},
+	{"POST", "/v1/bots/*/routines/*/rotate-webhook", ClassDeny},
+	{"POST", "/v1/bots/*/library", ClassDeny},
+	{"DELETE", "/v1/bots/*/library/*", ClassDeny},
+	{"POST", "/v1/bots/computer/wake", ClassDeny},
+	{"POST", "/v1/bots/computer/reset-temp", ClassDeny},
+	{"POST", "/v1/bot-skills", ClassDeny},
+	{"PATCH", "/v1/bot-skills/*", ClassDeny},
+	{"DELETE", "/v1/bot-skills/*", ClassDeny},
+	{"*", "/v1/webhooks/**", ClassDeny},
 
 	// Send: messages and what shapes them.
 	{"POST", "/v1/projects/*/messages", ClassSend},
@@ -106,6 +123,10 @@ var rules = []rule{
 	{"POST", "/v1/projects/*/sessions/*/messages", ClassSend},
 	{"POST", "/v1/projects/*/sessions/*/resume", ClassSend},
 	{"POST", "/v1/projects/*/sessions/*/default", ClassSend},
+	{"POST", "/v1/bots/*/messages", ClassSend},
+	{"POST", "/v1/bots/*/routines/*/test", ClassSend},
+	{"PATCH", "/v1/bots/*/routines/*", ClassSend},
+	{"PATCH", "/v1/bots/*/library/*", ClassSend},
 
 	// Answer: approvals, forms, plans.
 	{"POST", "/v1/projects/*/approvals/*", ClassAnswer},
@@ -115,6 +136,7 @@ var rules = []rule{
 	// Stop.
 	{"POST", "/v1/projects/*/cancel", ClassStop},
 	{"POST", "/v1/projects/*/sessions/*/stop", ClassStop},
+	{"POST", "/v1/bots/*/stop", ClassStop},
 
 	// Read.
 	{"GET", "/v1/config", ClassRead},
@@ -127,6 +149,10 @@ var rules = []rule{
 	{"GET", "/v1/projects", ClassRead},
 	{"GET", "/v1/projects/*", ClassRead},
 	{"GET", "/v1/projects/*/**", ClassRead},
+	{"GET", "/v1/bots", ClassRead},
+	{"GET", "/v1/bots/*", ClassRead},
+	{"GET", "/v1/bots/*/**", ClassRead},
+	{"GET", "/v1/bot-skills", ClassRead},
 }
 
 // Classify says what a request needs. explicit is false when no rule matched (the request is then denied).

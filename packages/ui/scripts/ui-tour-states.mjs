@@ -2137,4 +2137,121 @@ export const GROUPS = {
       },
     },
   ],
+
+  bots: [
+    {
+      name: "settings-bots",
+      text: "Settings → Bots: global toggle, Hub selection, bot roster, delegation, skills, and Shared Computer.",
+      sizes: "all",
+      run: async (page, env) => {
+        await boot(page, env, "demo=1", "#/settings/bots");
+        await need(page, page.locator("[data-bots-settings]"), "bots settings");
+        await need(page, page.getByText("Octo Hub"), "seeded bots in settings");
+      },
+    },
+    {
+      name: "create-bot-sheet",
+      text: "Settings → Bots: Create bot sheet with starter templates.",
+      sizes: "one",
+      run: async (page, env) => {
+        await boot(page, env, "demo=1", "#/settings/bots");
+        const addBtn = page.locator("[data-add-bot]").filter({ visible: true }).first();
+        await need(page, addBtn, "add bot button");
+        await addBtn.click({ timeout: 8000 });
+        await need(page, page.getByRole("dialog"), "create bot sheet");
+        await need(page, page.getByText("Workspace Hub"), "bot templates");
+      },
+    },
+    {
+      name: "sidebar-bots",
+      text: "Home with the sidebar Bots section expanded so all 4 seeded bots are visible.",
+      sizes: "one",
+      run: async (page, env) => {
+        await boot(page, env);
+        await home(page);
+        const section = page.locator("[data-sidebar-bots]").filter({ visible: true }).first();
+        await need(page, section, "sidebar bots section");
+        const more = section.getByText("Show more", { exact: true }).first();
+        if (await more.isVisible().catch(() => false)) {
+          await more.click({ timeout: 8000 });
+          await page.waitForTimeout(300);
+        }
+        await need(page, section.locator("[data-bot-row='bot_release']"), "expanded sidebar bots");
+      },
+    },
+    {
+      name: "workspace-hub-spoke",
+      text: "Bots Workspace for Octo Bot (#/bots/bot_octo): rail, thread with handoff card and routine badge, and inspector.",
+      sizes: "all",
+      run: async (page, env) => {
+        await boot(page, env, "demo=1", "#/bots/bot_octo");
+        await need(page, page.locator("[data-bots-workspace]"), "bots workspace");
+        await need(page, page.locator("[data-bot-thread='bot_octo']"), "octo bot thread");
+        await need(page, page.locator("[data-bot-message]"), "bot thread messages");
+        await need(page, page.locator("[data-handoff-card], [data-routine-run-badge]"), "handoff card or routine run badge");
+        if (env.width >= 1120) {
+          await need(page, page.locator("[data-bot-inspector]"), "bot inspector");
+        }
+      },
+    },
+    {
+      name: "inspector-library",
+      text: "Bots Workspace (#/bots/bot_octo): Inspector switched to the Library tab with recency-grouped artifacts.",
+      sizes: "one",
+      run: async (page, env) => {
+        await boot(page, env, "demo=1", "#/bots/bot_octo");
+        await need(page, page.locator("[data-bot-message]"), "bot thread messages");
+        const tabs = page.locator("[data-inspector-tabs]").filter({ visible: true }).first();
+        await need(page, tabs, "inspector tabs");
+        await tabs.getByText("Library", { exact: true }).click({ timeout: 8000 });
+        await need(page, page.locator("[data-bot-library]"), "bot library tab");
+        await need(page, page.locator("[data-library-item='lib_octo_shot_settings']"), "library items");
+      },
+    },
+    {
+      name: "media-lightbox",
+      text: "Bots Workspace: MediaLightbox opened on a screenshot artifact from Octo Bot's Library.",
+      sizes: "one",
+      run: async (page, env) => {
+        await boot(page, env, "demo=1", "#/bots/bot_octo");
+        await need(page, page.locator("[data-bot-message]"), "bot thread messages");
+        const tabs = page.locator("[data-inspector-tabs]").filter({ visible: true }).first();
+        await need(page, tabs, "inspector tabs");
+        await tabs.getByText("Library", { exact: true }).click({ timeout: 8000 });
+        const item = page.locator("[data-library-item='lib_octo_shot_settings']").filter({ visible: true }).first();
+        await need(page, item, "media library item");
+        await item.getByText("PR #61 Settings QA Preview").click({ timeout: 8000 });
+        await need(page, page.locator("[data-media-lightbox]"), "media lightbox");
+      },
+    },
+    {
+      name: "routine-detail",
+      text: "Bots Workspace (#/bots/bot_release): Routine detail sheet showing webhook URL, bearer secret status, and run history.",
+      sizes: "one",
+      run: async (page, env) => {
+        await boot(page, env, "demo=1", "#/bots/bot_release");
+        await need(page, page.locator("[data-bot-message]"), "bot thread messages");
+        const row = page.locator("[data-routine-row='rtn_release_hook']").filter({ visible: true }).first();
+        await need(page, row, "routine row");
+        await row.getByText("Release webhook listener").click({ timeout: 8000 });
+        await need(page, page.locator("[data-routine-detail]"), "routine detail sheet");
+        await need(page, page.locator("[data-routine-detail]").getByText("Bearer secret configured"), "webhook section");
+        await page.waitForTimeout(400);
+      },
+    },
+    {
+      name: "computer-view",
+      text: "Bots Workspace (#/bots/bot_octo): Bot's shared computer split/sheet view.",
+      sizes: "one",
+      run: async (page, env) => {
+        await boot(page, env, "demo=1", "#/bots/bot_octo");
+        await need(page, page.locator("[data-bot-message]"), "bot thread messages");
+        const card = page.locator("[data-computer-card]").filter({ visible: true }).first();
+        await need(page, card, "computer card");
+        await card.getByText("Bot's computer").click({ timeout: 8000 });
+        await need(page, page.locator("[data-bot-computer-view]"), "bot computer view");
+        await page.waitForTimeout(400);
+      },
+    },
+  ],
 };

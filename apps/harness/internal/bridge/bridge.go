@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ndolinschi/Octo/apps/harness/internal/bots"
 	"github.com/ndolinschi/Octo/apps/harness/internal/buildinfo"
 	"github.com/ndolinschi/Octo/apps/harness/internal/commands"
 	"github.com/ndolinschi/Octo/apps/harness/internal/mcp"
@@ -44,6 +45,7 @@ type Server struct {
 	workers   WorkerProcesses
 	terminals TerminalSessions
 	logins    AgentLogins
+	bots      *bots.Service
 
 	settings         SettingsStore
 	settingsLoopback bool
@@ -269,6 +271,7 @@ func (s *Server) routes() *http.ServeMux {
 	s.browserRoutes(mux)
 	s.processRoutes(mux)
 	s.terminalRoutes(mux)
+	s.botRoutes(mux)
 	for _, m := range s.mounts {
 		mux.Handle(m.pattern, m.h)
 	}

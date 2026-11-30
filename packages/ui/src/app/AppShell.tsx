@@ -4,7 +4,7 @@ import { loadPref, PREFS, sidebarViewCodec } from "../lib/storage";
 import { useEscape, useMediaQuery } from "../lib/hooks";
 import { palette as paletteGate } from "../lib/typeahead";
 import { visibleComposer } from "../lib/focus";
-import { navigate, resolveProjectRoute, settingsHref, useGuardedRoute, useSettingsSection } from "../lib/route";
+import { navigate, navigateToBot, resolveProjectRoute, settingsHref, useBotRoute, useGuardedRoute, useSettingsSection } from "../lib/route";
 import { useRouteFocus } from "./routeFocus";
 import { useProviders } from "../lib/providers/useProviders";
 import { startupOpensLast, useStoredMotion } from "../components/settings/prefs";
@@ -77,6 +77,13 @@ const SidebarDrawer = lazy(() => import("../components/shell/SidebarDrawer").the
 const loadTree = () => import("../components/sessions/SessionTree");
 const treeChunk = loadTree().catch(() => undefined);
 const SessionTree = lazy(() => treeChunk.then((m) => m ?? loadTree()).then((m) => ({ default: m.SessionTree })));
+/** Bots provider, sidebar section and workspace: lazy chunks so Bots state, BotAvatar and Bots UI stay out of the initial entry bundle. */
+const loadBotsHost = () => import("../components/bots/BotsSidebarSection");
+const botsHostChunk = loadBotsHost().catch(() => undefined);
+const BotsHost = lazy(() => botsHostChunk.then((m) => m ?? loadBotsHost()).then((m) => ({ default: m.BotsHost })));
+const botsWorkspacePart = readyLazy(() => import("../components/bots/BotsWorkspace").then((m) => m.BotsWorkspace));
+const BotsWorkspace = botsWorkspacePart.Component;
+registerWarm("bots-workspace", botsWorkspacePart.fetch);
 /** Decision 99: reads a project switched to out of sight (its own chunk, warmed after the first paint). */
 const ProjectPreload = lazy(() => import("../state/projectPreload"));
 /** Direction 7: the phone layout's frame (the top bar off a project, keyboard and touch helpers); its own chunk, only in that mode. */
@@ -109,6 +116,8 @@ function Shell() {
   const [creating, setCreating] = useState(false);
   // Decision 59: Settings is a page at `#/settings/<section>`; "Back" returns to the hash it was opened from.
   const settings = useSettingsSection();
+  const botRoute = useBotRoute();
+  const botRouteKey = botRoute === null ? null : (botRoute.botId ?? "");
   // Decision 96: what the sidebar lists (Settings → General); read again whenever the settings page opens or closes (the
   // sidebar is hidden while it is open).
   const inSettings = settings !== null;
@@ -122,7 +131,7 @@ function Shell() {
   if (settings === null && openProject !== route.projectId) setOpenProject(route.projectId);
   useEffect(() => {
     if (settings === null) beforeSettings.current = window.location.hash || "#/";
-  }, [settings, route]);
+  }, [settings, route, botRouteKey]);
   const [connectTarget, setConnectTarget] = useState<string | null>(null);
   const [useAnyway, setUseAnyway] = useState<(() => void) | null>(null);
   const openConnect = (id: string, anyway?: () => void) => {
@@ -143,6 +152,11 @@ function Shell() {
   // The two ends of the status bar that the open project fills (see `ProjectStatus`).
   const [statusStart, setStatusStart] = useState<HTMLElement | null>(null);
   const [statusEnd, setStatusEnd] = useState<HTMLElement | null>(null);
+  // DOM slots filled through portals from the lazy `BotsProvider` so Bots state stays out of the entry bundle without suspending Shell.
+  const [settingsSlot, setSettingsSlot] = useState<HTMLDivElement | null>(null);
+  const [botsInlineSlot, setBotsInlineSlot] = useState<HTMLDivElement | null>(null);
+  const [botsDrawerSlot, setBotsDrawerSlot] = useState<HTMLDivElement | null>(null);
+  const [botsWorkspaceSlot, setBotsWorkspaceSlot] = useState<HTMLDivElement | null>(null);
   const sidebarOpen = drawerMode ? drawerOpen : inlineOpen;
 
   // P1-4: the route alone says which project is shown and sent to. An id the list lacks is looked up (list and project)
@@ -194,12 +208,12 @@ function Shell() {
   const [startsInProject] = useState(() => route.projectId !== null || ((window.location.hash === "" || window.location.hash === "#") && startupOpensLast()));
   useEffect(() => {
     if (health !== "online" || projects === null) return;
-    if (opened.current && route.projectId === null && firstId) navigate(firstId);
+    if (opened.current && route.projectId === null && botRouteKey === null && firstId) navigate(firstId);
     opened.current = false;
-  }, [health, projects, firstId, route.projectId]);
+  }, [health, projects, firstId, route.projectId, botRouteKey]);
 
   // The drawer closes on navigation and whenever the window grows out of drawer mode.
-  useEffect(() => setDrawerOpen(false), [route.projectId, route.agentId, route.sessionId, drawerMode]);
+  useEffect(() => setDrawerOpen(false), [route.projectId, route.agentId, route.sessionId, botRouteKey, drawerMode]);
   useEscape(drawerMode && drawerOpen && !palette, () => setDrawerOpen(false));
 
   // Warming after the first paint (`app/warmApp`, its own chunk): the chunks the first minutes need (Markdown, the transcript,
@@ -294,7 +308,7 @@ function Shell() {
   // P2-3: unreachable before anything loaded takes the panel; after that a banner sits over the workspace, which stays.
   const offlineFull = health === "offline" && projects === null;
   // While a switch holds, `known` is the next project's (the hold needs it) and the previous one is shown.
-  const workspace = !offlineFull && !loading && known && shown.projectId !== null;
+  const workspace = !offlineFull && !loading && known && shown.projectId !== null && botRoute === null;
   let main: React.ReactNode = null;
   if (offlineFull)
     main = (
@@ -345,7 +359,7 @@ function Shell() {
     );
   const sidebarProps = {
     activeProjectId: route.projectId,
-    home: route.projectId === null && (projects?.length ?? 0) > 0,
+    home: botRoute === null && route.projectId === null && (projects?.length ?? 0) > 0,
     unseen,
     onNewProject: newProject,
     onSearch: openPalette,
@@ -384,23 +398,11 @@ function Shell() {
           {/* Decision 67: the top row is the window's, 40px across it: the controls float over its left corner and, with a project
             open, the tab strips of the dock groups are the row. Home and Settings have the bare row (and Settings its title). */}
           <TitleBar {...(settings !== null ? { title: "Settings" } : {})} />
-          {settings !== null && (
-            <div className="min-h-0 flex-1 pt-bar">
-              <Suspense fallback={null}>
-                <SettingsPage
-                  section={settings}
-                  onBack={() => (window.location.hash = beforeSettings.current)}
-                  connect={setConnectTarget}
-                  restart={host.restart}
-                  projectId={openProject}
-                />
-              </Suspense>
-            </div>
-          )}
+          {settings !== null && <div ref={setSettingsSlot} className="min-h-0 flex-1 pt-bar" />}
           <div className="flex min-h-0 flex-1" hidden={settings !== null}>
             {!drawerMode && inlineOpen && (
               <div className="flex h-full shrink-0 pt-bar">
-                <Sidebar {...sidebarProps} />
+                <Sidebar {...sidebarProps} bots={<div ref={setBotsInlineSlot} className="contents" />} />
               </div>
             )}
             {/* Equal gutters on the other sides of every panel (the sidebar card included); the row above is the top one. Full-bleed on phones. */}
@@ -419,7 +421,11 @@ function Shell() {
                   <ProjectPreload key={preload.projectId} target={preload} onLate={onLate} onShow={onShow} />
                 </Suspense>
               )}
-              {workspace && shown.projectId ? (
+              {botRoute !== null && !offlineFull ? (
+                <Panel className="flex-1">
+                  <div ref={setBotsWorkspaceSlot} className="flex min-h-0 flex-1 flex-col" />
+                </Panel>
+              ) : workspace && shown.projectId ? (
                 <ProjectProvider key={shown.projectId} projectId={shown.projectId}>
                   {demo && tabFlags.memory && window.location.hash.endsWith("/memory") ? (
                     <Suspense fallback={null}>
@@ -442,7 +448,7 @@ function Shell() {
               )}
             </main>
           </div>
-          <StatusBar home={shown.projectId === null && settings === null} startRef={setStatusStart} endRef={setStatusEnd} />
+          <StatusBar home={shown.projectId === null && settings === null && botRoute === null} startRef={setStatusStart} endRef={setStatusEnd} />
           {phone && (
             <Suspense fallback={null}>
               <PhoneChrome projectShown={workspace && shown.projectId !== null} />
@@ -451,7 +457,7 @@ function Shell() {
           <Presence show={drawerShown}>
             <Suspense fallback={null}>
               <SidebarDrawer onClose={() => setDrawerOpen(false)} opener={drawerOpener}>
-                <Sidebar {...sidebarProps} />
+                <Sidebar {...sidebarProps} bots={<div ref={setBotsDrawerSlot} className="contents" />} />
               </SidebarDrawer>
             </Suspense>
           </Presence>
@@ -481,6 +487,42 @@ function Shell() {
           <Suspense fallback={null}>
             <ShortcutsSheet />
             <DesktopNotifier />
+          </Suspense>
+          <Suspense fallback={null}>
+            <BotsHost
+              activeBotId={botRoute?.botId ?? null}
+              onPick={() => setDrawerOpen(false)}
+              inlineSlot={botsInlineSlot}
+              drawerSlot={botsDrawerSlot}
+              settingsSlot={settingsSlot}
+              settingsNode={
+                settings !== null ? (
+                  <Suspense fallback={null}>
+                    <SettingsPage
+                      section={settings}
+                      onBack={() => (window.location.hash = beforeSettings.current)}
+                      connect={setConnectTarget}
+                      restart={host.restart}
+                      projectId={openProject}
+                    />
+                  </Suspense>
+                ) : null
+              }
+              workspaceSlot={botsWorkspaceSlot}
+              workspaceNode={
+                botRoute !== null && !offlineFull ? (
+                  <Suspense fallback={<MainSkeleton />}>
+                    <BotsWorkspace
+                      botId={botRoute.botId}
+                      onOpenSettings={() => {
+                        window.location.hash = settingsHref("bots");
+                      }}
+                      onOpenBot={(id) => navigateToBot(id)}
+                    />
+                  </Suspense>
+                ) : null
+              }
+            />
           </Suspense>
           <Presence show={pending}>
             <Suspense fallback={null}>

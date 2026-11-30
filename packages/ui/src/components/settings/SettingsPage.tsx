@@ -35,6 +35,7 @@ import { searchSettings, SECTIONS, sectionLabel, sectionOf, type IndexedRow, typ
 import { UI_VERSION } from "../../lib/version";
 
 const IntegrationsView = lazy(() => import("./IntegrationsView").then((m) => ({ default: m.IntegrationsView })));
+const BotsSection = lazy(() => import("./BotsSection").then((m) => ({ default: m.BotsSection })));
 
 /** `projectId` is the project that was open when Settings was opened (null from Home): the per-project sections start on it. */
 const CONTENT: Record<SectionId, (projectId: string | null) => ReactNode> = {
@@ -42,6 +43,11 @@ const CONTENT: Record<SectionId, (projectId: string | null) => ReactNode> = {
   appearance: () => <AppearanceSection />,
   providers: () => <ProvidersSection />,
   models: (projectId) => <ModelsSection projectId={projectId} />,
+  bots: () => (
+    <Suspense fallback={<SkeletonList count={4} size="lg" />}>
+      <BotsSection />
+    </Suspense>
+  ),
   editor: (projectId) => <EditorSection projectId={projectId} />,
   integrations: () => (
     <Suspense fallback={<SkeletonList count={4} size="lg" />}>

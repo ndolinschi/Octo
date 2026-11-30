@@ -128,6 +128,9 @@ type Options struct {
 	// AutopilotMaxSteps bounds consecutive Autopilot judge follow-up turns
 	// without human intervention (zero: DefaultAutopilotMaxSteps).
 	AutopilotMaxSteps int
+	// SessionExt optionally extends specific project sessions (such as __bots__)
+	// with extra tools, prompt sections, and memory write confinement.
+	SessionExt SessionExtension
 }
 
 // Orchestrator runs project turns: one at a time per main session (several sessions of a project at once,
@@ -137,6 +140,9 @@ type Orchestrator struct {
 	hub   *events.Hub
 	notes NoteBook
 	opts  Options
+
+	sessionExtMu sync.RWMutex
+	sessionExt   SessionExtension
 
 	baseCtx context.Context
 	stop    context.CancelFunc
@@ -198,7 +204,7 @@ type Orchestrator struct {
 func New(store *projectstore.Store, hub *events.Hub, notes NoteBook, opts Options) *Orchestrator {
 	ctx, stop := context.WithCancel(context.Background())
 	o := &Orchestrator{
-		store: store, hub: hub, notes: notes, opts: opts, acp: newACPHost(opts.ACPIdle), side: newSideHost(),
+		store: store, hub: hub, notes: notes, opts: opts, sessionExt: opts.SessionExt, acp: newACPHost(opts.ACPIdle), side: newSideHost(),
 		baseCtx: ctx, stop: stop, turns: make(map[string]*turnSlot), live: make(map[string]bool), sides: make(map[string]*side),
 		waiting:  make(map[string]bool),
 		trackers: make(map[string]*changes.Tracker), memories: make(map[string]*memory.Service), sendNow: make(map[string]bool),
