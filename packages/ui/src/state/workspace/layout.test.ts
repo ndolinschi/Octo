@@ -10,6 +10,7 @@ import {
   activate,
   agentTab,
   allTabs,
+  botTab,
   browserTab,
   canSplit,
   close,
@@ -700,4 +701,13 @@ test("C3: no panel with a saved layout, under 1600px, without changes, or once t
   assert.equal(go({ inner: 0 }), null, "not measured");
   const touched = open(base, toolTab("files"), { newAfter: base.focused, size: 0.4 });
   assert.equal(go({ layout: touched }), null);
+});
+
+test("botTab and parseTab support chat and Config/Routines/Library sections", () => {
+  assert.deepEqual(parseTab(botTab("bot_octo")), { kind: "bot", botId: "bot_octo" });
+  assert.deepEqual(parseTab(botTab("bot_octo", "config")), { kind: "bot", botId: "bot_octo", section: "config" });
+  assert.deepEqual(parseTab(botTab("bot_octo", "routines")), { kind: "bot", botId: "bot_octo", section: "routines" });
+  assert.deepEqual(parseTab(botTab("bot_octo", "library")), { kind: "bot", botId: "bot_octo", section: "library" });
+  assert.equal(parseTab("bot:bot_octo:unknown"), null);
+  assert.equal(parseTab("bot::config"), null);
 });

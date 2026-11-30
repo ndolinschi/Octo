@@ -14,6 +14,8 @@ export type Layout = { groups: Group[]; focused: string };
 
 export type ToolTab =
   "sessions" | "agents" | "notes" | "files" | "browser" | "terminal" | "processes" | "details" | "usage" | "changes" | "memory" | "review" | "side";
+export type BotTabSection = "config" | "routines" | "library";
+
 export type TabRef =
   | { kind: "chat" }
   | { kind: "tool"; tool: ToolTab }
@@ -24,7 +26,7 @@ export type TabRef =
   | { kind: "run"; name: string }
   | { kind: "session"; sessionId: string }
   | { kind: "plan"; planId: string }
-  | { kind: "bot"; botId: string };
+  | { kind: "bot"; botId: string; section?: BotTabSection | undefined };
 
 // The brand is applied here and nowhere else: every call site below has just validated or built the string.
 const brand = (id: string) => id as TabId;
@@ -58,8 +60,8 @@ export const runTab = (name: string): TabId => brand(`run:${name}`);
 export const sessionTab = (sessionId: string): TabId => brand(`session:${sessionId}`);
 /** One plan from Plan mode opened in its own reading tab. */
 export const planTab = (planId: string): TabId => brand(`plan:${planId}`);
-/** One Bot opened as a multi-instance dock tab (Chat, Config, Routines, Library). */
-export const botTab = (botId: string): TabId => brand(`bot:${botId}`);
+/** One Bot opened as a multi-instance dock tab (chat when section is omitted, or a dedicated Config/Routines/Library tab). */
+export const botTab = (botId: string, section?: BotTabSection): TabId => brand(section ? `bot:${botId}:${section}` : `bot:${botId}`);
 
 /** What a tab id refers to; null for any string that is not a tab id (stored layouts, DOM attributes). */
 export function parseTab(id: string): TabRef | null {
@@ -72,7 +74,15 @@ export function parseTab(id: string): TabRef | null {
   if (id.startsWith("terminal:") && id.length > 9) return { kind: "terminal", terminalId: id.slice(9) };
   if (id.startsWith("run:") && id.length > 4) return { kind: "run", name: id.slice(4) };
   if (id.startsWith("plan:") && id.length > 5) return { kind: "plan", planId: id.slice(5) };
-  if (id.startsWith("bot:") && id.length > 4) return { kind: "bot", botId: id.slice(4) };
+  if (id.startsWith("bot:") && id.length > 4) {
+    const rest = id.slice(4);
+    const sep = rest.lastIndexOf(":");
+    if (sep < 0) return { kind: "bot", botId: rest };
+    const botId = rest.slice(0, sep);
+    const sec = rest.slice(sep + 1);
+    if (botId && (sec === "config" || sec === "routines" || sec === "library")) return { kind: "bot", botId, section: sec };
+    return null;
+  }
   const key = id.startsWith("file:") ? parseFileKey(id.slice(5)) : null;
   return key ? { kind: "file", key } : null;
 }

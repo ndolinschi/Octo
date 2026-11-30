@@ -6,8 +6,11 @@ import { chipLabel, useProviders } from "../../lib/providers";
 import { navigateToBot } from "../../lib/route";
 import { useApp } from "../../state/app";
 import { botGlyphState, useOptionalBots } from "../../state/bots";
+import { useNav } from "../../state/nav";
+import type { BotTabSection } from "../../state/workspace/layout";
 import { Button } from "../primitives/Button";
 import { Glyph } from "../primitives/Glyph";
+import { GLYPH } from "../primitives/glyphs";
 import { IconMenu } from "../primitives/IconMenu";
 import { Notice } from "../primitives/Notice";
 import { Select, type SelectOption } from "../primitives/Select";
@@ -94,10 +97,10 @@ function scopeLabel(scope: string, bots: readonly Bot[]): string {
 function BotRosterRow(props: {
   bot: Bot;
   providers: ProvidersResponse | null;
-  onEdit(): void;
+  onOpenSection(section?: BotTabSection): void;
   onUpdate(patch: { enabled?: boolean; pinned?: boolean }): Promise<unknown>;
 }) {
-  const { bot, providers, onEdit, onUpdate } = props;
+  const { bot, providers, onOpenSection, onUpdate } = props;
   const [saveState, runSave] = useSave();
   const busy = saveState.kind === "saving";
   return (
@@ -109,15 +112,18 @@ function BotRosterRow(props: {
       control={
         <div className="flex items-center gap-2">
           <Switch label={`Enable ${bot.name}`} checked={bot.enabled} disabled={busy} onChange={(enabled) => void runSave(() => onUpdate({ enabled }))} />
-          <Button size="sm" onClick={onEdit}>
-            Edit
+          <Button size="sm" onClick={() => onOpenSection("config")}>
+            Configure
           </Button>
           <IconMenu
             size="sm"
             className="-mr-1.5 max-settings:mr-0"
             label={`More actions for ${bot.name}`}
             items={[
-              { id: "open", label: "Open", icon: ExternalLink, run: () => navigateToBot(bot.id) },
+              { id: "open", label: "Open chat", icon: ExternalLink, run: () => onOpenSection() },
+              { id: "routines", label: "Routines", icon: GLYPH.botRoutines, run: () => onOpenSection("routines") },
+              { id: "library", label: "Library", icon: GLYPH.botLibrary, run: () => onOpenSection("library") },
+              { id: "sep-pin", separator: true },
               {
                 id: "pin",
                 label: bot.pinned ? "Unpin from sidebar" : "Pin to sidebar",
@@ -135,11 +141,12 @@ function BotRosterRow(props: {
 /** Settings → Bots (`#/settings/bots`): bots roster, defaults, shared workspace, and reusable skills. */
 export function BotsSection() {
   const { bridge } = useApp();
+  const nav = useNav();
   const providersLoad = useProviders(bridge);
   const providers = providersLoad.status === "ready" || providersLoad.status === "error" ? providersLoad.list : null;
   const bots = useOptionalBots();
 
-  const [botSheet, setBotSheet] = useState<{ open: boolean; bot: Bot | null }>({ open: false, bot: null });
+  const [createBotOpen, setCreateBotOpen] = useState(false);
   const [skillDialog, setSkillDialog] = useState<{ open: boolean; skill: BotSkill | null }>({ open: false, skill: null });
   const [cleaning, setCleaning] = useState(false);
   const [cleanNotice, setCleanNotice] = useState<{ tone: "success" | "error"; text: string } | null>(null);
@@ -214,7 +221,11 @@ export function BotsSection() {
   const settings = bots.state.settings;
   const computer = bots.state.computer;
 
-  const openCreate = () => setBotSheet({ open: true, bot: null });
+  const openCreate = () => setCreateBotOpen(true);
+  const openBotSection = (botId: string, section?: BotTabSection) => {
+    if (section) nav.requestBotSection(botId, section);
+    navigateToBot(botId);
+  };
 
   const enabledBots = allBots.filter((b) => b.enabled);
   const currentCoordinator = allBots.find((b) => b.role === "hub") ?? null;
@@ -265,7 +276,7 @@ export function BotsSection() {
               key={bot.id}
               bot={bot}
               providers={providers}
-              onEdit={() => setBotSheet({ open: true, bot })}
+              onOpenSection={(section) => openBotSection(bot.id, section)}
               onUpdate={(patch) => bots.updateBot(bot.id, patch)}
             />
           ))
@@ -452,7 +463,7 @@ export function BotsSection() {
         />
       </SettingsGroup>
 
-      <BotEditorSheet open={botSheet.open} bot={botSheet.bot} onClose={() => setBotSheet({ open: false, bot: null })} />
+      <BotEditorSheet open={createBotOpen} bot={null} onClose={() => setCreateBotOpen(false)} />
       <SkillEditorDialog open={skillDialog.open} skill={skillDialog.skill} bots={allBots} onClose={() => setSkillDialog({ open: false, skill: null })} />
     </div>
   );

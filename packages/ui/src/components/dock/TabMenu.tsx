@@ -1,9 +1,13 @@
 import { sessionChoices } from "../../lib/sessions/picker";
+import { findBotTabBySession } from "../../state/botTabs";
 import { useProject } from "../../state/project";
-import { CHAT, type TabId } from "../../state/workspace/layout";
+import { CHAT, parseTab, type BotTabSection, type TabId } from "../../state/workspace/layout";
 import { MOD, useWorkspace } from "../../state/workspace/WorkspaceProvider";
 import { Menu, type MenuItem } from "../primitives/Menu";
 import { sessionMenuItems, useCreateProjectSession, useSyncProjectSessions } from "../shell/sessionSwitcher";
+import { BOT_SECTION_TABS } from "./tabInfo";
+
+const BOT_SECTIONS: readonly BotTabSection[] = ["config", "routines", "library"];
 
 /** The context menu of a tab (decision 25; "Maximise" is decision 78). `tabs` are the tabs of the strip it opened in. */
 export default function TabMenu(props: { tab: TabId; x: number; y: number; tabs: readonly TabId[]; maximised: boolean; onClose(): void }) {
@@ -15,13 +19,27 @@ export default function TabMenu(props: { tab: TabId; x: number; y: number; tabs:
   useSyncProjectSessions(tab === CHAT && Boolean(project) && !isBotsHost);
   const at = props.tabs.indexOf(tab);
   const items: MenuItem[] = [];
+  const ref = parseTab(tab);
+  const activeSid = ws.chatSessionId ?? state.sessions.defaultId;
+  const botId = ref?.kind === "bot" ? ref.botId : tab === CHAT && isBotsHost && activeSid ? findBotTabBySession(activeSid)?.id : undefined;
+  if (botId) {
+    const currentSection = ref?.kind === "bot" ? ref.section : undefined;
+    if (currentSection) {
+      items.push({ id: "bot-chat", label: "Open chat", run: () => ws.openBot(botId) });
+    }
+    for (const sec of BOT_SECTIONS) {
+      if (sec === currentSection) continue;
+      const meta = BOT_SECTION_TABS[sec];
+      items.push({ id: `bot-${sec}`, label: `Open ${meta.label}`, icon: meta.icon, run: () => ws.openBot(botId, sec) });
+    }
+    items.push({ id: "sep-bot", separator: true });
+  }
   if (tab === CHAT && project && !isBotsHost) {
     const sessions = sessionChoices(state.sessions.list);
-    const activeId = ws.chatSessionId ?? state.sessions.defaultId;
     items.push(
       ...sessionMenuItems({
         sessions,
-        activeId,
+        activeId: activeSid,
         onSelect: (id) => ws.showSession(id),
         onCreate: (target) =>
           void createSession(target).catch(() => {

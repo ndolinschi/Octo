@@ -4,17 +4,25 @@ import { saveConversation } from "../../lib/download";
 import { MOD_LABEL } from "../../lib/keys";
 import { budgetState } from "../../lib/modelsMore";
 import { mayChangeProject, ON_YOUR_COMPUTER } from "../../lib/remoteDevice";
+import { settingsHref } from "../../lib/route";
 import { sessionChoices } from "../../lib/sessions/picker";
 import { isTabEnabled } from "../../lib/tabFlags";
 import { useApp } from "../../state/app";
 import { useHost } from "../../state/host";
 import { useProject } from "../../state/project";
 import { useTabFlags } from "../../state/tabFlags";
-import type { ToolTab } from "../../state/workspace/layout";
+import type { BotTabSection, ToolTab } from "../../state/workspace/layout";
 import { useOptionalWorkspace } from "../../state/workspace/WorkspaceProvider";
 import { setTranscriptView, TRANSCRIPT_VIEW_DETAIL, TRANSCRIPT_VIEW_LABEL, TRANSCRIPT_VIEWS, useTranscriptView } from "../../lib/transcriptView";
+import { GLYPH } from "../primitives/glyphs";
 import { Menu, type MenuItem } from "../primitives/Menu";
 import { sessionMenuItems, useCreateProjectSession, useSyncProjectSessions } from "./sessionSwitcher";
+
+const BOT_ACTIONS: readonly { id: BotTabSection; label: string; icon: typeof GLYPH.botConfig }[] = [
+  { id: "config", label: "Bot config", icon: GLYPH.botConfig },
+  { id: "routines", label: "Bot routines", icon: GLYPH.botRoutines },
+  { id: "library", label: "Bot library", icon: GLYPH.botLibrary },
+];
 
 /** A failed action in the shape `ErrorNotice` takes: the harness's `message`, `hint`, `action`, `details`. */
 export type Failure = NonNullable<ReturnType<typeof structuredError>> & { title?: string };
@@ -34,7 +42,8 @@ export default function ProjectActionsMenu(props: {
   const ws = useOptionalWorkspace();
   const createSession = useCreateProjectSession();
   const viewMode = useTranscriptView();
-  useSyncProjectSessions(Boolean(project));
+  const isBotsHost = project?.id === "__bots__";
+  useSyncProjectSessions(Boolean(project) && !isBotsHost);
   if (!project) return null;
   const canShow = (tool: ToolTab) => (ws ? ws.toolEnabled(tool) : isTabEnabled(tabFlags, tool, { memoryBlocked: project.memory?.auto_memory === "blocked" }));
   const tokens = totalTokens(state);
@@ -42,6 +51,16 @@ export default function ProjectActionsMenu(props: {
   const budget = budgetState(project.spent_usd, project.budget_usd);
   const sessions = sessionChoices(state.sessions.list);
   const activeId = ws?.chatSessionId ?? state.sessions.defaultId;
+  const activeBotId = ws?.activeBotId ?? null;
+  const botItems: MenuItem[] =
+    activeBotId && ws
+      ? BOT_ACTIONS.map((a) => ({
+          id: `bot-${a.id}`,
+          label: a.label,
+          icon: a.icon,
+          run: () => ws.openBot(activeBotId, a.id),
+        }))
+      : [];
   const toolItems: MenuItem[] = [
     ...(canShow("agents") ? [{ id: "agents", label: "Show agents", disabled: !ws, run: () => ws?.openTool("agents") }] : []),
     ...(canShow("details") ? [{ id: "details", label: "Show project details", disabled: !ws, run: () => ws?.openTool("details") }] : []),
@@ -50,23 +69,26 @@ export default function ProjectActionsMenu(props: {
   ];
   return (
     <Menu
-      label="Project actions"
+      label={isBotsHost ? "Bot actions" : "Project actions"}
       x={props.x}
       y={props.y}
       alignEnd
       onClose={props.onClose}
       items={[
-        ...sessionMenuItems({
-          sessions,
-          activeId,
-          disabled: !ws,
-          onSelect: (id) => ws?.showSession(id),
-          onCreate: (target) =>
-            void createSession(target).catch((e: unknown) =>
-              props.onFailure({ ...(structuredError(e) ?? { message: errorMessage(e) }), title: "Could not start session" }),
-            ),
-          ...(canShow("sessions") ? { onShowAll: () => ws?.openTool("sessions") } : {}),
-        }),
+        ...(isBotsHost
+          ? botItems
+          : sessionMenuItems({
+              sessions,
+              activeId,
+              disabled: !ws,
+              onSelect: (id) => ws?.showSession(id),
+              onCreate: (target) =>
+                void createSession(target).catch((e: unknown) =>
+                  props.onFailure({ ...(structuredError(e) ?? { message: errorMessage(e) }), title: "Could not start session" }),
+                ),
+              ...(canShow("sessions") ? { onShowAll: () => ws?.openTool("sessions") } : {}),
+            })),
+        ...(!isBotsHost && botItems.length > 0 ? [{ id: "sep-bot", separator: true as const }, ...botItems] : []),
         ...(toolItems.length > 0 ? [{ id: "sep-tools", separator: true as const }, ...toolItems] : []),
         { id: "sep-view", separator: true },
         { id: "view-caption", caption: "Transcript view", shortcut: "Ctrl+O" },
@@ -78,7 +100,7 @@ export default function ProjectActionsMenu(props: {
           run: () => setTranscriptView(v),
         })),
         { id: "sep", separator: true },
-        ...(openProjectInEditor
+        ...(!isBotsHost && openProjectInEditor
           ? [{ id: "editor", label: "Open in editor", disabled: project.folders.length === 0, run: () => openProjectInEditor(project.id) }]
           : []),
         ...(bridge.exportConversation || bridge.exportConversationUrl
@@ -93,9 +115,11 @@ export default function ProjectActionsMenu(props: {
               },
             ]
           : []),
-        mayChangeProject(remoteDevice)
-          ? { id: "settings", label: "Project settings", disabled: !ws, run: () => ws?.openSettings() }
-          : { id: "settings", label: "Project settings", sub: ON_YOUR_COMPUTER, disabled: true, run: () => undefined },
+        isBotsHost
+          ? { id: "bots-settings", label: "Bots settings", run: () => window.location.assign(settingsHref("bots")) }
+          : mayChangeProject(remoteDevice)
+            ? { id: "settings", label: "Project settings", disabled: !ws, run: () => ws?.openSettings() }
+            : { id: "settings", label: "Project settings", sub: ON_YOUR_COMPUTER, disabled: true, run: () => undefined },
         ...(total > 0 || budget?.tone === "fg-3"
           ? [
               { id: "sep-footer", separator: true as const },

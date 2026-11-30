@@ -6,7 +6,7 @@ import { sessionRoot, type ProjectState } from "@octo/agent-client";
 import type { OpenFile } from "../../state/code";
 import { middleTruncate } from "../../lib/format";
 import { fileIcon } from "../primitives/fileIcons";
-import { parseTab, type TabId, type ToolTab } from "../../state/workspace/layout";
+import { parseTab, type BotTabSection, type TabId, type ToolTab } from "../../state/workspace/layout";
 import { TOOL_PURPOSE } from "../../lib/toolPurpose";
 import { type FileKey, splitKey } from "../../lib/files";
 import type { GlyphState } from "../../lib/stateGlyph";
@@ -112,8 +112,27 @@ export function conversationLabel(project: string, topic: string, projectsInTabs
   return projectsInTabs > 1 ? { label: middleTruncate(project, 28), detail: middleTruncate(topic, 40) } : { label: middleTruncate(topic, 40) };
 }
 
-function botTabInfo(entry: BotTabEntry | undefined): TabInfo {
+export const BOT_SECTION_TABS: Record<BotTabSection, { label: string; icon: LucideIcon; purpose: string }> = {
+  config: { label: "Config", icon: GLYPH.botConfig, purpose: "Identity, instructions, model, permissions, and workspace." },
+  routines: { label: "Routines", icon: GLYPH.botRoutines, purpose: "Scheduled, webhook, and workspace-event runs." },
+  library: { label: "Library", icon: GLYPH.botLibrary, purpose: "Media, files, pages, and links saved by this bot." },
+};
+
+function botTabInfo(entry: BotTabEntry | undefined, section?: BotTabSection): TabInfo {
   const name = entry?.name.trim() || "Bot";
+  if (section) {
+    const meta = BOT_SECTION_TABS[section];
+    return {
+      label: meta.label,
+      detail: middleTruncate(name, 20),
+      name: `${meta.label} / ${name}`,
+      title: `${name} — ${meta.label}: ${meta.purpose}`,
+      icon: meta.icon,
+      status: null,
+      glyph: null,
+      comments: 0,
+    };
+  }
   const working = entry?.state === "working";
   return {
     label: middleTruncate(name, 28),
@@ -271,7 +290,7 @@ export function tabInfo(
     };
   }
   if (ref.kind === "bot") {
-    return botTabInfo(ctx.bot?.(ref.botId) ?? getBotTabState(ref.botId));
+    return botTabInfo(ctx.bot?.(ref.botId) ?? getBotTabState(ref.botId), ref.section);
   }
   const f = ctx.file(ref.key);
   const { folder, path } = splitKey(ref.key);

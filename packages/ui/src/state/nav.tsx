@@ -1,6 +1,6 @@
 import { useMemo, useRef, useSyncExternalStore, type ReactNode } from "react";
 import { createRequiredContext } from "../lib/context";
-import type { Layout, TabId, ToolTab } from "./workspace/layout";
+import type { BotTabSection, Layout, TabId, ToolTab } from "./workspace/layout";
 
 /** A request (orchestrator user message) in one project. */
 export type TurnRef = { projectId: string; messageId: number };
@@ -9,6 +9,9 @@ type Listener = (turn: TurnRef) => void;
 
 /** A tool tab to open when a project's workspace mounts (Home's Tokens card opens Usage over all projects). */
 export type ToolRequest = { projectId: string; tool: "usage"; scope: "project" | "all" };
+
+/** A bot-specific dock tab to open once the bots workspace mounts (e.g. clicking Configure in Settings → Bots). */
+export type BotSectionRequest = { botId: string; section: BotTabSection };
 
 /** One palette row offered by the open workspace (tabs and tab actions). */
 /** `search`: text that is searched but not shown (a tool's purpose). */
@@ -21,6 +24,9 @@ export type PaletteWorkspace = {
   memoryBlocked?: boolean;
   toolEnabled?(tool: ToolTab): boolean;
   openTool(tool: ToolTab): void;
+  /** The bot currently focused in this workspace (active bot tab or active session on `__bots__`), if any. */
+  activeBotId?: string | null;
+  openBot?(botId: string, section?: BotTabSection): void;
   openPicker(): void;
   canMoveToOtherSide(tab: TabId): boolean;
   moveToOtherSide(tab: TabId): void;
@@ -49,8 +55,8 @@ export type WorkspaceApi = {
   dropTab?(tab: TabId): void;
   /** Opens a project file in the editor, optionally scrolling to 1-based `line`. */
   openFile?(folder: string, path: string, line?: number): void;
-  /** Opens a bot tab (`bot:<botId>`) in the current project's dock. */
-  openBot?(botId: string): void;
+  /** Opens a bot tab (`bot:<botId>` or `bot:<botId>:<section>`) in the current project's dock. */
+  openBot?(botId: string, section?: BotTabSection): void;
   /** The workspace as it is now, for the palette's tab actions and tab rows (`workspace/paletteCommands`). */
   current(): PaletteWorkspace;
 };
@@ -73,6 +79,9 @@ type NavActions = {
   /** Ask the next workspace of this project to open a tool tab; kept until that workspace takes it. */
   requestTool(request: ToolRequest): void;
   takePendingTool(projectId: string): ToolRequest | null;
+  /** Ask the bots workspace to open a bot-specific Config/Routines/Library dock tab on mount. */
+  requestBotSection(botId: string, section: BotTabSection): void;
+  takePendingBotSection(): BotSectionRequest | null;
   /** The workspace registers how many unsaved files leaving it would discard. */
   setLeaveGuard(count: (() => number) | null): void;
   unsavedCount(): number;
@@ -98,6 +107,7 @@ export function NavProvider({ children }: { children: ReactNode }) {
   const viewListeners = useRef(new Set<() => void>());
   const pending = useRef<TurnRef | null>(null);
   const pendingTool = useRef<ToolRequest | null>(null);
+  const pendingBotSection = useRef<BotSectionRequest | null>(null);
   const listeners = useRef(new Set<Listener>());
   const guard = useRef<(() => number) | null>(null);
   const workspace = useRef<WorkspaceApi | null>(null);
@@ -143,6 +153,14 @@ export function NavProvider({ children }: { children: ReactNode }) {
         const p = pendingTool.current;
         if (p?.projectId !== projectId) return null;
         pendingTool.current = null;
+        return p;
+      },
+      requestBotSection: (botId, section) => {
+        pendingBotSection.current = { botId, section };
+      },
+      takePendingBotSection: () => {
+        const p = pendingBotSection.current;
+        pendingBotSection.current = null;
         return p;
       },
       setLeaveGuard: (count) => {

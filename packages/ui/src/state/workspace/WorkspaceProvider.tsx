@@ -133,8 +133,10 @@ export type WorkspaceValue = {
   openSession(sessionId: string): void;
   /** Opens (or focuses) a Plan reading tab beside the conversation. */
   openPlan(planId: string): void;
-  /** Opens (or focuses) a Bot tab (`bot:<botId>`) beside the conversation. */
-  openBot(botId: string): void;
+  /** The bot currently focused in this workspace (focused bot tab or active `__bots__` session), if any. */
+  activeBotId: string | null;
+  /** Opens (or focuses) a Bot chat tab (`bot:<botId>`) or a bot-specific section tab (`bot:<botId>:config|routines|library`). */
+  openBot(botId: string, section?: L.BotTabSection): void;
   /** Opens (or focuses) a tab in a given group. */
   openIn(tab: TabId, groupId: string): void;
   /** Removes a tab without asking (a restored file that no longer exists). */
@@ -229,18 +231,20 @@ function conversationOf(tab: TabId): string | null | undefined {
   return undefined;
 }
 
-/** The session of a conversation tab: Chat's (`chat`), a session tab's id, or a bot tab's session on `__bots__`; undefined otherwise. */
+/** The session of a conversation tab: Chat's (`chat`), a session tab's id, or a bot chat tab's session on `__bots__`; undefined otherwise. */
 function sessionOf(tab: TabId, chat: string | null, botsHost: boolean): string | null | undefined {
   const ref = L.parseTab(tab);
   if (ref?.kind === "chat") return chat;
   if (ref?.kind === "session") return ref.sessionId;
-  if (botsHost && ref?.kind === "bot") return getBotTabState(ref.botId)?.sessionId ?? null;
+  if (botsHost && ref?.kind === "bot" && !ref.section) return getBotTabState(ref.botId)?.sessionId ?? null;
   return undefined;
 }
 
 function isChatDup(tab: TabId, cur: string | null, botsHost: boolean): boolean {
   const r = L.parseTab(tab);
-  return !!cur && ((r?.kind === "session" && r.sessionId === cur) || (botsHost && r?.kind === "bot" && getBotTabState(r.botId)?.sessionId === cur));
+  return (
+    !!cur && ((r?.kind === "session" && r.sessionId === cur) || (botsHost && r?.kind === "bot" && !r.section && getBotTabState(r.botId)?.sessionId === cur))
+  );
 }
 
 /**
@@ -719,8 +723,20 @@ export function WorkspaceProvider({
         openSide(tab, fileFraction());
         ensureRoomy(tab);
       },
-      openBot: (botId) => {
-        if (projectId === "__bots__") {
+      activeBotId: (() => {
+        const ref = L.parseTab(L.focusedGroup(layout).active);
+        if (ref?.kind === "bot") return ref.botId;
+        if (botsHost && effectiveChatId) return findBotTabBySession(effectiveChatId)?.id ?? null;
+        return null;
+      })(),
+      openBot: (botId, section) => {
+        if (section) {
+          const tab = L.botTab(botId, section);
+          openSide(tab, toolFraction());
+          focusSurfaceSoon(() => document.getElementById(`${domId(tab)}-panel`));
+          return;
+        }
+        if (botsHost) {
           const entry = getBotTabState(botId);
           if (entry && entry.sessionId === effectiveChatRef.current) {
             return commit(L.activate(layoutRef.current, L.CHAT), { force: true });
@@ -753,13 +769,13 @@ export function WorkspaceProvider({
       },
       tabName: (tab) => {
         const r = L.parseTab(tab);
-        return r?.kind === "terminal"
-          ? terminalTabName(getTerminalTabState(projectId, r.terminalId))
-          : r?.kind === "browser"
-            ? "Browser"
-            : r?.kind === "bot"
-              ? (getBotTabState(r.botId)?.name ?? "Bot")
-              : undefined;
+        if (r?.kind === "terminal") return terminalTabName(getTerminalTabState(projectId, r.terminalId));
+        if (r?.kind === "browser") return "Browser";
+        if (r?.kind === "bot") {
+          const name = getBotTabState(r.botId)?.name ?? "Bot";
+          return r.section ? `${r.section[0]?.toUpperCase() ?? ""}${r.section.slice(1)} / ${name}` : name;
+        }
+        return undefined;
       },
       canMoveToOtherSide: (tab) => {
         const g = L.groupOf(layout, tab);
@@ -921,6 +937,7 @@ export function WorkspaceProvider({
     fileFraction,
     projectId,
     botsHost,
+    botTabsRev,
     project,
     tabFlags,
     chatRoot,
@@ -978,6 +995,8 @@ export function WorkspaceProvider({
         const openTab = openBot ? L.botTab(openBot.id) : null;
         if (openTab && L.groupOf(current, openTab)) return commit(L.activate(current, openTab), { route: false });
         if (chatSessionRef.current !== routeSessionId) setChatSession(routeSessionId);
+        const activeRef = L.parseTab(L.focusedGroup(current).active);
+        if (openBot && activeRef?.kind === "bot" && activeRef.section && activeRef.botId === openBot.id) return;
         return commit(L.activate(current, L.CHAT), { route: false });
       }
       if (routeSessionId === effectiveChatRef.current) {
@@ -1040,7 +1059,7 @@ export function WorkspaceProvider({
     commit(next, { route: false });
   }, [effectiveChatId, layout, commit, botsHost, botTabsRev]);
 
-  /* ---------- a tool asked for before this workspace mounted (Home → Usage) ---------- */
+  /* ---------- a tool asked for before this workspace mounted (Home → Usage, Settings → Bot Config) ---------- */
 
   const toolAsked = useRef(false);
   useEffect(() => {
@@ -1048,11 +1067,15 @@ export function WorkspaceProvider({
     toolAsked.current = true;
     // The sidebar's session rows (and Memory) ask for the Sessions tab before this workspace mounted.
     if (hasQueuedSession(projectId) && tabFlags.sessions) value.openTool("sessions");
+    if (botsHost) {
+      const botReq = nav.takePendingBotSection();
+      if (botReq) value.openBot(botReq.botId, botReq.section);
+    }
     const asked = nav.takePendingTool(projectId);
     if (!asked || !isTabEnabled(tabFlags, asked.tool)) return;
     memory.set(L.toolTab(asked.tool), USAGE_VIEW, { ...DEFAULT_USAGE_VIEW, scope: asked.scope });
     value.openTool(asked.tool);
-  }, [nav, projectId, tabFlags, memory, value]);
+  }, [nav, projectId, botsHost, tabFlags, memory, value]);
 
   /* ---------- disabled & stale tabs ---------- */
 
@@ -1116,7 +1139,7 @@ export function WorkspaceProvider({
       showSession: (id) => valueRef.current.showSession(id),
       dropTab: (tab) => valueRef.current.dropTab(tab),
       openFile: (folder, path, line) => code.current?.openFile?.(folder, path, line),
-      openBot: (id) => valueRef.current.openBot(id),
+      openBot: (id, section) => valueRef.current.openBot(id, section),
       current: () => valueRef.current,
     };
     nav.setWorkspace(api);
