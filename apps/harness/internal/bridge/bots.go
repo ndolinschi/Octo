@@ -59,27 +59,27 @@ func (s *Server) botRoutes(mux *http.ServeMux) {
 func writeBotsErr(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, bots.ErrNotFound):
-		writeError(w, http.StatusNotFound, "not_found", err.Error())
+		writeProblem(w, http.StatusNotFound, usererr.BotNotFound(err.Error()))
 	case errors.Is(err, bots.ErrBotRunning):
-		writeError(w, http.StatusConflict, "bot_running", err.Error())
+		writeProblem(w, http.StatusConflict, usererr.BotRunning(err.Error()))
 	case errors.Is(err, bots.ErrBotDisabled):
-		writeError(w, http.StatusConflict, "bot_disabled", err.Error())
+		writeProblem(w, http.StatusConflict, usererr.BotDisabled(err.Error()))
 	case errors.Is(err, bots.ErrDelegationDisabled):
-		writeError(w, http.StatusConflict, "delegation_disabled", err.Error())
+		writeProblem(w, http.StatusConflict, usererr.DelegationDisabled(err.Error()))
 	case errors.Is(err, scheduler.ErrRoutineDisabled):
-		writeError(w, http.StatusConflict, "routine_disabled", err.Error())
+		writeProblem(w, http.StatusConflict, usererr.RoutineDisabled(err.Error()))
 	case errors.Is(err, bots.ErrConflict):
-		writeError(w, http.StatusConflict, "conflict", err.Error())
+		writeProblem(w, http.StatusConflict, usererr.BotConflict(err.Error()))
 	case errors.Is(err, scheduler.ErrUnauthorizedWebhook):
 		w.Header().Set("WWW-Authenticate", `Bearer realm="octo-webhook"`)
-		writeError(w, http.StatusUnauthorized, "unauthorized", err.Error())
+		writeProblem(w, http.StatusUnauthorized, usererr.WebhookUnauthorized(err.Error()))
 	case errors.Is(err, scheduler.ErrRateLimited):
-		writeError(w, http.StatusTooManyRequests, "rate_limited", err.Error())
+		writeProblem(w, http.StatusTooManyRequests, usererr.BotRateLimited(err.Error()))
 	case errors.Is(err, bots.ErrInvalid),
 		errors.Is(err, scheduler.ErrInvalidTriggerKind),
 		errors.Is(err, computer.ErrInvalidPath),
 		errors.Is(err, computer.ErrInvalidSlug):
-		writeError(w, http.StatusBadRequest, "invalid_request", err.Error())
+		writeProblem(w, http.StatusBadRequest, usererr.BotInvalidRequest(err.Error()))
 	default:
 		writeErr(w, err)
 	}
@@ -250,7 +250,7 @@ func (s *Server) updateBotRoutine(w http.ResponseWriter, r *http.Request) {
 			in.CronExpr != nil || in.Timezone != nil || in.ScheduleSummary != nil ||
 			in.EventFilter != nil || in.NotifyOn != nil || in.LastRunAt != nil ||
 			in.NextRunAt != nil || in.LastStatus != nil {
-			writeError(w, http.StatusForbidden, "forbidden", "remote devices may only toggle routine enabled")
+			writeProblem(w, http.StatusForbidden, usererr.BotRemoteForbidden("remote devices may only toggle routine enabled"))
 			return
 		}
 	}
@@ -308,7 +308,7 @@ func (s *Server) listBotLibrary(w http.ResponseWriter, r *http.Request) {
 	if rawKind := strings.TrimSpace(q.Get("kind")); rawKind != "" {
 		k := bots.LibraryKind(rawKind)
 		if !k.Valid() {
-			writeError(w, http.StatusBadRequest, "invalid_request", "invalid library kind: "+rawKind)
+			writeProblem(w, http.StatusBadRequest, usererr.BotInvalidRequest("invalid library kind: "+rawKind))
 			return
 		}
 		filter.Kind = k
@@ -316,7 +316,7 @@ func (s *Server) listBotLibrary(w http.ResponseWriter, r *http.Request) {
 	if rawPinned := strings.TrimSpace(q.Get("pinned")); rawPinned != "" {
 		v, err := strconv.ParseBool(rawPinned)
 		if err != nil {
-			writeError(w, http.StatusBadRequest, "invalid_request", "pinned must be a boolean")
+			writeProblem(w, http.StatusBadRequest, usererr.BotInvalidRequest("pinned must be a boolean"))
 			return
 		}
 		filter.Pinned = &v
@@ -324,7 +324,7 @@ func (s *Server) listBotLibrary(w http.ResponseWriter, r *http.Request) {
 	if rawLimit := strings.TrimSpace(q.Get("limit")); rawLimit != "" {
 		n, err := strconv.Atoi(rawLimit)
 		if err != nil || n < 1 {
-			writeError(w, http.StatusBadRequest, "invalid_request", "limit must be a positive integer")
+			writeProblem(w, http.StatusBadRequest, usererr.BotInvalidRequest("limit must be a positive integer"))
 			return
 		}
 		filter.Limit = n
@@ -462,7 +462,7 @@ func (s *Server) resetBotsComputerTemp(w http.ResponseWriter, r *http.Request) {
 func (s *Server) botEvents(w http.ResponseWriter, r *http.Request) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
-		writeError(w, http.StatusInternalServerError, "internal", "streaming unsupported")
+		writeProblem(w, http.StatusInternalServerError, usererr.Generic("internal", "streaming unsupported"))
 		return
 	}
 	ch, cancel := s.bots.Subscribe()
@@ -519,7 +519,7 @@ func (s *Server) triggerRoutineWebhook(w http.ResponseWriter, r *http.Request) {
 			writeProblem(w, http.StatusRequestEntityTooLarge, usererr.RequestTooLarge(tooBig.Limit))
 			return
 		}
-		writeError(w, http.StatusBadRequest, "invalid_request", "read webhook body: "+err.Error())
+		writeProblem(w, http.StatusBadRequest, usererr.BotInvalidRequest("read webhook body: "+err.Error()))
 		return
 	}
 	run, err := s.bots.TriggerWebhook(r.Context(), r.PathValue("rid"), token, body)
