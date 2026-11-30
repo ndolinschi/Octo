@@ -1,7 +1,7 @@
 import { ArrowLeft, Ellipsis, Menu as MenuIcon } from "lucide-react";
 import { lazy, Suspense, useState } from "react";
 import { useOptionalComments } from "../../../state/comments";
-import { useBotTabsRevision } from "../../../state/botTabs";
+import { findBotTabBySession, getBotTabState, useBotTabsRevision } from "../../../state/botTabs";
 import { getBrowserTabPins, getBrowserTabState, useBrowserTabsRevision } from "../../../state/browserTabs";
 import { getTerminalTabState, useTerminalTabsRevision } from "../../../state/terminalTabs";
 import { getPlanTabState, usePlanTabsRevision } from "../../../state/planTabs";
@@ -54,6 +54,7 @@ export default function PhoneHeader() {
     else if (r.kind === "agent") ws.openAgent(r.agentId);
     else if (r.kind === "session") ws.openSession(r.sessionId);
     else if (r.kind === "plan") ws.openPlan(r.planId);
+    else if (r.kind === "bot") ws.openBot(r.botId);
     else ws.focusChat();
   });
   const info = tabInfo(props.active, {
@@ -70,16 +71,34 @@ export default function PhoneHeader() {
     },
     terminal: (id: string) => getTerminalTabState(projectId, id),
     plan: (id: string) => getPlanTabState(projectId, id),
+    bot: (id: string) => getBotTabState(id),
   });
+  const isBotsHost = projectId === "__bots__";
   const sid = conversationSession(props.active, ws.chatSessionId, state);
   const session = sid !== null ? state.sessions.list.find((s) => s.id === sid) : undefined;
-  const glyph = projectId === "__bots__" ? info.glyph : session ? sessionGlyph(session) : info.glyph;
+  const glyph = isBotsHost ? info.glyph : session ? sessionGlyph(session) : info.glyph;
   const projectName = project?.name ?? "";
   const full = info.name ?? info.label;
   // A conversation's name is "Project / topic": the topic is the title, the project the meta line.
-  const title = conversation ? (full.startsWith(`${projectName} / `) ? full.slice(projectName.length + 3) : session?.title.trim() || full) : full;
+  const title = isBotsHost
+    ? (sid ? findBotTabBySession(sid)?.name : undefined) || full
+    : conversation
+      ? full.startsWith(`${projectName} / `)
+        ? full.slice(projectName.length + 3)
+        : session?.title.trim() || full
+      : full;
   const ref = parseTab(props.active);
-  const meta = conversation ? (title === projectName ? null : projectName) : ref?.kind === "file" ? info.title : null;
+  const meta = isBotsHost
+    ? conversation
+      ? "Bots"
+      : null
+    : conversation
+      ? title === projectName
+        ? null
+        : projectName
+      : ref?.kind === "file"
+        ? info.title
+        : null;
   return (
     <header aria-label="Session" data-phone-header className="octo-phone-header flex shrink-0 items-center gap-1 px-1">
       {conversation ? (

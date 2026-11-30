@@ -324,7 +324,7 @@ export function TabStrip(props: {
           ref={plus}
           icon={Plus}
           label="Open a tab"
-          title={`Open a tool, session, file or agent (${MOD}T)`}
+          title={`Open a tool, session, bot, file or agent (${MOD}T)`}
           data-tab-plus
           data-warm="tab-picker"
           aria-haspopup="dialog"
@@ -354,19 +354,23 @@ export function TabStrip(props: {
       {/* Decision 91g: the sub-agents are one quiet "N agents" button at the end of the strip, before the commands. Polish step 2
           (F3): it opens the window's one end cluster (agents, pinned commands, Run, "⋯") in the last strip, so with a side group it
           no longer floats alone at the end of the conversation's strip. */}
-      {props.last && <ProjectTeamLine compact={compactAgents} />}
       {props.last && (
-        <Suspense fallback={null}>
-          {/* The "Restore" control of a maximised group lives in this chunk too (decision 78): the initial bundle has no room for it. */}
-          <ProjectCommands
-            onRestore={props.maximised ? () => ws.toggleMaximise(props.active, false) : null}
-            hideCommands={reviewActive}
-            collapsePinned={fit.collapse}
-            onPinnedWidth={fit.setPinned}
-          />
-        </Suspense>
+        <>
+          {projectId !== "__bots__" && <ProjectTeamLine compact={compactAgents} />}
+          {(projectId !== "__bots__" || props.maximised) && (
+            <Suspense fallback={null}>
+              {/* The "Restore" control of a maximised group lives in this chunk too (decision 78): the initial bundle has no room for it. */}
+              <ProjectCommands
+                onRestore={props.maximised ? () => ws.toggleMaximise(props.active, false) : null}
+                hideCommands={reviewActive || projectId === "__bots__"}
+                collapsePinned={fit.collapse}
+                onPinnedWidth={fit.setPinned}
+              />
+            </Suspense>
+          )}
+          {projectId !== "__bots__" && <ProjectActions />}
+        </>
       )}
-      {props.last && <ProjectActions />}
       <Presence show={pickerHere} exitMs={0}>
         {pickerHere && (
           <Suspense fallback={null}>
@@ -387,7 +391,7 @@ export function TabStrip(props: {
                   label: info.name ?? info.label,
                   title: info.title,
                   checked: t === props.active,
-                  lead: info.glyph ? <StateGlyph state={info.glyph} /> : <Glyph icon={info.icon} size={14} />,
+                  lead: info.glyph ? <StateGlyph state={info.glyph} size={12} box={16} /> : <Glyph icon={info.icon} size={14} />,
                   run: () => {
                     ws.activate(t);
                     requestAnimationFrame(() => button(t)?.focus());

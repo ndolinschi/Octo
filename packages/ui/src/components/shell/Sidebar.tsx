@@ -112,7 +112,7 @@ export function Sidebar(props: {
           {!device && <NavRow icon={Plus} label="New project" warm="project-dialog" onClick={props.onNewProject} disabled={!canCreate} />}
         </div>
 
-        {props.bots && <div className="mt-3 mb-1 shrink-0 empty:hidden has-[>:empty]:hidden">{props.bots}</div>}
+        {props.bots && <div className="shrink-0 empty:hidden has-[>:empty]:hidden">{props.bots}</div>}
 
         <div className="flex min-h-0 flex-1 flex-col">
           {props.tree ?? (

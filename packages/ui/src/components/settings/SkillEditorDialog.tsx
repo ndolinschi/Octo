@@ -3,12 +3,13 @@ import { useId, useMemo, useState, type JSX, type SyntheticEvent } from "react";
 import { errorMessage } from "../../lib/format";
 import { useBots } from "../../state/bots";
 import { Button } from "../primitives/Button";
+import { Checkbox } from "../primitives/Checkbox";
 import { Dialog } from "../primitives/Dialog";
 import { Field } from "../primitives/Field";
+import { FieldRow } from "../primitives/FieldRow";
 import { Notice } from "../primitives/Notice";
 import { Presence } from "../primitives/Presence";
 import { Select, type SelectOption } from "../primitives/Select";
-import { Switch } from "../primitives/Switch";
 import { TextArea, TextField } from "../primitives/TextField";
 
 export type SkillEditorDialogProps = {
@@ -137,19 +138,14 @@ function SkillEditorInner(props: { skill: BotSkill | null; bots: readonly Bot[];
             <Button variant="quiet" disabled={busy} onClick={() => setConfirmDelete(false)}>
               Cancel
             </Button>
-            <Button variant="danger" loading={busy} disabled={busy} onClick={() => void handleDelete()}>
+            <Button variant="danger" autoFocus loading={busy} disabled={busy} onClick={() => void handleDelete()}>
               Delete skill
             </Button>
           </>
         ) : (
           <>
             {editing && (
-              <Button
-                variant="quiet"
-                disabled={busy}
-                className="text-err! hover:text-err! min-[421px]:mr-auto min-[421px]:-ml-3"
-                onClick={() => setConfirmDelete(true)}
-              >
+              <Button variant="danger" disabled={busy} className="min-[421px]:mr-auto min-[421px]:-ml-3" onClick={() => setConfirmDelete(true)}>
                 Delete skill
               </Button>
             )}
@@ -165,23 +161,38 @@ function SkillEditorInner(props: { skill: BotSkill | null; bots: readonly Bot[];
     >
       <form id={id} onSubmit={(e) => void handleSubmit(e)} noValidate className="@container flex flex-col gap-6">
         <div className="grid gap-3">
-          <div className="grid grid-cols-1 gap-3 @min-[520px]/dialog:grid-cols-[minmax(0,1fr)_14rem]">
-            <Field label="Name" htmlFor={`${id}-name`} error={nameError} errorId={`${id}-name-error`}>
-              <TextField
-                id={`${id}-name`}
-                data-autofocus
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="e.g. Weekly PR health"
-                aria-required
-                aria-invalid={nameError ? true : undefined}
-                aria-describedby={nameError ? `${id}-name-error` : undefined}
-              />
-            </Field>
-            <Field label="Scope" htmlFor={`${id}-scope`}>
-              <Select id={`${id}-scope`} label="Skill scope" value={scope} options={scopeOptions} onChange={setScope} />
-            </Field>
-          </div>
+          <FieldRow
+            fields={[
+              {
+                id: `${id}-name`,
+                label: "Name",
+                control: (
+                  <TextField
+                    id={`${id}-name`}
+                    data-autofocus
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="e.g. Weekly PR health"
+                    aria-required
+                    aria-invalid={nameError ? true : undefined}
+                    aria-describedby={nameError ? `${id}-name-error` : undefined}
+                  />
+                ),
+              },
+              {
+                id: `${id}-scope`,
+                label: "Scope",
+                control: <Select id={`${id}-scope`} label="Skill scope" value={scope} options={scopeOptions} onChange={setScope} />,
+              },
+            ]}
+            status={
+              nameError ? (
+                <p id={`${id}-name-error`} className="text-xs text-err">
+                  {nameError}
+                </p>
+              ) : undefined
+            }
+          />
 
           <Field label="Description" htmlFor={`${id}-desc`} error={descError} errorId={`${id}-desc-error`}>
             <TextField
@@ -216,15 +227,12 @@ function SkillEditorInner(props: { skill: BotSkill | null; bots: readonly Bot[];
           </Field>
         </div>
 
-        <div className="flex items-center justify-between gap-3">
-          <div className="min-w-0 flex-1">
-            <label htmlFor={`${id}-approval`} className="block text-sm text-fg">
-              Require approval
-            </label>
-            <p className="text-xs text-fg-3">Ask for confirmation before running side-effecting steps from this skill.</p>
-          </div>
-          <Switch id={`${id}-approval`} label="Require approval" checked={requiresApproval} onChange={setRequiresApproval} />
-        </div>
+        <Checkbox
+          label="Require approval"
+          description="Ask for confirmation before running side-effecting steps from this skill."
+          checked={requiresApproval}
+          onChange={setRequiresApproval}
+        />
 
         {error && <Notice tone="error">{error}</Notice>}
       </form>

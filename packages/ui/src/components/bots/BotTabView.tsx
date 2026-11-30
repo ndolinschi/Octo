@@ -1,6 +1,6 @@
 import { Square } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { useApp } from "../../state/app";
+import { focusSoon } from "../../lib/focus";
 import { useOptionalBots } from "../../state/bots";
 import type { TabId } from "../../state/workspace/layout";
 import { Button } from "../primitives/Button";
@@ -24,6 +24,7 @@ export type BotTabViewProps = {
   botId: string;
   tab: TabId;
   renderChat: BotChatSlot;
+  onPrefillChat?: ((sessionId: string, text: string) => void) | undefined;
   onClose?: (() => void) | undefined;
 };
 
@@ -33,8 +34,7 @@ export type BotTabViewProps = {
  * monochrome `Config`, `Routines`, and `Library` views under a single quiet `ViewTabs` bar.
  */
 export function BotTabView(props: BotTabViewProps) {
-  const { botId, tab, renderChat, onClose } = props;
-  const { bridge } = useApp();
+  const { botId, tab, renderChat, onPrefillChat, onClose } = props;
   const bots = useOptionalBots();
   const [view, setView] = useState<BotTabViewMode>("chat");
   const [stopping, setStopping] = useState(false);
@@ -68,6 +68,7 @@ export function BotTabView(props: BotTabViewProps) {
   }
 
   const hostProjectId = bot.host_project_id || bots.state.hostProjectId || "__bots__";
+  const isActive = bot.state === "working" || bot.state === "waiting";
 
   const handleStop = async () => {
     setStopping(true);
@@ -86,16 +87,17 @@ export function BotTabView(props: BotTabViewProps) {
         value={view}
         onChange={setView}
         trailing={
-          bot.state === "working" ? (
+          view !== "chat" && isActive ? (
             <Button variant="quiet" size="xs" icon={Square} loading={stopping} onClick={() => void handleStop()}>
               Stop
             </Button>
           ) : undefined
         }
       />
-      {view === "chat" ? (
-        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">{renderChat({ hostProjectId, sessionId: bot.session_id, tab })}</div>
-      ) : (
+      <div className={view === "chat" ? "flex min-h-0 flex-1 flex-col overflow-hidden" : "hidden"} aria-hidden={view !== "chat" || undefined}>
+        {renderChat({ hostProjectId, sessionId: bot.session_id, tab })}
+      </div>
+      {view !== "chat" && (
         <BotConfigPanel
           bot={bot}
           view={view}
@@ -103,8 +105,9 @@ export function BotTabView(props: BotTabViewProps) {
           hideTabs
           onDeleted={onClose}
           onEditRoutineInChat={(prompt) => {
+            onPrefillChat?.(bot.session_id, prompt);
             setView("chat");
-            void bridge.bots?.sendMessage(bot.id, prompt);
+            focusSoon(() => document.querySelector<HTMLElement>(`[data-bot-tab="${bot.id}"] textarea`));
           }}
         />
       )}

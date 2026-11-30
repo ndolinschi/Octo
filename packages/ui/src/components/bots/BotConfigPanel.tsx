@@ -1,22 +1,20 @@
-import type { AccessMode, Bot, BotRoutine, BotRoutineNotifyOn, BotRoutineTriggerKind, BotUnattendedPolicy } from "@octo/agent-client";
+import type { AccessMode, Bot, BotRoutine, BotRoutineNotifyOn, BotRoutineRunStatus, BotRoutineTriggerKind, BotUnattendedPolicy } from "@octo/agent-client";
 import { Clock, Plus, Square, Trash2, Webhook, X, Zap } from "lucide-react";
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { ACCESS_DETAIL, ACCESS_LABEL, ACCESS_MODES } from "../../lib/access";
 import { errorMessage } from "../../lib/format";
 import { PANEL_COLUMN } from "../../lib/panelColumn";
 import { useApp } from "../../state/app";
 import { useBots } from "../../state/bots";
 import { Button } from "../primitives/Button";
-import { Card } from "../primitives/Card";
 import { Checkbox } from "../primitives/Checkbox";
 import { Dialog } from "../primitives/Dialog";
-import { EmptyState } from "../primitives/EmptyState";
 import { Field } from "../primitives/Field";
 import { Glyph } from "../primitives/Glyph";
 import { IconButton } from "../primitives/IconButton";
 import { ListRow } from "../primitives/ListRow";
 import { Notice } from "../primitives/Notice";
-import { Panel, PanelBody } from "../primitives/Panel";
+import { Panel, PanelBody, PanelEmpty } from "../primitives/Panel";
 import { Presence } from "../primitives/Presence";
 import { SectionHeader } from "../primitives/SectionHeader";
 import { Segmented, type Segment } from "../primitives/Segmented";
@@ -42,6 +40,20 @@ const UNATTENDED_SEGMENTS: readonly Segment<BotUnattendedPolicy>[] = [
   { id: "supervised", label: "Ask first" },
   { id: "autopilot", label: "Autopilot" },
 ];
+
+const UNATTENDED_LABEL: Record<BotUnattendedPolicy, string> = {
+  draft_only: "Draft only",
+  supervised: "Ask first",
+  autopilot: "Autopilot",
+};
+
+const ROUTINE_STATUS_LABEL: Record<BotRoutineRunStatus, string> = {
+  succeeded: "Succeeded",
+  failed: "Failed",
+  running: "Running",
+  queued: "Queued",
+  skipped_rate_limit: "Rate limited",
+};
 
 const TRIGGER_SEGMENTS: readonly Segment<BotRoutineTriggerKind>[] = [
   { id: "cron", label: "Schedule" },
@@ -91,8 +103,23 @@ function BotConfigForm(props: { bot: Bot; onDeleted?: (() => void) | undefined }
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const nameId = useId();
+  const charterId = useId();
   const pinId = useId();
-  const delegateId = useId();
+
+  // Keep untouched fields in sync when the bot is updated externally (e.g. from the Composer chips or Settings).
+  const prevBotRef = useRef(bot);
+  useEffect(() => {
+    const prev = prevBotRef.current;
+    if (prev === bot) return;
+    prevBotRef.current = bot;
+    setName((v) => (v === prev.name ? bot.name : v));
+    setCharter((v) => (v === prev.charter ? bot.charter : v));
+    setModel((v) => (v === prev.model ? bot.model : v));
+    setAccessMode((v) => (v === prev.access_mode ? bot.access_mode : v));
+    setUnattended((v) => (v === prev.unattended_policy ? bot.unattended_policy : v));
+    setLinked((v) => (sameStringSet(v, prev.linked_projects) ? bot.linked_projects : v));
+  }, [bot]);
 
   const availableProjects = useMemo(() => (projects ?? []).filter((p) => p.id !== "__bots__"), [projects]);
 
@@ -154,15 +181,6 @@ function BotConfigForm(props: { bot: Bot; onDeleted?: (() => void) | undefined }
     }
   };
 
-  const handleToggleDelegation = async (delegation_enabled: boolean) => {
-    setError(null);
-    try {
-      await bots.updateSettings({ delegation_enabled });
-    } catch (e) {
-      setError(errorMessage(e));
-    }
-  };
-
   const handleCleanTemp = async () => {
     setBusyAction("temp");
     setError(null);
@@ -204,147 +222,154 @@ function BotConfigForm(props: { bot: Bot; onDeleted?: (() => void) | undefined }
   };
 
   const computer = bots.state.computer;
-  const delegationEnabled = bots.state.settings?.delegation_enabled ?? false;
 
   return (
-    <div data-bot-config-panel className={`flex flex-col gap-6 px-2 py-4 ${PANEL_COLUMN}`}>
-      {error && <Notice tone="error">{error}</Notice>}
-      {notice && <Notice tone="success">{notice}</Notice>}
+    <div data-bot-config-root className="flex h-full min-h-0 flex-1 flex-col">
+      <PanelBody fade className="min-h-0 flex-1">
+        <div data-bot-config-panel className={`flex flex-col gap-6 px-2 pt-3 pb-4 ${PANEL_COLUMN}`}>
+          {error && <Notice tone="error">{error}</Notice>}
+          {notice && <Notice tone="success">{notice}</Notice>}
 
-      <section className="flex flex-col gap-4">
-        <SectionHeader level="caption">Identity</SectionHeader>
-        <Field label="Name">
-          <TextField value={name} onChange={(e) => setName(e.target.value)} placeholder="Bot name" />
-        </Field>
-        <Field label="Instructions" hint="Charter and standing guidance applied to this bot's thread and routines.">
-          <TextArea value={charter} onChange={(e) => setCharter(e.target.value)} rows={4} placeholder="Describe what this bot owns and how it should work." />
-        </Field>
-      </section>
-
-      <section className="flex flex-col gap-4">
-        <SectionHeader level="caption">Execution</SectionHeader>
-        <Field label="Model" hint="Leave empty to inherit Octo's default orchestrator model.">
-          <div className="flex items-center gap-2">
-            <ModelPicker
-              variant="field"
-              side="bottom"
-              custom
-              label="Model"
-              value={model}
-              tip={model ? undefined : "Model: Inherit default"}
-              onChoose={setModel}
-              className="min-w-0 flex-1"
-            >
-              {model ? undefined : "Inherit default"}
-            </ModelPicker>
-            {model && <IconButton icon={X} size="sm" label="Use default model" onClick={() => setModel("")} />}
-          </div>
-        </Field>
-        <Field
-          label="Access"
-          hint={
-            <span className="grid gap-0.5">
-              {ACCESS_MODES.map((m) => (
-                <span key={m}>
-                  <span className={m === accessMode ? "text-fg-2" : undefined}>{ACCESS_LABEL[m]}:</span> {ACCESS_DETAIL[m]}.
-                </span>
-              ))}
-            </span>
-          }
-        >
-          <Segmented<AccessMode>
-            label="Access"
-            options={ACCESS_MODES.map((m) => ({ id: m, label: ACCESS_LABEL[m], title: ACCESS_DETAIL[m] }))}
-            value={accessMode}
-            onChange={setAccessMode}
-          />
-        </Field>
-        <Field label="Unattended routines" hint="Applies when routines run on a schedule, webhook, or workspace event.">
-          <Segmented<BotUnattendedPolicy> label="Unattended routines" options={UNATTENDED_SEGMENTS} value={unattended} onChange={setUnattended} />
-        </Field>
-      </section>
-
-      <section className="flex flex-col gap-2">
-        <SectionHeader level="caption">Sidebar &amp; delegation</SectionHeader>
-        <Card padding="md" className="flex flex-col gap-3">
-          <div className="flex items-center justify-between gap-4">
-            <label htmlFor={pinId} className="min-w-0 text-sm text-fg">
-              Pin in sidebar
-              <span className="block text-xs text-fg-3">Keep this bot near the top of the Bots list.</span>
-            </label>
-            <Switch id={pinId} label="Pin in sidebar" checked={bot.pinned} onChange={(next) => void handleTogglePin(next)} />
-          </div>
-          <div className="border-t border-line pt-3">
-            <div className="flex items-center justify-between gap-4">
-              <label htmlFor={delegateId} className="min-w-0 text-sm text-fg">
-                Allow delegation
-                <span className="block text-xs text-fg-3">Allow bots to delegate scoped tasks to other bots.</span>
-              </label>
-              <Switch id={delegateId} label="Allow delegation" checked={delegationEnabled} onChange={(next) => void handleToggleDelegation(next)} />
+          <section className="flex flex-col gap-2">
+            <SectionHeader level="caption">Identity</SectionHeader>
+            <div className="flex flex-col gap-4 border-t border-line pt-3">
+              <Field label="Name" htmlFor={nameId}>
+                <TextField id={nameId} value={name} onChange={(e) => setName(e.target.value)} placeholder="Bot name" />
+              </Field>
+              <Field label="Instructions" htmlFor={charterId} hint="Charter and standing guidance applied to this bot's thread and routines.">
+                <TextArea
+                  id={charterId}
+                  value={charter}
+                  onChange={(e) => setCharter(e.target.value)}
+                  rows={4}
+                  placeholder="Describe what this bot owns and how it should work."
+                />
+              </Field>
             </div>
-          </div>
-        </Card>
-      </section>
+          </section>
 
-      <section className="flex flex-col gap-2">
-        <SectionHeader level="caption">Linked projects</SectionHeader>
-        {availableProjects.length === 0 ? (
-          <p className="text-xs text-fg-3">No projects available to link yet.</p>
-        ) : (
-          <Card padding="md" className="flex flex-col gap-2">
-            {availableProjects.map((project) => (
-              <Checkbox key={project.id} checked={linked.includes(project.id)} onChange={(on) => toggleProject(project.id, on)} label={project.name} />
-            ))}
-          </Card>
-        )}
-      </section>
+          <section className="flex flex-col gap-2">
+            <SectionHeader level="caption">Execution</SectionHeader>
+            <div className="flex flex-col gap-4 border-t border-line pt-3">
+              <Field label="Model" hint="Leave empty to inherit Octo's default orchestrator model.">
+                <div className="flex items-center gap-2">
+                  <ModelPicker
+                    variant="field"
+                    side="bottom"
+                    custom
+                    label="Model"
+                    value={model}
+                    tip={model ? undefined : "Model: Inherit default"}
+                    onChoose={setModel}
+                    className="min-w-0 flex-1"
+                  >
+                    {model ? undefined : "Inherit default"}
+                  </ModelPicker>
+                  {model && <IconButton icon={X} size="sm" label="Use default model" onClick={() => setModel("")} />}
+                </div>
+              </Field>
+              <Field label="Permissions" hint={`${ACCESS_DETAIL[accessMode]}.`}>
+                <Segmented<AccessMode>
+                  label="Permissions"
+                  options={ACCESS_MODES.map((m) => ({ id: m, label: ACCESS_LABEL[m], title: ACCESS_DETAIL[m] }))}
+                  value={accessMode}
+                  onChange={setAccessMode}
+                />
+              </Field>
+              <Field label="Unattended routines" hint="Applies when routines run on a schedule, webhook, or workspace event.">
+                <Segmented<BotUnattendedPolicy> label="Unattended routines" options={UNATTENDED_SEGMENTS} value={unattended} onChange={setUnattended} />
+              </Field>
+            </div>
+          </section>
+
+          <section className="flex flex-col gap-2">
+            <SectionHeader level="caption">Sidebar</SectionHeader>
+            <div className="flex items-center justify-between gap-4 border-t border-line pt-3">
+              <label htmlFor={pinId} className="min-w-0 text-sm text-fg">
+                Pin in sidebar
+                <span className="block text-xs text-fg-3">Keep this bot near the top of the Bots list.</span>
+              </label>
+              <Switch id={pinId} label="Pin in sidebar" checked={bot.pinned} onChange={(next) => void handleTogglePin(next)} />
+            </div>
+          </section>
+
+          <section className="flex flex-col gap-2">
+            <SectionHeader level="caption">Linked projects</SectionHeader>
+            {availableProjects.length === 0 ? (
+              <p className="border-t border-line pt-3 text-xs text-fg-3">No projects available to link yet.</p>
+            ) : (
+              <div className="flex flex-col gap-2 border-t border-line pt-3">
+                {availableProjects.map((project) => (
+                  <Checkbox key={project.id} checked={linked.includes(project.id)} onChange={(on) => toggleProject(project.id, on)} label={project.name} />
+                ))}
+              </div>
+            )}
+          </section>
+
+          <section className="flex flex-col gap-2">
+            <SectionHeader level="caption">Workspace</SectionHeader>
+            <div className="flex flex-col divide-y divide-line border-t border-line">
+              {computer && (
+                <div className="flex flex-wrap items-center justify-between gap-3 py-3">
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-mono text-xs text-fg-2" title={computer.workspace_path}>
+                      {computer.workspace_path}
+                    </p>
+                    <p className="mt-0.5 text-xs text-fg-3 tabular-nums">
+                      {formatByteSize(computer.disk_used_bytes)} used · {computer.active_procs} active {computer.active_procs === 1 ? "process" : "processes"}
+                    </p>
+                  </div>
+                  <Button variant="secondary" size="sm" loading={busyAction === "temp"} onClick={() => void handleCleanTemp()}>
+                    Clean temp
+                  </Button>
+                </div>
+              )}
+              {(bot.state === "working" || bot.state === "waiting") && (
+                <div className="flex flex-wrap items-center justify-between gap-3 py-3">
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm text-fg">Active turn</p>
+                    <p className="text-xs text-fg-3">Stop this bot&apos;s current turn before deleting or resetting.</p>
+                  </div>
+                  <Button variant="secondary" size="sm" icon={Square} loading={busyAction === "stop"} onClick={() => void handleStop()}>
+                    Stop bot
+                  </Button>
+                </div>
+              )}
+              <div className="flex flex-wrap items-center justify-between gap-3 py-3">
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm text-fg">Delete bot</p>
+                  <p className="text-xs text-fg-3">Removes this bot, its routines, and its library index.</p>
+                </div>
+                <Button
+                  variant="danger"
+                  size="sm"
+                  icon={Trash2}
+                  disabled={bot.state === "working" || bot.state === "waiting"}
+                  onClick={() => setConfirmDelete(true)}
+                >
+                  Delete bot
+                </Button>
+              </div>
+            </div>
+          </section>
+        </div>
+      </PanelBody>
 
       {dirty && (
-        <div className="bg-bg sticky bottom-0 z-10 flex items-center justify-between gap-2 border-t border-line py-3">
-          <span className="text-xs text-fg-2">Unsaved changes</span>
-          <div className="flex items-center gap-2">
-            <Button variant="quiet" size="sm" disabled={saving} onClick={resetDraft}>
-              Discard
-            </Button>
-            <Button variant="primary" size="sm" loading={saving} onClick={() => void handleSave()}>
-              Save changes
-            </Button>
+        <div data-bot-config-dirty className="shrink-0 border-t border-line bg-panel px-pane py-3">
+          <div className={`flex items-center justify-between gap-2 px-2 ${PANEL_COLUMN}`}>
+            <span className="text-xs text-fg-2">Unsaved changes</span>
+            <div className="flex items-center gap-2">
+              <Button variant="quiet" size="sm" disabled={saving} onClick={resetDraft}>
+                Discard
+              </Button>
+              <Button variant="primary" size="sm" loading={saving} onClick={() => void handleSave()}>
+                Save changes
+              </Button>
+            </div>
           </div>
         </div>
       )}
-
-      <section className="flex flex-col gap-2">
-        <SectionHeader level="caption">Workspace</SectionHeader>
-        <Card padding="md" className="flex flex-col gap-3">
-          {computer && (
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="min-w-0 flex-1">
-                <p className="truncate font-mono text-xs text-fg-2" title={computer.workspace_path}>
-                  {computer.workspace_path}
-                </p>
-                <p className="mt-0.5 text-xs text-fg-3 tabular-nums">
-                  {formatByteSize(computer.disk_used_bytes)} used · {computer.active_procs} active {computer.active_procs === 1 ? "process" : "processes"}
-                </p>
-              </div>
-              <Button variant="secondary" size="sm" loading={busyAction === "temp"} onClick={() => void handleCleanTemp()}>
-                Clean temp
-              </Button>
-            </div>
-          )}
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
-            <div className="flex items-center gap-2">
-              {bot.state === "working" && (
-                <Button variant="secondary" size="sm" icon={Square} loading={busyAction === "stop"} onClick={() => void handleStop()}>
-                  Stop bot
-                </Button>
-              )}
-            </div>
-            <Button variant="danger" size="sm" icon={Trash2} disabled={bot.state === "working"} onClick={() => setConfirmDelete(true)}>
-              Delete bot
-            </Button>
-          </div>
-        </Card>
-      </section>
 
       <Presence show={confirmDelete}>
         {confirmDelete && (
@@ -357,13 +382,13 @@ function BotConfigForm(props: { bot: Bot; onDeleted?: (() => void) | undefined }
                 <Button variant="quiet" size="sm" onClick={() => setConfirmDelete(false)}>
                   Cancel
                 </Button>
-                <Button variant="danger" size="sm" loading={busyAction === "delete"} onClick={() => void handleDelete()}>
+                <Button variant="danger" size="sm" autoFocus loading={busyAction === "delete"} onClick={() => void handleDelete()}>
                   Delete bot
                 </Button>
               </>
             }
           >
-            {bot.state === "working" && <Notice tone="warn">Stop this bot before deleting it.</Notice>}
+            {(bot.state === "working" || bot.state === "waiting") && <Notice tone="warn">Stop this bot before deleting it.</Notice>}
           </Dialog>
         )}
       </Presence>
@@ -384,19 +409,33 @@ function BotRoutinesView(props: { bot: Bot; onEditInChat?: ((prompt: string) => 
   const [notifyOn, setNotifyOn] = useState<BotRoutineNotifyOn>("changes_only");
   const [instruction, setInstruction] = useState("");
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [listError, setListError] = useState<string | null>(null);
+  const [createError, setCreateError] = useState<string | null>(null);
+  const routineNameId = useId();
+  const routineCronId = useId();
+  const routineInstructionId = useId();
 
   const selectedRoutine: BotRoutine | undefined = selectedId ? routines.find((r) => r.id === selectedId) : undefined;
+
+  const openCreate = () => {
+    setCreateError(null);
+    setCreating(true);
+  };
+
+  const closeCreate = () => {
+    setCreateError(null);
+    setCreating(false);
+  };
 
   const handleCreate = async () => {
     const cleanName = name.trim();
     const cleanInstruction = instruction.trim();
     if (!cleanName || !cleanInstruction) {
-      setError("Name and instructions are required.");
+      setCreateError("Name and instructions are required.");
       return;
     }
     setSaving(true);
-    setError(null);
+    setCreateError(null);
     try {
       const res = await bots.createRoutine(bot.id, {
         name: cleanName,
@@ -412,76 +451,86 @@ function BotRoutinesView(props: { bot: Bot; onEditInChat?: ((prompt: string) => 
       setSelectedId(res.routine.id);
       setInitialSecret(res.webhook_secret ?? null);
     } catch (e) {
-      setError(errorMessage(e));
+      setCreateError(errorMessage(e));
     } finally {
       setSaving(false);
     }
   };
 
   return (
-    <div className={`flex flex-col gap-3 py-3 ${PANEL_COLUMN}`}>
-      <div className="flex items-center justify-between gap-2 px-2">
-        <SectionHeader level="caption">Routines ({routines.length})</SectionHeader>
-        <Button variant="secondary" size="sm" icon={Plus} onClick={() => setCreating(true)}>
-          New routine
-        </Button>
-      </div>
-      {error && (
-        <div className="px-2">
-          <Notice tone="error">{error}</Notice>
-        </div>
-      )}
-
+    <div className="flex h-full min-h-0 flex-1 flex-col">
       {routines.length === 0 ? (
-        <EmptyState
+        <PanelEmpty
           title="No routines yet"
           actions={
-            <Button variant="primary" size="sm" icon={Plus} onClick={() => setCreating(true)}>
+            <Button variant="primary" size="sm" icon={Plus} onClick={openCreate}>
               New routine
             </Button>
           }
         >
           Schedule recurring work, listen for webhooks, or react to workspace events.
-        </EmptyState>
+        </PanelEmpty>
       ) : (
-        <ul className="flex flex-col gap-1">
-          {routines.map((r) => {
-            const meta = [r.schedule_summary || r.cron_expr, r.last_status ? r.last_status.replaceAll("_", " ") : null].filter(Boolean).join(" · ");
-            return (
-              <li key={r.id} data-routine-row={r.id}>
-                <ListRow
-                  size="lg"
-                  leading={<Glyph icon={routineIcon(r.trigger_kind)} size={14} className="text-fg-3" />}
-                  title={r.name}
-                  description={meta}
-                  trailingShown
-                  trailing={
-                    // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- stops Switch press from also opening the routine detail sheet
-                    <div onClick={(e) => e.stopPropagation()}>
-                      <Switch
-                        label={`Enable ${r.name}`}
-                        checked={r.enabled}
-                        onChange={(enabled) => {
-                          setError(null);
-                          void bots.updateRoutine(bot.id, r.id, { enabled }).catch((e: unknown) => setError(errorMessage(e)));
-                        }}
-                      />
-                    </div>
-                  }
-                  onClick={() => {
-                    setInitialSecret(null);
-                    setSelectedId(r.id);
-                  }}
-                />
-              </li>
-            );
-          })}
-        </ul>
+        <PanelBody fade className="min-h-0 flex-1">
+          <div className={`flex flex-col gap-2 pt-2 ${PANEL_COLUMN}`}>
+            <SectionHeader
+              inset
+              aside={
+                <Button variant="secondary" size="sm" icon={Plus} onClick={openCreate}>
+                  New routine
+                </Button>
+              }
+            >
+              Routines ({routines.length})
+            </SectionHeader>
+            {listError && (
+              <div className="px-2">
+                <Notice tone="error">{listError}</Notice>
+              </div>
+            )}
+
+            <ul className="flex flex-col gap-0.5">
+              {routines.map((r) => {
+                const statusLabel = r.last_status ? ROUTINE_STATUS_LABEL[r.last_status] : null;
+                const meta = [r.schedule_summary || r.cron_expr, statusLabel].filter(Boolean).join(" · ");
+                return (
+                  <li key={r.id} data-routine-row={r.id}>
+                    <ListRow
+                      size="lg"
+                      leading={<Glyph icon={routineIcon(r.trigger_kind)} size={14} className="text-fg-3" />}
+                      title={r.name}
+                      description={meta}
+                      trailingShown
+                      trailing={
+                        // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- stops Switch press from also opening the routine detail sheet
+                        <div className="pr-1" onClick={(e) => e.stopPropagation()}>
+                          <Switch
+                            label={`Enable ${r.name}`}
+                            checked={r.enabled}
+                            onChange={(enabled) => {
+                              setListError(null);
+                              void bots.updateRoutine(bot.id, r.id, { enabled }).catch((e: unknown) => setListError(errorMessage(e)));
+                            }}
+                          />
+                        </div>
+                      }
+                      onClick={() => {
+                        setInitialSecret(null);
+                        setSelectedId(r.id);
+                      }}
+                    />
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        </PanelBody>
       )}
 
       <Presence show={selectedRoutine !== undefined}>
         {selectedRoutine && (
           <RoutineDetailSheet
+            key={selectedRoutine.id}
             bot={bot}
             routine={selectedRoutine}
             initialSecret={initialSecret}
@@ -502,11 +551,11 @@ function BotRoutinesView(props: { bot: Bot; onEditInChat?: ((prompt: string) => 
         {creating && (
           <Dialog
             title="New routine"
-            description={`Runs on ${bot.name} under its unattended policy (${bot.unattended_policy.replaceAll("_", " ")}).`}
-            onClose={() => setCreating(false)}
+            description={`Runs on ${bot.name} under its unattended policy (${UNATTENDED_LABEL[bot.unattended_policy]}).`}
+            onClose={closeCreate}
             footer={
               <>
-                <Button variant="quiet" size="sm" onClick={() => setCreating(false)}>
+                <Button variant="quiet" size="sm" onClick={closeCreate}>
                   Cancel
                 </Button>
                 <Button variant="primary" size="sm" loading={saving} onClick={() => void handleCreate()}>
@@ -516,23 +565,24 @@ function BotRoutinesView(props: { bot: Bot; onEditInChat?: ((prompt: string) => 
             }
           >
             <div className="flex flex-col gap-3">
-              {error && <Notice tone="error">{error}</Notice>}
-              <Field label="Name">
-                <TextField value={name} onChange={(e) => setName(e.target.value)} placeholder="Weekday morning brief" data-autofocus="" />
+              {createError && <Notice tone="error">{createError}</Notice>}
+              <Field label="Name" htmlFor={routineNameId}>
+                <TextField id={routineNameId} value={name} onChange={(e) => setName(e.target.value)} placeholder="Weekday morning brief" data-autofocus="" />
               </Field>
               <Field label="Trigger">
                 <Segmented<BotRoutineTriggerKind> label="Trigger kind" options={TRIGGER_SEGMENTS} value={trigger} onChange={setTrigger} />
               </Field>
               {trigger === "cron" && (
-                <Field label="Cron schedule" hint="5-field cron expression (minute hour day month weekday).">
-                  <TextField value={cronExpr} onChange={(e) => setCronExpr(e.target.value)} placeholder="0 9 * * 1-5" />
+                <Field label="Cron schedule" htmlFor={routineCronId} hint="5-field cron expression (minute hour day month weekday).">
+                  <TextField id={routineCronId} value={cronExpr} onChange={(e) => setCronExpr(e.target.value)} placeholder="0 9 * * 1-5" />
                 </Field>
               )}
               <Field label="Notify">
                 <Segmented<BotRoutineNotifyOn> label="Notify on" options={NOTIFY_SEGMENTS} value={notifyOn} onChange={setNotifyOn} />
               </Field>
-              <Field label="Instructions">
+              <Field label="Instructions" htmlFor={routineInstructionId}>
                 <TextArea
+                  id={routineInstructionId}
                   value={instruction}
                   onChange={(e) => setInstruction(e.target.value)}
                   rows={4}
@@ -565,7 +615,7 @@ export function BotConfigPanel(props: BotConfigPanelProps) {
   const library = bots.state.libraryByBot[bot.id] ?? [];
 
   const body = (
-    <PanelBody>
+    <>
       {view === "config" ? (
         <BotConfigForm key={bot.id} bot={bot} onDeleted={onDeleted} />
       ) : view === "routines" ? (
@@ -574,11 +624,11 @@ export function BotConfigPanel(props: BotConfigPanelProps) {
         <BotLibraryTab bot={bot} library={library} onOpenMedia={setLightbox} />
       )}
       <MediaLightbox media={lightbox} onClose={() => setLightbox(null)} />
-    </PanelBody>
+    </>
   );
 
   if (hideTabs) {
-    return <div className="relative min-h-0 flex-1">{body}</div>;
+    return <div className="relative flex min-h-0 flex-1 flex-col">{body}</div>;
   }
 
   return (

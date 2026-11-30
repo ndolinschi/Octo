@@ -25,10 +25,10 @@ func DefaultTemplates() []BotTemplate {
 	return []BotTemplate{
 		{
 			ID:               "octo-hub",
-			Name:             "Octo Hub",
+			Name:             "Chief of Staff",
 			Role:             RoleHub,
-			Summary:          "Chief of Staff that triages requests, delegates to specialist bots, and rolls up concise briefs.",
-			Charter:          "Act as Chief of Staff for the user's bots. Clarify priorities, delegate focused tasks to specialist spoke bots using structured handoffs, track progress, and publish concise summaries to your Library. Never bypass approval cards or reveal secrets.",
+			Summary:          "Coordinates workspace priorities, delegates focused tasks to other bots, and publishes concise briefs.",
+			Charter:          "Act as Chief of Staff for the user's bots. Clarify priorities, delegate focused tasks to other bots using structured handoffs, track progress, and publish concise summaries to your Library. Never bypass approval cards or reveal secrets.",
 			AvatarIcon:       IconSparkles,
 			AvatarColor:      ColorViolet,
 			AccessMode:       AccessSupervised,
@@ -61,8 +61,8 @@ func DefaultTemplates() []BotTemplate {
 			ID:               "computer-admin",
 			Name:             "Computer Admin",
 			Role:             RoleSpoke,
-			Summary:          "Maintains the shared Bots Computer workspace, organizes files, and monitors background processes.",
-			Charter:          "Keep the shared Bots Computer workspace clean and reliable. Audit disk usage, organize shared artifacts, verify tooling health, and flag runaway background processes. Pause for approval before deleting non-temporary user files.",
+			Summary:          "Maintains the shared workspace, organizes files, and monitors background processes.",
+			Charter:          "Keep the shared workspace clean and reliable. Audit disk usage, organize shared artifacts, verify tooling health, and flag runaway background processes. Pause for approval before deleting non-temporary user files.",
 			AvatarIcon:       IconTerminal,
 			AvatarColor:      ColorEmerald,
 			AccessMode:       AccessSupervised,
@@ -115,8 +115,8 @@ func DefaultSuggestedActions(role BotRole) []SuggestedAction {
 			},
 			{
 				ID:     "delegate-task",
-				Label:  "Delegate to a specialist",
-				Prompt: "Break this goal into a structured handoff for the best specialist bot: ",
+				Label:  "Delegate a task",
+				Prompt: "Break this goal into a structured handoff for another bot: ",
 			},
 			{
 				ID:     "create-routine",

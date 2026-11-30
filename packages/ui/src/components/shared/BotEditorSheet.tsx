@@ -1,5 +1,5 @@
 import type { AccessMode, Bot, BotRole, BotUnattendedPolicy } from "@octo/agent-client";
-import { X } from "lucide-react";
+import { ChevronDown, ChevronRight, X } from "lucide-react";
 import { useId, useMemo, useState, type JSX, type SyntheticEvent } from "react";
 import { ACCESS_DETAIL, ACCESS_LABEL, ACCESS_MODES } from "../../lib/access";
 import { errorMessage } from "../../lib/format";
@@ -14,7 +14,6 @@ import { Notice } from "../primitives/Notice";
 import { Presence } from "../primitives/Presence";
 import { Segmented } from "../primitives/Segmented";
 import { Select, type SelectOption } from "../primitives/Select";
-import { Switch } from "../primitives/Switch";
 import { TextArea, TextField } from "../primitives/TextField";
 import { ModelPicker } from "./ModelPicker";
 
@@ -62,6 +61,7 @@ function BotEditorDialog(props: { bot: Bot | null; onClose(): void; onSaved?: ((
   const [linkedProjects, setLinkedProjects] = useState<string[]>(initial?.linked_projects ?? []);
   const [pinned, setPinned] = useState<boolean>(initial?.pinned ?? true);
   const [canDelegate, setCanDelegate] = useState<boolean>(initial?.role === "hub");
+  const [moreOpen, setMoreOpen] = useState<boolean>(false);
   const [submitted, setSubmitted] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -171,6 +171,14 @@ function BotEditorDialog(props: { bot: Bot | null; onClose(): void; onSaved?: ((
     }
   };
 
+  const moreSummary = [
+    linkedProjects.length > 0 ? `${linkedProjects.length} linked ${linkedProjects.length === 1 ? "project" : "projects"}` : null,
+    unattendedPolicy !== defaultPolicy ? UNATTENDED_OPTIONS.find((o) => o.value === unattendedPolicy)?.label : null,
+    canDelegate ? "Coordinator" : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
   return (
     <Dialog
       title={editing ? "Bot settings" : "New bot"}
@@ -185,19 +193,14 @@ function BotEditorDialog(props: { bot: Bot | null; onClose(): void; onSaved?: ((
             <Button variant="quiet" disabled={busy} onClick={() => setConfirmDelete(false)}>
               Cancel
             </Button>
-            <Button variant="danger" loading={busy} disabled={busy} onClick={() => void handleDelete()}>
+            <Button variant="danger" autoFocus loading={busy} disabled={busy} onClick={() => void handleDelete()}>
               Delete bot
             </Button>
           </>
         ) : (
           <>
             {editing && (
-              <Button
-                variant="quiet"
-                disabled={busy}
-                className="text-err! hover:text-err! min-[421px]:mr-auto min-[421px]:-ml-3"
-                onClick={() => setConfirmDelete(true)}
-              >
+              <Button variant="danger" disabled={busy} className="min-[421px]:mr-auto min-[421px]:-ml-3" onClick={() => setConfirmDelete(true)}>
                 Delete bot
               </Button>
             )}
@@ -236,11 +239,11 @@ function BotEditorDialog(props: { bot: Bot | null; onClose(): void; onSaved?: ((
             label="Instructions"
             htmlFor={`${id}-instructions`}
             optional
-            hint="What this bot owns, how it should report, and what needs approval. The bot can also update its own instructions when asked."
+            hint="What this bot owns and how it should report. The bot can also update its own instructions when asked."
           >
             <TextArea
               id={`${id}-instructions`}
-              rows={4}
+              rows={3}
               value={instructions}
               onChange={(e) => setInstructions(e.target.value)}
               placeholder="e.g. Monitor release branches, verify CI checks, and post concise status briefs."
@@ -266,9 +269,9 @@ function BotEditorDialog(props: { bot: Bot | null; onClose(): void; onSaved?: ((
           </Field>
         </div>
 
-        <div className="grid gap-4">
+        <div className="grid gap-3">
           <Field
-            label="Access"
+            label="Permissions"
             hint={
               <span className="grid gap-0.5">
                 {ACCESS_MODES.map((m) => (
@@ -280,66 +283,73 @@ function BotEditorDialog(props: { bot: Bot | null; onClose(): void; onSaved?: ((
             }
           >
             <Segmented<AccessMode>
-              label="Access"
+              label="Permissions"
               value={accessMode}
               onChange={setAccessMode}
               options={ACCESS_MODES.map((m) => ({ id: m, label: ACCESS_LABEL[m], title: ACCESS_DETAIL[m] }))}
             />
           </Field>
-
-          <Field label="Unattended routines" htmlFor={`${id}-policy`}>
-            <Select
-              id={`${id}-policy`}
-              label="Unattended routines"
-              value={unattendedPolicy}
-              options={UNATTENDED_OPTIONS}
-              onChange={(v) => {
-                if (isUnattendedPolicy(v)) setUnattendedPolicy(v);
-              }}
-            />
-          </Field>
         </div>
 
-        {availableProjects.length > 0 && (
-          <fieldset className="grid gap-2">
-            <legend className="mb-1 text-sm text-fg-2">
-              Linked projects <span className="text-xs text-fg-3">optional</span>
-            </legend>
-            <p className="text-xs text-fg-3">Grant this bot access to selected project folders in addition to its shared workspace.</p>
-            <div className="flex flex-col gap-1.5 pt-1">
-              {availableProjects.map((project) => (
-                <Checkbox
-                  key={project.id}
-                  label={project.name}
-                  description={project.description || undefined}
-                  checked={linkedProjects.includes(project.id)}
-                  onChange={(checked) => toggleProject(project.id, checked)}
+        <div>
+          <Button
+            variant="quiet"
+            iconEnd={moreOpen ? ChevronDown : ChevronRight}
+            aria-expanded={moreOpen}
+            className="-mt-1.5 -ml-3"
+            onClick={() => setMoreOpen((v) => !v)}
+          >
+            Projects &amp; routine options
+          </Button>
+          <p className="text-xs text-fg-3">
+            {!moreOpen && moreSummary ? moreSummary : "Unattended routine policy, linked project folders, sidebar pin, and delegation."}
+          </p>
+
+          {moreOpen && (
+            <div className="mt-3 flex flex-col gap-4">
+              <Field label="Unattended routines" htmlFor={`${id}-policy`}>
+                <Select
+                  id={`${id}-policy`}
+                  label="Unattended routines"
+                  value={unattendedPolicy}
+                  options={UNATTENDED_OPTIONS}
+                  onChange={(v) => {
+                    if (isUnattendedPolicy(v)) setUnattendedPolicy(v);
+                  }}
                 />
-              ))}
-            </div>
-          </fieldset>
-        )}
+              </Field>
 
-        <div className="flex flex-col gap-3">
-          <div className="flex items-center justify-between gap-3">
-            <div className="min-w-0 flex-1">
-              <label htmlFor={`${id}-pin`} className="block text-sm text-fg">
-                Pin in sidebar
-              </label>
-              <p className="text-xs text-fg-3">Keep this bot visible in the sidebar Bots list.</p>
-            </div>
-            <Switch id={`${id}-pin`} label="Pin in sidebar" checked={pinned} onChange={setPinned} />
-          </div>
+              {availableProjects.length > 0 && (
+                <fieldset className="flex flex-col gap-2">
+                  <legend className="mb-1.5 text-sm text-fg-2">
+                    Linked projects <span className="text-xs text-fg-3">optional</span>
+                  </legend>
+                  <p className="text-xs text-fg-3">Grant this bot access to selected project folders in addition to its shared workspace.</p>
+                  <div className="flex max-h-40 flex-col gap-2 overflow-y-auto pt-1">
+                    {availableProjects.map((project) => (
+                      <Checkbox
+                        key={project.id}
+                        label={project.name}
+                        description={project.description || undefined}
+                        checked={linkedProjects.includes(project.id)}
+                        onChange={(checked) => toggleProject(project.id, checked)}
+                      />
+                    ))}
+                  </div>
+                </fieldset>
+              )}
 
-          <div className="flex items-center justify-between gap-3">
-            <div className="min-w-0 flex-1">
-              <label htmlFor={`${id}-delegate`} className="block text-sm text-fg">
-                Allow delegating to other bots
-              </label>
-              <p className="text-xs text-fg-3">Acts as the coordinator that can hand off scoped tasks to other bots.</p>
+              <div className="flex flex-col gap-3">
+                <Checkbox label="Pin in sidebar" description="Keep this bot visible in the sidebar Bots list." checked={pinned} onChange={setPinned} />
+                <Checkbox
+                  label="Allow delegating to other bots"
+                  description="Acts as the coordinator that can hand off scoped tasks to other bots."
+                  checked={canDelegate}
+                  onChange={setCanDelegate}
+                />
+              </div>
             </div>
-            <Switch id={`${id}-delegate`} label="Allow delegating to other bots" checked={canDelegate} onChange={setCanDelegate} />
-          </div>
+          )}
         </div>
 
         {error && <Notice tone="error">{error}</Notice>}

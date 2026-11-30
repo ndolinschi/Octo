@@ -1,82 +1,46 @@
-import type { Bot, BotState } from "@octo/agent-client";
+import type { AccessMode, BotState } from "@octo/agent-client";
 import { useSyncExternalStore } from "react";
+import type { GlyphState } from "../lib/stateGlyph";
 
 export type BotTabEntry = {
   id: string;
   name: string;
   state: BotState;
-  needsYou: boolean;
-  role: Bot["role"];
+  glyph: GlyphState;
+  visible: boolean;
+  model: string;
+  accessMode: AccessMode;
   sessionId: string;
-  hostProjectId: string;
 };
 
-const bots = new Map<string, BotTabEntry>();
-let rev = 0;
-const subs = new Set<() => void>();
+type BotUpdater = (botId: string, patch: { model?: string; access_mode?: AccessMode }) => Promise<unknown>;
 
-function bump(): void {
+let bots = new Map<string, BotTabEntry>();
+let rev = 0;
+let updater: BotUpdater | null = null;
+const subs = new Set<() => void>();
+const subscribe = (cb: () => void) => {
+  subs.add(cb);
+  return () => {
+    subs.delete(cb);
+  };
+};
+
+export const registerBotUpdater = (fn: BotUpdater | null) => {
+  updater = fn;
+};
+
+export const updateBotFromTab = (botId: string, patch: { model?: string; access_mode?: AccessMode }) => (updater ? updater(botId, patch) : Promise.resolve());
+
+export const getBotTabState = (botId: string) => bots.get(botId);
+export const hasBotTabs = () => bots.size > 0;
+export function findBotTabBySession(sessionId: string): BotTabEntry | undefined {
+  for (const e of bots.values()) if (e.sessionId === sessionId) return e;
+  return undefined;
+}
+export function replaceBotTabStates(next: Map<string, BotTabEntry>): void {
+  bots = next;
   rev += 1;
   subs.forEach((fn) => fn());
 }
-
-/** Cached metadata for a `bot:<botId>` tab (written by `BotsProvider`). */
-export function getBotTabState(botId: string): BotTabEntry | undefined {
-  return bots.get(botId);
-}
-
-/** Returns the cached bot tab entry for a given host session id, if any. */
-export function findBotTabBySession(sessionId: string): BotTabEntry | undefined {
-  for (const entry of bots.values()) {
-    if (entry.sessionId === sessionId) return entry;
-  }
-  return undefined;
-}
-
-/** Syncs the full list of bots into the lightweight synchronous tab-metadata cache. */
-export function syncBotTabStates(list: readonly Bot[]): void {
-  let changed = list.length !== bots.size;
-  const seen = new Set<string>();
-  for (const b of list) {
-    seen.add(b.id);
-    const prev = bots.get(b.id);
-    if (
-      prev?.name !== b.name ||
-      prev.state !== b.state ||
-      prev.needsYou !== b.needs_you ||
-      prev.role !== b.role ||
-      prev.sessionId !== b.session_id ||
-      prev.hostProjectId !== b.host_project_id
-    ) {
-      bots.set(b.id, {
-        id: b.id,
-        name: b.name,
-        state: b.state,
-        needsYou: b.needs_you,
-        role: b.role,
-        sessionId: b.session_id,
-        hostProjectId: b.host_project_id,
-      });
-      changed = true;
-    }
-  }
-  for (const key of bots.keys()) {
-    if (!seen.has(key)) {
-      bots.delete(key);
-      changed = true;
-    }
-  }
-  if (changed) bump();
-}
-
-export function useBotTabsRevision(): number {
-  return useSyncExternalStore(
-    (cb) => {
-      subs.add(cb);
-      return () => {
-        subs.delete(cb);
-      };
-    },
-    () => rev,
-  );
-}
+export const useBotTabsRevision = () => useSyncExternalStore(subscribe, () => rev);

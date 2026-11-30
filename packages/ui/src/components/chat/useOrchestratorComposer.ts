@@ -6,6 +6,7 @@ import { promptText } from "../../lib/transcript";
 import { modelsPatchForSessionChoice, servedModel } from "../../lib/models";
 import { canMoveToWorktree, isDefaultSession, sessionWorkspaceLabel } from "../../lib/sessions/current";
 import { useApp } from "../../state/app";
+import { findBotTabBySession, updateBotFromTab, useBotTabsRevision } from "../../state/botTabs";
 import { useOptionalComments } from "../../state/comments";
 import { useProject } from "../../state/project";
 import { useOptionalWorkspace } from "../../state/workspace/WorkspaceProvider";
@@ -84,8 +85,10 @@ export function useOrchestratorComposer(tab: TabId): Omit<ComposerProps, "commen
   const { health, config, bridge } = useApp();
   const device = useHost().remoteDevice;
   const { projectId, project, state, running, send, cancel, live, update, loadFailures, applySession } = useProject();
+  const isBotsHost = projectId === "__bots__";
   const ws = useOptionalWorkspace();
-  const comments = useOptionalComments();
+  const rawComments = useOptionalComments();
+  const comments = isBotsHost ? null : rawComments;
   const designNoteCount = useStagedDesignNotesCount(projectId);
   const memory = ws?.memory;
   // Decision 96: a session's draft and local queue are its own, wherever its composer is (its tab, Chat, the floating one).
@@ -93,6 +96,8 @@ export function useOrchestratorComposer(tab: TabId): Omit<ComposerProps, "commen
   const key = scope?.memoryKey ?? tab;
   const activeSessionId = scope?.sessionId ?? ws?.chatSessionId ?? state.sessions.defaultId ?? null;
   const activeSession = scope?.session ?? (activeSessionId ? state.sessions.list.find((s) => s.id === activeSessionId) : undefined);
+  useBotTabsRevision();
+  const botEntry = isBotsHost && activeSessionId ? findBotTabBySession(activeSessionId) : undefined;
   const [pending, setPending] = useState<string | null>(null);
   const [pendingTier, setPendingTier] = useState<TierPolicy | null>(null);
   const [pendingAccess, setPendingAccess] = useState<AccessMode | null>(null);
@@ -103,19 +108,20 @@ export function useOrchestratorComposer(tab: TabId): Omit<ComposerProps, "commen
   const orchestrator = orchestratorId ? state.agents[orchestratorId] : undefined;
   const messages = orchestratorId ? state.messages[orchestratorId] : undefined;
   const loadFailed = loadFailures[""] !== undefined || (orchestratorId !== undefined && messages === undefined && loadFailures[orchestratorId] !== undefined);
-  const current = pending ?? project?.models.orchestrator ?? null;
+  const current = pending ?? (botEntry?.model || project?.models.orchestrator) ?? null;
   const queue = useQueue(memory, key);
   const draft = useMemo(() => (memory ? draftOf(memory, key) : undefined), [memory, key]);
   useEffect(() => applyCrossProjectDraft(draft, projectId, activeSessionId), [draft, projectId, activeSessionId]);
   // G4: "Add to chat" (editor, file tree) appends a file mention to this draft and brings the composer up.
   const focusChat = ws?.focusChat;
+  const embeddedBot = isBotsHost && tab.startsWith("bot:");
   useEffect(() => {
-    if (!draft || !focusChat) return;
+    if (!draft || !focusChat || embeddedBot) return;
     return registerChatInsert((mention) => {
       appendToDraft(draft, mention);
       focusChat();
     });
-  }, [draft, focusChat]);
+  }, [draft, focusChat, embeddedBot]);
   const recentRequests = useMemo(() => {
     const out: string[] = [];
     for (const m of messages ?? []) {
@@ -204,10 +210,10 @@ export function useOrchestratorComposer(tab: TabId): Omit<ComposerProps, "commen
     else void onSend(prompt).catch(() => undefined);
     focusChat?.();
   });
-  useEffect(() => (focusChat ? registerChatSubmit((p) => submitInline.current(p)) : undefined), [focusChat, submitInline]);
+  useEffect(() => (focusChat && !embeddedBot ? registerChatSubmit((p) => submitInline.current(p)) : undefined), [focusChat, submitInline, embeddedBot]);
   const currentDefaultId = state.sessions.currentId ?? "";
   const sessionProp = useMemo<ComposerProps["session"]>(() => {
-    if (!activeSession || !ws) return undefined;
+    if (!activeSession || !ws || isBotsHost) return undefined;
     const title = activeSession.title.trim() || "New session";
     const isDef = isDefaultSession(activeSession);
     return {
@@ -233,7 +239,7 @@ export function useOrchestratorComposer(tab: TabId): Omit<ComposerProps, "commen
           }
         : {}),
     };
-  }, [activeSession, ws, bridge, projectId, applySession, currentDefaultId]);
+  }, [activeSession, ws, bridge, projectId, isBotsHost, applySession, currentDefaultId]);
   // One object while nothing it holds changes: the composer is memoised, and the conversation re-renders on every scroll past a
   // turn (the pinned prompt, the rail) and every project event, which re-rendered the whole composer with it.
   return useMemo(
@@ -254,7 +260,7 @@ export function useOrchestratorComposer(tab: TabId): Omit<ComposerProps, "commen
             : live === "reconnecting"
               ? "Reconnecting…"
               : null,
-      folders: project?.folders ?? [],
+      folders: isBotsHost ? [] : (project?.folders ?? []),
       notice: noKey
         ? {
             text: "No API key yet. Pick a coding agent in the model chip, or add a key in Settings.",
@@ -262,13 +268,14 @@ export function useOrchestratorComposer(tab: TabId): Omit<ComposerProps, "commen
           }
         : null,
       // Decision 49: a chosen folder joins the project (kept if it is already there).
-      onAddFolder: project
-        ? (path: string) => {
-            if (project.folders.some((f) => f.path === path)) return;
-            // A failed update leaves the project's folders as they were: the chip keeps showing the unchanged list.
-            void update({ folders: [...project.folders.map((f) => ({ path: f.path, label: f.label })), { path }] }).catch(() => undefined);
-          }
-        : undefined,
+      onAddFolder:
+        project && !isBotsHost
+          ? (path: string) => {
+              if (project.folders.some((f) => f.path === path)) return;
+              // A failed update leaves the project's folders as they were: the chip keeps showing the unchanged list.
+              void update({ folders: [...project.folders.map((f) => ({ path: f.path, label: f.label })), { path }] }).catch(() => undefined);
+            }
+          : undefined,
       commentCount,
       designNoteCount,
       recentRequests,
@@ -279,12 +286,14 @@ export function useOrchestratorComposer(tab: TabId): Omit<ComposerProps, "commen
         ? {
             value: current,
             title: servedTitle,
-            unavailable: project?.models_unavailable?.some((i) => i.field === "orchestrator") === true,
+            unavailable: !botEntry && project?.models_unavailable?.some((i) => i.field === "orchestrator") === true,
             choose: async (model, force) => {
-              if (!project || model === project.models.orchestrator) return;
+              if (!botEntry && !project) return;
+              if (model === (botEntry?.model || project?.models.orchestrator)) return;
               setPending(model);
               try {
-                await update({ models: modelsPatchForSessionChoice(model, project.models), ...(force ? { force_unverified: true } : {}) });
+                if (botEntry) await updateBotFromTab(botEntry.id, { model });
+                else if (project) await update({ models: modelsPatchForSessionChoice(model, project.models), ...(force ? { force_unverified: true } : {}) });
               } finally {
                 setPending(null);
               }
@@ -309,12 +318,14 @@ export function useOrchestratorComposer(tab: TabId): Omit<ComposerProps, "commen
       mode: modeApi,
       access: project
         ? {
-            value: pendingAccess ?? project.access ?? "supervised",
+            value: pendingAccess ?? botEntry?.accessMode ?? project.access ?? "supervised",
             choose: async (next) => {
-              if (next === (project.access ?? "supervised")) return;
+              const cur = botEntry?.accessMode ?? project.access ?? "supervised";
+              if (next === cur) return;
               setPendingAccess(next);
               try {
-                await update({ access: next });
+                if (botEntry) await updateBotFromTab(botEntry.id, { access_mode: next });
+                else await update({ access: next });
               } finally {
                 setPendingAccess(null);
               }
@@ -329,6 +340,7 @@ export function useOrchestratorComposer(tab: TabId): Omit<ComposerProps, "commen
     }),
     [
       acp,
+      botEntry,
       cancel,
       commentCount,
       current,
@@ -336,6 +348,7 @@ export function useOrchestratorComposer(tab: TabId): Omit<ComposerProps, "commen
       device,
       draft,
       health,
+      isBotsHost,
       live,
       loadFailed,
       loopReason,

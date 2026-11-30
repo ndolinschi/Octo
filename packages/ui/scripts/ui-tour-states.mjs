@@ -2146,7 +2146,7 @@ export const GROUPS = {
       run: async (page, env) => {
         await boot(page, env, "demo=1", "#/settings/bots");
         await need(page, page.locator("[data-bots-settings]"), "bots settings");
-        await need(page, page.getByText("Octo Hub"), "seeded bots in settings");
+        await need(page, page.getByText("Chief of Staff"), "seeded bots in settings");
       },
     },
     {

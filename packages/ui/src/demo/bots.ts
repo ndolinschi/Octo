@@ -41,10 +41,6 @@ const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
 const LATENCY_MS = 45;
 
-function svgDataUri(svg: string): string {
-  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg.trim())}`;
-}
-
 function generateWebhookSecret(): string {
   let hex = "";
   while (hex.length < 32) {
@@ -55,76 +51,18 @@ function generateWebhookSecret(): string {
   return `octo_whk_${hex.slice(0, 32)}`;
 }
 
-const QA_SETTINGS_PREVIEW_SVG = svgDataUri(`
-<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360" viewBox="0 0 640 360">
-  <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#14161d"/>
-      <stop offset="100%" stop-color="#1c2030"/>
-    </linearGradient>
-  </defs>
-  <rect width="640" height="360" rx="14" fill="url(#bg)"/>
-  <rect x="20" y="20" width="600" height="320" rx="10" fill="#181b25" stroke="#2d3347"/>
-  <circle cx="42" cy="40" r="5" fill="#f43f5e"/>
-  <circle cx="58" cy="40" r="5" fill="#f59e0b"/>
-  <circle cx="74" cy="40" r="5" fill="#10b981"/>
-  <text x="96" y="44" fill="#cbd5e1" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" font-weight="600">PR #61 · Settings QA Pass 6</text>
-  <rect x="492" y="30" width="110" height="20" rx="10" fill="#064e3b"/>
-  <text x="547" y="44" text-anchor="middle" fill="#6ee7b7" font-family="ui-sans-serif, system-ui, sans-serif" font-size="11" font-weight="600">0 Regressions</text>
-  <rect x="36" y="68" width="136" height="252" rx="8" fill="#12151e" stroke="#252b3d"/>
-  <rect x="48" y="84" width="112" height="24" rx="6" fill="#2e2652"/>
-  <text x="60" y="100" fill="#c4b5fd" font-family="ui-sans-serif, system-ui, sans-serif" font-size="11" font-weight="600">Providers</text>
-  <text x="60" y="130" fill="#94a3b8" font-family="ui-sans-serif, system-ui, sans-serif" font-size="11">Models &amp; Router</text>
-  <text x="60" y="156" fill="#94a3b8" font-family="ui-sans-serif, system-ui, sans-serif" font-size="11">Bots &amp; Routines</text>
-  <text x="60" y="182" fill="#94a3b8" font-family="ui-sans-serif, system-ui, sans-serif" font-size="11">Remote Access</text>
-  <rect x="188" y="68" width="416" height="116" rx="8" fill="#12151e" stroke="#252b3d"/>
-  <text x="206" y="94" fill="#f8fafc" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13" font-weight="600">Provider Readiness Grid</text>
-  <text x="206" y="116" fill="#94a3b8" font-family="ui-monospace, monospace" font-size="11">spacing-audit: total=0 · contrast &gt;= 4.5:1</text>
-  <rect x="206" y="132" width="118" height="36" rx="6" fill="#1d2333" stroke="#334155"/>
-  <text x="220" y="154" fill="#6ee7b7" font-family="ui-sans-serif, system-ui, sans-serif" font-size="11">Claude · Ready</text>
-  <rect x="336" y="132" width="118" height="36" rx="6" fill="#1d2333" stroke="#334155"/>
-  <text x="350" y="154" fill="#6ee7b7" font-family="ui-sans-serif, system-ui, sans-serif" font-size="11">Router · Active</text>
-  <rect x="466" y="132" width="122" height="36" rx="6" fill="#1d2333" stroke="#334155"/>
-  <text x="480" y="154" fill="#fbbf24" font-family="ui-sans-serif, system-ui, sans-serif" font-size="11">Copilot · Login</text>
-  <rect x="188" y="200" width="416" height="120" rx="8" fill="#12151e" stroke="#252b3d"/>
-  <text x="206" y="226" fill="#f8fafc" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13" font-weight="600">Checks Summary</text>
-  <text x="206" y="252" fill="#34d399" font-family="ui-monospace, monospace" font-size="11">PASS  Desktop 1440px — layout aligned (0px drift)</text>
-  <text x="206" y="274" fill="#34d399" font-family="ui-monospace, monospace" font-size="11">PASS  Narrow 768px  — action bar wraps cleanly</text>
-  <text x="206" y="296" fill="#34d399" font-family="ui-monospace, monospace" font-size="11">PASS  Keyboard nav  — roving focus + Escape close</text>
-</svg>
-`);
+const QA_SETTINGS_PREVIEW_PNG =
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAUAAAAC0CAYAAADl5PURAAAEOElEQVR42u3dMUoDQRSA4ZxBQlgURUREgiwIi0UKSSEiHsDaU1hKzmBhJdbpbFKlllxrrSwkQVh3d9yZ+Yr/AC8kX/NmMqO98X4tSTk28iFIAqAkAVCSAChJAJQkAEoSACUJgJIEQElKFsBpOZOkKOoFwElxrAadTa/q4uBUUsAACEAJgAAEoARAAAJQAiAAASgBEIAAlOri8S6eAJg+gK/vHwoUAAEIQAACEIAABCAAAQhAAAIQgAAEIAABCEAAAhCAAAQgAAEIQKg5BiMAAlAAlByEFgAlAAqAEgAFQAmAAqAEwLwBlBQ2AA4IwPHkUFLAAAhACYAABKAEQAACUAJgfwCel9fZBUAJgAAEoARAAAJQAiAAASgBEIC+kBIAASgJgAD8vYvLuaQdATATAF1ol34GQABKAAQgACUAAhCAEgABCEAJgAAEoARA/wYT77/BAFACIAAlARCAkgAIwJ2t1hsNJFABUAAEoAAoAAJQAAQgAAEoAAIQgAAUAAEIQAAqbQDntw/R5hiMBEAAAlACIAABKAEQgACUAAhAAEoAFAAlAAqAEgAFQAmACgFgNbtPNnOnPTcAAdgawKOTMtnMnfbcAAQgAEEAQAACEIAABCAAAQhAAAIQgAAEoLkBCEAAgsDcAAQgAEFgbgC6C+wucIMfRLVcDKaQEOQ69+fbzb8HQAACEIAABCAAAQhAAAIQgAAEIAABCEAAAhCAtsC2wLbAtqG2wAAEIAABCEAAAhCAAAQgAAEIQAACEIAABKC5AQhAAILA3AAEIABBYG4AAhCA3sYwtzdBAOhVOMmrcAAEoARAAAJQAqC7wDncBZYACEAASgAEIAAlAAIQgBIAAQhACYC2wLbAEgABCEAJgAAEoARAAA4LQEnbATADACW1C4AAlAAIQABKAAQgACUAAhCAEgABCEAJgAAEoARAAAJQAiAAASgBEIBugkhuggDQXWDJXWCoAVACoAAoAVAAlAAoAEoAFAAlAAqAEgABCEAJgAAEoARAAHYG4Gq9UcOAAkAAAhCAAiAAAQhAARCAAASgAAhAAAJQAASgLbAEQAACUAIg1AAoAVAAlAAoAEoAFAAlAAqAEgAFQAmAAASgBEAAdg9gtVx00tPzi/SnACgACoAAFAAFQAAKgAIgAAFoCSIBEIAAlAAIQABKAAQgACUAAhCAEgABCEAJgACUBEAASgIgAB2EloPQAAQgAAVAAAIQgAIgAAEIQAEQgJYgkiUIAAEoARCAAJQACEAASgAEIAAlAAIQgBIAAQhACYAABKAEQAACUAIgAAEoARCAAJQACDUASgBUnwBK2g6AGQAoqV0ABKAEQAACUAIgAAEoARCAAJQACEAASgAEIAAlAAIQgBIAAQhACYAABKAEwG8AJSmGOgdQklILgJIAKEkAlCQAShIAJQmAkgRASQKgJAFQkqLrC7Y4eRgVbhY3AAAAAElFTkSuQmCC";
 
-const QA_DIFF_PREVIEW_SVG = svgDataUri(`
-<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360" viewBox="0 0 640 360">
-  <rect width="640" height="360" rx="14" fill="#11131a"/>
-  <rect x="20" y="20" width="292" height="320" rx="10" fill="#171a24" stroke="#2b3145"/>
-  <rect x="328" y="20" width="292" height="320" rx="10" fill="#171a24" stroke="#2d4c3e"/>
-  <text x="36" y="46" fill="#fda4af" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" font-weight="600">Before · Pass 5 (768px)</text>
-  <text x="344" y="46" fill="#6ee7b7" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" font-weight="600">After · Pass 6 (768px)</text>
-  <rect x="36" y="66" width="260" height="64" rx="8" fill="#1e2230" stroke="#7f1d1d"/>
-  <rect x="48" y="80" width="132" height="14" rx="4" fill="#334155"/>
-  <rect x="192" y="78" width="116" height="24" rx="6" fill="#9f1239"/>
-  <text x="48" y="116" fill="#fda4af" font-family="ui-monospace, monospace" font-size="10">overflow-x: +12px clipped badge</text>
-  <rect x="344" y="66" width="260" height="64" rx="8" fill="#1e2230" stroke="#065f46"/>
-  <rect x="356" y="80" width="132" height="14" rx="4" fill="#334155"/>
-  <rect x="506" y="78" width="84" height="24" rx="6" fill="#065f46"/>
-  <text x="356" y="116" fill="#6ee7b7" font-family="ui-monospace, monospace" font-size="10">min-w-0 truncate · 0px overflow</text>
-  <rect x="36" y="150" width="260" height="170" rx="8" fill="#12151e"/>
-  <text x="52" y="182" fill="#94a3b8" font-family="ui-monospace, monospace" font-size="11">spacing-audit: 2 warnings</text>
-  <text x="52" y="208" fill="#94a3b8" font-family="ui-monospace, monospace" font-size="11">CLS score: 0.04</text>
-  <rect x="344" y="150" width="260" height="170" rx="8" fill="#12151e"/>
-  <text x="360" y="182" fill="#34d399" font-family="ui-monospace, monospace" font-size="11">spacing-audit: total=0</text>
-  <text x="360" y="208" fill="#34d399" font-family="ui-monospace, monospace" font-size="11">CLS score: 0.00</text>
-  <text x="360" y="234" fill="#34d399" font-family="ui-monospace, monospace" font-size="11">Bundle delta: +0.4 kB gzip</text>
-</svg>
-`);
+const QA_DIFF_PREVIEW_PNG =
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAUAAAAC0CAYAAADl5PURAAAEPUlEQVR42u3csUrDUBiG4d6CCFJRpJROoYiDiIg4OItzJxGnjB3EwUm8AGevRrwzHZwdepom58//DO8NJB/PcpIz2ds//JGkjE08BEkAlCQAShIAJQmAkgRASQKgJAFQkgAoSaMF8GJ5Lm3VJsNsbq+k4nYC4MF0JhVVAqDnppIAKAAKgAAUAAVAAAqAAiAABUABEIACoAAIQAFQAASgACgAAlAAFACLAPx6eVfHAfD/2u9P7TgAAhCAAAQgAAEIQAACEIAABCAAAQhAAAIQgAAEoOQUWACUACgASgAUACUACoACIAAFQAEQgAKgAAhAAVAABKAAKAACUAAUAD03AVAAlGIA+Hx6qWQNCeDi6U5JCgPgyaxRkmoA8HjeaOQBUAAEIAABKAACEIAAFAABCEAACoACIAAFQAEQgAKgAAjAMH001+ECYPzm7X01pQDwsX1NGwD7BzDz3gAIQAACEIAABCAAAQhAAAIQgAAEIAABCEAAAhCAAAQgAAEIQJ/B+AzGZzA+gwEgAAEIQAACEIAABCAAAQhAAAIQgAAEoPwLLP8CA1AAFAABCEAACoAABCAABUAAAhCAAqAACEABUAAEoAAoAAJQABQAASgACoAAFAAFQAAKgAIgAAVAARCACgigcjU0gMpRCAClPgGUACgASgAUAAVAAAqAAiAABUABEIACoAAIQAFQAASgACgAAlAAFAABKAAKgAAUAAXAAgCXZzdK1pAAev52Vh2A06OFklQDgN6DnQFQABQAASgACoAAFAAFQAAKgAIgAAVAARCAAqAACEABUAAEoAAoAAJQABQAASgACoAAFAAFQAAKgAJgJ4NcPaxVWWMGcPW2VmUBUAAEIAABKAACEIAAFAABCECHIHIIYm8CoABob3YGQAHQ3uwMgAKgvdkZAAVAe7MzAAqAsjMACoACIAAFQAEQgAKgAAhAAVAABKAAKAACUAAUAF2GIJchyGUIAAQgAAVAAAIQgAIgAAEIQAHQIYgcgsghiEEKgAKgQQqAAqBBGiYABUCDNEwACoBemGECUACUYQJQABQAASgACoAAFAAFQAAKgAIgAAVAARCAchmCXIbgMgSXIQBQAAQgAAEoAAIQgAAUAAEIQIcgcghib3YGQAHQe7AzAAqAsjMACoACIAAFQAEQgAKgAAhAAVAABKAAKAACUAAUAAEoAAqAABQABUAACoACIAAFQAEQgAKgAGiQAqAAaJACoABokIYJQAHQIA0TgAKgF2aYABQAZZgAFAAFQAAKgAIgAAVAARCAAqAACEABUAAEoAAoAAJQUQFUroYGUHZWDYBSnwBKABQAJQAKgAIgAAVAARCAAqAACEABUAAEoAAoAAJQABQAASgACoAAFAAFQAAKgAIgAAVAAfAPQGmbNgVQKq1zACVpbAFQEgAlCYCSBEBJAqAkAVCSAChJAJQkAEpSuH4B2/1dRy0FZyYAAAAASUVORK5CYII=";
 
 const BOT_TEMPLATES: BotTemplate[] = [
   {
     id: "octo-hub",
-    name: "Octo Hub",
+    name: "Chief of Staff",
     role: "hub",
-    summary: "Primary coordinator that summarizes workspace status and delegates specialized tasks to spoke bots.",
+    summary: "Primary coordinator that summarizes workspace status and delegates focused tasks to other bots.",
     charter: "Coordinate workspace teammates, deliver morning briefs, and delegate scoped QA or release tasks.",
     avatar_icon: "sparkles",
     avatar_color: "accent",
@@ -260,10 +198,10 @@ function createDemoBotsRuntime(firstProjectId?: string): DemoBotsRuntime {
   const bots: Bot[] = [
     {
       id: "bot_hub",
-      slug: "octo-hub",
-      name: "Octo Hub",
+      slug: "chief-of-staff",
+      name: "Chief of Staff",
       role: "hub",
-      charter: "Primary workspace Hub. Summarizes daily status, coordinates spoke bots, and routes PR QA and release handoffs.",
+      charter: "Primary coordinator. Summarizes daily status, coordinates other bots, and routes PR QA and release handoffs.",
       avatar_icon: "sparkles",
       avatar_color: "accent",
       pinned: true,
@@ -716,7 +654,7 @@ function createDemoBotsRuntime(firstProjectId?: string): DemoBotsRuntime {
     {
       id: "hnd_qa_pass6",
       from_bot_id: "bot_hub",
-      from_bot_name: "Octo Hub",
+      from_bot_name: "Chief of Staff",
       to_bot_id: "bot_octo",
       to_bot_name: "Octo Bot",
       title: "Run QA pass 6 on PR #61",
@@ -802,12 +740,12 @@ function createDemoBotsRuntime(firstProjectId?: string): DemoBotsRuntime {
           bot_id: "bot_octo",
           kind: "media",
           title: "PR #61 Settings QA Preview",
-          path_or_url: "bots/octo-bot/pr61-settings-preview.svg",
-          mime_type: "image/svg+xml",
+          path_or_url: "bots/octo-bot/pr61-settings-preview.png",
+          mime_type: "image/png",
           size_bytes: 28_400,
           message_id: 115,
           pinned: false,
-          preview_url: QA_SETTINGS_PREVIEW_SVG,
+          preview_url: QA_SETTINGS_PREVIEW_PNG,
           created_at: iso(-17 * MIN),
         },
         {
@@ -815,12 +753,12 @@ function createDemoBotsRuntime(firstProjectId?: string): DemoBotsRuntime {
           bot_id: "bot_octo",
           kind: "media",
           title: "PR #61 Responsive Diff",
-          path_or_url: "bots/octo-bot/pr61-responsive-diff.svg",
-          mime_type: "image/svg+xml",
+          path_or_url: "bots/octo-bot/pr61-responsive-diff.png",
+          mime_type: "image/png",
           size_bytes: 24_100,
           message_id: 115,
           pinned: false,
-          preview_url: QA_DIFF_PREVIEW_SVG,
+          preview_url: QA_DIFF_PREVIEW_PNG,
           created_at: iso(-17 * MIN),
         },
         {
@@ -1036,7 +974,7 @@ function createDemoBotsRuntime(firstProjectId?: string): DemoBotsRuntime {
           content: [
             {
               type: "text",
-              text: "Handoff from Octo Hub — Run QA pass 6 on PR #61: Re-verify provider settings alignment at 768px and 1440px, capture preview screenshots, and save QA_PASS6.md to Library.",
+              text: "Handoff from Chief of Staff — Run QA pass 6 on PR #61: Re-verify provider settings alignment at 768px and 1440px, capture preview screenshots, and save QA_PASS6.md to Library.",
             },
           ],
           created_at: iso(-35 * MIN),
@@ -1062,7 +1000,7 @@ function createDemoBotsRuntime(firstProjectId?: string): DemoBotsRuntime {
             },
             {
               type: "text",
-              text: `**QA Pass 6 complete — 0 regressions.**\n\nI verified both 1440px and 768px layouts, compiled \`PR61_Metrics.html\`, and saved \`QA_PASS6.md\` plus two preview captures to Library:\n\n![PR #61 Settings QA Preview](${QA_SETTINGS_PREVIEW_SVG})\n\nThe draft release checklist is ready. Approve the command below to post it to **PR #61**.`,
+              text: "**QA Pass 6 complete — 0 regressions.**\n\nI verified both 1440px and 768px layouts and saved the artifacts to Library:\n\n- `QA_PASS6.md` — full spacing audit and checklist\n- `PR61_Metrics.html` — latency and bundle metrics summary\n- Two UI preview captures (`Settings QA`, `Workspace diff`)\n\nThe draft release checklist is ready. Approve the command below to post it to **PR #61**.",
             },
           ],
           created_at: iso(-12 * MIN),
@@ -1207,7 +1145,7 @@ function createDemoBotsRuntime(firstProjectId?: string): DemoBotsRuntime {
   const buildReplyText = (bot: Bot, userText: string): string => {
     const lower = userText.toLowerCase();
     if (lower.includes("routine") || lower.includes("schedule")) {
-      return `I can set that up as a recurring routine under **${bot.name}**. Open the **Routines** drawer to pick the cron schedule or webhook trigger, and I'll run it in \`${bot.unattended_policy}\` mode by default.`;
+      return `I can set that up as a recurring routine under **${bot.name}**. Open the **Routines** tab to pick the cron schedule or webhook trigger, and I'll run it in \`${bot.unattended_policy}\` mode by default.`;
     }
     if (bot.role === "hub" && (lower.includes("delegate") || lower.includes("qa") || lower.includes("pr"))) {
       return `Got it — I'll coordinate with **Octo Bot** and keep you posted here once the scoped handoff finishes.`;
@@ -1227,9 +1165,9 @@ function createDemoBotsRuntime(firstProjectId?: string): DemoBotsRuntime {
     role: "orchestrator",
     title: bot.name,
     task: bot.charter,
-    model: bot.model || "claude-sonnet-5-5",
+    model: bot.model || "acp:claude-code/claude-sonnet-5-5",
     tier: null,
-    status: bot.state === "working" || bot.state === "waiting" ? "running" : bot.state === "failed" ? "failed" : "idle",
+    status: bot.state === "working" ? "running" : bot.state === "failed" ? "failed" : "idle",
     result: null,
     error: null,
     spawn_tool_use_id: null,
@@ -1249,7 +1187,7 @@ function createDemoBotsRuntime(firstProjectId?: string): DemoBotsRuntime {
       kind: "main",
       title: bot.name,
       state: bot.state,
-      model: bot.model || "claude-sonnet-5-5",
+      model: bot.model || "acp:claude-code/claude-sonnet-5-5",
       started_at: bot.created_at,
       last_activity_at: bot.last_activity_at ?? bot.updated_at,
       exchanges,
@@ -1408,9 +1346,9 @@ function createDemoBotsRuntime(firstProjectId?: string): DemoBotsRuntime {
       await delay();
       if (!bots.some((b) => b.role === "hub")) {
         const created = await api.create({
-          name: "Octo Hub",
+          name: "Chief of Staff",
           role: "hub",
-          charter: BOT_TEMPLATES[0]?.charter ?? "Primary workspace Hub.",
+          charter: BOT_TEMPLATES[0]?.charter ?? "Primary workspace coordinator.",
           avatar_icon: "sparkles",
           avatar_color: "accent",
           pinned: true,
@@ -1943,7 +1881,7 @@ function createDemoBotsRuntime(firstProjectId?: string): DemoBotsRuntime {
     }
   }
   virtualFiles.set("shared/handoffs/hnd_qa_pass6.md", {
-    content: "# Handoff — Run QA pass 6 on PR #61\n\n- **From**: Octo Hub\n- **To**: Octo Bot\n- **Status**: Completed (0 regressions)\n",
+    content: "# Handoff — Run QA pass 6 on PR #61\n\n- **From**: Chief of Staff\n- **To**: Octo Bot\n- **Status**: Completed (0 regressions)\n",
     mtime: iso(-18 * MIN),
   });
 

@@ -1,12 +1,12 @@
 import type { Bot } from "@octo/agent-client";
 import { ChevronDown, ChevronUp, Ellipsis, Plus } from "lucide-react";
-import { lazy, Suspense, useMemo, useState, type MouseEvent, type ReactNode } from "react";
+import { lazy, Suspense, useMemo, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { errorMessage } from "../../lib/format";
 import { usePhone } from "../../lib/phone";
 import { botHref, navigateToBot } from "../../lib/route";
-import type { GlyphState } from "../../lib/stateGlyph";
-import { BotsProvider, useOptionalBots } from "../../state/bots";
+import { useApp } from "../../state/app";
+import { botGlyphState, BotsProvider, sortBots, useOptionalBots } from "../../state/bots";
 import { useNav } from "../../state/nav";
 import { Button } from "../primitives/Button";
 import { Dialog } from "../primitives/Dialog";
@@ -24,47 +24,19 @@ const BotEditorSheet = lazy(() => import("../shared/BotEditorSheet").then((m) =>
 
 const DEFAULT_VISIBLE = 5;
 
-function activityTime(bot: Bot): number {
-  if (!bot.last_activity_at) return 0;
-  const parsed = Date.parse(bot.last_activity_at);
-  return Number.isFinite(parsed) ? parsed : 0;
-}
-
-/** Hub bot first, then pinned bots, then remaining bots by recent activity and name. */
-function sortSidebarBots(bots: readonly Bot[]): Bot[] {
-  return bots
-    .filter((b) => b.enabled && !b.hidden)
-    .sort((a, b) => {
-      const hubDiff = (a.role === "hub" ? 0 : 1) - (b.role === "hub" ? 0 : 1);
-      if (hubDiff !== 0) return hubDiff;
-      const pinDiff = (a.pinned ? 0 : 1) - (b.pinned ? 0 : 1);
-      if (pinDiff !== 0) return pinDiff;
-      const timeDiff = activityTime(b) - activityTime(a);
-      if (timeDiff !== 0) return timeDiff;
-      return a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
-    });
-}
-
-function botGlyph(bot: Bot): GlyphState {
-  if (bot.state === "working") return "working";
-  if (bot.state === "waiting" || bot.needs_you) return "needs";
-  if (bot.state === "failed") return "failed";
-  if (bot.state === "queued") return "queued";
-  if (bot.state === "stopped") return "stopped";
-  return "idle";
-}
-
 export type BotsSidebarSectionProps = {
   activeBotId: string | null;
+  botRouteActive?: boolean | undefined;
   onPick(): void;
 };
 
 /**
  * Monochrome sidebar Bots section matching `SessionTree.tsx` pixel-for-pixel:
  * `data-side-caption` header with a quiet `+` button opening `BotEditorSheet` directly,
- * `ListRow size="sm"` rows with `StateGlyph`, and hover/context `⋯` menu.
+ * `ListRow size="sm"` rows with `StateGlyph`, and hover/context/keyboard `⋯` menu.
  */
 export function BotsSidebarSection(props: BotsSidebarSectionProps) {
+  const { health } = useApp();
   const ctx = useOptionalBots();
   const nav = useNav();
   const phone = usePhone();
@@ -77,21 +49,23 @@ export function BotsSidebarSection(props: BotsSidebarSectionProps) {
   const [error, setError] = useState<string | null>(null);
 
   const bots = ctx?.state.bots;
-  const visibleBots = useMemo(() => (bots ? sortSidebarBots(bots) : []), [bots]);
+  const visibleBots = useMemo(() => (bots ? sortBots(bots.filter((b) => b.enabled && !b.hidden)) : []), [bots]);
 
   if (!ctx?.available) return null;
   if (ctx.state.settings?.enabled === false) return null;
   if (ctx.state.settings === null && ctx.state.bots.length === 0) return null;
 
+  const effectiveActiveBotId = props.activeBotId ?? (props.botRouteActive ? (visibleBots[0]?.id ?? null) : null);
   const hasMore = visibleBots.length > DEFAULT_VISIBLE;
   const shownBots = expanded || !hasMore ? visibleBots : visibleBots.slice(0, DEFAULT_VISIBLE);
 
-  const openMenu = (bot: Bot, e: MouseEvent) => {
+  const openMenu = (bot: Bot, e: MouseEvent | KeyboardEvent) => {
     e.preventDefault();
     e.stopPropagation();
     const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    const x = e.type === "contextmenu" ? e.clientX : rect.left;
-    const y = e.type === "contextmenu" ? e.clientY : rect.bottom + 4;
+    const isCtx = e.type === "contextmenu" && "clientX" in e;
+    const x = isCtx ? e.clientX : rect.left;
+    const y = isCtx ? e.clientY : rect.bottom + 4;
     setMenu({ bot, x, y });
   };
 
@@ -126,7 +100,7 @@ export function BotsSidebarSection(props: BotsSidebarSectionProps) {
       label: bot.pinned ? "Unpin" : "Pin",
       run: () => void runAction(() => ctx.updateBot(bot.id, { pinned: !bot.pinned })),
     },
-    ...(bot.state === "working"
+    ...(bot.state === "working" || bot.state === "waiting"
       ? [
           {
             id: "stop",
@@ -139,7 +113,7 @@ export function BotsSidebarSection(props: BotsSidebarSectionProps) {
     {
       id: "delete",
       label: "Delete…",
-      disabled: bot.state === "working",
+      disabled: bot.state === "working" || bot.state === "waiting",
       run: () => setDeletingBot(bot),
     },
   ];
@@ -160,15 +134,18 @@ export function BotsSidebarSection(props: BotsSidebarSectionProps) {
     }
   };
 
+  const offline = health !== "online";
+
   return (
     <section data-sidebar-bots aria-label="Bots" className="flex shrink-0 flex-col">
-      <div data-side-caption className="mb-1 flex h-5 shrink-0 items-center pr-0.5 pl-2">
+      <div data-side-caption className="mt-4 mb-1 flex h-5 shrink-0 items-center pr-0.5 pl-2">
         <h2 className="text-xs text-fg-3">Bots</h2>
         <IconButton
           icon={Plus}
-          size="xs"
+          size="sm"
           label="New bot"
-          className="-my-0.5 ml-auto"
+          disabled={offline}
+          className="-my-1 ml-auto"
           onClick={() => {
             setEditingBot(null);
             setEditorOpen(true);
@@ -184,6 +161,7 @@ export function BotsSidebarSection(props: BotsSidebarSectionProps) {
         <ListRow
           size="sm"
           tone="quiet"
+          disabled={offline}
           leading={<Glyph icon={Plus} size={14} className="text-fg-3" />}
           title="New bot"
           onClick={() => {
@@ -194,16 +172,27 @@ export function BotsSidebarSection(props: BotsSidebarSectionProps) {
       ) : (
         <ul className="flex flex-col">
           {shownBots.map((bot) => {
-            const selected = props.activeBotId === bot.id;
+            const selected = effectiveActiveBotId === bot.id || effectiveActiveBotId === bot.slug;
             return (
-              <li key={bot.id} role="none" data-tree-row className="group/r relative" onContextMenu={(e) => openMenu(bot, e)}>
+              <li
+                key={bot.id}
+                data-tree-row
+                className="group/r relative"
+                onContextMenu={(e) => openMenu(bot, e)}
+                onKeyDown={(e) => {
+                  if (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) {
+                    openMenu(bot, e);
+                  }
+                }}
+              >
                 <ListRow
                   size="sm"
                   tone={selected ? "default" : "quiet"}
                   selected={selected}
                   data-bot-row={bot.id}
                   href={botHref(bot.id)}
-                  leading={<StateGlyph state={botGlyph(bot)} size={12} box={16} label />}
+                  aria-haspopup="menu"
+                  leading={<StateGlyph state={botGlyphState(bot)} size={12} box={16} label />}
                   title={bot.name}
                   tip={bot.charter ? `${bot.name} — ${bot.charter}` : bot.name}
                   onClick={(e) => {
@@ -315,11 +304,9 @@ export function BotRouteWorkspace(props: {
   }
 
   const list = bots.state.bots;
+  const ordered = sortBots(list);
   const activeBot =
-    (props.botId ? list.find((b) => b.id === props.botId || b.slug === props.botId) : undefined) ??
-    list.find((b) => b.role === "hub" && b.enabled && !b.hidden) ??
-    list.find((b) => b.enabled && !b.hidden) ??
-    list[0];
+    (props.botId ? list.find((b) => b.id === props.botId || b.slug === props.botId) : undefined) ?? ordered.find((b) => b.enabled && !b.hidden) ?? ordered[0];
 
   if (!activeBot) {
     return (
@@ -367,6 +354,7 @@ export function BotRouteWorkspace(props: {
  */
 export function BotsHost(props: {
   activeBotId: string | null;
+  botRouteActive?: boolean;
   onPick(): void;
   inlineSlot: HTMLDivElement | null;
   drawerSlot: HTMLDivElement | null;
@@ -376,8 +364,12 @@ export function BotsHost(props: {
   return (
     <BotsProvider>
       {props.settingsSlot && props.settingsNode ? createPortal(props.settingsNode, props.settingsSlot) : null}
-      {props.inlineSlot ? createPortal(<BotsSidebarSection activeBotId={props.activeBotId} onPick={props.onPick} />, props.inlineSlot) : null}
-      {props.drawerSlot ? createPortal(<BotsSidebarSection activeBotId={props.activeBotId} onPick={props.onPick} />, props.drawerSlot) : null}
+      {props.inlineSlot
+        ? createPortal(<BotsSidebarSection activeBotId={props.activeBotId} botRouteActive={props.botRouteActive} onPick={props.onPick} />, props.inlineSlot)
+        : null}
+      {props.drawerSlot
+        ? createPortal(<BotsSidebarSection activeBotId={props.activeBotId} botRouteActive={props.botRouteActive} onPick={props.onPick} />, props.drawerSlot)
+        : null}
     </BotsProvider>
   );
 }

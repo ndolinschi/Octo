@@ -345,7 +345,7 @@ func TestBootstrapLifecycleAndRunningDeleteGuard(t *testing.T) {
 	})
 	ctx := context.Background()
 
-	// Bootstrap is idempotent and creates Octo Hub with starter routine and workspace dir.
+	// Bootstrap is idempotent and creates Chief of Staff with starter routine and workspace dir.
 	ov1, err := rig.svc.Bootstrap(ctx)
 	if err != nil {
 		t.Fatalf("Bootstrap 1: %v", err)
@@ -354,7 +354,7 @@ func TestBootstrapLifecycleAndRunningDeleteGuard(t *testing.T) {
 		t.Fatalf("len(bots) = %d, want 1", len(ov1.Bots))
 	}
 	hub := ov1.Bots[0]
-	if hub.Role != RoleHub || hub.Name != "Octo Hub" || !hub.Pinned || hub.SessionID == "" {
+	if hub.Role != RoleHub || hub.Name != "Chief of Staff" || !hub.Pinned || hub.SessionID == "" {
 		t.Fatalf("unexpected hub bot: %+v", hub)
 	}
 	if hub.RoutineCount != 1 {
@@ -466,7 +466,7 @@ func TestSessionExtensionToolsAndPromptOnlyInBotsHost(t *testing.T) {
 	}
 	sys := reqs[0].systemText()
 	for _, snippet := range []string{
-		"Octo Hub",
+		"Chief of Staff",
 		hub.Charter,
 		"bots/" + hub.Slug + "/",
 		"shared/handoffs/",
@@ -1314,17 +1314,16 @@ func TestBotSelfConfigTools(t *testing.T) {
 		t.Fatalf("skills = %+v, want only Release Playbook", cfg.Skills)
 	}
 
-	// 2. update_bot_config updates charter, name, model, unattended_policy, linked_projects,
+	// 2. update_bot_config updates charter, name, model, linked_projects,
 	// syncs __bots__ session title/model, and publishes bot.updated.
 	evCh, unsub := rig.svc.Subscribe()
 	defer unsub()
 
 	updatePayload, err := json.Marshal(map[string]any{
-		"name":              "Release Sentinel",
-		"charter":           "Monitor releases and summarize regressions.",
-		"model":             "claude-opus-4-6",
-		"unattended_policy": string(UnattendedSupervised),
-		"linked_projects":   []string{projA.ID, projB.ID},
+		"name":            "Release Sentinel",
+		"charter":         "Monitor releases and summarize regressions.",
+		"model":           "claude-opus-4-6",
+		"linked_projects": []string{projA.ID, projB.ID},
 	})
 	if err != nil {
 		t.Fatalf("marshal update payload: %v", err)
@@ -1341,7 +1340,6 @@ func TestBotSelfConfigTools(t *testing.T) {
 	if persisted.Name != "Release Sentinel" ||
 		persisted.Charter != "Monitor releases and summarize regressions." ||
 		persisted.Model != "claude-opus-4-6" ||
-		persisted.UnattendedPolicy != UnattendedSupervised ||
 		!slices.Equal(persisted.LinkedProjects, []string{projA.ID, projB.ID}) {
 		t.Fatalf("unexpected persisted bot after update_bot_config: %+v", persisted)
 	}
@@ -1373,10 +1371,12 @@ func TestBotSelfConfigTools(t *testing.T) {
 		}
 	}
 
-	// 3. Security guardrails: refuse access_mode, role, cross-bot targeting, and empty update.
+	// 3. Security guardrails: refuse access_mode, unattended_policy, role, cross-bot targeting, and empty update.
 	refusedPayloads := []string{
 		`{"access_mode":"full"}`,
 		`{"access_mode":"full","name":"Escalated"}`,
+		`{"unattended_policy":"autopilot"}`,
+		`{"unattended_policy":"supervised","name":"Escalated"}`,
 		`{"role":"hub"}`,
 		`{"bot_id":"` + other.ID + `","name":"Hijacked"}`,
 		`{"id":"` + other.ID + `","charter":"Hijacked"}`,
@@ -1421,5 +1421,81 @@ func TestBotSelfConfigTools(t *testing.T) {
 	spokeRoutines, err := rig.svc.ListRoutines(ctx, spoke.ID)
 	if err != nil || len(spokeRoutines) != 0 {
 		t.Fatalf("spoke routines after delete = %+v, err=%v; want empty", spokeRoutines, err)
+	}
+}
+
+func TestCreateLibraryItemValidation(t *testing.T) {
+	rig := newBotsTestRig(t, func(req capturedLLMReq, _ int) ([]map[string]any, string) {
+		return []map[string]any{{"type": "text", "text": "ok"}}, "end_turn"
+	})
+	ctx := context.Background()
+
+	bot, err := rig.svc.CreateBot(ctx, CreateBotInput{Name: "Library Guard"})
+	if err != nil {
+		t.Fatalf("CreateBot: %v", err)
+	}
+
+	invalidCases := []struct {
+		name string
+		in   CreateLibraryItemInput
+	}{
+		{
+			name: "link javascript scheme",
+			in:   CreateLibraryItemInput{Kind: LibraryLink, Title: "Bad Link", PathOrURL: "javascript:alert(1)"},
+		},
+		{
+			name: "link file scheme",
+			in:   CreateLibraryItemInput{Kind: LibraryLink, Title: "Local File", PathOrURL: "file:///etc/passwd"},
+		},
+		{
+			name: "workspace path traversal",
+			in:   CreateLibraryItemInput{Kind: LibraryFile, Title: "Escape", PathOrURL: "../../etc/passwd"},
+		},
+		{
+			name: "absolute filesystem path",
+			in:   CreateLibraryItemInput{Kind: LibraryFile, Title: "Abs Path", PathOrURL: "/etc/passwd"},
+		},
+		{
+			name: "svg data preview url",
+			in: CreateLibraryItemInput{
+				Kind:       LibraryMedia,
+				Title:      "SVG XSS",
+				PathOrURL:  "bots/library-guard/img.png",
+				PreviewURL: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' onload='alert(1)'/>",
+			},
+		},
+		{
+			name: "javascript preview url",
+			in: CreateLibraryItemInput{
+				Kind:       LibraryMedia,
+				Title:      "JS Preview",
+				PathOrURL:  "bots/library-guard/img.png",
+				PreviewURL: "javascript:alert(1)",
+			},
+		},
+	}
+	for _, tc := range invalidCases {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := rig.svc.CreateLibraryItem(ctx, bot.ID, tc.in); !errors.Is(err, ErrInvalid) {
+				t.Fatalf("CreateLibraryItem(%s) err = %v, want ErrInvalid", tc.name, err)
+			}
+		})
+	}
+
+	// Valid link, workspace file, and raster PNG data preview must succeed.
+	if _, err := rig.svc.CreateLibraryItem(ctx, bot.ID, CreateLibraryItemInput{
+		Kind:      LibraryLink,
+		Title:     "Docs",
+		PathOrURL: "https://example.com/docs",
+	}); err != nil {
+		t.Fatalf("valid link rejected: %v", err)
+	}
+	if _, err := rig.svc.CreateLibraryItem(ctx, bot.ID, CreateLibraryItemInput{
+		Kind:       LibraryMedia,
+		Title:      "Screenshot",
+		PathOrURL:  "bots/" + bot.Slug + "/shot.png",
+		PreviewURL: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGBgAAAABQABpfZFQAAAAABJRU5ErkJggg==",
+	}); err != nil {
+		t.Fatalf("valid raster preview rejected: %v", err)
 	}
 }

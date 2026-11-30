@@ -11,10 +11,11 @@ export default function TabMenu(props: { tab: TabId; x: number; y: number; tabs:
   const { project, state } = useProject();
   const createSession = useCreateProjectSession();
   const { tab } = props;
-  useSyncProjectSessions(tab === CHAT && Boolean(project));
+  const isBotsHost = project?.id === "__bots__";
+  useSyncProjectSessions(tab === CHAT && Boolean(project) && !isBotsHost);
   const at = props.tabs.indexOf(tab);
   const items: MenuItem[] = [];
-  if (tab === CHAT && project) {
+  if (tab === CHAT && project && !isBotsHost) {
     const sessions = sessionChoices(state.sessions.list);
     const activeId = ws.chatSessionId ?? state.sessions.defaultId;
     items.push(

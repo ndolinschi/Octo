@@ -10,6 +10,7 @@ import { useActivity } from "../../../state/activity";
 import { useApp } from "../../../state/app";
 import { useCode } from "../../../state/code";
 import { useOptionalComments } from "../../../state/comments";
+import { getBotTabState, useBotTabsRevision } from "../../../state/botTabs";
 import { getBrowserTabPins, getBrowserTabState, useBrowserTabsRevision } from "../../../state/browserTabs";
 import { getTerminalTabState, useTerminalTabsRevision } from "../../../state/terminalTabs";
 import { getPlanTabState, usePlanTabsRevision } from "../../../state/planTabs";
@@ -62,6 +63,8 @@ export default function PhoneMoreSheet(props: { active: TabId; tabs: TabId[]; se
   const code = useCode();
   const counts = useOptionalComments()?.counts;
   const { state, project, projectId, applySession } = useProject();
+  const isBotsHost = projectId === "__bots__";
+  useBotTabsRevision();
   useBrowserTabsRevision(projectId);
   useTerminalTabsRevision(projectId);
   usePlanTabsRevision(projectId);
@@ -70,7 +73,7 @@ export default function PhoneMoreSheet(props: { active: TabId; tabs: TabId[]; se
   // Remote access: on a paired device the commands and project settings are the computer's; sends need the permission.
   const device = useHost().remoteDevice;
   const commandsApi = useCommandsApi();
-  const api = mayChangeProject(device) ? commandsApi : null;
+  const api = !isBotsHost && mayChangeProject(device) ? commandsApi : null;
   const store = useRunsStore();
   const busyKey = useRunsSelector((s) =>
     runningRuns(s)
@@ -103,6 +106,7 @@ export default function PhoneMoreSheet(props: { active: TabId; tabs: TabId[]; se
     },
     terminal: (id: string) => getTerminalTabState(projectId, id),
     plan: (id: string) => getPlanTabState(projectId, id),
+    bot: (id: string) => getBotTabState(id),
   };
   // The action runs once the sheet has given focus back to its opener (which would otherwise take the focus, and the dock's
   // shown group, back to the conversation).
@@ -178,7 +182,7 @@ export default function PhoneMoreSheet(props: { active: TabId; tabs: TabId[]; se
               />
             );
           })}
-          {deviceMay(device, "send") && (
+          {!isBotsHost && deviceMay(device, "send") && (
             <ListRow
               size="lg"
               disabled={pending !== null}
@@ -253,11 +257,12 @@ export default function PhoneMoreSheet(props: { active: TabId; tabs: TabId[]; se
           </Group>
         </StatusSlotsContext.Provider>
         <Group title="Settings">
-          {mayChangeProject(device) ? (
-            <ListRow size="lg" leading={<Glyph icon={SlidersHorizontal} size={16} />} title="Project settings" onClick={then(() => ws.openSettings())} />
-          ) : (
-            <ListRow size="lg" leading={<Glyph icon={SlidersHorizontal} size={16} />} title="Project settings" description={ON_YOUR_COMPUTER} disabled />
-          )}
+          {!isBotsHost &&
+            (mayChangeProject(device) ? (
+              <ListRow size="lg" leading={<Glyph icon={SlidersHorizontal} size={16} />} title="Project settings" onClick={then(() => ws.openSettings())} />
+            ) : (
+              <ListRow size="lg" leading={<Glyph icon={SlidersHorizontal} size={16} />} title="Project settings" description={ON_YOUR_COMPUTER} disabled />
+            ))}
           <ListRow size="lg" leading={<Glyph icon={Settings} size={16} />} title="Settings" onClick={then(() => window.location.assign(settingsHref("")))} />
         </Group>
       </div>

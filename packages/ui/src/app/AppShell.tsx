@@ -13,6 +13,7 @@ import { useApp } from "../state/app";
 import { useHost } from "../state/host";
 import { NavProvider, useNav } from "../state/nav";
 import { ProjectProvider } from "../state/project";
+import { hasBotTabs, useBotTabsRevision } from "../state/botTabs";
 import { ShellContext } from "../state/shell";
 import { useTabFlags } from "../state/tabFlags";
 import { Presence } from "../components/primitives/Presence";
@@ -115,6 +116,7 @@ function Shell() {
   // Decision 59: Settings is a page at `#/settings/<section>`; "Back" returns to the hash it was opened from.
   const settings = useSettingsSection();
   const botRoute = useBotRoute();
+  const botTabsRev = useBotTabsRevision();
   const botRouteKey = botRoute === null ? null : (botRoute.botId ?? "");
   // Decision 96: what the sidebar lists (Settings → General); read again whenever the settings page opens or closes (the
   // sidebar is hidden while it is open).
@@ -387,6 +389,7 @@ function Shell() {
   );
   const shellValue = useMemo(() => ({ sidebarOpen, toggleSidebar, openConnect }), [sidebarOpen, drawerMode, drawerOpen]);
   const statusSlotsValue = useMemo(() => ({ start: statusStart, end: statusEnd }), [statusStart, statusEnd]);
+  const botShown = botRoute !== null && !offlineFull && botTabsRev >= 0 && hasBotTabs();
 
   return (
     <ShellContext.Provider value={shellValue}>
@@ -408,7 +411,7 @@ function Shell() {
                 "relative flex min-w-0 flex-1 flex-col p-gutter pt-0 pb-0 max-sm:p-0 phone:px-0",
                 // Direction 7: the phone's window header lies over the panel's top (Home, the connect screen, the no-projects hero):
                 // their content and the streak band start under it, as Settings' do (decision 91a: nothing sits on the band).
-                !((workspace && shown.projectId) || (botRoute !== null && !offlineFull)) && "pt-bar phone:pt-bar",
+                !((workspace && shown.projectId) || botShown) && "pt-bar phone:pt-bar",
                 !workspace && botRoute === null && main === null && startsInProject && "max-sm:pt-bar phone:pt-bar",
               )}
               inert={drawerShown}
@@ -421,7 +424,7 @@ function Shell() {
               {botRoute !== null && !offlineFull ? (
                 <Suspense
                   fallback={
-                    <Panel className="mt-bar flex-1">
+                    <Panel className="flex-1">
                       <MainSkeleton />
                     </Panel>
                   }
@@ -429,7 +432,7 @@ function Shell() {
                   <BotRouteWorkspace
                     botId={botRoute.botId}
                     onOpenSettings={() => openSettings("bots")}
-                    renderCard={(children) => <Panel className="mt-bar flex-1">{children}</Panel>}
+                    renderCard={(children) => <Panel className="flex-1">{children}</Panel>}
                     renderWorkspace={(hostProjectId, sessionId) => (
                       <ProjectProvider key={hostProjectId} projectId={hostProjectId}>
                         <ProjectWorkspace agentId={null} sessionId={sessionId} onLost={() => undefined} />
@@ -463,7 +466,7 @@ function Shell() {
           <StatusBar home={shown.projectId === null && settings === null && botRoute === null} startRef={setStatusStart} endRef={setStatusEnd} />
           {phone && (
             <Suspense fallback={null}>
-              <PhoneChrome projectShown={(workspace && shown.projectId !== null) || (botRoute !== null && !offlineFull)} />
+              <PhoneChrome projectShown={(workspace && shown.projectId !== null) || botShown} />
             </Suspense>
           )}
           <Presence show={drawerShown}>
@@ -503,6 +506,7 @@ function Shell() {
           <Suspense fallback={null}>
             <BotsHost
               activeBotId={botRoute?.botId ?? null}
+              botRouteActive={botRoute !== null}
               onPick={() => setDrawerOpen(false)}
               inlineSlot={botsInlineSlot}
               drawerSlot={botsDrawerSlot}

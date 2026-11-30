@@ -10,9 +10,9 @@ import { filterSections, type PickerRow, type PickerSection } from "../../lib/pi
 import { navigate } from "../../lib/route";
 import { sessionChoiceMeta, sessionChoices } from "../../lib/sessions/picker";
 import { sessionGlyph, sessionTitle } from "../../lib/sessions/tree";
-import { agentGlyph, type GlyphState } from "../../lib/stateGlyph";
+import { agentGlyph } from "../../lib/stateGlyph";
 import { useApp } from "../../state/app";
-import { useOptionalBots } from "../../state/bots";
+import { botGlyphState, sortBots, useOptionalBots } from "../../state/bots";
 import { getBotTabState, useBotTabsRevision } from "../../state/botTabs";
 import { useCode } from "../../state/code";
 import { useHost } from "../../state/host";
@@ -168,6 +168,8 @@ export function TabPicker({ anchor, onClose }: { anchor: RefObject<HTMLElement |
       plan: (id: string) => getPlanTabState(projectId, id),
       bot: (id: string) => getBotTabState(id),
     };
+    const isBots = projectId === "__bots__";
+    const chatSid = ws.chatSessionId ?? state.sessions.defaultId;
     return ws
       .recentTabs()
       .filter(({ tab }) => {
@@ -178,9 +180,13 @@ export function TabPicker({ anchor, onClose }: { anchor: RefObject<HTMLElement |
         if (ref.kind === "browser" && !ws.toolEnabled("browser")) return false;
         if (ref.kind === "terminal" && !ws.toolEnabled("terminal")) return false;
         if (ref.kind === "agent" && !state.agents[ref.agentId]) return false;
-        if (ref.kind === "session" && knownSessions && !knownSessions.has(ref.sessionId)) return false;
-        if (ref.kind === "run" && !commands.has(ref.name.toLowerCase())) return false;
-        if (ref.kind === "bot" && !getBotTabState(ref.botId)) return false;
+        if (ref.kind === "session" && (isBots || (knownSessions && !knownSessions.has(ref.sessionId)))) return false;
+        if (ref.kind === "run" && (isBots || !commands.has(ref.name.toLowerCase()))) return false;
+        if (ref.kind === "bot") {
+          const entry = getBotTabState(ref.botId);
+          if (!entry?.visible) return false;
+          if (isBots && entry.sessionId === chatSid) return false;
+        }
         return true;
       })
       .slice(0, RECENT_SHOWN)
@@ -210,6 +216,9 @@ export function TabPicker({ anchor, onClose }: { anchor: RefObject<HTMLElement |
     knownSessions,
     commands,
   ]);
+
+  const isBotsHost = projectId === "__bots__";
+  const activeChatSid = ws.chatSessionId ?? state.sessions.defaultId;
 
   const toolRows = useMemo<PickerRow[]>(() => {
     const tools: PickerRow[] = (Object.entries(TOOL_TABS) as [ToolTab, (typeof TOOL_TABS)[ToolTab]][])
@@ -250,29 +259,18 @@ export function TabPicker({ anchor, onClose }: { anchor: RefObject<HTMLElement |
 
   const botRows = useMemo<PickerRow[]>(() => {
     if (!botsCtx?.available || botsCtx.state.settings?.enabled === false) return [];
-    return botsCtx.state.bots
-      .filter((b) => b.enabled && !b.hidden)
-      .map((b) => {
-        const glyph: GlyphState | null =
-          b.state === "working"
-            ? "working"
-            : b.state === "waiting" || b.needs_you
-              ? "needs"
-              : b.state === "failed"
-                ? "failed"
-                : b.state === "queued"
-                  ? "queued"
-                  : null;
-        return {
-          id: `bot:${b.id}`,
-          label: b.name,
-          ...(open.has(botTab(b.id)) ? { detail: "open" } : {}),
-          lead: glyph ? <StateGlyph state={glyph} size={12} box={16} /> : <Glyph icon={GLYPH.agent} size={14} />,
-          title: b.charter ? `${b.name} — ${b.charter}` : b.name,
-          run: () => ws.openBot(b.id),
-        };
-      });
-  }, [botsCtx, open, ws]);
+    return sortBots(botsCtx.state.bots.filter((b) => b.enabled && !b.hidden)).map((b) => {
+      const isOpen = open.has(botTab(b.id)) || (isBotsHost && activeChatSid === b.session_id);
+      return {
+        id: `bot:${b.id}`,
+        label: b.name,
+        ...(isOpen ? { detail: "open" } : {}),
+        lead: <StateGlyph state={botGlyphState(b)} size={12} box={16} />,
+        title: b.charter ? `${b.name} — ${b.charter}` : b.name,
+        run: () => ws.openBot(b.id),
+      };
+    });
+  }, [activeChatSid, botsCtx, isBotsHost, open, ws]);
 
   const allMains = useMemo(() => sessionChoices(state.sessions.list), [state.sessions.list]);
   const otherProjects = useMemo(() => (projects ?? []).filter((p) => p.id !== projectId), [projects, projectId]);
@@ -291,13 +289,16 @@ export function TabPicker({ anchor, onClose }: { anchor: RefObject<HTMLElement |
   );
 
   const projectRows = useMemo<PickerRow[]>(
-    () => [
-      { id: "settings", label: "Project settings", lead: <Glyph icon={GLYPH.settings} size={14} />, run: ws.openSettings },
-      ...(openProjectInEditor && project && project.folders.length > 0
-        ? [{ id: "editor", label: "Open in editor", lead: <Glyph icon={SquareArrowOutUpRight} size={14} />, run: () => openProjectInEditor(project.id) }]
-        : []),
-    ],
-    [ws.openSettings, openProjectInEditor, project],
+    () =>
+      isBotsHost
+        ? []
+        : [
+            { id: "settings", label: "Project settings", lead: <Glyph icon={GLYPH.settings} size={14} />, run: ws.openSettings },
+            ...(openProjectInEditor && project && project.folders.length > 0
+              ? [{ id: "editor", label: "Open in editor", lead: <Glyph icon={SquareArrowOutUpRight} size={14} />, run: () => openProjectInEditor(project.id) }]
+              : []),
+          ],
+    [isBotsHost, ws.openSettings, openProjectInEditor, project],
   );
 
   const onQuery = useCallback(
@@ -322,44 +323,46 @@ export function TabPicker({ anchor, onClose }: { anchor: RefObject<HTMLElement |
         : [];
       const activeId = ws.chatSessionId ?? state.sessions.defaultId;
       const shownMains = q ? allMains : allMains.slice(0, SESSIONS_SHOWN);
-      const sessionRows: PickerRow[] = [
-        ...shownMains.map<PickerRow>((s) => ({
-          id: `session:${s.id}`,
-          label: sessionTitle(s),
-          lead: <StateGlyph state={sessionGlyph(s)} size={12} box={16} />,
-          ...sessionChoiceMeta(s, { activeId, openTab: open.has(sessionTab(s.id)), now, markActiveHint: true }),
-          run: () => ws.openSession(s.id),
-        })),
-        {
-          id: "new-session",
-          label: project ? `New session in ${project.name}` : "New session",
-          detail: "Open in new tab",
-          lead: <Glyph icon={Plus} size={14} />,
-          keepOpen: true,
-          busy: creating,
-          disabled: creating,
-          run: () => void handleNewSession(),
-        },
-        ...otherProjects.map<PickerRow>((p) => ({
-          id: `new-session:${p.id}`,
-          label: `New session in ${p.name}`,
-          detail: "Switch project",
-          lead: <Glyph icon={Plus} size={14} />,
-          keepOpen: true,
-          busy: creating,
-          disabled: creating,
-          run: () => void handleNewSessionInProject(p.id),
-        })),
-      ];
+      const sessionRows: PickerRow[] = isBotsHost
+        ? []
+        : [
+            ...shownMains.map<PickerRow>((s) => ({
+              id: `session:${s.id}`,
+              label: sessionTitle(s),
+              lead: <StateGlyph state={sessionGlyph(s)} size={12} box={16} />,
+              ...sessionChoiceMeta(s, { activeId, openTab: open.has(sessionTab(s.id)), now, markActiveHint: true }),
+              run: () => ws.openSession(s.id),
+            })),
+            {
+              id: "new-session",
+              label: project ? `New session in ${project.name}` : "New session",
+              detail: "Open in new tab",
+              lead: <Glyph icon={Plus} size={14} />,
+              keepOpen: true,
+              busy: creating,
+              disabled: creating,
+              run: () => void handleNewSession(),
+            },
+            ...otherProjects.map<PickerRow>((p) => ({
+              id: `new-session:${p.id}`,
+              label: `New session in ${p.name}`,
+              detail: "Switch project",
+              lead: <Glyph icon={Plus} size={14} />,
+              keepOpen: true,
+              busy: creating,
+              disabled: creating,
+              run: () => void handleNewSessionInProject(p.id),
+            })),
+          ];
       // Files are matched by the query already; the other sections are filtered by it.
       const rest = filterSections(
         [
           ...(recentRows.length > 0 ? [{ title: "Recent", rows: recentRows }] : []),
           { title: "Open", rows: toolRows },
           ...(botRows.length > 0 ? [{ title: "Bots", rows: botRows }] : []),
-          { title: "Sessions", rows: sessionRows },
+          ...(sessionRows.length > 0 ? [{ title: "Sessions", rows: sessionRows }] : []),
           { title: "Agents", rows: agentRows },
-          { title: "Project", rows: projectRows },
+          ...(projectRows.length > 0 ? [{ title: "Project", rows: projectRows }] : []),
         ],
         query,
       );
@@ -373,6 +376,7 @@ export function TabPicker({ anchor, onClose }: { anchor: RefObject<HTMLElement |
       openFile,
       ws,
       state.sessions.defaultId,
+      isBotsHost,
       allMains,
       open,
       now,

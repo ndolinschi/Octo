@@ -162,6 +162,7 @@ export function createBotsApi(ctx: BotsClientContext): BotsApi {
           h.source = s;
           alive();
           s.onopen = () => {
+            lastSeq = 0;
             alive();
           };
           s.onerror = (err) => {

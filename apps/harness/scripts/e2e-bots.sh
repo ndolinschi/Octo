@@ -95,7 +95,7 @@ HOST_PROJ=$(curl -fsS "$BASE/v1/projects/__bots__")
 SESSIONS_JSON=$(curl -fsS "$BASE/v1/projects/__bots__/sessions")
 HUB_TITLE=$(echo "$SESSIONS_JSON" | python3 -c "import json,sys; ss=json.load(sys.stdin).get('sessions',[]); m=[s['title'] for s in ss if s['id']==sys.argv[1]]; print(m[0] if m else '')" "$HUB_SID")
 SPOKE_TITLE=$(echo "$SESSIONS_JSON" | python3 -c "import json,sys; ss=json.load(sys.stdin).get('sessions',[]); m=[s['title'] for s in ss if s['id']==sys.argv[1]]; print(m[0] if m else '')" "$SPOKE_SID")
-[ "$HUB_TITLE" = "Octo Hub" ] || fail "expected hub session title 'Octo Hub', got '$HUB_TITLE'"
+[ "$HUB_TITLE" = "Chief of Staff" ] || fail "expected coordinator session title 'Chief of Staff', got '$HUB_TITLE'"
 [ "$SPOKE_TITLE" = "Octo Bot" ] || fail "expected spoke session title 'Octo Bot', got '$SPOKE_TITLE'"
 
 echo "== persistent thread messaging against mockllm"

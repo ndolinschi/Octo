@@ -23,8 +23,28 @@ import {
 } from "@octo/agent-client";
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { errorMessage } from "../lib/format";
+import type { GlyphState } from "../lib/stateGlyph";
 import { useApp } from "./app";
-import { syncBotTabStates } from "./botTabs";
+import { getBotTabState, registerBotUpdater, replaceBotTabStates, type BotTabEntry } from "./botTabs";
+
+/** Shared state glyph mapping for Bots across Sidebar, TabPicker, TabStrip, and Settings (`needs > working`). */
+export function botGlyphState(bot: { state: Bot["state"]; needs_you?: boolean; enabled?: boolean }): GlyphState {
+  if (bot.state === "waiting" || bot.needs_you) return "needs";
+  if (bot.state === "working") return "working";
+  if (bot.state === "failed" || bot.state === "queued") return bot.state;
+  return bot.state === "stopped" || bot.enabled === false ? "stopped" : "idle";
+}
+
+/** Shared deterministic ordering for Bots across Sidebar and TabPicker: pinned first, then most recently active, then name. */
+export function sortBots(list: readonly Bot[]): Bot[] {
+  return [...list].sort((a, b) => {
+    if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+    const at = a.last_activity_at ? Date.parse(a.last_activity_at) : 0;
+    const bt = b.last_activity_at ? Date.parse(b.last_activity_at) : 0;
+    if (at !== bt) return bt - at;
+    return a.name.localeCompare(b.name);
+  });
+}
 
 export type BotsContextValue = {
   available: boolean;
@@ -139,13 +159,10 @@ export function BotsProvider(props: { children: ReactNode }) {
     return api;
   }, [api]);
 
-  const value = useMemo<BotsContextValue>(
+  type BotActions = Omit<BotsContextValue, "available" | "loading" | "error" | "state" | "skills">;
+
+  const actions = useMemo<BotActions>(
     () => ({
-      available,
-      loading,
-      error,
-      state,
-      skills,
       refresh,
       refreshSkills,
       bootstrap: async () => {
@@ -277,12 +294,63 @@ export function BotsProvider(props: { children: ReactNode }) {
         return computer;
       },
     }),
-    [api, available, error, loading, refresh, refreshSkills, requireApi, skills, state],
+    [api, refresh, refreshSkills, requireApi],
   );
 
+  const value = useMemo<BotsContextValue>(
+    () => ({
+      available,
+      loading,
+      error,
+      state,
+      skills,
+      ...actions,
+    }),
+    [actions, available, error, loading, skills, state],
+  );
+
+  const prevBotCountRef = useRef(-1);
+  const botsFeatureEnabled = state.settings?.enabled !== false;
+  useLayoutEffect(() => {
+    const next = new Map<string, BotTabEntry>();
+    let changed = prevBotCountRef.current !== state.bots.length;
+    for (const b of state.bots) {
+      const prev = getBotTabState(b.id);
+      const entry: BotTabEntry = {
+        id: b.id,
+        name: b.name,
+        state: b.state,
+        glyph: botGlyphState(b),
+        visible: botsFeatureEnabled && b.enabled && !b.hidden,
+        model: b.model,
+        accessMode: b.access_mode,
+        sessionId: b.session_id,
+      };
+      if (
+        prev?.name !== entry.name ||
+        prev.state !== entry.state ||
+        prev.glyph !== entry.glyph ||
+        prev.visible !== entry.visible ||
+        prev.model !== entry.model ||
+        prev.accessMode !== entry.accessMode ||
+        prev.sessionId !== entry.sessionId
+      ) {
+        changed = true;
+      }
+      next.set(b.id, entry);
+    }
+    if (changed) {
+      prevBotCountRef.current = next.size;
+      replaceBotTabStates(next);
+    }
+  }, [state.bots, botsFeatureEnabled]);
+
   useEffect(() => {
-    syncBotTabStates(state.bots);
-  }, [state.bots]);
+    registerBotUpdater(actions.updateBot);
+    return () => {
+      registerBotUpdater(null);
+    };
+  }, [actions.updateBot]);
 
   useLayoutEffect(() => {
     publishSharedBots(value);
@@ -291,6 +359,7 @@ export function BotsProvider(props: { children: ReactNode }) {
   useEffect(
     () => () => {
       publishSharedBots(null);
+      replaceBotTabStates(new Map());
     },
     [],
   );
@@ -298,10 +367,13 @@ export function BotsProvider(props: { children: ReactNode }) {
   return <BotsContext.Provider value={value}>{props.children}</BotsContext.Provider>;
 }
 
+const noopSub = () => () => undefined;
+const nullSnap = () => null;
+
 /** Returns the Bots context when mounted inside `BotsProvider` (or via the lazy host store), or null otherwise. */
 export function useOptionalBots(): BotsContextValue | null {
   const ctx = useContext(BotsContext);
-  const shared = useSyncExternalStore(subscribeSharedBots, getSharedBots);
+  const shared = useSyncExternalStore(ctx ? noopSub : subscribeSharedBots, ctx ? nullSnap : getSharedBots);
   return ctx ?? shared;
 }
 

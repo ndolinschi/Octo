@@ -8,9 +8,7 @@ import { useCopy } from "../../lib/hooksMore";
 import { PANEL_COLUMN } from "../../lib/panelColumn";
 import { useBots } from "../../state/bots";
 import { Button } from "../primitives/Button";
-import { Card } from "../primitives/Card";
 import { Dialog } from "../primitives/Dialog";
-import { EmptyState } from "../primitives/EmptyState";
 import { FilterTabs, type Filter } from "../primitives/FilterTabs";
 import { Glyph } from "../primitives/Glyph";
 import { IconButton } from "../primitives/IconButton";
@@ -19,6 +17,7 @@ import { MoreRow } from "../primitives/InfoList";
 import { ListRow } from "../primitives/ListRow";
 import type { MenuItem } from "../primitives/Menu";
 import { Notice } from "../primitives/Notice";
+import { PanelBody, PanelEmpty, PanelFilters } from "../primitives/Panel";
 import { Presence } from "../primitives/Presence";
 import { SectionHeader } from "../primitives/SectionHeader";
 import { Markdown } from "../shared/Markdown";
@@ -56,12 +55,12 @@ function isHttpUrl(value: string): boolean {
   return !hasControlChars(trimmed) && /^https?:\/\//i.test(trimmed);
 }
 
-/** Allow only http(s), data:image/, or relative paths (reject javascript:, data:text/html, protocol-relative //, etc.). */
-function isSafeMediaUrl(value: string): boolean {
+/** Allow only http(s), raster data:image/ (blocking SVG), or relative paths (reject javascript:, data:text/html, protocol-relative //, etc.). */
+export function isSafeMediaUrl(value: string): boolean {
   const trimmed = value.trim();
   if (!trimmed || hasControlChars(trimmed)) return false;
   if (/^https?:\/\//i.test(trimmed)) return true;
-  if (/^data:image\//i.test(trimmed)) return true;
+  if (/^data:image\/(png|jpeg|jpg|webp|gif|avif);/i.test(trimmed)) return true;
   if (trimmed.startsWith("//")) return false;
   return !/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed);
 }
@@ -91,14 +90,7 @@ function LibraryPreviewDialog(props: { item: BotLibraryItem; busy: boolean; onCl
       onClose={onClose}
       footer={
         <>
-          <Button
-            variant="quiet"
-            size="sm"
-            icon={Trash2}
-            disabled={busy}
-            className="text-err! hover:text-err! min-[421px]:mr-auto min-[421px]:-ml-3"
-            onClick={onDelete}
-          >
+          <Button variant="danger" size="sm" icon={Trash2} disabled={busy} className="min-[421px]:mr-auto" onClick={onDelete}>
             Delete
           </Button>
           <Button variant="secondary" size="sm" icon={item.pinned ? PinOff : Pin} disabled={busy} onClick={onTogglePin}>
@@ -121,21 +113,21 @@ function LibraryPreviewDialog(props: { item: BotLibraryItem; busy: boolean; onCl
         </div>
 
         {markdown ? (
-          <Card surface="raised" padding="lg">
+          <div className="border-t border-line pt-3">
             <Markdown text={markdown} />
-          </Card>
+          </div>
         ) : (
-          <Card surface="raised" padding="md">
+          <div className="border-t border-line pt-3">
             <p className="text-sm text-fg-2">No inline text preview is available for this item.</p>
             <p className="mt-1 font-mono text-xs break-all text-fg-3">{item.path_or_url}</p>
-          </Card>
+          </div>
         )}
       </div>
     </Dialog>
   );
 }
 
-/** Library tab of the Bot Inspector: filterable, recency-grouped artifacts with media lightbox and Markdown preview. */
+/** Library tab of a Bot: non-scrolling `PanelFilters` bar over recency-grouped artifacts with media lightbox and Markdown preview. */
 export function BotLibraryTab(props: BotLibraryTabProps) {
   const { bot, library, onOpenMedia } = props;
   const bots = useBots();
@@ -222,76 +214,84 @@ export function BotLibraryTab(props: BotLibraryTabProps) {
   ];
 
   return (
-    <div data-bot-library className={`flex flex-col gap-3 py-3 ${PANEL_COLUMN}`}>
-      <div data-library-filters>
-        <FilterTabs<LibraryFilter> label="Library filter" bare options={filterOptions} value={filter} onChange={setFilter} />
-      </div>
-
-      {error && (
-        <div className="px-2">
-          <Notice tone="error" form="line">
-            {error}
-          </Notice>
-        </div>
+    <div data-bot-library className="flex h-full min-h-0 flex-1 flex-col">
+      {library.length > 0 && (
+        <PanelFilters className="border-b border-line">
+          <div data-library-filters className="min-w-0">
+            <FilterTabs<LibraryFilter> label="Library filter" bare options={filterOptions} value={filter} onChange={setFilter} />
+          </div>
+        </PanelFilters>
       )}
 
       {library.length === 0 ? (
-        <EmptyState title="No library items yet" className="py-8">
-          Files, screenshots, and pages saved by {bot.name} appear here.
-        </EmptyState>
+        <PanelEmpty title="No library items yet">Files, screenshots, and pages saved by {bot.name} appear here.</PanelEmpty>
       ) : groups.length === 0 ? (
-        <div className="flex flex-col items-center gap-2 px-4 py-8 text-center">
-          <p className="text-xs text-fg-3">No items match this filter.</p>
-          <Button variant="quiet" size="xs" onClick={() => setFilter("all")}>
-            Show all
-          </Button>
-        </div>
+        <PanelEmpty
+          title="No matching items"
+          actions={
+            <Button variant="quiet" size="sm" onClick={() => setFilter("all")}>
+              Show all
+            </Button>
+          }
+        >
+          No items match this filter.
+        </PanelEmpty>
       ) : (
-        <div className="flex flex-col gap-3">
-          {groups.map((group) => {
-            const isExpanded = expanded[group.key] === true;
-            const visible = isExpanded ? group.items : group.items.slice(0, LIBRARY_GROUP_PAGE_SIZE);
-            const hiddenCount = group.items.length - visible.length;
-            return (
-              <section key={group.key} className="flex flex-col gap-0.5">
-                <SectionHeader as="h3" inset line="tight" aside={<span className="text-xs text-fg-3 tabular-nums">{group.items.length}</span>}>
-                  {group.label}
-                </SectionHeader>
-                {visible.map((item) => {
-                  const metaParts = [item.size_bytes > 0 ? formatByteSize(item.size_bytes) : null, formatRelative(item.created_at, now)].filter(Boolean);
-                  const safeThumb = item.kind === "media" && item.preview_url && isSafeMediaUrl(item.preview_url) ? item.preview_url : null;
-                  const leading = safeThumb ? (
-                    <img src={safeThumb} alt="" className="size-5 max-w-none shrink-0 rounded-xs object-cover ring-1 ring-line" />
-                  ) : (
-                    <Glyph icon={KIND_ICON[item.kind]} size={16} />
-                  );
+        <PanelBody fade className="min-h-0 flex-1">
+          <div className={`flex flex-col gap-3 pt-1 ${PANEL_COLUMN}`}>
+            {error && (
+              <div className="px-2">
+                <Notice tone="error" form="line">
+                  {error}
+                </Notice>
+              </div>
+            )}
 
-                  return (
-                    <div key={item.id} data-library-item={item.id}>
-                      <ListRow
-                        size="md"
-                        leading={leading}
-                        title={item.title}
-                        description={metaParts.join(" · ")}
-                        meta={item.pinned ? <Glyph icon={Pin} size={14} className="text-fg-3" /> : undefined}
-                        onClick={() => openItem(item)}
-                        trailing={<IconMenu size="xs" label={`More actions for ${item.title}`} items={buildMenuItems(item)} />}
-                      />
-                    </div>
-                  );
-                })}
-                {group.items.length > LIBRARY_GROUP_PAGE_SIZE && (
-                  <MoreRow
-                    slot
-                    expanded={isExpanded}
-                    label={isExpanded ? "Show less" : `Show more (${hiddenCount})`}
-                    onClick={() => setExpanded((prev) => ({ ...prev, [group.key]: !isExpanded }))}
-                  />
-                )}
-              </section>
-            );
-          })}
-        </div>
+            {groups.map((group) => {
+              const isExpanded = expanded[group.key] === true;
+              const visible = isExpanded ? group.items : group.items.slice(0, LIBRARY_GROUP_PAGE_SIZE);
+              const hiddenCount = group.items.length - visible.length;
+              return (
+                <section key={group.key} className="flex flex-col gap-0.5">
+                  <SectionHeader as="h3" inset line="tight" aside={<span className="text-xs text-fg-3 tabular-nums">{group.items.length}</span>}>
+                    {group.label}
+                  </SectionHeader>
+                  {visible.map((item) => {
+                    const metaParts = [item.size_bytes > 0 ? formatByteSize(item.size_bytes) : null, formatRelative(item.created_at, now)].filter(Boolean);
+                    const safeThumb = item.kind === "media" && item.preview_url && isSafeMediaUrl(item.preview_url) ? item.preview_url : null;
+                    const leading = safeThumb ? (
+                      <img src={safeThumb} alt="" className="size-4 shrink-0 rounded-xs object-cover ring-1 ring-line" />
+                    ) : (
+                      <Glyph icon={KIND_ICON[item.kind]} size={14} className="text-fg-3" />
+                    );
+
+                    return (
+                      <div key={item.id} data-library-item={item.id}>
+                        <ListRow
+                          size="lg"
+                          leading={leading}
+                          title={item.title}
+                          description={metaParts.join(" · ")}
+                          meta={item.pinned ? <Glyph icon={Pin} size={14} className="text-fg-3" /> : undefined}
+                          onClick={() => openItem(item)}
+                          trailing={<IconMenu size="xs" label={`More actions for ${item.title}`} items={buildMenuItems(item)} />}
+                        />
+                      </div>
+                    );
+                  })}
+                  {group.items.length > LIBRARY_GROUP_PAGE_SIZE && (
+                    <MoreRow
+                      slot
+                      expanded={isExpanded}
+                      label={isExpanded ? "Show less" : `Show more (${hiddenCount})`}
+                      onClick={() => setExpanded((prev) => ({ ...prev, [group.key]: !isExpanded }))}
+                    />
+                  )}
+                </section>
+              );
+            })}
+          </div>
+        </PanelBody>
       )}
 
       <Presence show={previewItem !== null}>

@@ -115,22 +115,13 @@ export function conversationLabel(project: string, topic: string, projectsInTabs
 function botTabInfo(entry: BotTabEntry | undefined): TabInfo {
   const name = entry?.name.trim() || "Bot";
   const working = entry?.state === "working";
-  const glyph: GlyphState | null = working
-    ? "working"
-    : entry?.state === "waiting" || entry?.needsYou
-      ? "needs"
-      : entry?.state === "failed"
-        ? "failed"
-        : entry?.state === "queued"
-          ? "queued"
-          : null;
   return {
     label: middleTruncate(name, 28),
     name,
     title: `Bot: ${name}`,
-    icon: GLYPH.agent,
+    icon: GLYPH.chat,
     status: working ? "running" : null,
-    glyph,
+    glyph: entry && entry.glyph !== "idle" ? entry.glyph : null,
     comments: 0,
   };
 }

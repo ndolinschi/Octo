@@ -37,7 +37,6 @@ const (
 		`"name":{"type":"string","description":"Updated display name for this bot."},` +
 		`"charter":{"type":"string","description":"Updated charter / persistent instructions for this bot."},` +
 		`"model":{"type":"string","description":"Preferred model identifier (empty string resets to default)."},` +
-		`"unattended_policy":{"type":"string","enum":["draft_only","supervised","autopilot"],"description":"Policy for unattended routine runs."},` +
 		`"linked_projects":{"type":"array","items":{"type":"string"},"description":"Linked Octo project IDs."}` +
 		`}}`
 
@@ -198,7 +197,7 @@ func (s *Service) ExtraTools(projectID, sessionID string) []tools.Def {
 		},
 		{
 			Name:        ToolUpdateBotConfig,
-			Description: "Update this bot's own configuration (name, charter, model, unattended_policy, linked_projects). Cannot modify access_mode, role, or another bot.",
+			Description: "Update this bot's own configuration (name, charter, model, linked_projects). Cannot modify access_mode, unattended_policy, role, or another bot.",
 			InputSchema: json.RawMessage(updateBotConfigSchema),
 			Handle: wrap(func(ctx context.Context, self Bot, raw json.RawMessage) (any, error) {
 				var rawMap map[string]json.RawMessage
@@ -207,6 +206,9 @@ func (s *Service) ExtraTools(projectID, sessionID string) []tools.Def {
 				}
 				if _, ok := rawMap["access_mode"]; ok {
 					return nil, fmt.Errorf("%w: access_mode cannot be changed via update_bot_config; it is owner-only in Octo settings", ErrInvalid)
+				}
+				if _, ok := rawMap["unattended_policy"]; ok {
+					return nil, fmt.Errorf("%w: unattended_policy cannot be changed via update_bot_config; it is owner-only in Octo settings", ErrInvalid)
 				}
 				if _, ok := rawMap["role"]; ok {
 					return nil, fmt.Errorf("%w: role cannot be changed via update_bot_config; it is owner-only in Octo settings", ErrInvalid)
@@ -227,24 +229,22 @@ func (s *Service) ExtraTools(projectID, sessionID string) []tools.Def {
 				}
 
 				var in struct {
-					Name             *string           `json:"name"`
-					Charter          *string           `json:"charter"`
-					Model            *string           `json:"model"`
-					UnattendedPolicy *UnattendedPolicy `json:"unattended_policy"`
-					LinkedProjects   *[]string         `json:"linked_projects"`
+					Name           *string   `json:"name"`
+					Charter        *string   `json:"charter"`
+					Model          *string   `json:"model"`
+					LinkedProjects *[]string `json:"linked_projects"`
 				}
 				if err := json.Unmarshal(raw, &in); err != nil {
 					return nil, fmt.Errorf("%w: %v", ErrInvalid, err)
 				}
-				if in.Name == nil && in.Charter == nil && in.Model == nil && in.UnattendedPolicy == nil && in.LinkedProjects == nil {
-					return nil, fmt.Errorf("%w: provide at least one field to update (name, charter, model, unattended_policy, linked_projects)", ErrInvalid)
+				if in.Name == nil && in.Charter == nil && in.Model == nil && in.LinkedProjects == nil {
+					return nil, fmt.Errorf("%w: provide at least one field to update (name, charter, model, linked_projects)", ErrInvalid)
 				}
 				updated, err := s.UpdateBot(ctx, self.ID, UpdateBotInput{
-					Name:             in.Name,
-					Charter:          in.Charter,
-					Model:            in.Model,
-					UnattendedPolicy: in.UnattendedPolicy,
-					LinkedProjects:   in.LinkedProjects,
+					Name:           in.Name,
+					Charter:        in.Charter,
+					Model:          in.Model,
+					LinkedProjects: in.LinkedProjects,
 				})
 				if err != nil {
 					return nil, err

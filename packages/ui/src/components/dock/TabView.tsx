@@ -11,8 +11,9 @@ import { FileViewSkeleton } from "../files/EditorSkeleton";
 import { ProjectProvider, useProject } from "../../state/project";
 import { FloatRoomContext } from "../primitives/floatRoom";
 import { SkeletonList } from "../primitives/Skeleton";
-import { parseTab, type TabId } from "../../state/workspace/layout";
+import { parseTab, sessionTab, type TabId } from "../../state/workspace/layout";
 import { FloatingBlockContext, useFloatingHere } from "../../state/workspace/useFloatingHere";
+import { prefillComposer } from "../chat/composerDraft";
 import { ConversationView } from "../chat/ConversationView";
 import { transcriptPart } from "../chat/transcriptPart";
 import { useNow } from "../../lib/hooks";
@@ -153,6 +154,14 @@ function BotDockTab(props: { botId: string; tab: TabId }) {
         botId={props.botId}
         tab={props.tab}
         renderChat={renderBotChat}
+        onPrefillChat={
+          ws
+            ? (sessionId, text) => {
+                if (sessionId) prefillComposer(ws.memory, sessionTab(sessionId), text);
+                prefillComposer(ws.memory, props.tab, text);
+              }
+            : undefined
+        }
         onClose={props.tab === "chat" ? undefined : ws ? () => ws.dropTab(props.tab) : undefined}
       />
     </Suspense>

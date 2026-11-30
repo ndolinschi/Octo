@@ -1121,7 +1121,7 @@ const STATES = [
       });
       try {
         await page.locator("[data-bots-settings]").first().waitFor({ timeout: T });
-        await page.getByText("Octo Hub").first().waitFor({ timeout: T });
+        await page.getByText("Chief of Staff").first().waitFor({ timeout: T });
       } catch {
         skip("Settings → Bots did not render");
       }
