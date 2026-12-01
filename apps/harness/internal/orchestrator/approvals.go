@@ -145,7 +145,8 @@ func rootFailed(a projectstore.Agent) bool {
 // accessMode reads the project's access mode now (a change applies to the
 // next request, also within a running turn). It fails closed: when the
 // project cannot be read (a busy database) or holds an unknown value, the
-// request is supervised, never full access.
+// request is supervised, never full access. A known mode is then passed
+// through sessionAccess so a SessionAccessPolicy can replace it for this turn.
 func (rt *runtime) accessMode(ctx context.Context) string {
 	c, cancel := dbCtx(ctx)
 	defer cancel()
@@ -156,7 +157,7 @@ func (rt *runtime) accessMode(ctx context.Context) string {
 	}
 	switch info.Access {
 	case projectstore.AccessSupervised, projectstore.AccessAcceptEdits, projectstore.AccessFull:
-		return info.Access
+		return rt.sessionAccess(ctx, info.Access)
 	}
 	slog.Warn("approvals: unknown access mode; asking as supervised", "project", rt.pid(), "access", info.Access)
 	return projectstore.AccessSupervised

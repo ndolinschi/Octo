@@ -162,6 +162,10 @@ func (s *Service) PostSessionMessage(ctx context.Context, pid, sid, text string,
 	case errors.Is(err, projectstore.ErrNotFound):
 		return msg, nil, notFound("session")
 	}
+	var refused *orchestrator.SubmitRefusedError
+	if errors.As(err, &refused) {
+		return msg, nil, sessionRefused(refused.Reason)
+	}
 	if queued != nil {
 		if _, err := db.SessionInfoOf(ctx, sid); err == nil {
 			_ = db.UnarchiveSession(ctx, sid)

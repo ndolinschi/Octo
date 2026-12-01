@@ -49,6 +49,9 @@ func (o *Orchestrator) SubmitSession(ctx context.Context, pid, sid, text, mode s
 	if sid, err = o.mainSession(ctx, db, sid); err != nil {
 		return started, nil, err
 	}
+	if err := o.checkSubmit(ctx, pid, sid); err != nil {
+		return started, nil, err
+	}
 	if !o.RunningSession(pid, sid) {
 		q, paused, qerr := db.SessionQueue(ctx, sid)
 		if qerr != nil {
