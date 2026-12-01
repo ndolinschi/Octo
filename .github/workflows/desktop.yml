@@ -106,7 +106,7 @@ jobs:
         with:
           go-version-file: apps/harness/go.mod
           cache-dependency-path: apps/harness/go.sum
-      - uses: actions/setup-python@16dd0c2642699bcadea5f7c40eeed2d2c85f76aa # v6.2.0
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
         with:
           python-version: "3.12"
       - run: pnpm install --frozen-lockfile
