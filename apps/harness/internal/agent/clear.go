@@ -1,7 +1,6 @@
 package agent
 
 import (
-	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -48,78 +47,138 @@ func (p ClearPolicy) Apply(systemChars, toolsChars int, messages []anthropic.Mes
 	if keep <= 0 {
 		keep = DefaultKeep
 	}
-	raw, err := json.Marshal(messages)
-	if err != nil {
-		return messages, 0
-	}
-	if float64(estimateTokens(len(raw)+systemChars+toolsChars)) <= frac*float64(p.WindowTokens) {
-		return messages, 0
-	}
-	var generic []map[string]any
-	if json.Unmarshal(raw, &generic) != nil {
-		return messages, 0
-	}
-	// Tool calls by id, and the order the results appear in.
-	calls := map[string]map[string]any{}
+	// Walk the typed messages: size first, then (only past the threshold) a copy with old results stubbed.
 	type pos struct{ m, b int }
+	calls := map[string]*anthropic.ToolUseBlockParam{}
 	var results []pos
-	for mi, m := range generic {
-		blocks, _ := m["content"].([]any)
-		for bi, b := range blocks {
-			blk, _ := b.(map[string]any)
-			switch blk["type"] {
-			case "tool_use":
-				if id, ok := blk["id"].(string); ok {
-					calls[id] = blk
-				}
-			case "tool_result":
+	chars := 2 // the JSON array wraps the messages
+	for mi, msg := range messages {
+		if mi > 0 {
+			chars++
+		}
+		chars += messageChars(msg)
+		for bi, blk := range messageBlocks(msg) {
+			if tu := blk.OfToolUse; tu != nil {
+				calls[tu.ID] = tu
+			}
+			if blk.OfToolResult != nil {
 				results = append(results, pos{mi, bi})
 			}
 		}
 	}
+	if float64(estimateTokens(chars+systemChars+toolsChars)) <= frac*float64(p.WindowTokens) {
+		return messages, 0
+	}
 	if len(results) <= keep {
 		return messages, 0
 	}
+	out := append([]anthropic.MessageParam(nil), messages...)
+	cloned := map[int]bool{}
 	cleared := 0
 	for _, r := range results[:len(results)-keep] {
-		blk := generic[r.m]["content"].([]any)[r.b].(map[string]any)
-		text := resultText(blk["content"])
+		blocks := messageBlocks(out[r.m])
+		if r.b >= len(blocks) || blocks[r.b].OfToolResult == nil {
+			continue
+		}
+		tr := blocks[r.b].OfToolResult
+		text := toolResultText(tr.Content)
 		if strings.HasPrefix(text, StubPrefix) {
 			continue
 		}
-		id, _ := blk["tool_use_id"].(string)
-		blk["content"] = []any{map[string]any{"type": "text", "text": stub(calls[id], text)}}
+		if !cloned[r.m] {
+			out[r.m] = cloneMessage(out[r.m])
+			cloned[r.m] = true
+			blocks = messageBlocks(out[r.m])
+			tr = blocks[r.b].OfToolResult
+		}
+		stubbed := anthropic.NewToolResultBlock(tr.ToolUseID, stub(callMap(calls[tr.ToolUseID]), text), tr.IsError.Or(false))
+		blocks[r.b] = stubbed
 		cleared++
 	}
 	if cleared == 0 {
 		return messages, 0
 	}
-	out := make([]anthropic.MessageParam, len(messages))
-	for i := range generic {
-		b, err := json.Marshal(generic[i])
-		if err != nil || json.Unmarshal(b, &out[i]) != nil {
-			return messages, 0
-		}
-	}
 	return out, cleared
 }
 
-func resultText(content any) string {
-	switch c := content.(type) {
-	case string:
-		return c
-	case []any:
-		var b strings.Builder
-		for _, x := range c {
-			if m, ok := x.(map[string]any); ok {
-				if t, ok := m["text"].(string); ok {
-					b.WriteString(t)
-				}
-			}
-		}
-		return b.String()
+func messageBlocks(m anthropic.MessageParam) []anthropic.ContentBlockParamUnion {
+	switch {
+	case m.OfUser != nil:
+		return m.OfUser.Content
+	case m.OfAssistant != nil:
+		return m.OfAssistant.Content
+	default:
+		return nil
 	}
-	return ""
+}
+
+func cloneMessage(m anthropic.MessageParam) anthropic.MessageParam {
+	switch {
+	case m.OfUser != nil:
+		u := *m.OfUser
+		u.Content = append([]anthropic.ContentBlockParamUnion(nil), u.Content...)
+		return anthropic.MessageParam{OfUser: &u}
+	case m.OfAssistant != nil:
+		a := *m.OfAssistant
+		a.Content = append([]anthropic.ContentBlockParamUnion(nil), a.Content...)
+		return anthropic.MessageParam{OfAssistant: &a}
+	default:
+		return m
+	}
+}
+
+func messageChars(m anthropic.MessageParam) int {
+	n := 24 // role and JSON keys
+	if m.OfSystem != nil {
+		for _, b := range m.OfSystem.Content {
+			n += len(b.Text) + 16
+		}
+		return n
+	}
+	for _, b := range messageBlocks(m) {
+		n += blockChars(b)
+	}
+	return n
+}
+
+func blockChars(b anthropic.ContentBlockParamUnion) int {
+	switch {
+	case b.OfText != nil:
+		return len(b.OfText.Text) + 16
+	case b.OfToolUse != nil:
+		n := len(b.OfToolUse.ID) + len(b.OfToolUse.Name) + 32
+		if b.OfToolUse.Input != nil {
+			n += len(fmt.Sprintf("%v", b.OfToolUse.Input))
+		}
+		return n
+	case b.OfToolResult != nil:
+		return len(toolResultText(b.OfToolResult.Content)) + 32
+	case b.OfThinking != nil:
+		return len(b.OfThinking.Thinking) + 16
+	default:
+		return 32
+	}
+}
+
+func toolResultText(content []anthropic.ToolResultBlockParamContentUnion) string {
+	var b strings.Builder
+	for _, c := range content {
+		if c.OfText != nil {
+			b.WriteString(c.OfText.Text)
+		}
+	}
+	return b.String()
+}
+
+func callMap(call *anthropic.ToolUseBlockParam) map[string]any {
+	if call == nil {
+		return nil
+	}
+	m := map[string]any{"name": call.Name}
+	if in, ok := call.Input.(map[string]any); ok {
+		m["input"] = in
+	}
+	return m
 }
 
 // stub is "[cleared: read_file src/x.go, 412 lines]".
