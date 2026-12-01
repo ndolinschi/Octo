@@ -47,7 +47,7 @@ export function TableFrame({ children, tone = "panel", note }: { children: React
           {children}
         </table>
       </div>
-      <div className="flex h-ctl-sm items-center gap-2 text-xs text-fg-3">
+      <div className="mt-1 flex h-ctl-sm items-center gap-2 text-xs text-fg-3">
         {rows > FOLD_ROWS ? (
           <Button variant="quiet" size="xs" aria-expanded={all} onClick={() => setAll((x) => !x)} className="-ml-2 tabular-nums">
             {all ? "Show fewer" : `Show all ${rows} rows`}

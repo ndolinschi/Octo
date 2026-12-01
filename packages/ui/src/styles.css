@@ -1024,8 +1024,10 @@
 .octo-prose .octo-file-link > code {
   position: relative;
   /* The glyph sits in the padding, out of the line: an inline SVG is a break opportunity, so "(" ended a line and the chip
-     started the next. */
-  padding-left: 24px;
+     started the next. Vertical pad stays 0 so a chip on a 22px body line does not open the leading. */
+  padding: 0 4px 0 24px;
+  line-height: inherit;
+  vertical-align: baseline;
   transition-property: color;
   transition-duration: var(--motion-fast);
 }
