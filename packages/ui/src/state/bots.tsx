@@ -25,7 +25,7 @@ import { createContext, useCallback, useContext, useEffect, useLayoutEffect, use
 import { errorMessage } from "../lib/format";
 import type { GlyphState } from "../lib/stateGlyph";
 import { useApp } from "./app";
-import { getBotTabState, registerBotUpdater, replaceBotTabStates, type BotTabEntry } from "./botTabs";
+import { registerBotUpdater, replaceBotTabStates, type BotTabEntry } from "./botTabs";
 
 /** Shared state glyph mapping for Bots across Sidebar, TabPicker, TabStrip, and Settings (`needs > working`). */
 export function botGlyphState(bot: { state: Bot["state"]; needs_you?: boolean; enabled?: boolean }): GlyphState {
@@ -37,13 +37,14 @@ export function botGlyphState(bot: { state: Bot["state"]; needs_you?: boolean; e
 
 /** Shared deterministic ordering for Bots across Sidebar and TabPicker: pinned first, then most recently active, then name. */
 export function sortBots(list: readonly Bot[]): Bot[] {
-  return [...list].sort((a, b) => {
-    if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
-    const at = a.last_activity_at ? Date.parse(a.last_activity_at) : 0;
-    const bt = b.last_activity_at ? Date.parse(b.last_activity_at) : 0;
-    if (at !== bt) return bt - at;
-    return a.name.localeCompare(b.name);
+  if (list.length <= 1) return [...list];
+  const decorated = list.map((bot) => ({ bot, ts: bot.last_activity_at ? Date.parse(bot.last_activity_at) : 0 }));
+  decorated.sort((a, b) => {
+    if (a.bot.pinned !== b.bot.pinned) return a.bot.pinned ? -1 : 1;
+    if (a.ts !== b.ts) return b.ts - a.ts;
+    return a.bot.name.localeCompare(b.bot.name);
   });
+  return decorated.map((d) => d.bot);
 }
 
 export type BotsContextValue = {
@@ -61,6 +62,7 @@ export type BotsContextValue = {
   deleteBot(botId: string): Promise<void>;
   stopBot(botId: string): Promise<Bot>;
   loadBotDetail(botId: string): Promise<BotDetail | null>;
+  loadRoutines(botId: string): Promise<BotRoutine[]>;
   createRoutine(botId: string, input: CreateRoutineInput): Promise<RoutineWithSecret>;
   updateRoutine(botId: string, routineId: string, patch: UpdateRoutineInput): Promise<BotRoutine>;
   deleteRoutine(botId: string, routineId: string): Promise<void>;
@@ -146,18 +148,18 @@ export function BotsProvider(props: { children: ReactNode }) {
   useEffect(() => {
     if (!api || health !== "online") return;
     void refresh();
-    void refreshSkills();
-    const unsub = api.subscribe(
-      (ev) => setState((prev) => applyBotEvent(prev, ev)),
-      () => undefined,
-    );
+    const unsub = api.subscribe((ev) => setState((prev) => applyBotEvent(prev, ev)));
     return unsub;
-  }, [api, health, refresh, refreshSkills]);
+  }, [api, health, refresh]);
 
   const requireApi = useCallback(() => {
     if (!api) throw new Error("Bots API is not available on this bridge.");
     return api;
   }, [api]);
+
+  const inflightDetail = useRef(new Map<string, Promise<BotDetail | null>>());
+  const inflightRoutines = useRef(new Map<string, Promise<BotRoutine[]>>());
+  const inflightLibrary = useRef(new Map<string, Promise<BotLibraryItem[]>>());
 
   type BotActions = Omit<BotsContextValue, "available" | "loading" | "error" | "state" | "skills">;
 
@@ -203,14 +205,40 @@ export function BotsProvider(props: { children: ReactNode }) {
       },
       loadBotDetail: async (botId) => {
         if (!api) return null;
-        const detail = await api.get(botId);
-        setState((prev) => ({
-          ...applyBotEvent(prev, { type: "bot.updated", seq: 0, bot: detail.bot }),
-          routinesByBot: { ...prev.routinesByBot, [botId]: detail.routines },
-          handoffsByBot: { ...prev.handoffsByBot, [botId]: detail.handoffs },
-          libraryByBot: { ...prev.libraryByBot, [botId]: detail.library_recent },
-        }));
-        return detail;
+        const pending = inflightDetail.current.get(botId);
+        if (pending) return pending;
+        const p = api
+          .get(botId)
+          .then((detail) => {
+            setState((prev) => ({
+              ...applyBotEvent(prev, { type: "bot.updated", seq: 0, bot: detail.bot }),
+              routinesByBot: { ...prev.routinesByBot, [botId]: detail.routines },
+              handoffsByBot: { ...prev.handoffsByBot, [botId]: detail.handoffs },
+              // Never overwrite an already-loaded full library list with the truncated recent subset.
+              libraryByBot: botId in prev.libraryByBot ? prev.libraryByBot : { ...prev.libraryByBot, [botId]: detail.library_recent },
+            }));
+            return detail;
+          })
+          .finally(() => {
+            inflightDetail.current.delete(botId);
+          });
+        inflightDetail.current.set(botId, p);
+        return p;
+      },
+      loadRoutines: async (botId) => {
+        const pending = inflightRoutines.current.get(botId);
+        if (pending) return pending;
+        const p = requireApi()
+          .listRoutines(botId)
+          .then((routines) => {
+            setState((prev) => ({ ...prev, routinesByBot: { ...prev.routinesByBot, [botId]: routines } }));
+            return routines;
+          })
+          .finally(() => {
+            inflightRoutines.current.delete(botId);
+          });
+        inflightRoutines.current.set(botId, p);
+        return p;
       },
       createRoutine: async (botId, input) => {
         const res = await requireApi().createRoutine(botId, input);
@@ -242,11 +270,24 @@ export function BotsProvider(props: { children: ReactNode }) {
         return runs;
       },
       loadLibrary: async (botId, params) => {
-        const items = await requireApi().listLibrary(botId, params);
-        if (!params || (!params.kind && !params.pinned && !params.q)) {
-          setState((prev) => ({ ...prev, libraryByBot: { ...prev.libraryByBot, [botId]: items } }));
+        const unfiltered = !params || (!params.kind && !params.pinned && !params.q);
+        if (unfiltered) {
+          const pending = inflightLibrary.current.get(botId);
+          if (pending) return pending;
         }
-        return items;
+        const p = requireApi()
+          .listLibrary(botId, params)
+          .then((items) => {
+            if (unfiltered) {
+              setState((prev) => ({ ...prev, libraryByBot: { ...prev.libraryByBot, [botId]: items } }));
+            }
+            return items;
+          })
+          .finally(() => {
+            if (unfiltered) inflightLibrary.current.delete(botId);
+          });
+        if (unfiltered) inflightLibrary.current.set(botId, p);
+        return p;
       },
       createLibraryItem: async (botId, input) => {
         const item = await requireApi().createLibraryItem(botId, input);
@@ -309,14 +350,11 @@ export function BotsProvider(props: { children: ReactNode }) {
     [actions, available, error, loading, skills, state],
   );
 
-  const prevBotCountRef = useRef(-1);
   const botsFeatureEnabled = state.settings?.enabled !== false;
   useLayoutEffect(() => {
     const next = new Map<string, BotTabEntry>();
-    let changed = prevBotCountRef.current !== state.bots.length;
     for (const b of state.bots) {
-      const prev = getBotTabState(b.id);
-      const entry: BotTabEntry = {
+      next.set(b.id, {
         id: b.id,
         name: b.name,
         state: b.state,
@@ -325,24 +363,11 @@ export function BotsProvider(props: { children: ReactNode }) {
         model: b.model,
         accessMode: b.access_mode,
         sessionId: b.session_id,
-      };
-      if (
-        prev?.name !== entry.name ||
-        prev.state !== entry.state ||
-        prev.glyph !== entry.glyph ||
-        prev.visible !== entry.visible ||
-        prev.model !== entry.model ||
-        prev.accessMode !== entry.accessMode ||
-        prev.sessionId !== entry.sessionId
-      ) {
-        changed = true;
-      }
-      next.set(b.id, entry);
+        avatarIcon: b.avatar_icon,
+        avatarColor: b.avatar_color,
+      });
     }
-    if (changed) {
-      prevBotCountRef.current = next.size;
-      replaceBotTabStates(next);
-    }
+    replaceBotTabStates(next);
   }, [state.bots, botsFeatureEnabled]);
 
   useEffect(() => {

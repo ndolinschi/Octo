@@ -2,7 +2,7 @@ import { File, type LucideIcon } from "lucide-react";
 import { currentTitle } from "../../lib/sessions/current";
 import { roleText } from "../../lib/orchestrator";
 import { GLYPH } from "../primitives/glyphs";
-import { sessionRoot, type ProjectState } from "@octo/agent-client";
+import { sessionRoot, type BotAvatarColor, type BotAvatarIcon, type ProjectState } from "@octo/agent-client";
 import type { OpenFile } from "../../state/code";
 import { middleTruncate } from "../../lib/format";
 import { fileIcon } from "../primitives/fileIcons";
@@ -11,7 +11,7 @@ import { TOOL_PURPOSE } from "../../lib/toolPurpose";
 import { type FileKey, splitKey } from "../../lib/files";
 import type { GlyphState } from "../../lib/stateGlyph";
 import { terminalTabName } from "../../state/terminalTabs";
-import { findBotTabBySession, getBotTabState, type BotTabEntry } from "../../state/botTabs";
+import { findBotTabBySession, getBotSectionMeta, getBotTabState, type BotTabEntry } from "../../state/botTabs";
 
 export type TabInfo = {
   /** Shown on the tab (long file names are shortened in the middle). */
@@ -27,6 +27,8 @@ export type TabInfo = {
   status: "running" | "modified" | null;
   /** Decision 29: an Orchestrator / Agent tab shows its state ring in place of the kind icon while not idle. */
   glyph: GlyphState | null;
+  /** Optional Grok-style bot avatar rendered in the tab's leading slot. */
+  avatar?: { icon: BotAvatarIcon; color: BotAvatarColor; glyph: GlyphState | null };
   /** Pending code comments on this file. */
   comments: number;
 };
@@ -112,35 +114,32 @@ export function conversationLabel(project: string, topic: string, projectsInTabs
   return projectsInTabs > 1 ? { label: middleTruncate(project, 28), detail: middleTruncate(topic, 40) } : { label: middleTruncate(topic, 40) };
 }
 
-export const BOT_SECTION_TABS: Record<BotTabSection, { label: string; icon: LucideIcon; purpose: string }> = {
-  config: { label: "Config", icon: GLYPH.botConfig, purpose: "Identity, instructions, model, permissions, and workspace." },
-  routines: { label: "Routines", icon: GLYPH.botRoutines, purpose: "Scheduled, webhook, and workspace-event runs." },
-  library: { label: "Library", icon: GLYPH.botLibrary, purpose: "Media, files, pages, and links saved by this bot." },
-};
-
 function botTabInfo(entry: BotTabEntry | undefined, section?: BotTabSection): TabInfo {
   const name = entry?.name.trim() || "Bot";
   if (section) {
-    const meta = BOT_SECTION_TABS[section];
+    const meta = getBotSectionMeta(section);
+    const label = meta?.label ?? section[0]!.toUpperCase() + section.slice(1);
     return {
-      label: meta.label,
+      label,
       detail: middleTruncate(name, 20),
-      name: `${meta.label} / ${name}`,
-      title: `${name} — ${meta.label}: ${meta.purpose}`,
-      icon: meta.icon,
+      name: `${label} / ${name}`,
+      title: meta ? `${name} — ${label}: ${meta.purpose}` : `${name} — ${label}`,
+      icon: meta?.icon ?? GLYPH.settings,
       status: null,
       glyph: null,
       comments: 0,
     };
   }
   const working = entry?.state === "working";
+  const glyph = entry && entry.glyph !== "idle" ? entry.glyph : null;
   return {
     label: middleTruncate(name, 28),
     name,
     title: `Bot: ${name}`,
     icon: GLYPH.chat,
     status: working ? "running" : null,
-    glyph: entry && entry.glyph !== "idle" ? entry.glyph : null,
+    glyph,
+    ...(entry ? { avatar: { icon: entry.avatarIcon, color: entry.avatarColor, glyph } } : {}),
     comments: 0,
   };
 }

@@ -1,4 +1,4 @@
-import type { AccessMode, Bot, BotRole, BotUnattendedPolicy } from "@octo/agent-client";
+import type { AccessMode, Bot, BotAvatarColor, BotAvatarIcon, BotRole, BotUnattendedPolicy } from "@octo/agent-client";
 import { ChevronDown, ChevronRight, X } from "lucide-react";
 import { useId, useMemo, useState, type JSX, type SyntheticEvent } from "react";
 import { ACCESS_DETAIL, ACCESS_LABEL, ACCESS_MODES } from "../../lib/access";
@@ -15,6 +15,7 @@ import { Presence } from "../primitives/Presence";
 import { Segmented } from "../primitives/Segmented";
 import { Select, type SelectOption } from "../primitives/Select";
 import { TextArea, TextField } from "../primitives/TextField";
+import { BotAvatarPicker } from "./BotAvatar";
 import { ModelPicker } from "./ModelPicker";
 
 export type BotEditorSheetProps = {
@@ -55,6 +56,8 @@ function BotEditorDialog(props: { bot: Bot | null; onClose(): void; onSaved?: ((
   const [templateId, setTemplateId] = useState<string | null>(null);
   const [name, setName] = useState(initial?.name ?? "");
   const [instructions, setInstructions] = useState(initial?.charter ?? "");
+  const [avatarIcon, setAvatarIcon] = useState<BotAvatarIcon>(initial?.avatar_icon ?? "blob");
+  const [avatarColor, setAvatarColor] = useState<BotAvatarColor>(initial?.avatar_color ?? "violet");
   const [model, setModel] = useState(initial?.model ?? "");
   const [accessMode, setAccessMode] = useState<AccessMode>(initial?.access_mode ?? "supervised");
   const [unattendedPolicy, setUnattendedPolicy] = useState<BotUnattendedPolicy>(initial?.unattended_policy ?? defaultPolicy);
@@ -90,6 +93,8 @@ function BotEditorDialog(props: { bot: Bot | null; onClose(): void; onSaved?: ((
       setTemplateId(null);
       setName("");
       setInstructions("");
+      setAvatarIcon("blob");
+      setAvatarColor("violet");
       setAccessMode("supervised");
       setUnattendedPolicy(defaultPolicy);
       setCanDelegate(false);
@@ -101,6 +106,8 @@ function BotEditorDialog(props: { bot: Bot | null; onClose(): void; onSaved?: ((
     setTemplateId(tpl.id);
     setName(tpl.name);
     setInstructions(tpl.charter);
+    setAvatarIcon(tpl.avatar_icon);
+    setAvatarColor(tpl.avatar_color);
     setAccessMode(tpl.access_mode);
     setUnattendedPolicy(tpl.unattended_policy);
     setCanDelegate(tpl.role === "hub");
@@ -132,6 +139,8 @@ function BotEditorDialog(props: { bot: Bot | null; onClose(): void; onSaved?: ((
             name: trimmedName,
             role,
             charter: instructions.trim(),
+            avatar_icon: avatarIcon,
+            avatar_color: avatarColor,
             model: trimmedModel,
             access_mode: accessMode,
             unattended_policy: unattendedPolicy,
@@ -142,6 +151,8 @@ function BotEditorDialog(props: { bot: Bot | null; onClose(): void; onSaved?: ((
             name: trimmedName,
             role,
             charter: instructions.trim(),
+            avatar_icon: avatarIcon,
+            avatar_color: avatarColor,
             ...(templateId ? { template_id: templateId } : {}),
             ...(trimmedModel ? { model: trimmedModel } : {}),
             access_mode: accessMode,
@@ -221,6 +232,10 @@ function BotEditorDialog(props: { bot: Bot | null; onClose(): void; onSaved?: ((
               <Select id={`${id}-template`} label="Start from" value={templateId ?? BLANK_TEMPLATE} options={templateOptions} onChange={handleTemplateChange} />
             </Field>
           )}
+
+          <Field label="Avatar">
+            <BotAvatarPicker icon={avatarIcon} color={avatarColor} onChangeIcon={setAvatarIcon} onChangeColor={setAvatarColor} disabled={busy} />
+          </Field>
 
           <Field label="Name" htmlFor={`${id}-name`} error={nameError} errorId={`${id}-name-error`}>
             <TextField

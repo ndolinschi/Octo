@@ -1,6 +1,6 @@
 import type { Bot, BotSkill, BotUnattendedPolicy, ProvidersResponse } from "@octo/agent-client";
 import { ExternalLink, Pin, PinOff, Plus } from "lucide-react";
-import { useId, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useId, useMemo, useState } from "react";
 import { errorMessage } from "../../lib/format";
 import { chipLabel, useProviders } from "../../lib/providers";
 import { navigateToBot } from "../../lib/route";
@@ -10,17 +10,18 @@ import { useNav } from "../../state/nav";
 import type { BotTabSection } from "../../state/workspace/layout";
 import { Button } from "../primitives/Button";
 import { Glyph } from "../primitives/Glyph";
-import { GLYPH } from "../primitives/glyphs";
 import { IconMenu } from "../primitives/IconMenu";
 import { Notice } from "../primitives/Notice";
 import { Select, type SelectOption } from "../primitives/Select";
 import { SkeletonList } from "../primitives/Skeleton";
-import { StateGlyph } from "../primitives/StateGlyph";
 import { Switch } from "../primitives/Switch";
-import { BotEditorSheet } from "../shared/BotEditorSheet";
+import { BotAvatar } from "../shared/BotAvatar";
+import { BOT_SECTION_TABS } from "../shared/botSectionMeta";
 import { LoadErrorRow, SaveStatus, SELECT_W, SettingsGroup, SettingsRow } from "./parts";
-import { SkillEditorDialog } from "./SkillEditorDialog";
 import { useSave } from "./useSave";
+
+const BotEditorSheet = lazy(() => import("../shared/BotEditorSheet").then((m) => ({ default: m.BotEditorSheet })));
+const SkillEditorDialog = lazy(() => import("./SkillEditorDialog").then((m) => ({ default: m.SkillEditorDialog })));
 
 const NONE_COORDINATOR = "__none__";
 
@@ -85,13 +86,12 @@ function botSummary(bot: Bot, providers: ProvidersResponse | null): string {
   return parts.join(" ·\u00A0");
 }
 
-function scopeLabel(scope: string, bots: readonly Bot[]): string {
+function scopeLabel(scope: string, botsByKey: Map<string, string>): string {
   const normalized = scope.trim().toLowerCase();
   if (normalized === "" || normalized === "all" || normalized === "global") return "All bots";
   if (normalized === "hub") return "Coordinator only";
   if (normalized === "spoke") return "Other bots only";
-  const match = bots.find((b) => b.id.toLowerCase() === normalized || b.slug.toLowerCase() === normalized);
-  return match ? match.name : scope;
+  return botsByKey.get(normalized) ?? scope;
 }
 
 function BotRosterRow(props: {
@@ -103,9 +103,10 @@ function BotRosterRow(props: {
   const { bot, providers, onOpenSection, onUpdate } = props;
   const [saveState, runSave] = useSave();
   const busy = saveState.kind === "saving";
+  const glyph = botGlyphState(bot);
   return (
     <SettingsRow
-      leading={<StateGlyph state={botGlyphState(bot)} size={12} box={16} label />}
+      leading={<BotAvatar icon={bot.avatar_icon} color={bot.avatar_color} size={20} glyph={glyph === "idle" ? null : glyph} />}
       title={bot.name}
       description={botSummary(bot, providers)}
       status={<SaveStatus state={saveState} />}
@@ -121,8 +122,8 @@ function BotRosterRow(props: {
             label={`More actions for ${bot.name}`}
             items={[
               { id: "open", label: "Open chat", icon: ExternalLink, run: () => onOpenSection() },
-              { id: "routines", label: "Routines", icon: GLYPH.botRoutines, run: () => onOpenSection("routines") },
-              { id: "library", label: "Library", icon: GLYPH.botLibrary, run: () => onOpenSection("library") },
+              { id: "routines", label: "Routines", icon: BOT_SECTION_TABS.routines.icon, run: () => onOpenSection("routines") },
+              { id: "library", label: "Library", icon: BOT_SECTION_TABS.library.icon, run: () => onOpenSection("library") },
               { id: "sep-pin", separator: true },
               {
                 id: "pin",
@@ -145,6 +146,11 @@ export function BotsSection() {
   const providersLoad = useProviders(bridge);
   const providers = providersLoad.status === "ready" || providersLoad.status === "error" ? providersLoad.list : null;
   const bots = useOptionalBots();
+  const refreshSkills = bots?.refreshSkills;
+
+  useEffect(() => {
+    if (refreshSkills) void refreshSkills();
+  }, [refreshSkills]);
 
   const [createBotOpen, setCreateBotOpen] = useState(false);
   const [skillDialog, setSkillDialog] = useState<{ open: boolean; skill: BotSkill | null }>({ open: false, skill: null });
@@ -186,6 +192,16 @@ export function BotsSection() {
     }
     return options;
   }, [currentTimezone, localTz]);
+
+  const rawBots = bots?.state.bots;
+  const botsByKey = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const b of rawBots ?? []) {
+      map.set(b.id.toLowerCase(), b.name);
+      map.set(b.slug.toLowerCase(), b.name);
+    }
+    return map;
+  }, [rawBots]);
 
   if (!bots?.available) {
     return (
@@ -437,7 +453,7 @@ export function BotsSection() {
         ) : (
           bots.skills.map((skill) => {
             const cleanDesc = skill.description.trim().replace(/\.$/, "");
-            const meta = [cleanDesc, scopeLabel(skill.scope, allBots), skill.requires_approval ? "Approval required" : null].filter(Boolean).join(" · ");
+            const meta = [cleanDesc, scopeLabel(skill.scope, botsByKey), skill.requires_approval ? "Approval required" : null].filter(Boolean).join(" · ");
             return (
               <SettingsRow
                 key={skill.id}
@@ -463,8 +479,16 @@ export function BotsSection() {
         />
       </SettingsGroup>
 
-      <BotEditorSheet open={createBotOpen} bot={null} onClose={() => setCreateBotOpen(false)} />
-      <SkillEditorDialog open={skillDialog.open} skill={skillDialog.skill} bots={allBots} onClose={() => setSkillDialog({ open: false, skill: null })} />
+      {createBotOpen && (
+        <Suspense fallback={null}>
+          <BotEditorSheet open={createBotOpen} bot={null} onClose={() => setCreateBotOpen(false)} />
+        </Suspense>
+      )}
+      {skillDialog.open && (
+        <Suspense fallback={null}>
+          <SkillEditorDialog open={skillDialog.open} skill={skillDialog.skill} bots={allBots} onClose={() => setSkillDialog({ open: false, skill: null })} />
+        </Suspense>
+      )}
     </div>
   );
 }

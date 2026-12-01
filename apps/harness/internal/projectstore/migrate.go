@@ -185,6 +185,15 @@ func (d *DB) migrate(ctx context.Context) error {
 	if err := d.migrateV15ParallelSessions(ctx); err != nil {
 		return err
 	}
+	if _, err := d.sql.ExecContext(ctx, `
+CREATE INDEX IF NOT EXISTS sessions_root_agent ON sessions (kind, root_agent_id);
+CREATE INDEX IF NOT EXISTS sessions_parent ON sessions (kind, parent_session_id);
+CREATE INDEX IF NOT EXISTS sessions_agent ON sessions (kind, agent_id);
+CREATE INDEX IF NOT EXISTS messages_session_id ON messages (session_id, id DESC);
+CREATE INDEX IF NOT EXISTS exchanges_session_live ON exchanges (session_id, started_at DESC) WHERE removed = 0;
+`); err != nil {
+		return fmt.Errorf("session performance indexes: %w", err)
+	}
 	return stampVersion(ctx, d.sql)
 }
 

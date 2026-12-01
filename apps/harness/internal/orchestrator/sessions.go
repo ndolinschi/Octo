@@ -221,7 +221,7 @@ func (o *Orchestrator) agentMessageBlock(ctx context.Context, db *projectstore.D
 		if why := o.builtinOff(); why != "" {
 			return sessionErr("builtin_loop_unavailable", "", why)
 		}
-		if msgs, err := db.Messages(ctx, a.ID); err != nil || len(msgs) == 0 {
+		if has, err := db.HasMessages(ctx, a.ID); err != nil || !has {
 			return sessionErr("not_continuable", "It kept no conversation to continue.", "no stored messages")
 		}
 		return nil

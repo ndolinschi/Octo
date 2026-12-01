@@ -109,11 +109,14 @@ type Executor interface {
 
 // Config configures a Scheduler instance.
 type Config struct {
-	TickInterval time.Duration
-	Now          func() time.Time
-	Logger       *slog.Logger
-	Limits       Limits
+	TickInterval  time.Duration
+	Now           func() time.Time
+	Logger        *slog.Logger
+	Limits        Limits
+	MaxConcurrent int
 }
+
+const defaultMaxConcurrent = 4
 
 // Scheduler evaluates cron schedules, verifies webhooks, matches events, enforces
 // rate limits, and dispatches routine executions asynchronously.
@@ -124,6 +127,7 @@ type Scheduler struct {
 	now          func() time.Time
 	logger       *slog.Logger
 	defaultCaps  Limits
+	sem          chan struct{}
 
 	rateMu     sync.Mutex
 	mu         sync.Mutex
@@ -150,6 +154,10 @@ func New(store Store, exec Executor, cfg Config) *Scheduler {
 	if logger == nil {
 		logger = slog.Default()
 	}
+	maxConc := cfg.MaxConcurrent
+	if maxConc <= 0 {
+		maxConc = defaultMaxConcurrent
+	}
 	stopCtx, stopCancel := context.WithCancel(context.Background())
 	return &Scheduler{
 		store:        store,
@@ -158,6 +166,7 @@ func New(store Store, exec Executor, cfg Config) *Scheduler {
 		now:          nowFn,
 		logger:       logger,
 		defaultCaps:  cfg.Limits.normalized(),
+		sem:          make(chan struct{}, maxConc),
 		stopCtx:      stopCtx,
 		stopCancel:   stopCancel,
 	}
@@ -263,6 +272,10 @@ func (s *Scheduler) Tick(ctx context.Context) error {
 		if !r.Enabled || r.TriggerKind != TriggerCron {
 			continue
 		}
+		// Fast path: skip non-due routines before parsing cron or resolving timezone.
+		if r.NextRunAt != nil && r.NextRunAt.After(now) {
+			continue
+		}
 		if err := ValidateMinInterval(r.CronExpr, MinCronInterval); err != nil {
 			s.logger.Warn("skipping routine with invalid cron schedule", "routine_id", r.ID, "error", err)
 			continue
@@ -289,10 +302,6 @@ func (s *Scheduler) Tick(ctx context.Context) error {
 			if err := s.store.UpdateRoutineSchedule(ctx, r.ID, nil, &nextUTC, ""); err != nil {
 				s.logger.Warn("persist initial next_run_at failed", "routine_id", r.ID, "error", err)
 			}
-			continue
-		}
-
-		if r.NextRunAt.After(now) {
 			continue
 		}
 
@@ -520,6 +529,20 @@ func (s *Scheduler) dispatch(routine RoutineRecord, run RunRecord, wrappedPayloa
 
 	go func() {
 		defer s.wg.Done()
+		select {
+		case s.sem <- struct{}{}:
+			defer func() { <-s.sem }()
+		case <-execCtx.Done():
+			finished := s.now().UTC()
+			run.FinishedAt = &finished
+			run.Status = RunStatusInterrupted
+			run.ErrorMessage = execCtx.Err().Error()
+			persistCtx, cancel := context.WithTimeout(context.WithoutCancel(execCtx), 5*time.Second)
+			defer cancel()
+			_ = s.store.UpdateRun(persistCtx, run)
+			_ = s.store.UpdateRoutineSchedule(persistCtx, routine.ID, nil, nil, run.Status)
+			return
+		}
 		res, err := s.exec.ExecuteRoutine(execCtx, routine, run, wrappedPayload)
 
 		finished := s.now().UTC()

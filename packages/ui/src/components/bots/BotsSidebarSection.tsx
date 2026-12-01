@@ -1,12 +1,13 @@
 import type { Bot } from "@octo/agent-client";
 import { ChevronDown, ChevronUp, Ellipsis, Plus } from "lucide-react";
-import { lazy, Suspense, useMemo, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { lazy, memo, Suspense, useMemo, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { errorMessage } from "../../lib/format";
 import { usePhone } from "../../lib/phone";
 import { botHref, navigateToBot } from "../../lib/route";
 import { useApp } from "../../state/app";
 import { botGlyphState, BotsProvider, sortBots, useOptionalBots } from "../../state/bots";
+import { registerBotAvatarRenderer, registerBotSectionMeta } from "../../state/botTabs";
 import { useNav } from "../../state/nav";
 import { Button } from "../primitives/Button";
 import { Dialog } from "../primitives/Dialog";
@@ -18,7 +19,12 @@ import { Menu, type MenuItem } from "../primitives/Menu";
 import { Notice } from "../primitives/Notice";
 import { Presence } from "../primitives/Presence";
 import { SkeletonList } from "../primitives/Skeleton";
-import { StateGlyph } from "../primitives/StateGlyph";
+import { BotAvatar } from "../shared/BotAvatar";
+import { BOT_SECTION_TABS } from "../shared/botSectionMeta";
+
+// Register lazy avatar renderer and section glyphs into botTabs so dock Tab/tabInfo stay lightweight in the entry chunk.
+registerBotAvatarRenderer((p) => <BotAvatar icon={p.icon} color={p.color} size={p.size} glyph={p.glyph} />);
+registerBotSectionMeta(BOT_SECTION_TABS);
 
 const BotEditorSheet = lazy(() => import("../shared/BotEditorSheet").then((m) => ({ default: m.BotEditorSheet })));
 
@@ -31,11 +37,11 @@ export type BotsSidebarSectionProps = {
 };
 
 /**
- * Monochrome sidebar Bots section matching `SessionTree.tsx` pixel-for-pixel:
+ * Sidebar Bots section matching `SessionTree.tsx` row geometry:
  * `data-side-caption` header with a quiet `+` button opening `BotEditorSheet` directly,
- * `ListRow size="sm"` rows with `StateGlyph`, and hover/context/keyboard `⋯` menu.
+ * `ListRow size="sm"` rows with playful Grok-style `BotAvatar`, and hover/context/keyboard `⋯` menu.
  */
-export function BotsSidebarSection(props: BotsSidebarSectionProps) {
+export const BotsSidebarSection = memo(function BotsSidebarSection(props: BotsSidebarSectionProps) {
   const { health } = useApp();
   const ctx = useOptionalBots();
   const nav = useNav();
@@ -178,7 +184,9 @@ export function BotsSidebarSection(props: BotsSidebarSectionProps) {
                   data-bot-row={bot.id}
                   href={botHref(bot.id)}
                   aria-haspopup="menu"
-                  leading={<StateGlyph state={botGlyphState(bot)} size={12} box={16} label />}
+                  leading={
+                    <BotAvatar icon={bot.avatar_icon} color={bot.avatar_color} size={16} glyph={botGlyphState(bot) === "idle" ? null : botGlyphState(bot)} />
+                  }
                   title={bot.name}
                   tip={bot.charter ? `${bot.name} — ${bot.charter}` : bot.name}
                   onClick={(e) => {
@@ -262,7 +270,7 @@ export function BotsSidebarSection(props: BotsSidebarSectionProps) {
       </Presence>
     </section>
   );
-}
+});
 
 /**
  * Resolves `#/bots` and `#/bots/<botId>` routes into the native Octo `ProjectWorkspace`
@@ -277,6 +285,25 @@ export function BotRouteWorkspace(props: {
   const bots = useOptionalBots();
   const [creating, setCreating] = useState(false);
 
+  const list = bots?.state.bots;
+  const activeBot = useMemo(() => {
+    if (!list || list.length === 0) return undefined;
+    if (props.botId) {
+      const direct = list.find((b) => b.id === props.botId || b.slug === props.botId);
+      if (direct) return direct;
+    }
+    const ordered = sortBots(list);
+    return ordered.find((b) => b.enabled && !b.hidden) ?? ordered[0];
+  }, [list, props.botId]);
+
+  const hostProjectId = activeBot ? activeBot.host_project_id || bots?.state.hostProjectId || "__bots__" : null;
+  const sessionId = activeBot?.session_id ?? null;
+  const { renderWorkspace } = props;
+  const workspaceNode = useMemo(
+    () => (hostProjectId && sessionId ? renderWorkspace(hostProjectId, sessionId) : null),
+    [renderWorkspace, hostProjectId, sessionId],
+  );
+
   if (!bots || (bots.loading && bots.state.bots.length === 0)) {
     return props.renderCard(
       <div className="p-4">
@@ -284,11 +311,6 @@ export function BotRouteWorkspace(props: {
       </div>,
     );
   }
-
-  const list = bots.state.bots;
-  const ordered = sortBots(list);
-  const activeBot =
-    (props.botId ? list.find((b) => b.id === props.botId || b.slug === props.botId) : undefined) ?? ordered.find((b) => b.enabled && !b.hidden) ?? ordered[0];
 
   if (!activeBot) {
     return (
@@ -326,8 +348,7 @@ export function BotRouteWorkspace(props: {
     );
   }
 
-  const hostProjectId = activeBot.host_project_id || bots.state.hostProjectId || "__bots__";
-  return props.renderWorkspace(hostProjectId, activeBot.session_id);
+  return workspaceNode;
 }
 
 /**

@@ -92,7 +92,8 @@ export function TabStrip(props: {
   useBrowserTabsRevision(projectId);
   useTerminalTabsRevision(projectId);
   usePlanTabsRevision(projectId);
-  useBotTabsRevision();
+  const hasBotInStrip = projectId === "__bots__" || props.tabs.some((t) => t.startsWith("bot:"));
+  useBotTabsRevision(hasBotInStrip);
   const list = useRef<HTMLDivElement>(null);
   const wrap = useRef<HTMLDivElement>(null);
   const plus = useRef<HTMLButtonElement>(null);

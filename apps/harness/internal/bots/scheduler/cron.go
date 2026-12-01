@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -179,16 +180,22 @@ func bitFor(v int, wrapSevenToZero bool) uint64 {
 	return 1 << uint(v)
 }
 
+var locationCache sync.Map // string -> *time.Location
+
 // LoadLocation resolves an IANA timezone name, defaulting empty string to UTC.
 func LoadLocation(tz string) (*time.Location, error) {
 	trimmed := strings.TrimSpace(tz)
 	if trimmed == "" || strings.EqualFold(trimmed, "UTC") {
 		return time.UTC, nil
 	}
+	if cached, ok := locationCache.Load(trimmed); ok {
+		return cached.(*time.Location), nil
+	}
 	loc, err := time.LoadLocation(trimmed)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %q: %v", ErrInvalidTimezone, trimmed, err)
 	}
+	locationCache.Store(trimmed, loc)
 	return loc, nil
 }
 

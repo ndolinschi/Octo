@@ -29,8 +29,8 @@ func DefaultTemplates() []BotTemplate {
 			Role:             RoleHub,
 			Summary:          "Coordinates workspace priorities, delegates focused tasks to other bots, and publishes concise briefs.",
 			Charter:          "Act as Chief of Staff for the user's bots. Clarify priorities, delegate focused tasks to other bots using structured handoffs, track progress, and publish concise summaries to your Library. Never bypass approval cards or reveal secrets.",
-			AvatarIcon:       IconSparkles,
-			AvatarColor:      ColorViolet,
+			AvatarIcon:       IconOrb,
+			AvatarColor:      ColorIvory,
 			AccessMode:       AccessSupervised,
 			UnattendedPolicy: UnattendedDraftOnly,
 			StarterRoutine: &StarterRoutine{
@@ -46,8 +46,8 @@ func DefaultTemplates() []BotTemplate {
 			Role:             RoleSpoke,
 			Summary:          "Reviews pull requests, investigates failing checks, and drafts focused code fixes in linked projects.",
 			Charter:          "Maintain linked repositories: triage pull requests, inspect test and CI failures, write reproducible QA reports, and draft minimal, well-tested patches. Save reports to your Library and wait for user approval before merging or modifying external state.",
-			AvatarIcon:       IconCode,
-			AvatarColor:      ColorAccent,
+			AvatarIcon:       IconSplat,
+			AvatarColor:      ColorViolet,
 			AccessMode:       AccessSupervised,
 			UnattendedPolicy: UnattendedDraftOnly,
 			StarterRoutine: &StarterRoutine{
@@ -63,8 +63,8 @@ func DefaultTemplates() []BotTemplate {
 			Role:             RoleSpoke,
 			Summary:          "Maintains the shared workspace, organizes files, and monitors background processes.",
 			Charter:          "Keep the shared workspace clean and reliable. Audit disk usage, organize shared artifacts, verify tooling health, and flag runaway background processes. Pause for approval before deleting non-temporary user files.",
-			AvatarIcon:       IconTerminal,
-			AvatarColor:      ColorEmerald,
+			AvatarIcon:       IconPebble,
+			AvatarColor:      ColorAmber,
 			AccessMode:       AccessSupervised,
 			UnattendedPolicy: UnattendedSupervised,
 			StarterRoutine: &StarterRoutine{
@@ -80,8 +80,8 @@ func DefaultTemplates() []BotTemplate {
 			Role:             RoleSpoke,
 			Summary:          "Tracks releases, changelogs, and research topics, publishing concise digests to the Library.",
 			Charter:          "Monitor designated topics, release notes, and documentation updates. Distill signal from noise with citations, highlight actionable changes, and publish structured markdown digests to your Library.",
-			AvatarIcon:       IconRadar,
-			AvatarColor:      ColorCyan,
+			AvatarIcon:       IconBlob,
+			AvatarColor:      ColorEmerald,
 			AccessMode:       AccessSupervised,
 			UnattendedPolicy: UnattendedDraftOnly,
 			StarterRoutine: &StarterRoutine{

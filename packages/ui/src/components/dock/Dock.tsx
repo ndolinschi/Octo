@@ -4,7 +4,8 @@ import { BackdropProvider, type Backdrop } from "../primitives/backdrop";
 import { StreakLayer } from "../primitives/StreakLayer";
 import { STREAK_EMPTY } from "../../lib/streakPresets";
 import { cn } from "../../lib/cn";
-import { allTabs, focusedGroup, type Group, type TabId } from "../../state/workspace/layout";
+import { allTabs, focusedGroup, parseTab, type Group, type TabId } from "../../state/workspace/layout";
+import { ProjectProvider, useProject } from "../../state/project";
 import { initPanelHost, reconcilePanelHost } from "../../state/workspace/panelHost";
 import { useWorkspace } from "../../state/workspace/WorkspaceProvider";
 import { panelClass } from "../shell/Panel";
@@ -179,22 +180,15 @@ export function Dock() {
       {/* Persistent Dock-level panel host: mounted tabs keep permanent React keys and DOM positions across reorders,
           cross-group moves, and splits so iframes (BrowserTab), terminals, Monaco editors, and chats never remount or reload. */}
       <BackdropProvider value={backdrop}>
-        {panels.entries.map((entry) => {
-          const g = groupById.get(entry.groupId);
-          if (!g) return null;
-          const groupHidden = (ws.narrow && g.id !== ws.layout.focused) || (ws.maximised !== null && ws.maximised !== g.id);
-          return (
-            <DockPanel
-              key={entry.key}
-              panelKey={entry.key}
-              group={g}
-              tab={entry.tab}
-              hidden={groupHidden || entry.tab !== g.active}
-              onFocusGroup={focusGroup}
-              registerPanel={registerPanel}
-            />
-          );
-        })}
+        <DockPanels
+          entries={panels.entries}
+          groupById={groupById}
+          narrow={ws.narrow}
+          focused={ws.layout.focused}
+          maximised={ws.maximised}
+          onFocusGroup={focusGroup}
+          registerPanel={registerPanel}
+        />
       </BackdropProvider>
       {ws.maximised !== null && (
         <Suspense fallback={null}>
@@ -211,6 +205,51 @@ export function Dock() {
 }
 
 const groupFlex = (size: number) => `${size} 1 0px`;
+
+function DockPanels(props: {
+  entries: readonly { key: string; groupId: string; tab: TabId }[];
+  groupById: Map<string, Group>;
+  narrow: boolean;
+  focused: string;
+  maximised: string | null;
+  onFocusGroup(id: string): void;
+  registerPanel(key: string, el: HTMLElement | null): void;
+}) {
+  const { projectId } = useProject();
+  const isExternalBotChat = (tab: TabId) => {
+    if (projectId === "__bots__") return false;
+    const ref = parseTab(tab);
+    return ref?.kind === "bot" && !ref.section;
+  };
+  const renderEntry = (entry: { key: string; groupId: string; tab: TabId }) => {
+    const g = props.groupById.get(entry.groupId);
+    if (!g) return null;
+    const groupHidden = (props.narrow && g.id !== props.focused) || (props.maximised !== null && props.maximised !== g.id);
+    return (
+      <DockPanel
+        key={entry.key}
+        panelKey={entry.key}
+        group={g}
+        tab={entry.tab}
+        hidden={groupHidden || entry.tab !== g.active}
+        onFocusGroup={props.onFocusGroup}
+        registerPanel={props.registerPanel}
+      />
+    );
+  };
+  const regular: { key: string; groupId: string; tab: TabId }[] = [];
+  const externalBots: { key: string; groupId: string; tab: TabId }[] = [];
+  for (const entry of props.entries) {
+    if (isExternalBotChat(entry.tab)) externalBots.push(entry);
+    else regular.push(entry);
+  }
+  return (
+    <>
+      {regular.map(renderEntry)}
+      {externalBots.length > 0 && <ProjectProvider projectId="__bots__">{externalBots.map(renderEntry)}</ProjectProvider>}
+    </>
+  );
+}
 
 const DockPanel = memo(function DockPanel(props: {
   panelKey: string;

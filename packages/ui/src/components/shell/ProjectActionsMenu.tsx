@@ -14,14 +14,14 @@ import { useTabFlags } from "../../state/tabFlags";
 import type { BotTabSection, ToolTab } from "../../state/workspace/layout";
 import { useOptionalWorkspace } from "../../state/workspace/WorkspaceProvider";
 import { setTranscriptView, TRANSCRIPT_VIEW_DETAIL, TRANSCRIPT_VIEW_LABEL, TRANSCRIPT_VIEWS, useTranscriptView } from "../../lib/transcriptView";
-import { GLYPH } from "../primitives/glyphs";
 import { Menu, type MenuItem } from "../primitives/Menu";
+import { BOT_SECTION_TABS } from "../shared/botSectionMeta";
 import { sessionMenuItems, useCreateProjectSession, useSyncProjectSessions } from "./sessionSwitcher";
 
-const BOT_ACTIONS: readonly { id: BotTabSection; label: string; icon: typeof GLYPH.botConfig }[] = [
-  { id: "config", label: "Bot config", icon: GLYPH.botConfig },
-  { id: "routines", label: "Bot routines", icon: GLYPH.botRoutines },
-  { id: "library", label: "Bot library", icon: GLYPH.botLibrary },
+const BOT_ACTIONS = [
+  { id: "config" as BotTabSection, label: "Bot config", icon: BOT_SECTION_TABS.config.icon },
+  { id: "routines" as BotTabSection, label: "Bot routines", icon: BOT_SECTION_TABS.routines.icon },
+  { id: "library" as BotTabSection, label: "Bot library", icon: BOT_SECTION_TABS.library.icon },
 ];
 
 /** A failed action in the shape `ErrorNotice` takes: the harness's `message`, `hint`, `action`, `details`. */

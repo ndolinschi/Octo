@@ -5,7 +5,7 @@ import { CHAT, parseTab, type BotTabSection, type TabId } from "../../state/work
 import { MOD, useWorkspace } from "../../state/workspace/WorkspaceProvider";
 import { Menu, type MenuItem } from "../primitives/Menu";
 import { sessionMenuItems, useCreateProjectSession, useSyncProjectSessions } from "../shell/sessionSwitcher";
-import { BOT_SECTION_TABS } from "./tabInfo";
+import { BOT_SECTION_TABS } from "../shared/botSectionMeta";
 
 const BOT_SECTIONS: readonly BotTabSection[] = ["config", "routines", "library"];
 

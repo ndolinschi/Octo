@@ -39,23 +39,12 @@ function matchesFilter(item: BotLibraryItem, filter: LibraryFilter): boolean {
   }
 }
 
-function timeBucket(createdAt: string, nowMs: number): Exclude<LibraryGroupKey, "pinned"> {
-  const ts = Date.parse(createdAt);
-  if (Number.isNaN(ts)) return "older";
-  const diff = nowMs - ts;
-  if (diff < DAY_MS) return "today";
-  if (diff < WEEK_MS) return "week";
-  return "older";
-}
+type DecoratedItem = { item: BotLibraryItem; ts: number; valid: boolean };
 
-function compareNewest(a: BotLibraryItem, b: BotLibraryItem): number {
-  const ta = Date.parse(a.created_at);
-  const tb = Date.parse(b.created_at);
-  const aValid = !Number.isNaN(ta);
-  const bValid = !Number.isNaN(tb);
-  if (aValid && bValid && ta !== tb) return tb - ta;
-  if (aValid !== bValid) return aValid ? -1 : 1;
-  return a.id.localeCompare(b.id);
+function compareNewest(a: DecoratedItem, b: DecoratedItem): number {
+  if (a.valid && b.valid && a.ts !== b.ts) return b.ts - a.ts;
+  if (a.valid !== b.valid) return a.valid ? -1 : 1;
+  return a.item.id.localeCompare(b.item.id);
 }
 
 /**
@@ -64,7 +53,7 @@ function compareNewest(a: BotLibraryItem, b: BotLibraryItem): number {
  * sorted newest-first inside each non-empty group.
  */
 export function groupLibraryItems(items: readonly BotLibraryItem[], filter: LibraryFilter, nowMs: number): LibraryGroup[] {
-  const buckets: Record<LibraryGroupKey, BotLibraryItem[]> = {
+  const buckets: Record<LibraryGroupKey, DecoratedItem[]> = {
     pinned: [],
     today: [],
     week: [],
@@ -73,10 +62,16 @@ export function groupLibraryItems(items: readonly BotLibraryItem[], filter: Libr
 
   for (const item of items) {
     if (!matchesFilter(item, filter)) continue;
+    const ts = Date.parse(item.created_at);
+    const valid = !Number.isNaN(ts);
+    const entry: DecoratedItem = { item, ts, valid };
     if (filter === "all" && item.pinned) {
-      buckets.pinned.push(item);
+      buckets.pinned.push(entry);
+    } else if (!valid) {
+      buckets.older.push(entry);
     } else {
-      buckets[timeBucket(item.created_at, nowMs)].push(item);
+      const diff = nowMs - ts;
+      buckets[diff < DAY_MS ? "today" : diff < WEEK_MS ? "week" : "older"].push(entry);
     }
   }
 
@@ -85,7 +80,7 @@ export function groupLibraryItems(items: readonly BotLibraryItem[], filter: Libr
     const list = buckets[key];
     if (list.length === 0) continue;
     list.sort(compareNewest);
-    groups.push({ key, label: GROUP_LABELS[key], items: list });
+    groups.push({ key, label: GROUP_LABELS[key], items: list.map((d) => d.item) });
   }
   return groups;
 }
