@@ -243,7 +243,8 @@ func isEditACP(call acp.ToolCall) bool {
 
 // asksACP reports whether an ACP permission request needs a card. A read or
 // search inside the project never does; one that names a path outside it (or
-// in a credential directory) asks unless access is full.
+// in a credential directory) asks unless access is full. accept_edits approves
+// an edit only when every path it names is writable inside the project.
 func (rt *runtime) asksACP(ctx context.Context, call acp.ToolCall) bool {
 	if (call.Kind == "read" || call.Kind == "search") && rt.acpPathsReadable(call) {
 		return false
@@ -252,7 +253,7 @@ func (rt *runtime) asksACP(ctx context.Context, call acp.ToolCall) bool {
 	case projectstore.AccessSupervised:
 		return true
 	case projectstore.AccessAcceptEdits:
-		return !isEditACP(call)
+		return !isEditACP(call) || !rt.editInsideProject(call)
 	default:
 		return false
 	}

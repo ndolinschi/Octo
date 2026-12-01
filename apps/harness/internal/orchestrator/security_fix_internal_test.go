@@ -311,3 +311,47 @@ func TestSideQuestionRefusesFetchAndOutsideReads(t *testing.T) {
 		t.Errorf("read outside = %q, want reject", got)
 	}
 }
+
+// S-3: accept_edits approves an edit on its own only when every path it names is writable inside the project.
+func TestAcceptEditsAsksForEditsOutsideTheProject(t *testing.T) {
+	rt, proj, outside, _ := accessRT(t, projectstore.ModeAgent, projectstore.AccessAcceptEdits)
+	home, _ := os.UserHomeDir()
+	ctx := context.Background()
+	edit := func(kind string, paths ...string) acp.ToolCall {
+		c := acp.ToolCall{Kind: kind}
+		for _, p := range paths {
+			c.Locations = append(c.Locations, acp.Location{Path: p})
+		}
+		return c
+	}
+	raw, _ := json.Marshal(map[string]string{"file_path": filepath.Join(proj, "src", "a.go")})
+	rawOut, _ := json.Marshal(map[string]string{"file_path": filepath.Join(home, ".bashrc")})
+	cases := []struct {
+		name string
+		call acp.ToolCall
+		ask  bool
+	}{
+		{"edit inside", edit("edit", filepath.Join(proj, "src", "a.go")), false},
+		{"new file inside", edit("edit", filepath.Join(proj, "src", "new.go")), false},
+		{"delete inside", edit("delete", filepath.Join(proj, "README.md")), false},
+		{"move inside", edit("move", filepath.Join(proj, "README.md"), filepath.Join(proj, "R.md")), false},
+		{"edit raw inside", acp.ToolCall{Kind: "edit", RawInput: raw}, false},
+		{"edit bashrc", edit("edit", filepath.Join(home, ".bashrc")), true},
+		{"edit raw bashrc", acp.ToolCall{Kind: "edit", RawInput: rawOut}, true},
+		{"edit authorized_keys", edit("edit", filepath.Join(home, ".ssh", "authorized_keys")), true},
+		{"edit outside", edit("edit", filepath.Join(outside, "secret")), true},
+		{"move out", edit("move", filepath.Join(proj, "README.md"), filepath.Join(outside, "R.md")), true},
+		{"edit no path", acp.ToolCall{Kind: "edit"}, true},
+		{"edit relative", edit("edit", "src/a.go"), true},
+		{"edit .git", edit("edit", filepath.Join(proj, ".git", "config")), true},
+		{"edit through symlink", edit("edit", filepath.Join(proj, "link", "secret")), true},
+		{"edit in-project credential dir", edit("edit", filepath.Join(proj, ".ssh", "id_rsa")), true},
+		{"edit data dir", edit("edit", filepath.Join(proj, "data", "api-token")), true},
+		{"execute", acp.ToolCall{Kind: "execute"}, true},
+	}
+	for _, c := range cases {
+		if got := rt.asksACP(ctx, c.call); got != c.ask {
+			t.Errorf("%s: asksACP = %v, want %v", c.name, got, c.ask)
+		}
+	}
+}

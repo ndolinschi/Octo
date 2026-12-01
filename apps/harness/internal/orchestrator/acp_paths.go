@@ -162,3 +162,28 @@ func (rt *runtime) acpCwdReadable(call acp.ToolCall) bool {
 	}
 	return true
 }
+
+// editInsideProject reports whether an edit, delete or move names its paths and every one of them may be written:
+// inside a project folder, symlinks followed, not in .git, the data directory or a credential directory (S-3).
+func (rt *runtime) editInsideProject(call acp.ToolCall) bool {
+	paths := toolCallPaths(call)
+	if len(call.Locations) > 0 {
+		paths = append(paths, rawPaths(call.RawInput)...)
+	}
+	if len(paths) == 0 {
+		return false
+	}
+	for _, p := range paths {
+		if !filepath.IsAbs(p) || sensitivePath(p) {
+			return false
+		}
+		root, _, rel, err := rt.locate(p)
+		if err != nil {
+			return false
+		}
+		if _, err := local.ResolveWritable(root, filepath.FromSlash(rel)); err != nil {
+			return false
+		}
+	}
+	return true
+}
