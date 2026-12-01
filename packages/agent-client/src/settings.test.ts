@@ -114,3 +114,18 @@ test("settings.changed is subscribed to, advances the reducer and is not a messa
   assert.equal(after.lastSeq, 7);
   assert.deepEqual(after.agents, before.agents);
 });
+
+test("SETTING_IDS includes HARNESS_COMPLETION_MODE and HARNESS_DELEGATION_ESCALATE_ON_FAILURE", async () => {
+  assert.equal(SETTING_IDS.completionMode, "HARNESS_COMPLETION_MODE");
+  assert.equal(SETTING_IDS.delegationEscalateOnFailure, "HARNESS_DELEGATION_ESCALATE_ON_FAILURE");
+  const seen: Seen[] = [];
+  const bridge = createHttpBridge({ baseUrl: "http://h:1/", fetch: settingsServer(seen) });
+  const updated = await bridge.putSettings({
+    set: {
+      [SETTING_IDS.completionMode]: "small",
+      [SETTING_IDS.delegationEscalateOnFailure]: true,
+    },
+  });
+  assert.equal(updated.settings.find((s) => s.id === SETTING_IDS.completionMode)?.value, "small");
+  assert.equal(updated.settings.find((s) => s.id === SETTING_IDS.delegationEscalateOnFailure)?.value, true);
+});

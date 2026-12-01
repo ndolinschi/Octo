@@ -55,6 +55,34 @@ const PART_LABEL: Record<string, string> = {
   summary: "Compacted summary",
 };
 
+function buildRows(
+  cats: readonly { id: string; label: string; tokens: number }[],
+  reserved: number,
+  free: number | null,
+  hasWindow: boolean,
+): ContextRowView[] {
+  const tokens = [...cats.map((c) => c.tokens), ...(reserved > 0 ? [reserved] : []), ...(free !== null ? [free] : [])];
+  const pct = percentShares(hasWindow ? tokens : cats.map((c) => c.tokens));
+  const rows: ContextRowView[] = cats.map((c, i) => ({
+    id: c.id,
+    label: c.label,
+    tokens: c.tokens,
+    percent: pct[i] ?? 0,
+    kind: "category",
+  }));
+  if (reserved > 0) rows.push({ id: "reserved", label: "Reserved for the answer", tokens: reserved, percent: pct[cats.length] ?? 0, kind: "reserved" });
+  if (free !== null) rows.push({ id: "free", label: "Free", tokens: free, percent: pct[tokens.length - 1] ?? 0, kind: "free" });
+  return rows;
+}
+
+function formatCompacted(o: Pick<ContextOverview, "compacted_turns_ago" | "compacted_at">, now: number): string | null {
+  if (o.compacted_turns_ago !== undefined) {
+    const when = o.compacted_turns_ago === 0 ? "in this request" : o.compacted_turns_ago === 1 ? "1 request ago" : `${o.compacted_turns_ago} requests ago`;
+    return `History compacted ${when}`;
+  }
+  return o.compacted_at ? `History compacted ${timeAgo(o.compacted_at, now)}` : null;
+}
+
 /** Either answer of the harness (the new overview, or the older breakdown) as one view; categories largest first. */
 export function contextView(raw: ContextOverview | ContextBreakdown, now = Date.now()): ContextView {
   const o: ContextOverview = isOverview(raw)
@@ -73,43 +101,21 @@ export function contextView(raw: ContextOverview | ContextBreakdown, now = Date.
             ? raw.categories
             : raw.parts.map((p) => ({ id: p.key, label: PART_LABEL[p.key] ?? p.key, tokens: p.tokens })),
       };
+  const isAgent = o.source === "agent";
   const used = Math.max(0, o.used);
   const window = o.window && o.window > 0 ? o.window : null;
-  if (o.source === "agent")
-    return {
-      source: "agent",
-      window,
-      used,
-      free: window ? Math.max(0, window - used) : null,
-      usedPercent: window ? Math.round((used / window) * 100) : null,
-      approx: false,
-      compacted: null,
-      rows: [],
-      lastRequest: o.last_request ?? null,
-      fromLastTurn: false,
-    };
   const cats = [...o.categories].filter((c) => c.tokens > 0).sort((a, b) => b.tokens - a.tokens);
-  const reserved = Math.max(0, o.reserved ?? 0);
+  const reserved = isAgent ? 0 : Math.max(0, o.reserved ?? 0);
   const free = window ? Math.max(0, o.free ?? window - used - reserved) : null;
-  const tokens = [...cats.map((c) => c.tokens), ...(reserved > 0 ? [reserved] : []), ...(free !== null ? [free] : [])];
-  const pct = percentShares(window ? tokens : cats.map((c) => c.tokens));
-  const rows: ContextRowView[] = cats.map((c, i) => ({ id: c.id, label: c.label, tokens: c.tokens, percent: pct[i] ?? 0, kind: "category" }));
-  if (reserved > 0) rows.push({ id: "reserved", label: "Reserved for the answer", tokens: reserved, percent: pct[cats.length] ?? 0, kind: "reserved" });
-  if (free !== null) rows.push({ id: "free", label: "Free", tokens: free, percent: pct[tokens.length - 1] ?? 0, kind: "free" });
-  const compacted =
-    o.compacted_turns_ago !== undefined
-      ? `History compacted ${o.compacted_turns_ago === 0 ? "in this request" : o.compacted_turns_ago === 1 ? "1 request ago" : `${o.compacted_turns_ago} requests ago`}`
-      : o.compacted_at
-        ? `History compacted ${timeAgo(o.compacted_at, now)}`
-        : null;
+  const rows = isAgent && cats.length === 0 ? [] : buildRows(cats, reserved, free, window !== null);
   return {
-    source: "harness",
+    source: isAgent ? "agent" : "harness",
     window,
     used,
     free,
     usedPercent: window ? Math.round((used / window) * 100) : null,
-    approx: o.estimated !== false,
-    compacted,
+    approx: !isAgent && o.estimated !== false,
+    compacted: isAgent ? null : formatCompacted(o, now),
     rows,
     lastRequest: o.last_request ?? null,
     fromLastTurn: false,
@@ -132,6 +138,40 @@ export function lastTurnView(used: number, window: number | null): ContextView {
   };
 }
 
+const RING_SHOW_PCT = 0.5;
+const RING_WARN = 0.8;
+const RING_MIN_ARC = 0.04;
+
+export type ContextRingView = {
+  used: number;
+  size: number;
+  /** Clamped 0–1 fill share of the context window. */
+  share: number;
+  /** Arc fraction including the minimum visible tick so low non-zero usage remains visible. */
+  arcShare: number;
+  percent: number;
+  showPercent: boolean;
+  warn: boolean;
+  label: string;
+};
+
+/** Presentation state for the composer's context ring button; null when usage or window size is unknown. */
+export function contextRingView(used: number | null | undefined, size: number | null | undefined): ContextRingView | null {
+  if (!used || !size || used <= 0 || size <= 0) return null;
+  const share = Math.min(1, used / size);
+  const percent = Math.round(share * 100);
+  return {
+    used,
+    size,
+    share,
+    arcShare: Math.max(RING_MIN_ARC, share),
+    percent,
+    showPercent: share > RING_SHOW_PCT,
+    warn: share >= RING_WARN,
+    label: `Context: ${percent}% full (${formatTokens(used)} of ${formatTokens(size)})`,
+  };
+}
+
 /** "41% of 200k used · 118k free" (with "≈" in front of every number that is an estimate); the agent variant says what it reports. */
 export function contextHeadline(v: ContextView): string {
   const a = v.approx ? "≈" : "";
@@ -141,6 +181,31 @@ export function contextHeadline(v: ContextView): string {
       : `${formatTokens(v.used)} used (reported by the agent)`;
   if (v.window === null) return `${a}${formatTokens(v.used)} tokens used`;
   return `${a}${v.usedPercent}% of ${formatTokens(v.window)} used · ${a}${formatTokens(v.free ?? 0)} free`;
+}
+
+/** Explanatory note when an ACP/external agent owns its own context window. */
+export function contextSourceNote(v: Pick<ContextView, "source">): string | null {
+  return v.source === "agent" ? "This agent keeps its own context; the numbers come from it." : null;
+}
+
+/** Subtitle note when showing fallback last-turn figures instead of a live context overview. */
+export function contextFallbackNote(v: Pick<ContextView, "fromLastTurn">): string | null {
+  return v.fromLastTurn ? "From the last reply." : null;
+}
+
+/** Only harness-managed contexts can be compacted directly by Octo. */
+export function canCompactContext(v: Pick<ContextView, "source">): boolean {
+  return v.source === "harness";
+}
+
+/** Format a token count with the "≈" prefix when estimated. */
+export function formatContextTokens(tokens: number, approx: boolean): string {
+  return `${approx ? "≈" : ""}${formatTokens(tokens)}`;
+}
+
+/** Rows drawn as filled segments in the stacked context meter (excluding free space). */
+export function contextMeterRows(v: Pick<ContextView, "rows">): ContextRowView[] {
+  return v.rows.filter((r) => r.kind !== "free");
 }
 
 /** Cached vs. uncached input of the last request: "Last request: 31k read, 24k of it cached (77%)". */

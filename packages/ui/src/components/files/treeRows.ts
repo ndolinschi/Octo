@@ -1,9 +1,10 @@
 import type { FileEntry } from "@octo/agent-client";
 import { compactChain } from "../../lib/compactFolders";
 import { fileKey, fileName, type FileKey } from "../../lib/files";
+import type { FileErrorDetail } from "../../state/code";
 
 /** What the tree needs of a loaded directory (`state/code`'s `DirState`). */
-export type TreeDir = { status: "loading" | "ready" | "error"; entries: FileEntry[]; error: string | null };
+export type TreeDir = { status: "loading" | "ready" | "error"; entries: FileEntry[]; error: string | null; errorDetail?: FileErrorDetail | null };
 
 export type NodeRow = {
   /** The key of the row's (last) directory or file. */
@@ -23,7 +24,15 @@ export type NodeRow = {
   /** `folder/path` of the last directory: the tooltip. */
   title: string;
 };
-export type StateRow = { id: string; kind: "loading" | "error"; folder: string; path: string; level: number; error: string | null };
+export type StateRow = {
+  id: string;
+  kind: "loading" | "error";
+  folder: string;
+  path: string;
+  level: number;
+  error: string | null;
+  errorDetail?: FileErrorDetail | null;
+};
 export type Row = NodeRow | StateRow;
 
 export const isNode = (row: Row): row is NodeRow => row.kind === "dir" || row.kind === "file";
@@ -49,7 +58,18 @@ export function treeRows(
       return;
     }
     if (dir.status === "error") {
-      if (!only) rows.push({ id: `${key}\u0001error`, kind: "error", folder, path, level, error: dir.error });
+      // Never hide a root folder's failure behind a filter query: surface it instead of "No files match".
+      if (!only || path === "") {
+        rows.push({
+          id: `${key}\u0001error`,
+          kind: "error",
+          folder,
+          path,
+          level,
+          error: dir.error,
+          ...(dir.errorDetail ? { errorDetail: dir.errorDetail } : {}),
+        });
+      }
       return;
     }
     const listing = (p: string) => {
@@ -79,7 +99,8 @@ export function treeRows(
   };
   for (const f of folders) {
     const id = fileKey(f.label, "");
-    if (only && !only.has(id)) continue;
+    const rootErrored = dirs[id]?.status === "error";
+    if (only && !only.has(id) && !rootErrored) continue;
     const expanded = only ? true : isExpanded(id);
     rows.push({ id, kind: "dir", folder: f.label, path: "", head: "", name: f.label, paths: [""], level: 1, expanded, title: f.path });
     if (expanded) walk(f.label, "", 2);

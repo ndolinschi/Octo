@@ -15,6 +15,7 @@ import (
 
 	"github.com/ndolinschi/Octo/apps/harness/internal/bridge"
 	"github.com/ndolinschi/Octo/apps/harness/internal/project"
+	"github.com/ndolinschi/Octo/apps/harness/internal/projectstore"
 	"github.com/ndolinschi/Octo/apps/harness/internal/terminal"
 )
 
@@ -32,11 +33,12 @@ func newTerminalEnv(t *testing.T, mopts terminal.Options) *env {
 }
 
 type createdTerminal struct {
-	ID     string `json:"session_id"`
-	Folder string `json:"folder"`
-	Cwd    string `json:"cwd"`
-	Shell  string `json:"shell"`
-	PID    int    `json:"pid"`
+	ID          string `json:"session_id"`
+	Folder      string `json:"folder"`
+	Cwd         string `json:"cwd"`
+	WorkspaceID string `json:"workspace_id"`
+	Shell       string `json:"shell"`
+	PID         int    `json:"pid"`
 }
 
 func openTerminalStream(t *testing.T, e *env, pid, tid string) *lspStream {
@@ -370,4 +372,78 @@ func TestDeleteProjectForceAndBrokenStore(t *testing.T) {
 	}
 	e.into(t, "DELETE", "/v1/projects/"+p2.ID, nil, http.StatusNoContent, nil)
 	e.wantError(t, "GET", "/v1/projects/"+p2.ID, nil, http.StatusNotFound, "not_found")
+}
+
+func TestTerminalWorktreeWorkspace(t *testing.T) {
+	e := newTerminalEnv(t, terminal.Options{})
+	sharedDir := t.TempDir()
+	var p project.Project
+	e.into(t, "POST", "/v1/projects", map[string]any{
+		"name":    "TermWT",
+		"folders": []map[string]string{{"label": "app", "path": sharedDir}},
+	}, http.StatusCreated, &p)
+
+	db, err := e.store.Get(context.Background(), p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	folders, err := db.Folders(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	wtDir := filepath.Join(db.Dir(), "worktrees", "wrk_term1", "app")
+	if err := os.MkdirAll(wtDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ws, err := db.CreateWorktreeWorkspace(context.Background(), projectstore.Workspace{
+		ID: "wrk_term1", Kind: "worktree", Title: "term-wt", State: "ready",
+	}, []projectstore.WorkspaceFolder{
+		{WorkspaceID: "wrk_term1", FolderID: folders[0].ID, FolderLabel: "app", Path: wtDir},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var created createdTerminal
+	e.into(t, "POST", "/v1/projects/"+p.ID+"/terminals", map[string]any{
+		"folder":       "app",
+		"workspace_id": ws.ID,
+		"cols":         80,
+		"rows":         24,
+	}, http.StatusCreated, &created)
+	if created.Cwd != wtDir || created.WorkspaceID != ws.ID {
+		t.Fatalf("created terminal = %+v, want cwd %q workspace_id %q", created, wtDir, ws.ID)
+	}
+
+	var procs struct {
+		Processes []struct {
+			ID          string `json:"id"`
+			Cwd         string `json:"cwd"`
+			WorkspaceID string `json:"workspace_id"`
+		} `json:"processes"`
+	}
+	e.into(t, "GET", "/v1/projects/"+p.ID+"/processes", nil, http.StatusOK, &procs)
+	found := false
+	for _, pr := range procs.Processes {
+		if pr.ID == "term:"+created.ID && pr.WorkspaceID == ws.ID && pr.Cwd == wtDir {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("expected terminal process with workspace_id %q in %+v", ws.ID, procs.Processes)
+	}
+
+	// Unknown workspace returns 404 workspace_not_found.
+	e.wantError(t, "POST", "/v1/projects/"+p.ID+"/terminals", map[string]any{
+		"workspace_id": "wrk_missing",
+	}, http.StatusNotFound, "workspace_not_found")
+
+	// Deleted worktree directory returns 409 workspace_missing.
+	if err := os.RemoveAll(wtDir); err != nil {
+		t.Fatal(err)
+	}
+	e.wantError(t, "POST", "/v1/projects/"+p.ID+"/terminals", map[string]any{
+		"workspace_id": ws.ID,
+	}, http.StatusConflict, "workspace_missing")
 }

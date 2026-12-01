@@ -369,11 +369,6 @@ function Shell() {
     unseen,
     onNewProject: newProject,
     onSearch: openPalette,
-    showReview: tabFlags.review,
-    onReview: () => {
-      setDrawerOpen(false);
-      nav.workspace()?.openTool("review");
-    },
     // Direction 7: the phone opens the list of sections (`#/settings/`), the desktop its first section.
     onSettings: () => openSettings(phone ? "" : undefined),
     // Picking a project closes the drawer even when it is the one already open (the route does not change then).

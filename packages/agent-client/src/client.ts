@@ -440,6 +440,8 @@ export interface Bridge {
    * `steer_unsupported`: say the message is sent when the turn ends, or use `sendQueuedNow(..., { interrupt: true })`.
    */
   steerQueued?(projectId: string, queueId: string): Promise<{ steered: boolean }>;
+  /** All plans created in the default session, newest first. */
+  listPlans?(projectId: string): Promise<Plan[]>;
   /**
    * Parity B3: the plan the newest plan-mode turn produced; `null` without one (the harness answers `{"plan": null}`;
    * an older harness answered 404 `not_found`, which this client also turns into `null`).
@@ -472,8 +474,8 @@ export interface Bridge {
   exportConversation?(projectId: string): Promise<BlobLike>;
   /** Parity B7: past requests of all projects (the palette). */
   searchRequests?(query: string, limit?: number): Promise<RequestHit[]>;
-  /** What agents changed, one entry per file per turn, newest turn first; `turnId` narrows to one turn. */
-  listChanges?(projectId: string, turnId?: number): Promise<TurnChanges[]>;
+  /** What agents changed, one entry per file per turn, newest turn first; `turnId` narrows to one turn; `sessionId` keeps one main session's (`?session=`). */
+  listChanges?(projectId: string, turnId?: number, opts?: { sessionId?: string }): Promise<TurnChanges[]>;
   getChange?(projectId: string, changeId: number): Promise<ChangeDetail>;
   /** Writes the content before the change back; 409 `file_changed` when the file moved on, 409 `revert_unavailable` without a stored original. */
   revertChange?(projectId: string, changeId: number): Promise<RevertResult>;
@@ -565,6 +567,7 @@ export interface Bridge {
   /** `/clear` of one session: the answer is the new session (the default when the cleared one was). */
   clearSession?(projectId: string, sessionId: string): Promise<CreatedSession>;
   rewindSession?(projectId: string, sessionId: string, input: { message_id: number; dry_run?: boolean }): Promise<RewindReport>;
+  listSessionPlans?(projectId: string, sessionId: string): Promise<Plan[]>;
   getSessionLatestPlan?(projectId: string, sessionId: string): Promise<Plan | null>;
   exportSessionUrl?(projectId: string, sessionId: string): string;
   exportSession?(projectId: string, sessionId: string): Promise<BlobLike>;
@@ -620,13 +623,13 @@ export interface Bridge {
    * `Project.commands` (set with `updateProject`). A command runs only when these are called, by the user's own button.
    */
   /** Commands the project's package.json scripts, Makefile targets and justfile recipes suggest; reads files, runs nothing. */
-  listCommandSuggestions?(projectId: string): Promise<CommandSuggestion[]>;
-  /** Runs the named command (case-insensitive) in the project's folder, or in the review's worktree with `reviewId`; output follows as `command.*` events. 409 `too_many_runs` above 4 at once. */
-  runCommand?(projectId: string, name: string, options?: { reviewId?: string }): Promise<StartedCommandRun>;
+  listCommandSuggestions?(projectId: string, options?: { workspaceId?: string }): Promise<CommandSuggestion[]>;
+  /** Runs the named command (case-insensitive) in the project's folder, or in the review's/workspace's worktree with `reviewId`/`workspaceId`; output follows as `command.*` events. 409 `too_many_runs` above 4 at once. */
+  runCommand?(projectId: string, name: string, options?: { reviewId?: string; workspaceId?: string }): Promise<StartedCommandRun>;
   /** Starts an ad-hoc shell command in the project's folder (or subfolder `cwd`); output follows as `command.*` events. */
   startCommandRun?(projectId: string, input: AdhocCommandInput): Promise<StartedCommandRun>;
-  /** Newest first, without output; `reviewId` narrows to one review's runs. */
-  listCommandRuns?(projectId: string, options?: { reviewId?: string; limit?: number }): Promise<CommandRun[]>;
+  /** Newest first, without output; `reviewId`/`workspaceId` narrows to one review's or workspace's runs. */
+  listCommandRuns?(projectId: string, options?: { reviewId?: string; workspaceId?: string; limit?: number }): Promise<CommandRun[]>;
   /** Status and the tail of the output. */
   getCommandRun?(projectId: string, runId: string): Promise<CommandRun>;
   /** Ends the run's process group (SIGTERM then SIGKILL, or immediate SIGKILL with `force`); answers with the run once it ended. */
@@ -654,7 +657,7 @@ export interface Bridge {
   previewReviewSubmit?(projectId: string, reviewId: string, input: ReviewSubmitInput): Promise<ReviewSubmitPreview>;
   /** Posts the pending comments and the verdict as one review. Only an explicit user action may call it. */
   submitReview?(projectId: string, reviewId: string, input: ReviewSubmitInput): Promise<ReviewSubmitResult>;
-  openLanguageServer(projectId: string, serverId: string, opts?: { workspace?: "review" }): Promise<LanguageServerSession>;
+  openLanguageServer(projectId: string, serverId: string, opts?: { workspace?: string }): Promise<LanguageServerSession>;
   /** Opens a live interactive PTY shell in a project folder (HTTP bridge only). */
   openTerminal?(projectId: string, options?: TerminalOpenOptions): Promise<TerminalSession>;
   /**
@@ -890,9 +893,16 @@ export function createHttpBridge(options: HttpBridgeOptions): HttpBridge {
   const memoryPath = (path: string) => path.split("/").map(encodeURIComponent).join("/");
 
   const p = (id: string) => `/v1/projects/${encodeURIComponent(id)}`;
-  const sessionQuery = (o: { sessionId?: string } | undefined) => (o?.sessionId ? `?session=${encodeURIComponent(o.sessionId)}` : "");
+  const queryString = (params: Record<string, string | number | boolean | undefined>): string => {
+    const parts: string[] = [];
+    for (const [k, v] of Object.entries(params)) {
+      if (v !== undefined) parts.push(`${k}=${encodeURIComponent(String(v))}`);
+    }
+    return parts.length === 0 ? "" : `?${parts.join("&")}`;
+  };
+  const sessionQuery = (o: { sessionId?: string } | undefined) => queryString({ session: o?.sessionId || undefined });
   const fileQuery = (folder: string, path: string, opts?: { workspaceId?: string }) =>
-    `folder=${encodeURIComponent(folder)}&path=${encodeURIComponent(path)}${opts?.workspaceId && opts.workspaceId !== "shared" ? `&workspace=${encodeURIComponent(opts.workspaceId)}` : ""}`;
+    queryString({ folder, path, workspace: opts?.workspaceId && opts.workspaceId !== "shared" ? opts.workspaceId : undefined });
 
   const sessionDeps = () => ({ request, openStream: (path: string) => new (options.EventSource ?? globalEventSource())(streamUrl(path)) });
 
@@ -903,6 +913,7 @@ export function createHttpBridge(options: HttpBridgeOptions): HttpBridge {
         request,
         unwrap,
         p,
+        queryString,
         memoryPath,
         base,
         token,
@@ -1003,23 +1014,28 @@ export function createHttpBridge(options: HttpBridgeOptions): HttpBridge {
         ...(Array.isArray(body.conversations) ? { conversations: body.conversations as ConversationMarker[] } : {}),
       };
     },
-    listFiles: (id, folder, path, opts) => unwrap<FileEntry[]>(request("GET", `${p(id)}/files?${fileQuery(folder, path, opts)}`), "entries"),
-    readFile: (id, folder, path, opts) => request("GET", `${p(id)}/files/content?${fileQuery(folder, path, opts)}`) as Promise<FileContent>,
+    listFiles: (id, folder, path, opts) => unwrap<FileEntry[]>(request("GET", `${p(id)}/files${fileQuery(folder, path, opts)}`), "entries"),
+    readFile: (id, folder, path, opts) => request("GET", `${p(id)}/files/content${fileQuery(folder, path, opts)}`) as Promise<FileContent>,
     getQueue: (id) => request("GET", `${p(id)}/queue`) as Promise<QueueState>,
     exportConversationUrl: (id) => `${base}${p(id)}/export?format=md`,
     listApprovals: (id, o) => unwrap<Approval[]>(request("GET", `${p(id)}/approvals${sessionQuery(o)}`), "approvals"),
     listInputs: (id, o) => unwrap<InputRequest[]>(request("GET", `${p(id)}/inputs${sessionQuery(o)}`), "inputs"),
     exportSessionUrl: (id, sid) => `${base}${p(id)}/sessions/${encodeURIComponent(sid)}/export?format=md`,
     reviewFileRawUrl: (id, rid, path, side) => `${base}${p(id)}/reviews/${encodeURIComponent(rid)}/files/${memoryPath(path)}?raw=${side}`,
-    listSessions: (id, params) => {
-      const q: string[] = [];
-      if (params?.kind !== undefined) q.push(`kind=${params.kind}`);
-      if (params?.state !== undefined) q.push(`state=${params.state}`);
-      if (params?.archived !== undefined) q.push(`archived=${params.archived}`);
-      if (params?.limit !== undefined) q.push(`limit=${params.limit}`);
-      if (params?.before !== undefined) q.push(`before=${encodeURIComponent(params.before)}`);
-      return unwrap<ProjectSession[]>(request("GET", `${p(id)}/sessions${q.length ? `?${q.join("&")}` : ""}`), "sessions");
-    },
+    listSessions: (id, params) =>
+      unwrap<ProjectSession[]>(
+        request(
+          "GET",
+          `${p(id)}/sessions${queryString({
+            kind: params?.kind,
+            state: params?.state,
+            archived: params?.archived,
+            limit: params?.limit,
+            before: params?.before,
+          })}`,
+        ),
+        "sessions",
+      ),
     getSettings: () => request("GET", "/v1/settings") as Promise<SettingsView>,
     putSettings: (update) => request("PUT", "/v1/settings", update) as Promise<SettingsView>,
     listProviders: () => request("GET", "/v1/providers") as Promise<ProvidersResponse>,

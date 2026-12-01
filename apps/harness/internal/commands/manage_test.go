@@ -2,6 +2,8 @@ package commands_test
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -106,5 +108,101 @@ func TestStopProject(t *testing.T) {
 	out := f.wait(run1.ID)
 	if out.status != projectstore.RunStopped {
 		t.Fatalf("status = %q, want stopped", out.status)
+	}
+}
+
+func TestWorktreeCommandsSuggestionsAndRestart(t *testing.T) {
+	f := newFixture(t, projcfg.Command{Name: "Where", Command: "pwd"})
+	ctx := context.Background()
+
+	folders, err := f.db.Folders(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wtDir := filepath.Join(f.db.Dir(), "worktrees", "wrk_cmd1", "app")
+	wtSub := filepath.Join(wtDir, "sub")
+	if err := os.MkdirAll(wtSub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(wtDir, "Makefile"), []byte("wt-only-target:\n\t@echo ok\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ws, err := f.db.CreateWorktreeWorkspace(ctx, projectstore.Workspace{
+		ID: "wrk_cmd1", Kind: "worktree", Title: "cmd-wt", State: "ready",
+	}, []projectstore.WorkspaceFolder{
+		{WorkspaceID: "wrk_cmd1", FolderID: folders[0].ID, FolderLabel: "app", Path: wtDir},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Suggestions in the worktree see the worktree Makefile, while shared does not.
+	wtSug, err := f.svc.Suggestions(ctx, f.pid, ws.ID)
+	if err != nil || len(wtSug) != 1 || wtSug[0].Name != "wt-only-target" {
+		t.Fatalf("worktree suggestions = %+v %v", wtSug, err)
+	}
+	sharedSug, err := f.svc.Suggestions(ctx, f.pid)
+	if err != nil || len(sharedSug) != 0 {
+		t.Fatalf("shared suggestions = %+v %v", sharedSug, err)
+	}
+
+	// Start in worktree + StartAdhoc in worktree subdir.
+	rShared, err := f.svc.Start(ctx, f.pid, "Where", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.wait(rShared.ID)
+	rWT, err := f.svc.Start(ctx, f.pid, "Where", "", ws.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rWT.WorkspaceID != ws.ID || rWT.Cwd != wtDir {
+		t.Fatalf("worktree run = %+v, want workspace %q cwd %q", rWT, ws.ID, wtDir)
+	}
+	f.wait(rWT.ID)
+
+	rSub, err := f.svc.StartAdhoc(ctx, f.pid, "Sub", "pwd", "sub", ws.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rSub.WorkspaceID != ws.ID || rSub.Cwd != wtSub {
+		t.Fatalf("worktree adhoc sub = %+v, want cwd %q", rSub, wtSub)
+	}
+	f.wait(rSub.ID)
+
+	// Filtering runs by workspace returns only runs in that workspace.
+	wtRuns, err := f.svc.Runs(ctx, f.pid, "", 0, ws.ID)
+	if err != nil || len(wtRuns) != 2 {
+		t.Fatalf("wtRuns = %+v %v, want 2", wtRuns, err)
+	}
+	sharedRuns, err := f.svc.Runs(ctx, f.pid, "", 0, projectstore.SharedWorkspace)
+	if err != nil || len(sharedRuns) != 1 || sharedRuns[0].ID != rShared.ID {
+		t.Fatalf("sharedRuns = %+v %v, want 1 (%s)", sharedRuns, err, rShared.ID)
+	}
+
+	// Restarting a worktree run validates prev.Cwd against the worktree and stays in wtSub.
+	restarted, err := f.svc.Restart(ctx, f.pid, rSub.ID)
+	if err != nil {
+		t.Fatalf("Restart worktree run: %v", err)
+	}
+	if restarted.WorkspaceID != ws.ID || restarted.Cwd != wtSub {
+		t.Fatalf("restarted = %+v, want workspace %q cwd %q", restarted, ws.ID, wtSub)
+	}
+	f.wait(restarted.ID)
+
+	// Unknown workspace returns workspace_not_found.
+	if _, err := f.svc.Start(ctx, f.pid, "Where", "", "wrk_nope"); cmdErr(t, err).Code != "workspace_not_found" {
+		t.Fatalf("expected workspace_not_found, got %v", err)
+	}
+
+	// Deleting worktree directory causes Start and Restart to return workspace_missing.
+	if err := os.RemoveAll(wtDir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.Start(ctx, f.pid, "Where", "", ws.ID); cmdErr(t, err).Code != "workspace_missing" {
+		t.Fatalf("expected workspace_missing on Start, got %v", err)
+	}
+	if _, err := f.svc.Restart(ctx, f.pid, rSub.ID); cmdErr(t, err).Code != "workspace_missing" {
+		t.Fatalf("expected workspace_missing on Restart, got %v", err)
 	}
 }

@@ -17,7 +17,7 @@ export function groupFloor(tabs: readonly TabId[], treeColumn = 0): number {
       ref.kind === "plan" ||
       ref.kind === "browser" ||
       ref.kind === "terminal" ||
-      (ref.kind === "tool" && (ref.tool === "browser" || ref.tool === "terminal"))
+      (ref.kind === "tool" && (ref.tool === "plans" || ref.tool === "browser" || ref.tool === "terminal"))
     )
       floor = Math.max(floor, EDITOR_MIN_GROUP);
   }

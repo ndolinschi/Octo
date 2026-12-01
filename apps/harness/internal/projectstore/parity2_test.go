@@ -28,6 +28,21 @@ func TestPlansAndManualCompaction(t *testing.T) {
 	if got, _ := db.LatestPlan(ctx); got.ID != p2.ID || got.Status != PlanPending {
 		t.Fatalf("latest = %+v", got)
 	}
+	allPlans, err := db.ListPlans(ctx)
+	if err != nil || len(allPlans) != 2 || allPlans[0].ID != p2.ID || allPlans[1].ID != p1.ID {
+		t.Fatalf("list plans = %+v, err=%v", allPlans, err)
+	}
+	// Another main session has no plans of its own and does not see the default session's plans.
+	s2, _, err := db.CreateMainSession(ctx, NewMainSession{Title: "Other chat"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if otherPlans, err := db.ListSessionPlans(ctx, s2.ID); err != nil || len(otherPlans) != 0 {
+		t.Fatalf("other session plans = %+v, err=%v", otherPlans, err)
+	}
+	if _, err := db.LatestSessionPlan(ctx, s2.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("other session latest plan = %v, want ErrNotFound", err)
+	}
 	if got, err := db.ApprovePlan(ctx, p1.ID); err != nil || got.Status != PlanApproved || got.ApprovedAt == nil {
 		t.Fatalf("approve = %+v %v", got, err)
 	}

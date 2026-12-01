@@ -94,6 +94,8 @@ export type RareContext = {
   unwrap<T>(promise: Promise<unknown>, key: string): Promise<T>;
   /** `/v1/projects/<id>` */
   p(id: string): string;
+  /** Encodes defined entries as `?k=v&…` (empty string when none); `undefined` omits the parameter. */
+  queryString(params: Record<string, string | number | boolean | undefined>): string;
   /** A memory path with its slashes kept: each segment is encoded. */
   memoryPath(path: string): string;
   base: string;
@@ -146,6 +148,7 @@ export function createRareMethods({
   request,
   unwrap,
   p,
+  queryString,
   memoryPath,
   base,
   token,
@@ -157,6 +160,7 @@ export function createRareMethods({
   sessionDeps,
 }: RareContext): Pick<Bridge, RareMethod> {
   const timers = given ?? globalTimers();
+  const s = (id: string, sid: string) => `${p(id)}/sessions/${encodeURIComponent(sid)}`;
   /**
    * A9. A send (`POST …/messages`) gives up after `sendTimeout` with code `timeout` and aborts its fetch (where
    * AbortController exists). The harness has no idempotency key, so a send it took late must not be repeated: after a
@@ -166,7 +170,7 @@ export function createRareMethods({
    */
   const unconfirmed = new Map<string, { text: string; since: number }>();
   /** Where a send goes: the project (its default session) or one main session (`sid`). */
-  const messagesPath = (id: string, sid?: string) => (sid === undefined ? `${p(id)}/messages` : `${p(id)}/sessions/${encodeURIComponent(sid)}/messages`);
+  const messagesPath = (id: string, sid?: string) => (sid === undefined ? `${p(id)}/messages` : `${s(id, sid)}/messages`);
   const post = async (id: string, payload: Record<string, unknown>, sid?: string) => {
     const Abort = (globalThis as { AbortController?: new () => { signal: AbortSignalLike; abort(): void } }).AbortController;
     const ctl = Abort ? new Abort() : undefined;
@@ -197,15 +201,14 @@ export function createRareMethods({
       let root: string;
       if (sid === undefined) root = ((await request("GET", p(id))) as Project).orchestrator_agent_id;
       else {
-        const detail = await request("GET", `${p(id)}/sessions/${encodeURIComponent(sid)}`);
+        const detail = await request("GET", s(id, sid));
         root = isRecord(detail) && isRecord(detail.session) && typeof detail.session.root_agent_id === "string" ? detail.session.root_agent_id : "";
       }
       const body = root === "" ? null : await request("GET", `${p(id)}/agents/${encodeURIComponent(root)}/messages`);
       const messages = isRecord(body) && Array.isArray(body.messages) ? (body.messages as Message[]) : [];
       const message = messages.find((m) => m.role === "user" && after(m.created_at) && m.content.some((b) => b.type === "text" && b.text === text));
       if (message) return { message };
-      const queue = (await request("GET", sid === undefined ? `${p(id)}/queue` : `${p(id)}/sessions/${encodeURIComponent(sid)}/queue`)) as
-        QueueState | undefined;
+      const queue = (await request("GET", sid === undefined ? `${p(id)}/queue` : `${s(id, sid)}/queue`)) as QueueState | undefined;
       const queued = queue?.messages.find((m) => m.text === text && after(m.created_at));
       return queued ? { queued } : null;
     };
@@ -262,7 +265,6 @@ export function createRareMethods({
     if (!isRecord(body) || !isRecord(body.session)) throw new BridgeError(0, "invalid_response", 'missing "session" in response');
     return body as unknown as CreatedSession;
   };
-  const s = (id: string, sid: string) => `${p(id)}/sessions/${encodeURIComponent(sid)}`;
   const fetchBinary = async (path: string, fallbackType: string): Promise<{ data: ArrayBuffer; type: string }> => {
     const doFetch = binaryFetch();
     const headers: Record<string, string> = {};
@@ -317,14 +319,13 @@ export function createRareMethods({
     }
   };
 
-  const usageQuery = (params: UsageParams | undefined) => {
-    const parts: string[] = [];
-    for (const k of ["from", "to", "group", "project"] as const) {
-      const v = params?.[k];
-      if (typeof v === "string" && v !== "") parts.push(`${k}=${encodeURIComponent(v)}`);
-    }
-    return parts.length === 0 ? "" : `?${parts.join("&")}`;
-  };
+  const usageQuery = (params: UsageParams | undefined) =>
+    queryString({
+      from: params?.from || undefined,
+      to: params?.to || undefined,
+      group: params?.group || undefined,
+      project: params?.project || undefined,
+    });
 
   return {
     createProject: (input) => request("POST", "/v1/projects", input) as Promise<Project>,
@@ -348,19 +349,23 @@ export function createRareMethods({
     getContext: (id, agentId) =>
       request("GET", `${p(id)}/context${agentId === undefined ? "" : `?agent=${encodeURIComponent(agentId)}`}`) as Promise<ContextBreakdown>,
     writeFile: (id, input) => request("PUT", `${p(id)}/files/content`, input) as Promise<FileStat>,
-    searchProjectFiles: (id, params) => {
-      const q = [`q=${encodeURIComponent(params.q)}`];
-      if (params.mode) q.push(`mode=${encodeURIComponent(params.mode)}`);
-      if (params.workspaceId) q.push(`workspace=${encodeURIComponent(params.workspaceId)}`);
-      if (params.limit !== undefined) q.push(`limit=${params.limit}`);
-      return unwrap<FileSearchMatch[]>(request("GET", `${p(id)}/files/search?${q.join("&")}`), "matches");
-    },
+    searchProjectFiles: (id, params) =>
+      unwrap<FileSearchMatch[]>(
+        request(
+          "GET",
+          `${p(id)}/files/search${queryString({
+            q: params.q,
+            mode: params.mode || undefined,
+            workspace: params.workspaceId || undefined,
+            limit: params.limit,
+          })}`,
+        ),
+        "matches",
+      ),
     createDirectory: (id, input) => request("POST", `${p(id)}/files/mkdir`, input) as Promise<FilePathResult>,
     renameFile: (id, input) => request("POST", `${p(id)}/files/rename`, input) as Promise<FilePathResult>,
     deleteFile: async (id, folder, path, opts) => {
-      const q = [`folder=${encodeURIComponent(folder)}`, `path=${encodeURIComponent(path)}`];
-      if (opts?.workspaceId) q.push(`workspace=${encodeURIComponent(opts.workspaceId)}`);
-      await request("DELETE", `${p(id)}/files/entry?${q.join("&")}`);
+      await request("DELETE", `${p(id)}/files/entry${queryString({ folder, path, workspace: opts?.workspaceId || undefined })}`);
     },
     askSide: (id, text) => request("POST", `${p(id)}/side`, { text }) as Promise<SideStarted>,
     listSide: (id) => unwrap<SideMessage[]>(request("GET", `${p(id)}/side`), "messages"),
@@ -376,6 +381,7 @@ export function createRareMethods({
     },
     getUsage: (params) => request("GET", `/v1/usage${usageQuery(params)}`) as Promise<UsageReport>,
     getLimits: () => unwrap<Limit[]>(request("GET", "/v1/limits"), "limits"),
+    listPlans: (id) => unwrap<Plan[]>(request("GET", `${p(id)}/plans`), "plans"),
     getLatestPlan: (id) => latestPlan(`${p(id)}/plans/latest`),
     approvePlan: (id, planId) => request("POST", `${p(id)}/plans/${encodeURIComponent(planId)}/approve`) as Promise<{ plan: Plan; message: Message }>,
     rewind: (id, input) => request("POST", `${p(id)}/rewind`, input) as Promise<RewindReport>,
@@ -386,9 +392,9 @@ export function createRareMethods({
     forgetFact: async (id, taskId, factId) => {
       await request("DELETE", `${p(id)}/facts/${encodeURIComponent(taskId)}/${encodeURIComponent(factId)}`);
     },
-    searchRequests: (query, limit) =>
-      unwrap<RequestHit[]>(request("GET", `/v1/search?q=${encodeURIComponent(query)}${limit === undefined ? "" : `&limit=${limit}`}`), "results"),
-    listChanges: (id, turnId) => unwrap<TurnChanges[]>(request("GET", `${p(id)}/changes${turnId === undefined ? "" : `?turn=${turnId}`}`), "turns"),
+    searchRequests: (query, limit) => unwrap<RequestHit[]>(request("GET", `/v1/search${queryString({ q: query, limit })}`), "results"),
+    listChanges: (id, turnId, opts) =>
+      unwrap<TurnChanges[]>(request("GET", `${p(id)}/changes${queryString({ turn: turnId, session: opts?.sessionId || undefined })}`), "turns"),
     getChange: (id, cid) => request("GET", `${p(id)}/changes/${cid}`) as Promise<ChangeDetail>,
     revertChange: (id, cid) => request("POST", `${p(id)}/changes/${cid}/revert`) as Promise<RevertResult>,
     listApprovalRules: (id) => unwrap<ApprovalRule[]>(request("GET", `${p(id)}/approval-rules`), "rules"),
@@ -402,40 +408,43 @@ export function createRareMethods({
     deleteSecret: async (id, name) => {
       await request("DELETE", `${p(id)}/secrets/${encodeURIComponent(name)}`);
     },
-    listPullRequests: (id, params) => {
-      const q: string[] = [];
-      if (params?.folder) q.push(`folder=${encodeURIComponent(params.folder)}`);
-      if (params?.filter) q.push(`filter=${params.filter}`);
-      if (params?.q) q.push(`q=${encodeURIComponent(params.q)}`);
-      if (params?.page) q.push(`page=${params.page}`);
-      if (params?.per_page) q.push(`per_page=${params.per_page}`);
-      if (params?.refresh) q.push("refresh=1");
-      if (params?.repo) q.push(`repo=${encodeURIComponent(params.repo)}`);
-      return request("GET", `${p(id)}/prs${q.length ? `?${q.join("&")}` : ""}`) as Promise<PullRequestList>;
-    },
-    listReviewBranches: (id, params) => {
-      const q: string[] = [];
-      if (params?.folder) q.push(`folder=${encodeURIComponent(params.folder)}`);
-      if (params?.base) q.push(`base=${encodeURIComponent(params.base)}`);
-      if (params?.page) q.push(`page=${params.page}`);
-      if (params?.per_page) q.push(`per_page=${params.per_page}`);
-      return request("GET", `${p(id)}/review/branches${q.length ? `?${q.join("&")}` : ""}`) as Promise<ReviewBranchList>;
-    },
-    listReviews: (id, state) => unwrap<ReviewSummary[]>(request("GET", `${p(id)}/reviews${state ? `?state=${state}` : ""}`), "reviews"),
+    listPullRequests: (id, params) =>
+      request(
+        "GET",
+        `${p(id)}/prs${queryString({
+          folder: params?.folder || undefined,
+          filter: params?.filter || undefined,
+          q: params?.q || undefined,
+          page: params?.page || undefined,
+          per_page: params?.per_page || undefined,
+          refresh: params?.refresh ? 1 : undefined,
+          repo: params?.repo || undefined,
+        })}`,
+      ) as Promise<PullRequestList>,
+    listReviewBranches: (id, params) =>
+      request(
+        "GET",
+        `${p(id)}/review/branches${queryString({
+          folder: params?.folder || undefined,
+          base: params?.base || undefined,
+          page: params?.page || undefined,
+          per_page: params?.per_page || undefined,
+        })}`,
+      ) as Promise<ReviewBranchList>,
+    listReviews: (id, state) => unwrap<ReviewSummary[]>(request("GET", `${p(id)}/reviews${queryString({ state: state || undefined })}`), "reviews"),
     openReview: (id, input) => request("POST", `${p(id)}/reviews`, input) as Promise<Review>,
     getReview: (id, rid) => request("GET", `${p(id)}/reviews/${encodeURIComponent(rid)}`) as Promise<Review>,
     patchReview: (id, rid, patch) => request("PATCH", `${p(id)}/reviews/${encodeURIComponent(rid)}`, patch) as Promise<Review>,
     listReviewFiles: (id, rid) => request("GET", `${p(id)}/reviews/${encodeURIComponent(rid)}/files`) as Promise<ReviewFiles>,
-    getReviewFileDiff: (id, rid, path, o) => {
-      const q: string[] = [];
-      if (o?.context !== undefined) q.push(`context=${o.context}`);
-      if (o?.ignoreWhitespace) q.push("ignore_whitespace=1");
-      if (o?.since) q.push(`since=${encodeURIComponent(o.since)}`);
-      return request(
+    getReviewFileDiff: (id, rid, path, o) =>
+      request(
         "GET",
-        `${p(id)}/reviews/${encodeURIComponent(rid)}/files/${memoryPath(path)}${q.length ? `?${q.join("&")}` : ""}`,
-      ) as Promise<ReviewFileDiff>;
-    },
+        `${p(id)}/reviews/${encodeURIComponent(rid)}/files/${memoryPath(path)}${queryString({
+          context: o?.context,
+          ignore_whitespace: o?.ignoreWhitespace ? 1 : undefined,
+          since: o?.since || undefined,
+        })}`,
+      ) as Promise<ReviewFileDiff>,
     fetchReviewFileRaw: (id, rid, path, side) =>
       fetchBinary(`${p(id)}/reviews/${encodeURIComponent(rid)}/files/${memoryPath(path)}?raw=${side}`, "application/octet-stream"),
     setReviewFileViewed: (id, rid, path, viewed) =>
@@ -446,20 +455,29 @@ export function createRareMethods({
     clearReviewWorkspace: async (id) => {
       await request("DELETE", `${p(id)}/review-workspace`);
     },
-    listCommandSuggestions: (id) => unwrap<CommandSuggestion[]>(request("GET", `${p(id)}/commands/suggestions`), "suggestions"),
+    listCommandSuggestions: (id, options) =>
+      unwrap<CommandSuggestion[]>(
+        request("GET", `${p(id)}/commands/suggestions${queryString({ workspace: options?.workspaceId || undefined })}`),
+        "suggestions",
+      ),
     runCommand: (id, name, options) =>
-      request(
-        "POST",
-        `${p(id)}/commands/${encodeURIComponent(name)}/run`,
-        options?.reviewId ? { review_id: options.reviewId } : {},
-      ) as Promise<StartedCommandRun>,
+      request("POST", `${p(id)}/commands/${encodeURIComponent(name)}/run`, {
+        ...(options?.reviewId ? { review_id: options.reviewId } : {}),
+        ...(options?.workspaceId ? { workspace_id: options.workspaceId } : {}),
+      }) as Promise<StartedCommandRun>,
     startCommandRun: (id, input) => request("POST", `${p(id)}/runs`, input) as Promise<StartedCommandRun>,
-    listCommandRuns: (id, options) => {
-      const q: string[] = [];
-      if (options?.reviewId) q.push(`review_id=${encodeURIComponent(options.reviewId)}`);
-      if (options?.limit) q.push(`limit=${options.limit}`);
-      return unwrap<CommandRun[]>(request("GET", `${p(id)}/runs${q.length ? `?${q.join("&")}` : ""}`), "runs");
-    },
+    listCommandRuns: (id, options) =>
+      unwrap<CommandRun[]>(
+        request(
+          "GET",
+          `${p(id)}/runs${queryString({
+            review_id: options?.reviewId || undefined,
+            workspace: options?.workspaceId || undefined,
+            limit: options?.limit || undefined,
+          })}`,
+        ),
+        "runs",
+      ),
     getCommandRun: (id, rid) => request("GET", `${p(id)}/runs/${encodeURIComponent(rid)}`) as Promise<CommandRun>,
     stopCommandRun: (id, rid, options) =>
       request("POST", `${p(id)}/runs/${encodeURIComponent(rid)}/stop${options?.force ? "?force=1" : ""}`) as Promise<CommandRun>,
@@ -507,29 +525,30 @@ export function createRareMethods({
       if (params.limit !== undefined) q.push(`limit=${params.limit}`);
       return request("GET", `${p(id)}/memory/search?${q.join("&")}`) as Promise<MemorySearchResult>;
     },
-    listMemorySessions: (id, params) => {
-      const q: string[] = [];
-      if (params?.limit !== undefined) q.push(`limit=${params.limit}`);
-      if (params?.before !== undefined) q.push(`before=${encodeURIComponent(params.before)}`);
-      return unwrap<MemorySession[]>(request("GET", `${p(id)}/memory/sessions${q.length ? `?${q.join("&")}` : ""}`), "sessions");
-    },
+    listMemorySessions: (id, params) =>
+      unwrap<MemorySession[]>(request("GET", `${p(id)}/memory/sessions${queryString({ limit: params?.limit, before: params?.before })}`), "sessions"),
     getMemorySession: (id, sid) => request("GET", `${p(id)}/memory/sessions/${encodeURIComponent(sid)}`) as Promise<MemorySessionDetail>,
     forgetExchange: async (id, eid) => {
       await request("DELETE", `${p(id)}/memory/exchanges/${encodeURIComponent(eid)}`);
     },
-    getSession: (id, sid) => request("GET", `${p(id)}/sessions/${encodeURIComponent(sid)}?children=0`) as Promise<ProjectSessionDetail>,
+    getSession: (id, sid) => request("GET", `${s(id, sid)}?children=0`) as Promise<ProjectSessionDetail>,
     createSession: async (id, input) => created(await request("POST", `${p(id)}/sessions`, input ?? {})),
     setDefaultSession: (id, sid) => unwrap<ProjectSession>(request("POST", `${s(id, sid)}/default`), "session"),
     resumeSession: (id, sid) => unwrap<ProjectSession>(request("POST", `${s(id, sid)}/resume`), "session"),
-    listAllSessions: (params) => {
-      const q: string[] = [];
-      if (params?.kind !== undefined) q.push(`kind=${params.kind}`);
-      if (params?.state !== undefined) q.push(`state=${params.state}`);
-      if (params?.archived !== undefined) q.push(`archived=${params.archived}`);
-      if (params?.limit !== undefined) q.push(`limit=${params.limit}`);
-      if (params?.before !== undefined) q.push(`before=${encodeURIComponent(params.before)}`);
-      return unwrap<GlobalSession[]>(request("GET", `/v1/sessions${q.length ? `?${q.join("&")}` : ""}`), "sessions");
-    },
+    listAllSessions: (params) =>
+      unwrap<GlobalSession[]>(
+        request(
+          "GET",
+          `/v1/sessions${queryString({
+            kind: params?.kind,
+            state: params?.state,
+            archived: params?.archived,
+            limit: params?.limit,
+            before: params?.before,
+          })}`,
+        ),
+        "sessions",
+      ),
     getSessionQueue: (id, sid) => request("GET", `${s(id, sid)}/queue`) as Promise<QueueState>,
     editSessionQueued: (id, sid, qid, text) => request("PATCH", `${s(id, sid)}/queue/${encodeURIComponent(qid)}`, { text }) as Promise<QueuedMessage>,
     removeSessionQueued: async (id, sid, qid) => {
@@ -552,36 +571,39 @@ export function createRareMethods({
     compactSession: (id, sid) => request("POST", `${s(id, sid)}/compact`) as Promise<CompactResult | CompactSentToAgent>,
     clearSession: async (id, sid) => created(await request("POST", `${s(id, sid)}/clear`)),
     rewindSession: (id, sid, input) => request("POST", `${s(id, sid)}/rewind`, input) as Promise<RewindReport>,
+    listSessionPlans: (id, sid) => unwrap<Plan[]>(request("GET", `${s(id, sid)}/plans`), "plans"),
     getSessionLatestPlan: (id, sid) => latestPlan(`${s(id, sid)}/plans/latest`),
     exportSession: (id, sid) => exportFrom(`${s(id, sid)}/export?format=md`),
-    patchSession: (id, sid, patch) => unwrap<ProjectSession>(request("PATCH", `${p(id)}/sessions/${encodeURIComponent(sid)}`, patch), "session"),
+    patchSession: (id, sid, patch) => unwrap<ProjectSession>(request("PATCH", s(id, sid), patch), "session"),
     deleteSession: async (id, sid) => {
-      await request("DELETE", `${p(id)}/sessions/${encodeURIComponent(sid)}`);
+      await request("DELETE", s(id, sid));
     },
     deleteAllSessions: () => request("DELETE", "/v1/sessions") as Promise<DeleteAllSessionsResult>,
     listImportableSessions: () => unwrap<ImportableSession[]>(request("GET", "/v1/sessions/importable"), "sessions"),
     importSessions: (id, sessions) => request("POST", `${p(id)}/sessions/import`, { sessions }) as Promise<ImportSessionsResult>,
     listWorkspaces: (id) => unwrap<Workspace[]>(request("GET", `${p(id)}/workspaces`), "workspaces"),
-    listBranches: (id, params) => {
-      const q: string[] = [];
-      if (params?.folder) q.push(`folder=${encodeURIComponent(params.folder)}`);
-      if (params?.workspace) q.push(`workspace=${encodeURIComponent(params.workspace)}`);
-      if (params?.q) q.push(`q=${encodeURIComponent(params.q)}`);
-      if (params?.offset) q.push(`offset=${params.offset}`);
-      if (params?.limit) q.push(`limit=${params.limit}`);
-      return request("GET", `${p(id)}/branches${q.length ? `?${q.join("&")}` : ""}`) as Promise<BranchesResult>;
-    },
+    listBranches: (id, params) =>
+      request(
+        "GET",
+        `${p(id)}/branches${queryString({
+          folder: params?.folder || undefined,
+          workspace: params?.workspace || undefined,
+          q: params?.q || undefined,
+          offset: params?.offset || undefined,
+          limit: params?.limit || undefined,
+        })}`,
+      ) as Promise<BranchesResult>,
     switchBranch: async (id, input) => {
       const body = await request("POST", `${p(id)}/branches/switch`, input);
       if (!isRecord(body) || !isRecord(body.repo)) throw new BridgeError(0, "invalid_response", 'missing "repo" in response');
       return body.repo as RepoBranches;
     },
     moveSessionToWorktree: (id, sid, input) => request("POST", `${s(id, sid)}/worktree`, input ?? {}) as Promise<MoveToWorktreeResult>,
-    stopSession: (id, sid) => unwrap<ProjectSession>(request("POST", `${p(id)}/sessions/${encodeURIComponent(sid)}/stop`), "session"),
+    stopSession: (id, sid) => unwrap<ProjectSession>(request("POST", `${s(id, sid)}/stop`), "session"),
     messageSession: async (id, sid, text, opts) => {
       const body: { text: string; report_to_parent?: boolean } = { text };
       if (opts?.reportToParent) body.report_to_parent = true;
-      return (await request("POST", `${p(id)}/sessions/${encodeURIComponent(sid)}/messages`, body)) as SessionMessageResult;
+      return (await request("POST", `${s(id, sid)}/messages`, body)) as SessionMessageResult;
     },
     listDirs: (path) => request("GET", `/v1/fs/dirs?path=${encodeURIComponent(path)}`) as Promise<DirListing>,
     recentFolders: () => unwrap<FolderEntry[]>(request("GET", "/v1/fs/recent"), "entries"),
@@ -640,7 +662,7 @@ export function createRareMethods({
       await request("POST", `${p(id)}/inputs/${encodeURIComponent(iid)}`, answer);
     },
     getSessionTranscript: async (id, sid) => {
-      const body = await request("GET", `${p(id)}/sessions/${encodeURIComponent(sid)}/messages`);
+      const body = await request("GET", `${s(id, sid)}/messages`);
       if (!isRecord(body) || !Array.isArray(body.messages)) {
         throw new BridgeError(0, "invalid_response", 'missing "messages" in response');
       }

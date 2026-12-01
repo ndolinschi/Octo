@@ -58,7 +58,6 @@ project/attachments.go|notFound|attachment
 project/attachments.go|notFound|project
 project/changes.go|invalid|path %q is outside the project folder
 project/changes.go|notFound|change
-project/changes.go|notFound|folder
 project/complete.go|notFound|project
 project/conversation.go|invalid|text is required
 project/conversation.go|notFound|agent
@@ -74,7 +73,6 @@ project/files.go|invalid|path is not a regular file
 project/files.go|notFound|folder
 project/files.go|notFound|path
 project/files.go|notFound|project
-project/files.go|notFound|workspace
 project/history.go|invalid|q is required
 project/input.go|invalid|access must be %q, %q or %q
 project/input.go|invalid|budget_usd must be greater than 0, or null to remove the budget

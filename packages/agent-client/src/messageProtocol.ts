@@ -47,6 +47,8 @@ export type HttpOnlyMethod =
   | "compactSession"
   | "clearSession"
   | "rewindSession"
+  | "listPlans"
+  | "listSessionPlans"
   | "getSessionLatestPlan"
   | "exportSessionUrl"
   | "exportSession"
@@ -119,7 +121,7 @@ export type ClientMessage =
   | { kind: "subscribe"; sub: number; projectId: string }
   | { kind: "unsubscribe"; sub: number }
   | { kind: "host"; id: number; action: string; args: unknown[] }
-  | { kind: "lsp-open"; id: number; projectId: string; serverId: string; workspace?: "review" }
+  | { kind: "lsp-open"; id: number; projectId: string; serverId: string; workspace?: string }
   | { kind: "lsp-send"; session: number; message: unknown }
   | { kind: "lsp-close"; session: number };
 
@@ -234,7 +236,10 @@ export function isClientMessage(msg: unknown): msg is ClientMessage {
       return isNum(msg.id) && typeof msg.action === "string" && Array.isArray(msg.args);
     case "lsp-open":
       return (
-        isNum(msg.id) && typeof msg.projectId === "string" && typeof msg.serverId === "string" && (msg.workspace === undefined || msg.workspace === "review")
+        isNum(msg.id) &&
+        typeof msg.projectId === "string" &&
+        typeof msg.serverId === "string" &&
+        (msg.workspace === undefined || typeof msg.workspace === "string")
       );
     case "lsp-send":
       return isNum(msg.session) && "message" in msg;

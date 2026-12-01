@@ -32,6 +32,7 @@ import { useFloatingHere } from "../../state/workspace/useFloatingHere";
 import { useGroup } from "../../state/workspace/group";
 import { domId } from "../../state/workspace/ids";
 import { Button } from "../primitives/Button";
+import { CommandLine } from "../primitives/CommandLine";
 import { EmptyState } from "../primitives/EmptyState";
 import { IconButton } from "../primitives/IconButton";
 import { Menu } from "../primitives/Menu";
@@ -807,9 +808,98 @@ function Message({
       />
     );
   }
+  return <OpenErrorCover key={file.key} file={file} folder={folder} path={path} name={name} fullPath={fullPath} />;
+}
+
+function OpenErrorCover({ file, folder, path, name, fullPath }: { file: OpenFile; folder: string; path: string; name: string; fullPath: string }) {
+  const { bridge } = useApp();
+  const code = useCode();
+  const ws = useWorkspace();
+  const projectCtx = useProject();
+  const [, copy] = useCopy();
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const [startingSession, setStartingSession] = useState(false);
+
+  const detail = file.errorDetail;
+  const errCode = detail?.code ?? null;
+  const message = `${(detail?.message ?? file.error ?? "Unknown error").replace(/\.$/, "")}.`;
+  const hint = detail?.hint;
+  const hasDetails = Boolean(detail?.details || detail?.command);
+  const isFolderMissing = errCode === "folder_missing" || detail?.action === "open_settings";
+  const isWorkspaceError = errCode === "workspace_missing" || errCode === "workspace_not_found";
+
+  const activeSid = ws.focusedSessionId ?? projectCtx.state.sessions.defaultId ?? null;
+  const sessions = projectCtx.state.sessions.list;
+  const fallbackSession = isWorkspaceError
+    ? (sessions.find((s) => s.id !== activeSid && (!s.workspace?.id || s.workspace.id === "shared") && (s.default || s.current)) ??
+      sessions.find((s) => s.id !== activeSid && (!s.workspace?.id || s.workspace.id === "shared")) ??
+      (projectCtx.state.sessions.defaultId && projectCtx.state.sessions.defaultId !== activeSid
+        ? sessions.find((s) => s.id === projectCtx.state.sessions.defaultId)
+        : undefined))
+    : undefined;
+
+  const openSharedSession = () => {
+    if (fallbackSession) {
+      ws.showSession(fallbackSession.id);
+      return;
+    }
+    if (startingSession) return;
+    setStartingSession(true);
+    void bridge
+      .createSession(projectCtx.projectId, { workspace: { kind: "shared" } })
+      .then(
+        ({ session }) => {
+          projectCtx.applySession({ kind: "upsert", session });
+          ws.showSession(session.id);
+        },
+        () => projectCtx.reload(),
+      )
+      .finally(() => setStartingSession(false));
+  };
+
+  const actions = (
+    <span className="flex flex-wrap items-center justify-center gap-1.5">
+      <Button size="sm" variant="secondary" onClick={() => code.retryOpen(file.key)}>
+        Retry
+      </Button>
+      {isFolderMissing && (
+        <Button size="sm" variant="secondary" onClick={ws.openSettings}>
+          Project settings
+        </Button>
+      )}
+      {isWorkspaceError && (
+        <Button size="sm" variant="secondary" loading={startingSession} disabled={startingSession} onClick={openSharedSession}>
+          {fallbackSession
+            ? !fallbackSession.workspace?.id || fallbackSession.workspace.id === "shared"
+              ? "Switch to shared session"
+              : "Switch to default session"
+            : "New shared session"}
+        </Button>
+      )}
+      <Button size="sm" variant="quiet" onClick={() => copy(fullPath)}>
+        Copy path
+      </Button>
+      <Button size="sm" variant="quiet" onClick={() => code.openFile(folder, path)}>
+        Reveal in tree
+      </Button>
+      {hasDetails && (
+        <Button size="sm" variant="quiet" aria-expanded={detailsOpen} onClick={() => setDetailsOpen((o) => !o)}>
+          {detailsOpen ? "Hide details" : "Details"}
+        </Button>
+      )}
+    </span>
+  );
+
   return (
     <Cover title={`Couldn't open ${name}`} tone="err" actions={actions}>
-      {(file.error ?? "Unknown error").replace(/\.$/, "")}.
+      {message}
+      {hint && <span className="mt-1 block text-xs text-fg-3">{hint.replace(/`/g, "")}</span>}
+      {detailsOpen && hasDetails && (
+        <div className="mt-2 flex flex-col gap-1.5 text-left">
+          {detail?.command && <CommandLine command={detail.command} />}
+          {detail?.details && <p className="font-mono text-xs break-words whitespace-pre-wrap text-fg-3">{detail.details}</p>}
+        </div>
+      )}
     </Cover>
   );
 }
@@ -844,8 +934,30 @@ function Notice({ file }: { file: OpenFile }) {
         </Button>
       </>
     );
+  } else if (n.kind === "reload_error") {
+    const hint = n.errorDetail?.hint;
+    text = (
+      <span className="text-err">
+        Couldn't reload: {n.message.replace(/\.$/, "")}.{hint && <span className="ml-1.5 text-fg-3">{hint.replace(/`/g, "")}</span>}
+      </span>
+    );
+    actions = (
+      <>
+        <Button size="sm" onClick={() => void code.reloadFromDisk(file.key)}>
+          Retry
+        </Button>
+        <Button size="sm" variant="quiet" onClick={() => code.dismissNotice(file.key)}>
+          Dismiss
+        </Button>
+      </>
+    );
   } else {
-    text = <span className="text-err">Couldn't save: {n.message.replace(/\.$/, "")}.</span>;
+    const hint = n.errorDetail?.hint;
+    text = (
+      <span className="text-err">
+        Couldn't save: {n.message.replace(/\.$/, "")}.{hint && <span className="ml-1.5 text-fg-3">{hint.replace(/`/g, "")}</span>}
+      </span>
+    );
     actions = (
       <Button size="sm" onClick={() => void code.save(file.key)}>
         Retry
@@ -854,7 +966,7 @@ function Notice({ file }: { file: OpenFile }) {
   }
   return (
     <div
-      role={n.kind === "save_error" || n.kind === "conflict" ? "alert" : "status"}
+      role={n.kind === "save_error" || n.kind === "reload_error" || n.kind === "conflict" ? "alert" : "status"}
       className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-line px-4 py-1.5 text-sm text-fg-2"
     >
       <span className="min-w-0 flex-1 basis-48">{text}</span>

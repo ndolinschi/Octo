@@ -1,5 +1,5 @@
 import type { AdhocCommandInput, WorkerProcess } from "@octo/agent-client";
-import { Check, OctagonX, Plus, RefreshCw, Search, Square } from "lucide-react";
+import { Check, GitBranch, OctagonX, Plus, RefreshCw, Search, Square } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { cn } from "../../lib/cn";
@@ -30,7 +30,9 @@ import {
 } from "../../lib/processes/model";
 import { useQuietOpen } from "../../lib/quietFocus";
 import { mayChangeProject } from "../../lib/remoteDevice";
+import { sessionWorkspaceLabel } from "../../lib/sessions/current";
 import { useApp } from "../../state/app";
+import { useOptionalCode } from "../../state/code";
 import { useHost } from "../../state/host";
 import { useProject } from "../../state/project";
 import { useProjectRunsState, useRunsStore } from "../../state/projectRuns";
@@ -59,6 +61,9 @@ import { StartProcessDialog } from "./StartProcessDialog";
 export default function ProcessesTab() {
   const { bridge } = useApp();
   const { project, projectId, state: projectState } = useProject();
+  const code = useOptionalCode();
+  const activeWorkspaceId = code?.workspaceId;
+  const defaultCwd = code?.folders[0]?.path ?? project?.folders[0]?.path ?? "";
   const canManage = mayChangeProject(useHost().remoteDevice);
   const runsState = useProjectRunsState();
   const store = useRunsStore();
@@ -94,6 +99,12 @@ export default function ProcessesTab() {
   const agentCount = projectState.agentOrder.length;
   const sessionList = projectState.sessions.list;
   const sessionTitle = (id: string) => sessionList.find((s) => s.id === id)?.title;
+  const workspaceLabelFor = (item: ProcessItem): string | null => {
+    const raw = item.kind === "command" ? item.run.workspace_id : item.worker.workspace_id;
+    if (!raw || raw === "shared") return null;
+    const match = sessionList.find((s) => s.workspace?.id === raw);
+    return match ? (sessionWorkspaceLabel(match) ?? "Worktree") : "Worktree";
+  };
   useEffect(() => {
     void refreshWorkers();
   }, [refreshWorkers, agentCount]);
@@ -124,15 +135,19 @@ export default function ProcessesTab() {
 
   const startAdhoc = async (input: AdhocCommandInput) => {
     setProblem(null);
+    const wsId = input.workspace_id && input.workspace_id !== "shared" ? input.workspace_id : activeWorkspaceId;
     if (bridge.startCommandRun) {
-      const r = await bridge.startCommandRun(projectId, input);
+      const r = await bridge.startCommandRun(projectId, {
+        ...input,
+        ...(wsId ? { workspace_id: wsId } : {}),
+      });
       store.update((s) => runsReducer(s, { type: "event", event: { type: "command.started", seq: 0, run: r.run } }));
       setSelected(commandKey(r.run.id));
       if (filter === "stopped") setFilter("all");
       return;
     }
     if (bridge.runCommand && input.name) {
-      const r = await bridge.runCommand(projectId, input.name);
+      const r = await bridge.runCommand(projectId, input.name, wsId ? { workspaceId: wsId } : undefined);
       store.update((s) => runsReducer(s, { type: "event", event: { type: "command.started", seq: 0, run: r.run } }));
       setSelected(commandKey(r.run.id));
       if (filter === "stopped") setFilter("all");
@@ -172,7 +187,8 @@ export default function ProcessesTab() {
           setSelected(commandKey(started.run.id));
           if (filter === "stopped") setFilter("all");
         } else if (bridge.runCommand) {
-          const started = await bridge.runCommand(projectId, item.run.name);
+          const itemWs = item.run.workspace_id && item.run.workspace_id !== "shared" ? item.run.workspace_id : activeWorkspaceId;
+          const started = await bridge.runCommand(projectId, item.run.name, itemWs ? { workspaceId: itemWs } : undefined);
           store.update((s) => runsReducer(s, { type: "event", event: { type: "command.started", seq: 0, run: started.run } }));
           setSelected(commandKey(started.run.id));
           if (filter === "stopped") setFilter("all");
@@ -287,6 +303,7 @@ export default function ProcessesTab() {
               current ? (
                 <ProcessDetail
                   item={current}
+                  worktree={workspaceLabelFor(current)}
                   busy={busy}
                   canManage={canManage}
                   onStop={() => void stopItem(current, false)}
@@ -305,6 +322,7 @@ export default function ProcessesTab() {
                       <ProcessRow
                         item={item}
                         starter={processStarter(item, sessionTitle)}
+                        worktree={workspaceLabelFor(item)}
                         selected={current?.key === item.key}
                         canManage={canManage}
                         busy={busy === item.key}
@@ -325,7 +343,8 @@ export default function ProcessesTab() {
         {starting && (
           <StartProcessDialog
             commands={project?.commands ?? []}
-            defaultCwd={project?.folders[0]?.path ?? ""}
+            defaultCwd={defaultCwd}
+            {...(activeWorkspaceId ? { workspaceId: activeWorkspaceId } : {})}
             onStart={startAdhoc}
             onClose={() => setStarting(false)}
           />
@@ -338,6 +357,7 @@ export default function ProcessesTab() {
 function ProcessRow(props: {
   item: ProcessItem;
   starter: string | null;
+  worktree: string | null;
   selected: boolean;
   canManage: boolean;
   busy: boolean;
@@ -390,13 +410,26 @@ function ProcessRow(props: {
         )
       }
       description={
-        <span className="flex min-w-0 items-baseline gap-2">
+        <span className="flex min-w-0 items-center gap-2">
           <span className="shrink-0">{processStatusText(item)}</span>
           {/* G3: who started it, after the state ("Running · by you · pnpm dev"); a long session title gives way. */}
           {props.starter && (
             <>
               <span>·</span>
               <span className="max-w-1/2 min-w-0 shrink truncate">{props.starter}</span>
+            </>
+          )}
+          {props.worktree && (
+            <>
+              <span>·</span>
+              <span
+                data-process-worktree
+                title={`Worktree: ${props.worktree}`}
+                className="inline-flex max-w-36 min-w-0 shrink items-center gap-1 font-mono text-fg-2"
+              >
+                <Glyph icon={GitBranch} size={12} className="shrink-0 text-fg-3" />
+                <span className="truncate">{props.worktree}</span>
+              </span>
             </>
           )}
           <span>·</span>

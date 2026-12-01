@@ -217,3 +217,27 @@ func TestWriteAfterReadIsRecordedLater(t *testing.T) {
 		t.Errorf("change = %+v, want \"\" -> 3 lines", c)
 	}
 }
+
+func TestConcurrentWorktreeFoldersTrackIndependently(t *testing.T) {
+	ctx := context.Background()
+	mainDir := t.TempDir()
+	wtDir := t.TempDir()
+	write(t, mainDir, "a.txt", "main-v1\n")
+	write(t, wtDir, "b.txt", "wt-v1\n")
+
+	tr, _, mainFolders := newTracker(t, mainDir)
+	wtFolders := []Folder{{Label: "app", Path: wtDir}}
+
+	// Main checkout starts a turn first; while it is in flight, a separate worktree session starts and edits b.txt.
+	tr.Begin(ctx, mainFolders)
+	tr.Begin(ctx, wtFolders)
+	write(t, wtDir, "b.txt", "wt-v2\n")
+	wtChanges := tr.End(ctx, wtFolders, Scope{TurnID: 2, SessionID: "ses_wt", WorkspaceID: "wrk_wt", Source: SourceBash})
+	if len(wtChanges) != 1 || wtChanges[0].Path != "b.txt" || wtChanges[0].SessionID != "ses_wt" || wtChanges[0].WorkspaceID != "wrk_wt" {
+		t.Fatalf("worktree changes = %+v, want 1 change for b.txt in ses_wt", wtChanges)
+	}
+	mainChanges := tr.End(ctx, mainFolders, Scope{TurnID: 1, SessionID: "ses_main", Source: SourceBash})
+	if len(mainChanges) != 0 {
+		t.Fatalf("main changes = %+v, want 0", mainChanges)
+	}
+}

@@ -6,7 +6,7 @@ import { loadPref, PREFS } from "../lib/storage";
 import type { storedEndingLookup } from "../lib/storedEndings";
 import { useApp } from "./app";
 import { ProjectProvider, useProject } from "./project";
-import { lastSessionCodec } from "./projectCache";
+import { hasKeptFilesFor, keptWorkspaceKey, lastSessionCodec, resetKeptFiles } from "./projectCache";
 import { openingConversation } from "./projectOpening";
 import { loadTurnChanges } from "./turnChanges";
 import { walkFolders } from "./fileWalk";
@@ -71,10 +71,14 @@ function Ready({ target, onReady }: { target: Target; onReady(): void }) {
   // Started as soon as the session is known (beside the messages, not after them); the other sessions' endings, which only
   // the messages name, follow once those are in.
   const own = useRef<{ key: string; read: Promise<OwnRead> } | null>(null);
-  const ownKey = agentId ? `${sessionId} ${endings}` : "";
+  const openingWorkspaceId = sessionId ? state.sessions.list.find((s) => s.id === sessionId)?.workspace?.id : undefined;
+  const workspaceId = openingWorkspaceId && openingWorkspaceId !== "shared" ? openingWorkspaceId : undefined;
+  const ownKey = agentId ? `${sessionId} ${endings} ${workspaceId ?? ""}` : "";
   const folders = project?.folders.map((f) => f.label).join("\n") ?? "";
   useEffect(() => {
     if (!ownKey) return;
+    let alive = true;
+    let walkTimer: number | undefined;
     const scoped = parallel && sessionId ? sessionBridge(bridge, sessionId) : bridge;
     const queueKey = parallel ? sessionId : "";
     const queue = scoped.getQueue?.(projectId).then(
@@ -90,24 +94,40 @@ function Ready({ target, onReady }: { target: Target; onReady(): void }) {
             () => null,
           )
         : Promise.resolve(null);
-    // The turns' "N files changed" lines, shared by the project's turns.
-    const changes = loadTurnChanges(bridge, projectId);
-    // The files, for file links in its prose (`FileLink`): walked once per project and waited for at most WALK_WAIT_MS (a large
+    // The turns' "N files changed" lines, scoped to the opening session when parallel sessions are active.
+    const changes = loadTurnChanges(scoped, projectId);
+    // The files, for file links in its prose (`FileLink`): walked once per workspace and waited for at most WALK_WAIT_MS (a large
     // tree may take longer: its links then appear as the walk ends); a project shown again walks again itself.
-    const walked =
-      kept.files.size > 0
-        ? null
-        : Promise.race([
-            walkFolders(folders ? folders.split("\n") : [], async (folder, path) => {
-              const entries = await bridge.listFiles(projectId, folder, path).catch(() => null);
-              const paths = (entries ?? []).flatMap((e) => (e.type === "file" ? [e.path] : []));
-              kept.files.set(folder, [...(kept.files.get(folder) ?? []), ...paths]);
-              return entries;
-            }),
-            new Promise((done) => window.setTimeout(done, WALK_WAIT_MS)),
-          ]);
+    const wsKey = keptWorkspaceKey(workspaceId);
+    const wsOpt = workspaceId ? { workspaceId } : undefined;
+    let walked: Promise<unknown> | null = null;
+    if (!hasKeptFilesFor(kept, workspaceId)) {
+      const folderList = folders ? folders.split("\n") : [];
+      resetKeptFiles(kept, folderList.length > 0 ? wsKey : undefined);
+      if (folderList.length > 0) {
+        walked = Promise.race([
+          walkFolders(folderList, async (folder, path) => {
+            if (!alive || kept.filesWorkspace !== wsKey) return null;
+            const entries = await bridge.listFiles(projectId, folder, path, wsOpt).catch(() => null);
+            if (!alive || kept.filesWorkspace !== wsKey) return null;
+            const paths = (entries ?? []).flatMap((e) => (e.type === "file" ? [e.path] : []));
+            kept.files.set(folder, [...(kept.files.get(folder) ?? []), ...paths]);
+            return entries;
+          }),
+          new Promise<void>((done) => {
+            walkTimer = window.setTimeout(done, WALK_WAIT_MS);
+          }),
+        ]).finally(() => {
+          if (walkTimer !== undefined) window.clearTimeout(walkTimer);
+        });
+      }
+    }
     own.current = { key: ownKey, read: Promise.all([queue, first, changes, walked]).then(([, r]) => r) };
-  }, [ownKey, parallel, sessionId, bridge, projectId, kept, endings, getSession, folders]);
+    return () => {
+      alive = false;
+      if (walkTimer !== undefined) window.clearTimeout(walkTimer);
+    };
+  }, [ownKey, parallel, sessionId, bridge, projectId, kept, endings, getSession, folders, workspaceId]);
   const messageSessions = [...new Set((messages ?? []).flatMap((m) => (m.session_id ? [m.session_id] : [])))].sort().join(" ");
   const [read, setRead] = useState(false);
   useEffect(() => {

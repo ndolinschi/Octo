@@ -49,36 +49,44 @@ export function CommentsProvider({ children }: { children: ReactNode }) {
   const [comments, setComments] = usePersistentState(PREFS.comments(projectId), commentsCodec);
   const ref = useLatest(comments);
 
-  const { buffers, openFile } = code;
+  const { buffers, openFile, workspaceId } = code;
+  const workspaceIdRef = useLatest(workspaceId);
 
   const prepare = useCallback(async () => {
     const pending = ref.current;
     if (!pending.length) return null;
-    const texts = new Map<string, string | null>();
+    const ws = workspaceIdRef.current;
+    const opts = ws ? { workspaceId: ws } : undefined;
+    const fileLines = new Map<string, readonly string[]>();
+    const missing = new Map<string, { folder: string; path: string }>();
     for (const c of pending) {
       const key = fileKey(c.folder, c.path);
-      if (texts.has(key)) continue;
+      if (fileLines.has(key) || missing.has(key)) continue;
       const open = buffers.value(key);
-      if (open !== null) texts.set(key, open);
-      else
-        texts.set(
-          key,
-          await bridge.readFile(projectId, c.folder, c.path).then(
+      if (open !== null) fileLines.set(key, open.split("\n"));
+      else missing.set(key, { folder: c.folder, path: c.path });
+    }
+    if (missing.size > 0) {
+      await Promise.all(
+        [...missing.entries()].map(async ([key, target]) => {
+          const content = await bridge.readFile(projectId, target.folder, target.path, opts).then(
             (f) => f.content,
             () => null,
-          ),
-        );
+          );
+          fileLines.set(key, content === null ? [] : content.split("\n"));
+        }),
+      );
     }
     const block = formatComments(
       pending.map((c) => {
-        const text = texts.get(fileKey(c.folder, c.path));
-        const lines = text === null || text === undefined ? [] : text.split("\n").slice(c.start - 1, c.end);
+        const allLines = fileLines.get(fileKey(c.folder, c.path));
+        const lines = allLines ? allLines.slice(c.start - 1, c.end) : [];
         return { ...c, lines };
       }),
     );
     const ids = new Set(pending.map((c) => c.id));
     return { block, commit: () => setComments((cs) => cs.filter((c) => !ids.has(c.id))) };
-  }, [bridge, projectId, buffers, ref, setComments]);
+  }, [bridge, projectId, workspaceIdRef, buffers, ref, setComments]);
 
   const value = useMemo<CommentsValue>(() => {
     const counts = new Map<string, number>();

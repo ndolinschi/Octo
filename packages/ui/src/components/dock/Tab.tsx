@@ -34,6 +34,8 @@ export const Tab = memo(function Tab(props: {
   minWidth?: number;
   /** Whether this tab can be closed right now (defaults to `closable(tab)`). */
   canClose?: boolean;
+  /** Optional deterministic session tint slot (`0..7`); omitted when session tab tints are off or tab is project-wide. */
+  tint?: number | undefined;
   dragging: "self-attached" | "self-detached" | "other" | null;
   onPress(e: PointerEvent): void;
   onClose(): void;
@@ -42,19 +44,21 @@ export const Tab = memo(function Tab(props: {
   onMenu(x: number, y: number): void;
   onKeyDown(e: KeyboardEvent): void;
 }) {
-  const { tab, info, selected } = props;
+  const { tab, info, selected, tint } = props;
   const canClose = props.canClose ?? closable(tab);
   const name = info.name ?? info.label;
   const hasTrailing = canClose || info.status === "modified";
   const slot = !props.overlayClose || selected || info.status === "modified";
-  const style: CSSProperties = { maxWidth: TAB_MAX, minWidth: props.minWidth ?? TAB_MIN };
+  const style: CSSProperties & { "--tab-tint"?: string } = { maxWidth: TAB_MAX, minWidth: props.minWidth ?? TAB_MIN };
   if (props.shift) style.transform = `translateX(${props.shift}px)`;
+  if (tint !== undefined) style["--tab-tint"] = `var(--octo-session-tint-${tint})`;
   return (
     <div
       data-tab-wrapper
       role="none"
       data-no-drag
       data-pinned={canClose ? undefined : ""}
+      data-session-tint={tint}
       onPointerDown={props.onPress}
       onMouseDown={(e) => {
         if (e.button === 1) e.preventDefault();

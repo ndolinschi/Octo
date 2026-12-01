@@ -52,6 +52,7 @@ export class LspSession {
     private readonly projectId: string,
     readonly server: LanguageServerInfo,
     private readonly hooks: SessionHooks,
+    readonly workspaceId?: string,
   ) {}
 
   get docCount(): number {
@@ -68,7 +69,7 @@ export class LspSession {
     this.set("starting", null);
     let session: LanguageServerSession;
     try {
-      session = await this.bridge.openLanguageServer(this.projectId, this.server.id);
+      session = await this.bridge.openLanguageServer(this.projectId, this.server.id, this.workspaceId ? { workspace: this.workspaceId } : undefined);
     } catch (e) {
       if (gen === this.generation && !this.disposed) this.set("failed", message(e));
       return;

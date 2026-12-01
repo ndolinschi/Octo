@@ -15,6 +15,14 @@ import (
 	"github.com/ndolinschi/Octo/apps/harness/internal/tools/webfetch"
 )
 
+func fileChangedFields(folder, path, source, workspaceID string) map[string]any {
+	fields := map[string]any{"folder": folder, "path": path, "source": source}
+	if workspaceID != "" && workspaceID != projectstore.SharedWorkspace {
+		fields["workspace_id"] = workspaceID
+	}
+	return fields
+}
+
 // tracker is the project's change tracker, created on first use. It publishes
 // change.recorded and file.changed for every change it records.
 func (o *Orchestrator) tracker(db *projectstore.DB) *changes.Tracker {
@@ -25,12 +33,12 @@ func (o *Orchestrator) tracker(db *projectstore.DB) *changes.Tracker {
 		t = changes.NewTracker(db)
 		pid := db.ID()
 		t.OnChange = func(c projectstore.Change) {
-			o.hub.Publish(pid, events.ChangeRecorded, map[string]any{"turn_id": c.TurnID, "change": changes.ToFileChange(c)})
-			fields := map[string]any{"folder": c.Folder, "path": c.Path, "source": events.SourceAgent}
-			if c.WorkspaceID != "" && c.WorkspaceID != projectstore.SharedWorkspace {
-				fields["workspace_id"] = c.WorkspaceID
+			rec := map[string]any{"turn_id": c.TurnID, "change": changes.ToFileChange(c)}
+			if c.SessionID != "" {
+				rec["session_id"] = c.SessionID
 			}
-			o.hub.Publish(pid, events.FileChanged, fields)
+			o.hub.Publish(pid, events.ChangeRecorded, rec)
+			o.hub.Publish(pid, events.FileChanged, fileChangedFields(c.Folder, c.Path, events.SourceAgent, c.WorkspaceID))
 			if instructions.IsInstructionFile(c.Path) {
 				o.hub.Publish(pid, events.ContextUpdated, map[string]any{"project_id": pid})
 			}
@@ -184,11 +192,7 @@ func (rt *runtime) guardWrite(reg *tools.Registry, a projectstore.Agent, tool st
 			}
 			scope := rt.scope(a.ID, tools.ToolUseID(ctx), changes.SourceWriteFile)
 			if _, recorded := t.PostWrite(ctx, scope, changes.Folder{Label: f.Label, Path: f.Path}, rel, before); !recorded {
-				fields := map[string]any{"folder": f.Label, "path": rel, "source": events.SourceAgent}
-				if rt.workspaceID != "" && rt.workspaceID != projectstore.SharedWorkspace {
-					fields["workspace_id"] = rt.workspaceID
-				}
-				rt.publish(events.FileChanged, fields)
+				rt.publish(events.FileChanged, fileChangedFields(f.Label, rel, events.SourceAgent, rt.workspaceID))
 			}
 			return out, isErr, err
 		}

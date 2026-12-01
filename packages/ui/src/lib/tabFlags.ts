@@ -21,6 +21,7 @@ export const DEFAULT_TAB_FLAGS = {
   terminal: true,
   processes: true,
   changes: true,
+  plans: true,
   review: true,
   side: true,
 } as const satisfies Record<TabFeatureKey, boolean>;

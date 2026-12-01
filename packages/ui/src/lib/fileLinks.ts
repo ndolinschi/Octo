@@ -1,13 +1,29 @@
+import { isAbsolutePath, type ProjectFile } from "./toolsMore";
+
 /** A file reference in prose: `folder/path`, or a path unique under one folder, optionally `:12` or `:12-20`. */
 export type FileRef = { folder: string; path: string; start?: number; end?: number };
 
-const REF = /^([^\s:`'"<>|*?]+?)(?::(\d+)(?:-(\d+))?)?$/;
+/** A parsed inline file-reference token (`path`, `path:12`, `path:12-20`) before resolution against the file index. */
+export type ParsedFileRef = { path: string; start?: number; end?: number };
+
+const REF = /^((?:[A-Za-z]:[\\/])?[^\s:`'"<>|*?]+?)(?::(\d+)(?:-(\d+))?)?$/;
+
+/** Splits a file-reference token (`path`, `path:12`, `path:12-20`) into its raw path and optional 1-based line range. */
+export function parseFileRefToken(text: string): ParsedFileRef | null {
+  const m = REF.exec(text.trim());
+  if (!m?.[1]) return null;
+  const start = m[2] ? Number(m[2]) : undefined;
+  const end = m[3] ? Number(m[3]) : undefined;
+  return {
+    path: m[1],
+    ...(start ? { start, ...(end && end >= start ? { end } : {}) } : {}),
+  };
+}
 
 /** Whether inline code could be a file path at all (worth loading the file index for). */
 export function looksLikePath(text: string): boolean {
-  const m = REF.exec(text.trim());
-  const p = m?.[1] ?? "";
-  return p.length > 2 && /[/.]/.test(p) && !p.startsWith("http") && /\.[A-Za-z0-9]+$|\//.test(p) && !/^\.+$/.test(p);
+  const p = parseFileRefToken(text)?.path ?? "";
+  return p.length > 2 && /[/\\.]/.test(p) && !p.startsWith("http") && /\.[A-Za-z0-9]+$|[/\\]/.test(p) && !/^\.+$/.test(p);
 }
 
 export type FileLookup = { byFolder: Map<string, Set<string>>; byPath: Map<string, string[]> };
@@ -34,13 +50,15 @@ export function fileLookup(files: readonly { folder: string; path: string }[]): 
 }
 
 /** Resolves inline code to a project file, or null (unresolved code stays plain). */
-export function resolveFileRef(text: string, lookup: FileLookup): FileRef | null {
-  const m = REF.exec(text.trim());
-  if (!m?.[1]) return null;
-  const raw = m[1].replace(/^\.\//, "");
-  const start = m[2] ? Number(m[2]) : undefined;
-  const end = m[3] ? Number(m[3]) : undefined;
-  const lines = start ? { start, ...(end && end >= start ? { end } : {}) } : {};
+export function resolveFileRef(text: string, lookup: FileLookup, locate?: (raw: string) => ProjectFile | null): FileRef | null {
+  const parsed = parseFileRefToken(text);
+  if (!parsed) return null;
+  const lines = parsed.start ? { start: parsed.start, ...(parsed.end ? { end: parsed.end } : {}) } : {};
+  if (isAbsolutePath(parsed.path)) {
+    const hit = locate?.(parsed.path);
+    return hit && lookup.byFolder.get(hit.folder)?.has(hit.path) ? { folder: hit.folder, path: hit.path, ...lines } : null;
+  }
+  const raw = parsed.path.replace(/^\.\//, "");
   const slash = raw.indexOf("/");
   if (slash > 0) {
     const folder = raw.slice(0, slash);

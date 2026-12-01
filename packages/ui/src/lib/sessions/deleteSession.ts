@@ -94,3 +94,80 @@ export async function deleteSessionCleanly(
 
   return { replacementId, createdSession };
 }
+
+export type ArchiveSessionTarget = Pick<ProjectSession, "id" | "kind"> & {
+  default?: boolean | undefined;
+  current?: boolean | undefined;
+};
+
+export type ArchiveSessionResult = {
+  /** Updated archived session returned by `bridge.patchSession`. */
+  session: ProjectSession;
+  /** Replacement main session ID promoted when archiving the default main session. */
+  replacementId: string | null;
+};
+
+/**
+ * Whether `target` can be archived: any non-default session, or a default main session
+ * when at least one other non-archived main session exists to take over as default.
+ */
+export function canArchiveSession(target: ArchiveSessionTarget, sessions: readonly Pick<ProjectSession, "id" | "kind" | "archived">[]): boolean {
+  const isDefault = target.kind === "main" && Boolean(target.default ?? target.current);
+  if (!isDefault) return true;
+  return sessions.some((s) => s.kind === "main" && s.id !== target.id && !s.archived);
+}
+
+/**
+ * Archives a session cleanly:
+ * 1. When archiving the project's default/current main session and another non-archived
+ *    main session exists, promotes that replacement via `bridge.setDefaultSession` first.
+ * 2. Calls `bridge.patchSession(projectId, target.id, { archived: true })`.
+ * 3. Retries once if a race reports `current_session` and another non-archived main session exists.
+ */
+export async function archiveSessionCleanly(
+  bridge: Bridge,
+  projectId: string,
+  target: ArchiveSessionTarget,
+  knownSessions?: readonly ProjectSession[],
+): Promise<ArchiveSessionResult> {
+  const patch = bridge.patchSession;
+  if (!patch) throw new Error("This version of Octo's local service does not support archiving sessions.");
+
+  const loadAll = async (): Promise<ProjectSession[]> => {
+    if (bridge.listSessions) {
+      const fetched = await bridge.listSessions(projectId, { archived: "all", limit: 200 }).catch(() => null);
+      if (fetched) return fetched;
+    }
+    return knownSessions ? [...knownSessions] : [];
+  };
+
+  let replacementId: string | null = null;
+
+  const promoteReplacement = async (): Promise<boolean> => {
+    const all = await loadAll();
+    const nextMain = all.find((s) => s.kind === "main" && s.id !== target.id && !s.archived);
+    if (!nextMain) return false;
+    await bridge.setDefaultSession(projectId, nextMain.id);
+    replacementId = nextMain.id;
+    return true;
+  };
+
+  if (target.kind === "main" && (target.default ?? target.current)) {
+    await promoteReplacement();
+  }
+
+  let session: ProjectSession;
+  try {
+    session = await patch.call(bridge, projectId, target.id, { archived: true });
+  } catch (err) {
+    if (err instanceof BridgeError && err.code === "current_session" && target.kind === "main") {
+      const promoted = await promoteReplacement();
+      if (!promoted) throw err;
+      session = await patch.call(bridge, projectId, target.id, { archived: true });
+    } else {
+      throw err;
+    }
+  }
+
+  return { session, replacementId };
+}

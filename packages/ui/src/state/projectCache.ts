@@ -15,7 +15,25 @@ export type ProjectKept = {
    * walk is done.
    */
   files: Map<string, readonly string[]>;
+  /** Workspace scope of `files`: `""` for the shared checkout, a worktree id, or `undefined` when unpopulated/cleared. */
+  filesWorkspace?: string | undefined;
 };
+
+/** Normalized workspace tag for `ProjectKept.filesWorkspace` (`""` for the shared checkout). */
+export function keptWorkspaceKey(workspaceId: string | undefined): string {
+  return workspaceId ?? "";
+}
+
+/** Whether `kept.files` holds a populated file list for `workspaceId`. */
+export function hasKeptFilesFor(kept: ProjectKept | undefined, workspaceId: string | undefined): boolean {
+  return kept !== undefined && kept.files.size > 0 && kept.filesWorkspace === keptWorkspaceKey(workspaceId);
+}
+
+/** Clears `kept.files` and updates its workspace tag (`undefined` when invalidated without a replacement walk). */
+export function resetKeptFiles(kept: ProjectKept, workspaceId?: string): void {
+  kept.files.clear();
+  kept.filesWorkspace = workspaceId;
+}
 
 /**
  * What a project's provider knew when it last ran (UI decision 99: switching projects). A switch to a project read before

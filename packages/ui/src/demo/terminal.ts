@@ -13,6 +13,7 @@ type DemoTermRecord = {
   subpath: string;
   shell: string;
   pid: number;
+  workspaceId?: string;
   startedAt: string;
   closed: boolean;
   outputTail: string;
@@ -270,6 +271,7 @@ export function withDemoTerminals(base: Bridge, records: Map<string, ProjectReco
     started_at: t.startedAt,
     detail: `Terminal · ${t.folder}`,
     output: t.outputTail,
+    ...(t.workspaceId ? { workspace_id: t.workspaceId } : {}),
   });
 
   return {
@@ -292,6 +294,7 @@ export function withDemoTerminals(base: Bridge, records: Map<string, ProjectReco
       const id = newId("tm");
       nextPid += 23;
       const pendingChunks: Uint8Array[] = [];
+      const workspaceId = options?.workspaceId?.trim() || undefined;
 
       const termRec: DemoTermRecord = {
         id,
@@ -301,6 +304,7 @@ export function withDemoTerminals(base: Bridge, records: Map<string, ProjectReco
         subpath: "",
         shell: "zsh",
         pid: nextPid,
+        ...(workspaceId ? { workspaceId } : {}),
         startedAt: new Date().toISOString(),
         closed: false,
         outputTail: "",
@@ -337,6 +341,7 @@ export function withDemoTerminals(base: Bridge, records: Map<string, ProjectReco
         cwd: termRec.rootPath,
         shell: termRec.shell,
         pid: termRec.pid,
+        ...(termRec.workspaceId ? { workspace_id: termRec.workspaceId } : {}),
         write: async (data: string) => {
           if (termRec.closed) throw new BridgeError(404, "terminal_closed", "That terminal session has ended.");
           handleInput(rec, termRec, data);

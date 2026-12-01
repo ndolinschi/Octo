@@ -406,3 +406,49 @@ func TestCompletionSmallTierThroughRouter(t *testing.T) {
 		t.Fatalf("expected x-octo-tier-hint: small on router request, got %v", fr.Requests())
 	}
 }
+
+func TestGlobalCompletionModeFallbackAndOverride(t *testing.T) {
+	var seenModel string
+	ollamaSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Model string `json:"model"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		seenModel = body.Model
+		_ = json.NewEncoder(w).Encode(map[string]any{"response": "return 7"})
+	}))
+	t.Cleanup(ollamaSrv.Close)
+
+	llm := newCompletionLLM()
+	r := newRigWith(t, llm, orchestrator.Options{
+		BuiltinUnavailable:   config.NoBuiltinLoopMessage,
+		OllamaBaseURL:        ollamaSrv.URL,
+		SmallCompletionModel: "qwen2.5-coder:1.5b",
+		CompletionMode:       config.CompletionSmall,
+	})
+	pid := r.project(t, 1)
+
+	// Project has no explicit models.completion, so global CompletionMode="small" applies.
+	res, skipped, err := r.orch.Complete(context.Background(), pid, completion.Request{Path: "main.go", Prefix: "func f() int {\n\t"})
+	if err != nil || skipped != "" || res.Text != "return 7" || seenModel != "qwen2.5-coder:1.5b" {
+		t.Fatalf("global small: res=%+v skipped=%q seenModel=%q err=%v", res, skipped, seenModel, err)
+	}
+
+	// Explicit per-project override takes precedence over global CompletionMode.
+	r.update(t, pid, project.Input{Models: &config.Models{Completion: "ollama:codellama:7b"}})
+	res, _, err = r.orch.Complete(context.Background(), pid, completion.Request{Path: "main.go", Prefix: "x := "})
+	if err != nil || seenModel != "codellama:7b" {
+		t.Fatalf("per-project override: res=%+v seenModel=%q err=%v", res, seenModel, err)
+	}
+
+	// Clearing per-project override falls back to global mode; turning global off disables it.
+	r.update(t, pid, project.Input{Models: &config.Models{Completion: config.CompletionOff}})
+	r.orch.SetCompletionMode(config.CompletionOff)
+	_, _, err = r.orch.Complete(context.Background(), pid, completion.Request{Path: "main.go", Prefix: "x := "})
+	var off *orchestrator.CompletionOffError
+	if !errors.As(err, &off) {
+		t.Fatalf("expected CompletionOffError after SetCompletionMode(off), got %v", err)
+	}
+}

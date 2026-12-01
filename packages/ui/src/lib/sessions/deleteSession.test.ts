@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { BridgeError, type Bridge, type ProjectSession } from "@octo/agent-client";
-import { deleteSessionCleanly } from "./deleteSession";
+import { archiveSessionCleanly, canArchiveSession, deleteSessionCleanly } from "./deleteSession";
 
 function makeSession(overrides: Partial<ProjectSession> & { id: string }): ProjectSession {
   return {
@@ -110,4 +110,115 @@ test("deleteSessionCleanly retries when server responds with current_session rac
   const res = await deleteSessionCleanly(bridge, "p1", s1);
   assert.deepEqual(calls, ["del:s1", "default:s2", "del:s1"]);
   assert.equal(res.replacementId, "s2");
+});
+
+test("canArchiveSession allows archiving default session only when another unarchived main session exists", () => {
+  const def = makeSession({ id: "s1", default: true, current: true });
+  const other = makeSession({ id: "s2" });
+  const archived = makeSession({ id: "s3", archived: true });
+  const agent = makeSession({ id: "a1", kind: "agent" });
+
+  assert.equal(canArchiveSession(def, [def]), false);
+  assert.equal(canArchiveSession(def, [def, archived, agent]), false);
+  assert.equal(canArchiveSession(def, [def, other]), true);
+  assert.equal(canArchiveSession(other, [def, other]), true);
+  assert.equal(canArchiveSession(agent, [def, agent]), true);
+});
+
+test("archiveSessionCleanly promotes another unarchived main session before archiving default session", async () => {
+  const calls: string[] = [];
+  const s1 = makeSession({ id: "s1", default: true, current: true });
+  const sArchived = makeSession({ id: "s-old", archived: true });
+  const s2 = makeSession({ id: "s2", title: "Second" });
+  const bridge = {
+    listSessions: async () => [s1, sArchived, s2],
+    setDefaultSession: async (_pid: string, sid: string) => {
+      calls.push(`default:${sid}`);
+      return { ...s2, default: true, current: true };
+    },
+    patchSession: async (_pid: string, sid: string, patch: { archived?: boolean }) => {
+      calls.push(`patch:${sid}:${String(patch.archived)}`);
+      return { ...s1, default: false, current: false, archived: true };
+    },
+  } as unknown as Bridge;
+
+  const res = await archiveSessionCleanly(bridge, "p1", s1, [s1, sArchived, s2]);
+  assert.deepEqual(calls, ["default:s2", "patch:s1:true"]);
+  assert.equal(res.replacementId, "s2");
+  assert.equal(res.session.archived, true);
+});
+
+test("archiveSessionCleanly archives non-default session without promoting", async () => {
+  const calls: string[] = [];
+  const s1 = makeSession({ id: "s1", default: true, current: true });
+  const s2 = makeSession({ id: "s2" });
+  const bridge = {
+    setDefaultSession: async (_pid: string, sid: string) => {
+      calls.push(`default:${sid}`);
+      return s2;
+    },
+    patchSession: async (_pid: string, sid: string, patch: { archived?: boolean }) => {
+      calls.push(`patch:${sid}:${String(patch.archived)}`);
+      return { ...s2, archived: true };
+    },
+  } as unknown as Bridge;
+
+  const res = await archiveSessionCleanly(bridge, "p1", s2, [s1, s2]);
+  assert.deepEqual(calls, ["patch:s2:true"]);
+  assert.equal(res.replacementId, null);
+  assert.equal(res.session.archived, true);
+});
+
+test("archiveSessionCleanly falls back to knownSessions when listSessions is unavailable", async () => {
+  const calls: string[] = [];
+  const s1 = makeSession({ id: "s1", default: true, current: true });
+  const s2 = makeSession({ id: "s2" });
+  const bridge = {
+    setDefaultSession: async (_pid: string, sid: string) => {
+      calls.push(`default:${sid}`);
+      return { ...s2, default: true, current: true };
+    },
+    patchSession: async (_pid: string, sid: string, patch: { archived?: boolean }) => {
+      calls.push(`patch:${sid}:${String(patch.archived)}`);
+      return { ...s1, default: false, current: false, archived: true };
+    },
+  } as unknown as Bridge;
+
+  const res = await archiveSessionCleanly(bridge, "p1", s1, [s1, s2]);
+  assert.deepEqual(calls, ["default:s2", "patch:s1:true"]);
+  assert.equal(res.replacementId, "s2");
+});
+
+test("archiveSessionCleanly retries on current_session race and rethrows if no replacement exists", async () => {
+  const calls: string[] = [];
+  const s1 = makeSession({ id: "s1", default: false });
+  const s2 = makeSession({ id: "s2", default: false });
+  let firstAttempt = true;
+  const bridge = {
+    listSessions: async () => [s1, s2],
+    setDefaultSession: async (_pid: string, sid: string) => {
+      calls.push(`default:${sid}`);
+      return { ...s2, default: true, current: true };
+    },
+    patchSession: async (_pid: string, sid: string, patch: { archived?: boolean }) => {
+      calls.push(`patch:${sid}:${String(patch.archived)}`);
+      if (firstAttempt) {
+        firstAttempt = false;
+        throw new BridgeError(409, "current_session", "Session is current");
+      }
+      return { ...s1, archived: true };
+    },
+  } as unknown as Bridge;
+
+  const res = await archiveSessionCleanly(bridge, "p1", s1);
+  assert.deepEqual(calls, ["patch:s1:true", "default:s2", "patch:s1:true"]);
+  assert.equal(res.replacementId, "s2");
+
+  const soloBridge = {
+    listSessions: async () => [s1],
+    patchSession: async () => {
+      throw new BridgeError(409, "current_session", "Session is current");
+    },
+  } as unknown as Bridge;
+  await assert.rejects(archiveSessionCleanly(soloBridge, "p1", s1), (err) => err instanceof BridgeError && err.code === "current_session");
 });

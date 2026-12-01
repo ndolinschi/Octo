@@ -63,6 +63,15 @@
   --octo-ctx-tools: #8a8a8a;
   --octo-ctx-system: #5e5e5e;
   --octo-ctx-other: #474747;
+  /* Optional per-session tab tints (Settings → Appearance → "Session tab tints"; off by default). */
+  --octo-session-tint-0: #5c9dff;
+  --octo-session-tint-1: #9a8cff;
+  --octo-session-tint-2: #4fb8b0;
+  --octo-session-tint-3: #d8b07a;
+  --octo-session-tint-4: #e08298;
+  --octo-session-tint-5: #5fbf7f;
+  --octo-session-tint-6: #7c93e6;
+  --octo-session-tint-7: #c99a64;
 }
 
 /* Cursor: cool charcoal-slate surfaces with electric blue accents. */
@@ -231,6 +240,14 @@
   --octo-ctx-tools: #8c8c8c;
   --octo-ctx-system: #b8b8b8;
   --octo-ctx-other: #d4d4d4;
+  --octo-session-tint-0: #2b74d8;
+  --octo-session-tint-1: #6d4fd8;
+  --octo-session-tint-2: #12857c;
+  --octo-session-tint-3: #b07420;
+  --octo-session-tint-4: #c44e6b;
+  --octo-session-tint-5: #23864d;
+  --octo-session-tint-6: #4b5fc7;
+  --octo-session-tint-7: #9e6b34;
 }
 
 /* Spacing scale (px): 2 4 6 8 12 16 20 24 32 40 — nothing else. Tailwind steps 0.5 1 1.5 2 3 4 5 6 8 10
@@ -523,10 +540,35 @@
 @utility tab-close-fade {
   mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent calc(100% - 26px));
 }
-[data-tab-wrapper]:has(> [role="tab"]:focus-visible) {
+/* Optional per-session tab tints (Settings → Appearance → "Session tab tints"; off by default).
+   Zero layout shift (Decision 83): only background tint and inset top hairline shadow, never width/padding/border. */
+[data-tab-wrapper][data-session-tint] {
+  background-color: color-mix(in srgb, var(--tab-tint) 7%, transparent);
+  box-shadow: inset 0 2px 0 0 color-mix(in srgb, var(--tab-tint) 42%, transparent);
+}
+[data-tab-wrapper][data-session-tint]:hover {
+  background-color: color-mix(in srgb, var(--tab-tint) 11%, transparent);
+  box-shadow: inset 0 2px 0 0 color-mix(in srgb, var(--tab-tint) 56%, transparent);
+}
+[data-tab-wrapper][data-session-tint]:has(> [role="tab"][aria-selected="true"]) {
+  background-color: color-mix(in srgb, var(--tab-tint) 14%, var(--octo-tab-active));
+  box-shadow:
+    inset 0 2px 0 0 color-mix(in srgb, var(--tab-tint) 72%, transparent),
+    var(--octo-shadow-tab);
+}
+[data-tab-wrapper]:has(> [role="tab"]:focus-visible),
+[data-tab-wrapper][data-session-tint]:has(> [role="tab"]:focus-visible) {
   outline: 2px solid transparent;
   outline-offset: -2px;
   box-shadow: inset 0 0 0 2px var(--octo-focus);
+}
+.octo-session-tint-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  flex-shrink: 0;
+  border-radius: 9999px;
+  background-color: var(--tab-tint);
 }
 
 /* Controls that carry their own elevation shadow (chips, Jump to latest, the comment "+"): the focus ring is
@@ -1899,10 +1941,7 @@
 /* parity */
 /* Decision 70: the composer's highlight layer colors what it understands; color and background tint only, never a change of metrics. */
 [data-composer-highlight] {
-  scrollbar-width: none;
-}
-[data-composer-highlight]::-webkit-scrollbar {
-  display: none;
+  scrollbar-gutter: auto;
 }
 :where([data-composer-highlight] mark) {
   background: transparent;

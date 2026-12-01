@@ -160,10 +160,9 @@ for (const [name, sel, hold] of marks) {
 }
 
 // The "+" menu's "Folders" and "Session" entries open their own menus on the "+" (they were chips of the row).
-// "Session" is offered only when its menu has something to run (Composer.tsx `sendTo`): "Make default" on a session that is not the
-// default, "Move to worktree" where the session can move, "Show all sessions" while the `sessions` tab flag is on. With the default
-// flags the demo's session is the default one and cannot move, so the entry is absent (asserted here); the check of its menu runs
-// at the end on a page with `?tabs=sessions`.
+// "Session" is offered only when its menu has something to run (Composer.tsx `sendTo`): "Move to worktree…" where the session can
+// move, or "All sessions…" while the `sessions` tab flag is on. With the default flags the demo's session cannot move, so the entry
+// is absent (asserted here); the check of its menu runs at the end on a page with `?tabs=sessions`.
 async function subMenu(name, entry, { absent = false } = {}) {
   const plus = chip('[aria-haspopup="listbox"]');
   await plus.focus();
@@ -242,7 +241,10 @@ await subMenu("session (default flags: no entry)", /^Session:/, { absent: true }
   page.on("pageerror", (e) => isAbortedImport(e.message) || problems.push(`page error: ${String(e.stack ?? e).slice(0, 600)}`));
   await page.goto(`${BASE}/?demo=1&tabs=sessions`, { waitUntil: "domcontentloaded" });
   await page.locator('nav[aria-label="Projects"] a', { hasText: PROJECT }).first().click({ timeout: 8000 });
-  await page.locator("#octo-composer").waitFor({ state: "visible", timeout: 8000 }).catch(() => fail("no composer with ?tabs=sessions"));
+  await page
+    .locator("#octo-composer")
+    .waitFor({ state: "visible", timeout: 8000 })
+    .catch(() => fail("no composer with ?tabs=sessions"));
   await page.waitForTimeout(800);
   await subMenu("session", /^Session:/);
 }

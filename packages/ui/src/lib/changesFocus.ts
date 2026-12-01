@@ -3,7 +3,7 @@
  * ("Open diff"). The chat sets it before opening the tab; the Changes pane reads it (`ChangesView`'s `focusTurn` and selection).
  * A tiny store, so the two features meet without importing each other.
  */
-export type ChangesFocus = { turnId: number; folder?: string; path?: string; seq: number };
+export type ChangesFocus = { turnId: number; sessionId?: string; folder?: string; path?: string; seq: number };
 
 let current: ChangesFocus | null = null;
 let seq = 0;
@@ -17,6 +17,13 @@ export function requestChangesFocus(focus: Omit<ChangesFocus, "seq">): void {
 /** The latest request (null: show every turn). */
 export function changesFocus(): ChangesFocus | null {
   return current;
+}
+
+/** Returns `focus` when it targets `sessionId` (or either side is unscoped); otherwise `null`. */
+export function changesFocusForSession(focus: ChangesFocus | null, sessionId: string | undefined): ChangesFocus | null {
+  if (!focus) return null;
+  if (focus.sessionId && sessionId && focus.sessionId !== sessionId) return null;
+  return focus;
 }
 
 export function clearChangesFocus(): void {

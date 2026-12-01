@@ -76,6 +76,8 @@ export const PREFS = {
   changesFilesWidth: key("changesFilesWidth"),
   /** Pinned/starred project ids shown at the top of the project selector and sidebar: JSON string[]. */
   pinnedProjects: key("pinnedProjects"),
+  /** Optional per-session colour tints on tabs (Settings → Appearance): `"on" | "off"` as plain text. */
+  tabSessionTint: key("tabSessionTint"),
 } as const;
 
 /** How a value is stored. `parse` never throws: missing, malformed or foreign text becomes a valid (default) value. */

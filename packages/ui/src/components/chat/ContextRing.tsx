@@ -1,7 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { cn } from "../../lib/cn";
-import { contextView } from "../../lib/contextView";
-import { formatTokens } from "../../lib/format";
+import { contextRingView, contextView, type ContextView } from "../../lib/contextView";
 import { MOD_LABEL } from "../../lib/keys";
 import { useApp } from "../../state/app";
 import { useProject } from "../../state/project";
@@ -9,6 +8,7 @@ import { Button } from "../primitives/Button";
 import { Presence } from "../primitives/Presence";
 
 const ContextPopover = lazy(() => import("./ContextPopover").then((m) => ({ default: m.ContextPopover })));
+const ContextReport = lazy(() => import("./ContextReport").then((m) => ({ default: m.ContextReport })));
 
 /** The gauge is a 2px arc on the track ring's radius, from twelve o'clock. */
 const R = 6.75;
@@ -28,15 +28,32 @@ const C = 2 * Math.PI * R;
 export function ContextRing(props: { used: number | null | undefined; size: number | null | undefined }) {
   const button = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
+  const [details, setDetails] = useState(false);
+  const closePopover = useCallback(() => setOpen(false), []);
+  const closeDetails = useCallback(() => setDetails(false), []);
+  const openDetails = useCallback(() => {
+    setOpen(false);
+    setDetails(true);
+  }, []);
   const { bridge } = useApp();
   const { projectId, onEvent } = useProject();
-  const [overview, setOverview] = useState<{ used: number; size: number | null } | null>(null);
+  const [fetched, setFetched] = useState<{ projectId: string; view: ContextView } | null>(null);
+  const mounted = useRef(true);
+  const reqId = useRef(0);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const load = useCallback(() => {
-    if (!bridge.getContextOverview) return;
-    bridge.getContextOverview(projectId).then(
+    const getOverview = bridge.getContextOverview;
+    if (!getOverview) return;
+    const seq = (reqId.current += 1);
+    getOverview.call(bridge, projectId).then(
       (raw) => {
-        const v = contextView(raw);
-        setOverview({ used: v.used, size: v.window });
+        if (!mounted.current || reqId.current !== seq) return;
+        setFetched({ projectId, view: contextView(raw) });
       },
       // Unreadable: the last turn's numbers stay.
       () => undefined,
@@ -45,8 +62,8 @@ export function ContextRing(props: { used: number | null | undefined; size: numb
   // Read again when the last turn's numbers move (a turn ended) and on `context.updated`.
   useEffect(load, [load, props.used]);
   useEffect(() => onEvent((e) => e.type === "context.updated" && load()), [onEvent, load]);
-  const used = overview ? overview.used : props.used;
-  const size = overview?.size ?? props.size;
+  const overview = fetched?.projectId === projectId ? fetched.view : null;
+  const ring = contextRingView(overview ? overview.used : props.used, overview?.window ?? props.size);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === "u") {
@@ -60,10 +77,7 @@ export function ContextRing(props: { used: number | null | undefined; size: numb
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   }, []);
-  if (!used || !size) return null;
-  const share = Math.min(1, used / size);
-  const pct = Math.round(share * 100);
-  const text = `Context: ${pct}% full (${formatTokens(used)} of ${formatTokens(size)})`;
+  if (!ring) return null;
   return (
     <>
       <Button
@@ -71,13 +85,13 @@ export function ContextRing(props: { used: number | null | undefined; size: numb
         variant="quiet"
         size="sm"
         pressed={open}
-        aria-label={text}
+        aria-label={ring.label}
         aria-haspopup="dialog"
         aria-expanded={open}
         title={`Context (${MOD_LABEL}⇧U)`}
         data-context-ring
         onClick={() => setOpen((o) => !o)}
-        className={share <= 0.5 ? "w-7 justify-center rounded-full px-0" : undefined}
+        className={ring.showPercent ? undefined : "w-7 justify-center rounded-full px-0"}
       >
         <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden data-gauge className="-rotate-90">
           <circle cx="8" cy="8" r={R} fill="none" stroke="currentColor" strokeWidth="2" className="text-line-strong" />
@@ -88,16 +102,23 @@ export function ContextRing(props: { used: number | null | undefined; size: numb
             fill="none"
             stroke="currentColor"
             strokeWidth="2"
-            strokeDasharray={`${Math.max(0.04 * C, share * C)} ${C}`}
-            className={cn(share >= 0.8 ? "text-warn" : "text-fg-2")}
+            strokeDasharray={`${ring.arcShare * C} ${C}`}
+            className={cn(ring.warn ? "text-warn" : "text-fg-2")}
           />
         </svg>
-        {share > 0.5 && <span className={cn("text-xs tabular-nums", share >= 0.8 ? "text-warn" : "text-fg-3")}>{pct}%</span>}
+        {ring.showPercent && <span className={cn("text-xs tabular-nums", ring.warn ? "text-warn" : "text-fg-3")}>{ring.percent}%</span>}
       </Button>
       <Presence show={open} exitMs={0}>
         {open && (
           <Suspense fallback={null}>
-            <ContextPopover anchor={button} used={used} size={size} onClose={() => setOpen(false)} />
+            <ContextPopover anchor={button} used={ring.used} size={ring.size} initialView={overview} onOpenDetails={openDetails} onClose={closePopover} />
+          </Suspense>
+        )}
+      </Presence>
+      <Presence show={details} exitMs={0}>
+        {details && (
+          <Suspense fallback={null}>
+            <ContextReport onClose={closeDetails} />
           </Suspense>
         )}
       </Presence>

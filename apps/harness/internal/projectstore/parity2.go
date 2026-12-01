@@ -89,17 +89,69 @@ func (d *DB) LatestPlan(ctx context.Context) (Plan, error) {
 	return d.LatestSessionPlan(ctx, "")
 }
 
+// sessionPlanQuery returns the SELECT query and resolved session ID for plans
+// of sid ("": the default session). Legacy rows with session_id = ” belong
+// only to the default session.
+func (d *DB) sessionPlanQuery(ctx context.Context, sid string, limitOne bool) (string, string, error) {
+	resolved, err := d.orDefault(ctx, sid)
+	if err != nil {
+		return "", "", err
+	}
+	includeEmpty := sid == ""
+	if !includeEmpty {
+		if def, derr := d.orDefault(ctx, ""); derr == nil && def == resolved {
+			includeEmpty = true
+		}
+	}
+	where := `session_id = ?`
+	if includeEmpty {
+		where = `session_id = ? OR session_id = ''`
+	}
+	q := `SELECT ` + planCols + ` FROM plans WHERE ` + where + ` ORDER BY created_at DESC, rowid DESC`
+	if limitOne {
+		q += ` LIMIT 1`
+	}
+	return q, resolved, nil
+}
+
 // LatestSessionPlan is the newest plan of a session ("": the default); ErrNotFound when there is none.
 func (d *DB) LatestSessionPlan(ctx context.Context, sid string) (Plan, error) {
-	sid, err := d.orDefault(ctx, sid)
+	q, resolved, err := d.sessionPlanQuery(ctx, sid, true)
 	if err != nil {
 		return Plan{}, err
 	}
-	p, err := scanPlan(d.sql.QueryRowContext(ctx, `SELECT `+planCols+` FROM plans WHERE session_id = ? OR session_id = '' ORDER BY created_at DESC, rowid DESC LIMIT 1`, sid))
+	p, err := scanPlan(d.sql.QueryRowContext(ctx, q, resolved))
 	if errors.Is(err, sql.ErrNoRows) {
 		return p, ErrNotFound
 	}
 	return p, err
+}
+
+// ListPlans returns all plans of the default session, newest first.
+func (d *DB) ListPlans(ctx context.Context) ([]Plan, error) {
+	return d.ListSessionPlans(ctx, "")
+}
+
+// ListSessionPlans returns all plans of a session ("": the default), newest first.
+func (d *DB) ListSessionPlans(ctx context.Context, sid string) ([]Plan, error) {
+	q, resolved, err := d.sessionPlanQuery(ctx, sid, false)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := d.sql.QueryContext(ctx, q, resolved)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Plan{}
+	for rows.Next() {
+		p, err := scanPlan(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
 }
 
 // ApprovePlan marks a pending plan approved; ErrNotFound for an unknown id and

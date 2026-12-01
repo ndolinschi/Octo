@@ -144,6 +144,9 @@ test("client dispose rejects a pending open", async () => {
 
 test("lsp guards are strict", () => {
   assert.ok(isClientMessage({ kind: "lsp-open", id: 1, projectId: "p", serverId: "s" }));
+  assert.ok(isClientMessage({ kind: "lsp-open", id: 1, projectId: "p", serverId: "s", workspace: "review" }));
+  assert.ok(isClientMessage({ kind: "lsp-open", id: 1, projectId: "p", serverId: "s", workspace: "wrk_1" }));
+  assert.ok(!isClientMessage({ kind: "lsp-open", id: 1, projectId: "p", serverId: "s", workspace: 42 }));
   assert.ok(isClientMessage({ kind: "lsp-send", session: 1, message: null }));
   assert.ok(isClientMessage({ kind: "lsp-close", session: 1 }));
   assert.ok(!isClientMessage({ kind: "lsp-open", id: 1, projectId: "p" }));
@@ -159,5 +162,33 @@ test("lsp guards are strict", () => {
   assert.ok(isHostMessage({ kind: "lsp-exit", session: 1, code: 0 }));
   assert.ok(isHostMessage({ kind: "lsp-exit", session: 1, code: 0, reason: "r" }));
   assert.ok(!isHostMessage({ kind: "lsp-exit", session: 1, code: "0" }));
-  assert.ok(!isHostMessage({ kind: "lsp-exit", session: 1, code: 0, reason: 5 }));
+  assert.ok(!isHostMessage({ kind: "lsp-exit", session: 1, code: 0, reason: 1 }));
+});
+
+test("openLanguageServer forwards worktree workspace over MessagePort", async () => {
+  const seen: [string, string, { workspace?: string } | undefined][] = [];
+  const bridge = {
+    openLanguageServer: async (projectId: string, serverId: string, opts?: { workspace?: string }): Promise<LanguageServerSession> => {
+      seen.push([projectId, serverId, opts]);
+      const channel = createLspChannel();
+      return {
+        rootUri: "file:///wt",
+        workspaceFolders: [{ uri: "file:///wt", name: "wt" }],
+        send: async () => undefined,
+        onMessage: channel.onMessage,
+        onExit: channel.onExit,
+        close: async () => undefined,
+      };
+    },
+    subscribe: () => () => undefined,
+  } as unknown as Bridge;
+  const { a, b } = portPair();
+  const server = serveBridge(b, bridge);
+  const client = createMessageClient(a);
+  const session = await client.bridge.openLanguageServer("p", "gopls", { workspace: "wrk_9" });
+  assert.deepEqual(seen, [["p", "gopls", { workspace: "wrk_9" }]]);
+  assert.equal(session.rootUri, "file:///wt");
+  await session.close();
+  client.dispose();
+  server.dispose();
 });

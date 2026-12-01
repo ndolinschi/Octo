@@ -8,6 +8,20 @@ import (
 	"github.com/ndolinschi/Octo/apps/harness/internal/projectstore"
 )
 
+// listPlans answers GET /v1/projects/{pid}/plans and GET /v1/projects/{pid}/sessions/{sid}/plans:
+// all plans created in that session, newest first.
+func (s *Server) listPlans(w http.ResponseWriter, r *http.Request) {
+	plans, err := s.svc.ListSessionPlans(r.Context(), r.PathValue("pid"), r.PathValue("sid"))
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	if plans == nil {
+		plans = []projectstore.Plan{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"plans": plans})
+}
+
 // latestPlan answers GET /v1/projects/{pid}/plans/latest: 200 {"plan": {...}}, or 200 {"plan": null} when the project
 // has no plan yet (not a 404, so a browser does not log a failed request for every project without one).
 func (s *Server) latestPlan(w http.ResponseWriter, r *http.Request) {

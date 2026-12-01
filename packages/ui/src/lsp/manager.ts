@@ -14,6 +14,8 @@ export type LspManagerOptions = {
   bridge: Bridge;
   projectId: string;
   folders(): Folder[];
+  /** Non-shared worktree workspace id of the focused session, if any. */
+  workspaceId?(): string | undefined;
   buffers: EditorBuffers;
   intel: EditorIntel;
   /** Opens a project file as a tab at a position (go to definition). */
@@ -45,15 +47,26 @@ export class LspManager implements IntelClient {
   private sessions = new Map<string, LspSession>();
   private docs = new Map<FileKey, Doc>();
   private byUri = new Map<string, Doc>();
-  /** Models created only so Monaco can peek at a definition target; disposed with the manager. */
-  private peeks = new Set<Monaco.editor.ITextModel>();
+  private openModels = new Map<FileKey, Monaco.editor.ITextModel>();
+  /** Models created only so Monaco can peek at a definition target (mapped to the workspace they were read from); disposed with the manager. */
+  private peeks = new Map<Monaco.editor.ITextModel, string | undefined>();
   private readonly unwatch: () => void;
+  private workspaceGen = 0;
   private disposed = false;
 
   constructor(private readonly o: LspManagerOptions) {
     live.add(this);
     installOpener(o.monaco);
-    this.unwatch = o.buffers.watch({ opened: (key, model) => void this.attach(key, model), closed: (key) => this.detach(key) });
+    this.unwatch = o.buffers.watch({
+      opened: (key, model) => {
+        this.openModels.set(key, model);
+        void this.attach(key, model);
+      },
+      closed: (key) => {
+        this.openModels.delete(key);
+        this.detach(key);
+      },
+    });
   }
 
   docFor(model: Monaco.editor.ITextModel): Doc | undefined {
@@ -74,8 +87,8 @@ export class LspManager implements IntelClient {
     this.servers = null;
     const existing = this.docs.get(key);
     if (existing) {
-      const serverId = existing.session.server.id;
-      const siblings = [...this.docs.values()].filter((d) => d.session.server.id === serverId);
+      const target = existing.session;
+      const siblings = [...this.docs.values()].filter((d) => d.session === target);
       for (const d of siblings) this.detach(d.key);
       for (const d of siblings) {
         if (!d.model.isDisposed()) void this.attach(d.key, d.model, d.key === key);
@@ -86,34 +99,58 @@ export class LspManager implements IntelClient {
     if (model && !model.isDisposed()) void this.attach(key, model, true);
   }
 
-  dispose(): void {
+  /** Disposes active workspace sessions and re-attaches open models to the current workspace root. */
+  resetWorkspace(): void {
     if (this.disposed) return;
-    this.disposed = true;
-    live.delete(this);
-    this.unwatch();
+    this.workspaceGen++;
     for (const key of [...this.docs.keys()]) this.detach(key);
     for (const s of this.sessions.values()) s.dispose();
     this.sessions.clear();
-    for (const m of this.peeks) if (!m.isDisposed() && !this.isBuffer(m)) m.dispose();
+    for (const m of this.peeks.keys()) if (!m.isDisposed() && !this.isBuffer(m)) m.dispose();
+    this.peeks.clear();
+    for (const [key, model] of this.openModels) {
+      if (!model.isDisposed()) void this.attach(key, model);
+    }
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.workspaceGen++;
+    live.delete(this);
+    this.unwatch();
+    this.openModels.clear();
+    for (const key of [...this.docs.keys()]) this.detach(key);
+    for (const s of this.sessions.values()) s.dispose();
+    this.sessions.clear();
+    for (const m of this.peeks.keys()) if (!m.isDisposed() && !this.isBuffer(m)) m.dispose();
     this.peeks.clear();
   }
 
   /* ---------- documents ---------- */
 
+  private sessionKey(serverId: string, workspaceId: string | undefined): string {
+    return `${workspaceId ?? "shared"}:${serverId}`;
+  }
+
   private async attach(key: FileKey, model: Monaco.editor.ITextModel, notifyOnMissing = false) {
+    const attachGen = this.workspaceGen;
     const language = model.getLanguageId();
     this.servers ??= this.o.bridge.listLanguageServers(this.o.projectId).catch(() => []);
     const servers = await this.servers;
     const server = servers.find((s) => s.available && s.languages.includes(language));
     if (!server) {
-      if (notifyOnMissing && !this.disposed) this.o.intel.notify(key, `No language server available for ${language}.`);
+      if (notifyOnMissing && !this.disposed && attachGen === this.workspaceGen) {
+        this.o.intel.notify(key, `No language server available for ${language}.`);
+      }
       return;
     }
-    if (this.disposed || this.docs.has(key) || model.isDisposed()) return;
+    if (this.disposed || attachGen !== this.workspaceGen || this.docs.has(key) || model.isDisposed()) return;
     const { folder, path } = splitKey(key);
     const root = this.o.folders().find((f) => f.label === folder);
     if (!root) return;
-    const session = this.sessionFor(server);
+    const ws = this.o.workspaceId?.();
+    const session = this.sessionFor(server, ws);
     const uri = fileUri(root.path, path);
     const doc: Doc = { key, uri, model, session, sub: model.onDidChangeContent(() => session.change(uri)) };
     this.docs.set(key, doc);
@@ -134,24 +171,32 @@ export class LspManager implements IntelClient {
     this.o.intel.clear(key);
     // The last file of a server closed: stop it (it starts again with the next one).
     if (doc.session.docCount === 0) {
+      const sKey = this.sessionKey(doc.session.server.id, doc.session.workspaceId);
       doc.session.dispose();
-      this.sessions.delete(doc.session.server.id);
+      if (this.sessions.get(sKey) === doc.session) this.sessions.delete(sKey);
     }
   }
 
-  private sessionFor(server: LanguageServerInfo): LspSession {
-    const existing = this.sessions.get(server.id);
+  private sessionFor(server: LanguageServerInfo, workspaceId: string | undefined): LspSession {
+    const sKey = this.sessionKey(server.id, workspaceId);
+    const existing = this.sessions.get(sKey);
     if (existing) return existing;
-    const session: LspSession = new LspSession(this.o.bridge, this.o.projectId, server, {
-      onState: (state) => {
-        if (state !== "ready") this.clearMarkers(session);
-        this.publishState(session);
+    const session: LspSession = new LspSession(
+      this.o.bridge,
+      this.o.projectId,
+      server,
+      {
+        onState: (state) => {
+          if (state !== "ready") this.clearMarkers(session);
+          this.publishState(session);
+        },
+        onNotification: (method, params) => {
+          if (method === "textDocument/publishDiagnostics") this.diagnostics(params);
+        },
       },
-      onNotification: (method, params) => {
-        if (method === "textDocument/publishDiagnostics") this.diagnostics(params);
-      },
-    });
-    this.sessions.set(server.id, session);
+      workspaceId,
+    );
+    this.sessions.set(sKey, session);
     void session.start();
     return session;
   }
@@ -189,6 +234,7 @@ export class LspManager implements IntelClient {
     const result = await doc.session
       .request<{ contents?: unknown; range?: unknown }>("textDocument/hover", { textDocument: { uri: doc.uri }, position: toLspPosition(position) }, token)
       .catch(() => null);
+    if (token.isCancellationRequested || this.disposed) return null;
     const contents = toHoverContents(result?.contents);
     if (!contents.length) return null;
     const range = toLocations([{ uri: doc.uri, range: result?.range }])[0]?.range;
@@ -199,6 +245,7 @@ export class LspManager implements IntelClient {
     const result = await doc.session
       .request<unknown>("textDocument/completion", { textDocument: { uri: doc.uri }, position: toLspPosition(position) }, token)
       .catch(() => null);
+    if (token.isCancellationRequested || this.disposed) return null;
     const list = Array.isArray(result) ? result : (result as { items?: unknown } | null)?.items;
     if (!Array.isArray(list)) return null;
     const word = doc.model.getWordUntilPosition(position);
@@ -230,10 +277,12 @@ export class LspManager implements IntelClient {
     const result = await doc.session
       .request<unknown>("textDocument/definition", { textDocument: { uri: doc.uri }, position: toLspPosition(position) }, token)
       .catch(() => null);
+    if (token.isCancellationRequested || this.disposed) return null;
     const locations = toLocations(result);
     if (!locations.length) return null;
     const out: Monaco.languages.Location[] = [];
     for (const loc of locations) {
+      if (token.isCancellationRequested || this.disposed) return null;
       const same = this.byUri.get(loc.uri);
       if (same) {
         out.push({ uri: same.model.uri, range: toMonacoRange(loc.range) });
@@ -241,26 +290,36 @@ export class LspManager implements IntelClient {
       }
       const target = fromFileUri(loc.uri, this.o.folders());
       if (!target) continue;
-      const model = await this.peekModel(target.folder, target.path);
+      const model = await this.peekModel(target.folder, target.path, token);
       if (model) out.push({ uri: model.uri, range: toMonacoRange(loc.range) });
     }
+    if (token.isCancellationRequested || this.disposed) return null;
     if (!out.length) this.o.intel.notify(doc.key, "That definition is outside this project's folders.");
     return out;
   }
 
-  /** Monaco needs a model to peek at or jump to; reuse the open buffer, else read the file once. */
-  private async peekModel(folder: string, path: string): Promise<Monaco.editor.ITextModel | null> {
+  /** Monaco needs a model to peek at or jump to; reuse the open buffer or current-workspace peek, else read the file once. */
+  private async peekModel(folder: string, path: string, token: Monaco.CancellationToken): Promise<Monaco.editor.ITextModel | null> {
     const uri = this.o.buffers.uriFor(folder, path);
     if (!uri) return null;
+    const ws = this.o.workspaceId?.();
     const existing = this.o.monaco.editor.getModel(uri);
-    if (existing) return existing;
-    const content = await this.o.bridge.readFile(this.o.projectId, folder, path).then(
+    if (existing && (this.isBuffer(existing) || !this.peeks.has(existing) || this.peeks.get(existing) === ws)) return existing;
+    const content = await this.o.bridge.readFile(this.o.projectId, folder, path, ws ? { workspaceId: ws } : undefined).then(
       (f) => f.content,
       () => null,
     );
-    if (content === null || this.disposed) return null;
-    const model = this.o.monaco.editor.getModel(uri) ?? this.o.monaco.editor.createModel(content, undefined, uri);
-    this.peeks.add(model);
+    if (content === null || this.disposed || token.isCancellationRequested || this.o.workspaceId?.() !== ws) return null;
+    const current = this.o.monaco.editor.getModel(uri);
+    if (current) {
+      if (!this.isBuffer(current) && this.peeks.has(current) && this.peeks.get(current) !== ws) {
+        current.setValue(content);
+        this.peeks.set(current, ws);
+      }
+      return current;
+    }
+    const model = this.o.monaco.editor.createModel(content, undefined, uri);
+    this.peeks.set(model, ws);
     return model;
   }
 

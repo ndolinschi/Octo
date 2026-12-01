@@ -1,8 +1,9 @@
 import type { TurnChanges } from "@octo/agent-client";
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { earlierRequestLabel } from "../../lib/v7/changes";
 import { useApp } from "../../state/app";
 import { useProject } from "../../state/project";
+import { useSessionScope } from "../../state/session";
 import { PanelEmpty } from "../primitives/Panel";
 import { ChangesView, type ChangesViewProps } from "./ChangesView";
 import type { ChangesApi } from "./useChanges";
@@ -15,11 +16,12 @@ export type ChangesTabProps = Pick<ChangesViewProps, "loadMonaco" | "focusTurn" 
 };
 
 /**
- * Dock tab (v7 §1, decision 47): what the agents changed in the open project. Binds `listChanges` / `getChange` /
- * `revertChange` to the project and reloads on `change.recorded`. Says so when the harness predates them.
+ * Dock tab (v7 §1, decision 47): what the agents changed in the open project (or focused session). Binds
+ * `listChanges` / `getChange` / `revertChange` and reloads on `change.recorded`. Says so when the harness predates them.
  */
 export function ChangesTab(props: ChangesTabProps) {
   const { bridge } = useApp();
+  const scope = useSessionScope();
   if (!bridge.listChanges || !bridge.getChange || !bridge.revertChange) {
     return (
       <PanelEmpty title="Changes aren't available">
@@ -27,7 +29,7 @@ export function ChangesTab(props: ChangesTabProps) {
       </PanelEmpty>
     );
   }
-  return <Live {...props} />;
+  return <Live key={scope?.sessionId ?? ""} {...props} />;
 }
 
 function Live({ focusSeq = 0, ...props }: ChangesTabProps) {
@@ -47,12 +49,17 @@ function Live({ focusSeq = 0, ...props }: ChangesTabProps) {
   );
   const orchestratorId = project?.orchestrator_agent_id;
   const messages = orchestratorId ? state.messages[orchestratorId] : undefined;
-  // A turn is the id of the user message that started it: its first words say which request changed the files.
-  const turnLabel = (turn: TurnChanges) => {
-    const m = messages?.find((x) => x.id === turn.turn_id);
-    const text = m?.content.find((b) => b.type === "text");
-    const line = text && "text" in text ? text.text.replace(/\s+/g, " ").trim() : "";
-    return line ? (line.length > LABEL_MAX ? `${line.slice(0, LABEL_MAX - 1)}…` : line) : earlierRequestLabel(turn, Date.now());
-  };
+  // A turn is the id of the user message that started it: index its first words once so rendering every turn stays O(1).
+  const turnLabels = useMemo(() => {
+    const map = new Map<number, string>();
+    if (!messages) return map;
+    for (const m of messages) {
+      const text = m.content.find((b) => b.type === "text");
+      const line = text && "text" in text ? text.text.replace(/\s+/g, " ").trim() : "";
+      if (line) map.set(m.id, line.length > LABEL_MAX ? `${line.slice(0, LABEL_MAX - 1)}…` : line);
+    }
+    return map;
+  }, [messages]);
+  const turnLabel = useCallback((turn: TurnChanges) => turnLabels.get(turn.turn_id) ?? earlierRequestLabel(turn, Date.now()), [turnLabels]);
   return <ChangesView api={api} theme={theme} refreshKey={recorded + focusSeq} turnLabel={turnLabel} {...props} />;
 }

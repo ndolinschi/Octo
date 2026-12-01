@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type SyntheticEvent } from "react";
-import { errorMessage } from "../../lib/format";
+import { errorMessage, structuredError } from "../../lib/format";
 import { ancestors, fileKey, fileName, normalizePath, parentPath } from "../../lib/files";
 import { useApp } from "../../state/app";
 import { useCode } from "../../state/code";
@@ -8,6 +8,7 @@ import { useProject } from "../../state/project";
 import { fileTab } from "../../state/workspace/layout";
 import { useOptionalWorkspace } from "../../state/workspace/WorkspaceProvider";
 import { Button } from "../primitives/Button";
+import { CommandLine } from "../primitives/CommandLine";
 import { Dialog } from "../primitives/Dialog";
 import { Field } from "../primitives/Field";
 import { Notice } from "../primitives/Notice";
@@ -18,6 +19,47 @@ export type FileTreeAction =
   | { kind: "new-folder"; folder: string; dirPath: string }
   | { kind: "rename"; folder: string; path: string; isDir: boolean }
   | { kind: "delete"; folder: string; path: string; isDir: boolean };
+
+type DialogError = { message: string; hint?: string; command?: string; details?: string };
+
+function toDialogError(err: unknown): DialogError {
+  const s = structuredError(err);
+  if (!s) return { message: errorMessage(err) };
+  return {
+    message: s.message,
+    ...(s.hint ? { hint: s.hint } : {}),
+    ...(s.command ? { command: s.command } : {}),
+    ...(s.details ? { details: s.details } : {}),
+  };
+}
+
+function DialogErrorNotice({ error }: { error: DialogError }) {
+  const [open, setOpen] = useState(false);
+  const hasDetails = Boolean(error.details || error.command);
+  if (!error.hint && !hasDetails) return <Notice tone="error">{error.message}</Notice>;
+  return (
+    <Notice
+      tone="error"
+      form="block"
+      actions={
+        hasDetails ? (
+          <Button size="xs" variant="quiet" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+            {open ? "Hide details" : "Details"}
+          </Button>
+        ) : undefined
+      }
+    >
+      {error.message}
+      {error.hint && <span className="mt-1 block text-xs text-fg-3">{error.hint.replace(/`/g, "")}</span>}
+      {open && hasDetails && (
+        <div className="mt-2 flex flex-col gap-1.5">
+          {error.command && <CommandLine command={error.command} />}
+          {error.details && <p className="font-mono text-xs break-words whitespace-pre-wrap text-fg-3">{error.details}</p>}
+        </div>
+      )}
+    </Notice>
+  );
+}
 
 function initialValue(action: FileTreeAction): string {
   if (action.kind === "new-file" || action.kind === "new-folder") {
@@ -40,7 +82,7 @@ export default function FileTreeActionsDialog(props: {
   const fieldId = useId();
   const [value, setValue] = useState(() => initialValue(action));
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<DialogError | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -92,7 +134,7 @@ export default function FileTreeActionsDialog(props: {
 
     if (action.kind === "delete") {
       if (!bridge.deleteFile) {
-        setError("Deleting files is not supported by this harness version.");
+        setError({ message: "Deleting files is not supported by this harness version." });
         return;
       }
       setBusy(true);
@@ -102,7 +144,7 @@ export default function FileTreeActionsDialog(props: {
         reloadParent(action.folder, parentPath(action.path));
         onClose();
       } catch (err) {
-        setError(errorMessage(err));
+        setError(toDialogError(err));
       } finally {
         setBusy(false);
       }
@@ -111,7 +153,7 @@ export default function FileTreeActionsDialog(props: {
 
     const next = normalizePath(value.trim());
     if (!next) {
-      setError(action.kind === "new-folder" ? "Enter a folder path." : "Enter a file path.");
+      setError({ message: action.kind === "new-folder" ? "Enter a folder path." : "Enter a file path." });
       return;
     }
 
@@ -145,7 +187,7 @@ export default function FileTreeActionsDialog(props: {
       }
       onClose();
     } catch (err) {
-      setError(errorMessage(err));
+      setError(toDialogError(err));
     } finally {
       setBusy(false);
     }
@@ -170,7 +212,7 @@ export default function FileTreeActionsDialog(props: {
           </>
         }
       >
-        {error && <Notice tone="error">{error}</Notice>}
+        {error && <DialogErrorNotice error={error} />}
       </Dialog>
     );
   }
@@ -209,7 +251,7 @@ export default function FileTreeActionsDialog(props: {
             onChange={(e) => setValue(e.target.value)}
           />
         </Field>
-        {error && <Notice tone="error">{error}</Notice>}
+        {error && <DialogErrorNotice error={error} />}
       </form>
     </Dialog>
   );

@@ -67,6 +67,10 @@ func newSettingsEnv(t *testing.T, loopbackBind bool) *settingsEnv {
 				svc.SetDefaultTiers(o, f, b, d)
 				orch.SetDefaultOrchestrator(o)
 			},
+			CompletionMode: func(mode string) {
+				svc.SetDefaultCompletion(mode)
+				orch.SetCompletionMode(mode)
+			},
 			ChildEnvAllow: childenv.SetAllow,
 		},
 		Notify: func(ids []string) { hub.PublishAll(events.SettingsChanged, map[string]any{"ids": ids}) },
@@ -341,4 +345,44 @@ func TestSettingsConcurrentWithRequests(t *testing.T) {
 func TestSettingsRoutesAbsentWithoutStore(t *testing.T) {
 	e := newEnv(t, nil)
 	e.wantError(t, "GET", "/v1/settings", nil, http.StatusNotFound, "not_found")
+}
+
+func TestSettingsCompletionModeUpdatesConfig(t *testing.T) {
+	e := newSettingsEnv(t, true)
+	var cfg struct {
+		DefaultModels struct {
+			Completion string `json:"completion"`
+		} `json:"default_models"`
+	}
+	e.into(t, "GET", "/v1/config", nil, http.StatusOK, &cfg)
+	if cfg.DefaultModels.Completion != "" {
+		t.Fatalf("initial default_models.completion = %q, want empty", cfg.DefaultModels.Completion)
+	}
+
+	var v settings.View
+	e.into(t, "PUT", "/v1/settings", map[string]any{"set": map[string]any{
+		"HARNESS_COMPLETION_MODE": "small",
+	}}, http.StatusOK, &v)
+	if len(v.RestartRequired) != 0 {
+		t.Fatalf("restart_required = %v", v.RestartRequired)
+	}
+	e.into(t, "GET", "/v1/config", nil, http.StatusOK, &cfg)
+	if cfg.DefaultModels.Completion != "small" || e.orch.CompletionMode() != "small" {
+		t.Fatalf("after small: default_models.completion=%q orch=%q", cfg.DefaultModels.Completion, e.orch.CompletionMode())
+	}
+
+	// Invalid value is rejected.
+	e.wantError(t, "PUT", "/v1/settings", map[string]any{"set": map[string]any{
+		"HARNESS_COMPLETION_MODE": "bogus",
+	}}, http.StatusBadRequest, "invalid_value")
+
+	// Turning it back off clears default_models.completion immediately.
+	e.into(t, "PUT", "/v1/settings", map[string]any{"set": map[string]any{
+		"HARNESS_COMPLETION_MODE": "off",
+	}}, http.StatusOK, &v)
+	cfg.DefaultModels.Completion = ""
+	e.into(t, "GET", "/v1/config", nil, http.StatusOK, &cfg)
+	if cfg.DefaultModels.Completion != "" || e.orch.CompletionMode() != "off" {
+		t.Fatalf("after off: default_models.completion=%q orch=%q", cfg.DefaultModels.Completion, e.orch.CompletionMode())
+	}
 }

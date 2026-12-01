@@ -46,7 +46,8 @@ type workerProcessDTO struct {
 	Detail    string `json:"detail,omitempty"`
 	Output    string `json:"output,omitempty"`
 	// SessionID is the project session an agent worker serves (kind "agent" only): the UI names who started it.
-	SessionID string `json:"session_id,omitempty"`
+	SessionID   string `json:"session_id,omitempty"`
+	WorkspaceID string `json:"workspace_id,omitempty"`
 }
 
 func (s *Server) processRoutes(mux *http.ServeMux) {
@@ -119,16 +120,17 @@ func terminalInfoDTO(info terminal.SessionInfo) workerProcessDTO {
 		detail = "Terminal · " + info.Spec.Folder
 	}
 	return workerProcessDTO{
-		ID:        "term:" + info.ID,
-		Kind:      "terminal",
-		Name:      name,
-		Command:   cmdLine,
-		Cwd:       info.Spec.Dir,
-		PID:       info.PID,
-		Status:    status,
-		StartedAt: started,
-		Detail:    detail,
-		Output:    info.OutputTail,
+		ID:          "term:" + info.ID,
+		Kind:        "terminal",
+		Name:        name,
+		Command:     cmdLine,
+		Cwd:         info.Spec.Dir,
+		PID:         info.PID,
+		Status:      status,
+		StartedAt:   started,
+		Detail:      detail,
+		Output:      info.OutputTail,
+		WorkspaceID: info.Spec.WorkspaceID,
 	}
 }
 

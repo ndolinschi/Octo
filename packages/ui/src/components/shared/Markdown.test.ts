@@ -28,3 +28,18 @@ test("other schemes never load", () => {
   const out = html("![x](file:///etc/passwd) ![y](javascript:alert(1))");
   assert.doesNotMatch(out, /<img/);
 });
+
+test("mermaid blocks render an SSR-safe fallback without touching DOM globals", () => {
+  const out = html("```mermaid\ngraph TD\n  A --> B\n```");
+  assert.match(out, /octo-code-surface/);
+  assert.match(out, />mermaid</);
+  assert.match(out, /graph TD/);
+  assert.doesNotMatch(out, /Waiting for diagram/);
+});
+
+test("streaming mermaid blocks render source with a quiet waiting status", () => {
+  const out = renderToStaticMarkup(createElement(Markdown, { text: "```mermaid\ngraph TD\n  A -->", streaming: true }));
+  assert.match(out, />mermaid</);
+  assert.match(out, /Waiting for diagram…/);
+  assert.match(out, /graph TD/);
+});

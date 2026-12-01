@@ -13,6 +13,7 @@ export const TOOL_PURPOSE = {
   processes: "Running commands, dev servers and background workers: inspect output, stop, kill or restart them.",
   details: "Folders, models, usage, activity and the files agents wrote.",
   changes: "What the agents changed in this project, with each diff and a way to revert it.",
+  plans: "Plans created in this chat, with a full reading view and a way to approve and run them.",
   review: "Read a pull request or a local branch, comment on it, and submit your review.",
   memory: "What Octo remembers about this project, and what it can look up.",
   usage: "Tokens, cost and usage limits, by model, agent, project or day.",

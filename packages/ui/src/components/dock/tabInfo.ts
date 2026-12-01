@@ -47,6 +47,7 @@ const TOOLS: Record<ToolTab, { label: string; icon: LucideIcon; title: string }>
   details: tool("Details", GLYPH.details, TOOL_PURPOSE.details),
   usage: tool("Usage", GLYPH.usage, TOOL_PURPOSE.usage),
   changes: tool("Changes", GLYPH.changes, TOOL_PURPOSE.changes),
+  plans: tool("Plans", GLYPH.plan, TOOL_PURPOSE.plans),
   memory: tool("Memory", GLYPH.memory, TOOL_PURPOSE.memory),
   review: tool("Review", GLYPH.review, TOOL_PURPOSE.review),
   side: tool("Side question", GLYPH.side, TOOL_PURPOSE.side),
@@ -193,6 +194,8 @@ export function tabInfo(
     terminal?(terminalId: string): { shell: string; folder: string; title: string; ordinal?: number } | undefined;
     /** Plan tab metadata (cached plan and derived title). */
     plan?(planId: string): { title: string; plan: { status: string } } | undefined;
+    /** Whether the focused chat session currently has a pending plan awaiting approval. */
+    hasPendingPlan?: boolean;
     /** Bot tab metadata (cached name and live state). */
     bot?(botId: string): BotTabEntry | undefined;
   },
@@ -208,6 +211,9 @@ export function tabInfo(
     if (ref.tool === "terminal") {
       const t = ctx.terminal?.("default");
       if (t && (t.shell || t.folder || t.title)) return terminalTabInfo(t);
+    }
+    if (ref.tool === "plans" && ctx.hasPendingPlan) {
+      return { ...TOOLS.plans, status: null, glyph: "needs", comments: 0 };
     }
     return { ...TOOLS[ref.tool], status: null, glyph: null, comments: 0 };
   }

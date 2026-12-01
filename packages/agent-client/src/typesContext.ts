@@ -82,6 +82,7 @@ export type TerminalOpenOptions = {
   folder?: string;
   cols?: number;
   rows?: number;
+  workspaceId?: string;
 };
 
 /** Exit payload of an interactive PTY session (`event: exit`). */
@@ -97,6 +98,7 @@ export type TerminalSession = {
   cwd: string;
   shell: string;
   pid: number;
+  workspace_id?: string;
   write(data: string): Promise<void>;
   resize(cols: number, rows: number): Promise<void>;
   onOutput(cb: (data: Uint8Array) => void): () => void;

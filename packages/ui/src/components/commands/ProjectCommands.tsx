@@ -3,6 +3,7 @@ import { menuOrder } from "../../lib/commands/config";
 import { runningRuns } from "../../lib/projectRuns";
 import { cn } from "../../lib/cn";
 import { settingsHref } from "../../lib/route";
+import { useOptionalCode } from "../../state/code";
 import { useProject } from "../../state/project";
 import { useRunsSelector, useRunsStore } from "../../state/projectRuns";
 import { useOptionalWorkspace } from "../../state/workspace/WorkspaceProvider";
@@ -52,6 +53,7 @@ export default function ProjectCommands({
   const store = useRunsStore();
   const ws = useOptionalWorkspace();
   const { project } = useProject();
+  const workspaceId = useOptionalCode()?.workspaceId;
   const [problem, setProblem] = useState<string | null>(null);
   const busyKey = useRunsSelector((s) =>
     runningRuns(s)
@@ -92,7 +94,7 @@ export default function ProjectCommands({
 
   const run = async (name: string) => {
     if (busy.has(name.toLowerCase())) return ws?.openRun(name);
-    const r = await startProjectRun(api, store, name);
+    const r = await startProjectRun(api, store, name, workspaceId);
     if ("problem" in r) setProblem(r.problem);
     else ws?.openRun(name);
   };

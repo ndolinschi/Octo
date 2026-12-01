@@ -1,6 +1,7 @@
-import type { Bot, BotSkill, BotUnattendedPolicy, ProvidersResponse } from "@octo/agent-client";
+import type { Bot, BotSkill, ProvidersResponse } from "@octo/agent-client";
 import { ExternalLink, Pin, PinOff, Plus, Trash2 } from "lucide-react";
 import { lazy, Suspense, useEffect, useId, useMemo, useState } from "react";
+import { browserTimeZone, buildTimezoneOptions, formatBotBytes, isUnattendedPolicy, UNATTENDED_POLICY_OPTIONS } from "../../lib/bots";
 import { errorMessage } from "../../lib/format";
 import { chipLabel, useProviders } from "../../lib/providers";
 import { afterBotDeleted, navigateToBot } from "../../lib/route";
@@ -31,50 +32,6 @@ const CONCURRENT_OPTIONS: readonly SelectOption[] = Array.from({ length: 8 }, (_
   const n = idx + 1;
   return { value: String(n), label: n === 1 ? "1 bot" : `${n} bots` };
 });
-
-const UNATTENDED_POLICY_OPTIONS: readonly SelectOption[] = [
-  { value: "draft_only", label: "Draft & ask first", description: "Draft changes and ask before writing." },
-  { value: "supervised", label: "Ask before writes", description: "Pause with an approval card for writes." },
-  { value: "autopilot", label: "Autopilot judge", description: "Let the Autopilot judge evaluate steps." },
-];
-
-const COMMON_TIMEZONES = [
-  "UTC",
-  "America/New_York",
-  "America/Chicago",
-  "America/Los_Angeles",
-  "Europe/London",
-  "Europe/Berlin",
-  "Europe/Bucharest",
-  "Asia/Tokyo",
-  "Asia/Singapore",
-  "Australia/Sydney",
-] as const;
-
-function browserTimeZone(): string | null {
-  try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone || null;
-  } catch {
-    return null;
-  }
-}
-
-function formatBytes(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
-  const units = ["B", "KB", "MB", "GB", "TB"] as const;
-  let value = bytes;
-  let idx = 0;
-  while (value >= 1024 && idx < units.length - 1) {
-    value /= 1024;
-    idx += 1;
-  }
-  const fixed = value >= 10 || idx === 0 ? Math.round(value).toString() : value.toFixed(1).replace(/\.0$/, "");
-  return `${fixed} ${units[idx]}`;
-}
-
-function isUnattendedPolicy(value: string): value is BotUnattendedPolicy {
-  return value === "draft_only" || value === "supervised" || value === "autopilot";
-}
 
 function botSummary(bot: Bot, providers: ProvidersResponse | null): string {
   const parts: string[] = [];
@@ -116,15 +73,13 @@ function BotRosterRow(props: {
       control={
         <div className="flex items-center gap-2">
           <Switch label={`Enable ${bot.name}`} checked={bot.enabled} disabled={busy} onChange={(enabled) => void runSave(() => onUpdate({ enabled }))} />
-          <Button size="sm" onClick={() => onOpenSection("config")}>
-            Configure
-          </Button>
           <IconMenu
             size="sm"
             className="-mr-1.5 max-settings:mr-0"
             label={`More actions for ${bot.name}`}
             items={[
               { id: "open", label: "Open chat", icon: ExternalLink, run: () => onOpenSection() },
+              { id: "config", label: "Config", icon: BOT_SECTION_TABS.config.icon, run: () => onOpenSection("config") },
               { id: "routines", label: "Routines", icon: BOT_SECTION_TABS.routines.icon, run: () => onOpenSection("routines") },
               { id: "library", label: "Library", icon: BOT_SECTION_TABS.library.icon, run: () => onOpenSection("library") },
               { id: "sep-pin", separator: true },
@@ -164,6 +119,7 @@ export function BotsSection() {
   }, [refreshSkills]);
 
   const [createBotOpen, setCreateBotOpen] = useState(false);
+  const [botEditorMounted, setBotEditorMounted] = useState(false);
   const [skillDialog, setSkillDialog] = useState<{ open: boolean; skill: BotSkill | null }>({ open: false, skill: null });
   const [cleaning, setCleaning] = useState(false);
   const [cleanNotice, setCleanNotice] = useState<{ tone: "success" | "error"; text: string } | null>(null);
@@ -188,26 +144,7 @@ export function BotsSection() {
   const localTz = useMemo(() => browserTimeZone(), []);
   const currentTimezone = bots?.state.settings?.timezone || "UTC";
 
-  const timezoneOptions = useMemo<SelectOption[]>(() => {
-    const seen = new Set<string>();
-    const options: SelectOption[] = [];
-    const add = (tz: string, label?: string, group?: string) => {
-      if (!tz || seen.has(tz)) return;
-      seen.add(tz);
-      options.push({ value: tz, label: label ?? tz, ...(group ? { group } : {}) });
-    };
-    add("UTC", "UTC", "Recommended");
-    if (localTz && localTz !== "UTC") {
-      add(localTz, `${localTz} (local)`, "Recommended");
-    }
-    if (currentTimezone && !seen.has(currentTimezone)) {
-      add(currentTimezone, currentTimezone, "Current");
-    }
-    for (const tz of COMMON_TIMEZONES) {
-      add(tz, tz, "Common timezones");
-    }
-    return options;
-  }, [currentTimezone, localTz]);
+  const timezoneOptions = useMemo<SelectOption[]>(() => buildTimezoneOptions(currentTimezone, localTz), [currentTimezone, localTz]);
 
   const rawBots = bots?.state.bots;
   const botsByKey = useMemo(() => {
@@ -253,7 +190,10 @@ export function BotsSection() {
   const settings = bots.state.settings;
   const computer = bots.state.computer;
 
-  const openCreate = () => setCreateBotOpen(true);
+  const openCreate = () => {
+    setBotEditorMounted(true);
+    setCreateBotOpen(true);
+  };
   const openBotSection = (botId: string, section?: BotTabSection) => {
     if (section) nav.requestBotSection(botId, section);
     navigateToBot(botId);
@@ -272,7 +212,7 @@ export function BotsSection() {
     coordinatorOptions.splice(1, 0, { value: currentCoordinator.id, label: `${currentCoordinator.name} (disabled)` });
   }
 
-  const diskText = computer ? formatBytes(computer.disk_used_bytes) : "0 B";
+  const diskText = computer ? formatBotBytes(computer.disk_used_bytes) : "0 B";
 
   const handleCoordinatorChange = (value: string) => {
     if (value === NONE_COORDINATOR) {
@@ -317,36 +257,51 @@ export function BotsSection() {
     <div data-bots-settings className="flex flex-col gap-6">
       <SettingsGroup name="Bots" id="row-bots-roster">
         {allBots.length === 0 ? (
-          <SettingsRow title="No bots yet" description="Bots are persistent sessions with their own instructions, routines, and shared workspace." />
+          <SettingsRow
+            leading={
+              <span className="grid size-4 place-items-center text-fg-3">
+                <Glyph icon={Plus} size={14} />
+              </span>
+            }
+            title="No bots yet"
+            description="Create a persistent bot session with its own instructions, routines, and shared workspace."
+            control={
+              <Button size="sm" data-add-bot onClick={openCreate}>
+                Add bot
+              </Button>
+            }
+          />
         ) : (
-          allBots.map((bot) => (
-            <BotRosterRow
-              key={bot.id}
-              bot={bot}
-              providers={providers}
-              onOpenSection={(section) => openBotSection(bot.id, section)}
-              onUpdate={(patch) => bots.updateBot(bot.id, patch)}
-              onDelete={() => {
-                setDeleteError(null);
-                setDeletingBot(bot);
-              }}
+          <>
+            {allBots.map((bot) => (
+              <BotRosterRow
+                key={bot.id}
+                bot={bot}
+                providers={providers}
+                onOpenSection={(section) => openBotSection(bot.id, section)}
+                onUpdate={(patch) => bots.updateBot(bot.id, patch)}
+                onDelete={() => {
+                  setDeleteError(null);
+                  setDeletingBot(bot);
+                }}
+              />
+            ))}
+            <SettingsRow
+              leading={
+                <span className="grid size-4 place-items-center text-fg-3">
+                  <Glyph icon={Plus} size={14} />
+                </span>
+              }
+              title="Add a bot"
+              description="Create a persistent bot session from a template or start blank."
+              control={
+                <Button size="sm" data-add-bot onClick={openCreate}>
+                  Add
+                </Button>
+              }
             />
-          ))
+          </>
         )}
-        <SettingsRow
-          leading={
-            <span className="grid size-4 place-items-center text-fg-3">
-              <Glyph icon={Plus} size={14} />
-            </span>
-          }
-          title="Add a bot"
-          description="Create a persistent bot session from a template or start blank."
-          control={
-            <Button size="sm" data-add-bot onClick={openCreate}>
-              Add
-            </Button>
-          }
-        />
       </SettingsGroup>
 
       <SettingsGroup label="Defaults">
@@ -501,37 +456,57 @@ export function BotsSection() {
 
       <SettingsGroup label="Skills" id="row-bots-skills">
         {bots.skills.length === 0 ? (
-          <SettingsRow title="No skills yet" description="Create reusable markdown instructions that bots and routines can follow." />
+          <SettingsRow
+            leading={
+              <span className="grid size-4 place-items-center text-fg-3">
+                <Glyph icon={Plus} size={14} />
+              </span>
+            }
+            title="No skills yet"
+            description="Save reusable markdown instructions that bots and routines can follow."
+            control={
+              <Button size="sm" data-add-skill onClick={() => setSkillDialog({ open: true, skill: null })}>
+                Add skill
+              </Button>
+            }
+          />
         ) : (
-          bots.skills.map((skill) => {
-            const cleanDesc = skill.description.trim().replace(/\.$/, "");
-            const meta = [cleanDesc, scopeLabel(skill.scope, botsByKey), skill.requires_approval ? "Approval required" : null].filter(Boolean).join(" · ");
-            return (
-              <SettingsRow
-                key={skill.id}
-                title={skill.name}
-                description={meta}
-                control={
-                  <Button size="sm" onClick={() => setSkillDialog({ open: true, skill })}>
-                    Edit
-                  </Button>
-                }
-              />
-            );
-          })
+          <>
+            {bots.skills.map((skill) => {
+              const cleanDesc = skill.description.trim().replace(/\.$/, "");
+              const meta = [cleanDesc, scopeLabel(skill.scope, botsByKey), skill.requires_approval ? "Approval required" : null].filter(Boolean).join(" · ");
+              return (
+                <SettingsRow
+                  key={skill.id}
+                  title={skill.name}
+                  description={meta}
+                  control={
+                    <Button size="sm" onClick={() => setSkillDialog({ open: true, skill })}>
+                      Edit
+                    </Button>
+                  }
+                />
+              );
+            })}
+            <SettingsRow
+              leading={
+                <span className="grid size-4 place-items-center text-fg-3">
+                  <Glyph icon={Plus} size={14} />
+                </span>
+              }
+              title="Add a skill"
+              description="Save reusable markdown instructions that bots and routines can follow."
+              control={
+                <Button size="sm" data-add-skill onClick={() => setSkillDialog({ open: true, skill: null })}>
+                  Add
+                </Button>
+              }
+            />
+          </>
         )}
-        <SettingsRow
-          title="Add a skill"
-          description="Save reusable markdown instructions that bots and routines can follow."
-          control={
-            <Button size="sm" data-add-skill onClick={() => setSkillDialog({ open: true, skill: null })}>
-              Add
-            </Button>
-          }
-        />
       </SettingsGroup>
 
-      {createBotOpen && (
+      {botEditorMounted && (
         <Suspense fallback={null}>
           <BotEditorSheet open={createBotOpen} bot={null} onClose={() => setCreateBotOpen(false)} />
         </Suspense>

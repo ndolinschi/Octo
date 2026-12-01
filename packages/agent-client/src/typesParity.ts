@@ -7,7 +7,15 @@ import type { TaskFact } from "./typesMemory";
 // --- parity B3, B5, B6, B7 -------------------------------------------------------------------------------------
 
 /** The result of a plan-mode turn. */
-export type Plan = { id: string; turn_id: number; text: string; status: "pending" | "approved"; created_at: string; approved_at: string | null };
+export type Plan = {
+  id: string;
+  turn_id: number;
+  text: string;
+  status: "pending" | "approved";
+  created_at: string;
+  approved_at: string | null;
+  session_id?: string;
+};
 
 export type RewindFile = { folder: string; path: string; action: "restore" | "delete"; change_ids: number[] };
 /** `modified_outside`: changed outside the harness since its last recorded change; `unavailable`: the earlier or later content was not kept. */

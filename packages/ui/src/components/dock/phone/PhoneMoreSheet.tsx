@@ -13,7 +13,7 @@ import { useOptionalComments } from "../../../state/comments";
 import { getBotTabState, useBotTabsRevision } from "../../../state/botTabs";
 import { getBrowserTabPins, getBrowserTabState, useBrowserTabsRevision } from "../../../state/browserTabs";
 import { getTerminalTabState, useTerminalTabsRevision } from "../../../state/terminalTabs";
-import { getPlanTabState, usePlanTabsRevision } from "../../../state/planTabs";
+import { getPlanTabState, hasPendingPlanForSession, usePlanTabsRevision } from "../../../state/planTabs";
 import { useProject } from "../../../state/project";
 import { useRunsSelector, useRunsStore } from "../../../state/projectRuns";
 import { StatusSlotsContext } from "../../../state/statusSlots";
@@ -42,6 +42,7 @@ const PANELS: readonly ToolTab[] = [
   "terminal",
   "processes",
   "changes",
+  "plans",
   "sessions",
   "memory",
   "notes",
@@ -107,6 +108,7 @@ export default function PhoneMoreSheet(props: { active: TabId; tabs: TabId[]; se
     },
     terminal: (id: string) => getTerminalTabState(projectId, id),
     plan: (id: string) => getPlanTabState(projectId, id),
+    hasPendingPlan: props.tabs.includes(toolTab("plans")) && hasPendingPlanForSession(projectId, ws.focusedSessionId ?? state.sessions.defaultId),
     bot: (id: string) => getBotTabState(id),
   };
   // The action runs once the sheet has given focus back to its opener (which would otherwise take the focus, and the dock's

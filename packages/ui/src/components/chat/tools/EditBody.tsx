@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
-import { locateInProject } from "../../../lib/toolsMore";
+import { useLatest } from "../../../lib/hooks";
+import { isAgentPlanPath } from "../../../lib/planTitle";
+import { resolveToolFile, type ProjectFile } from "../../../lib/toolsMore";
 import { firstChangedLine, placeRows, turnIdAt, type EditView } from "../../../lib/toolView";
 import { useApp } from "../../../state/app";
 import { useOptionalCode } from "../../../state/code";
@@ -17,9 +19,15 @@ export function EditBody({ views, start, failed, raw }: { views: readonly EditVi
   const openChanges = useOpenChanges();
   const { project, state } = useProject();
   const code = useOptionalCode();
+  const codeFolders = code?.folders;
+  const codeLocate = code?.locate;
   const [first] = views;
+  const file = useMemo(
+    () => (first ? resolveToolFile(first.path, first.folder, codeFolders && codeLocate ? { folders: codeFolders, locate: codeLocate } : null) : null),
+    [first, codeFolders, codeLocate],
+  );
   const shown = useShownPath(first?.path ?? "", first?.folder ?? "");
-  const lines = useSnippetLines(views);
+  const lines = useSnippetLines(views, file);
   const [all, setAll] = useState(false);
   const sections = useMemo(
     () =>
@@ -38,15 +46,9 @@ export function EditBody({ views, start, failed, raw }: { views: readonly EditVi
   const more = useMemo(() => diffMore(rows), [rows]);
   const orchestrator = project?.orchestrator_agent_id ? state.messages[project.orchestrator_agent_id] : undefined;
   const turnId = orchestrator ? turnIdAt(orchestrator, start) : null;
-  const file = useMemo(() => {
-    if (!first) return null;
-    const abs = first.path.startsWith("/") ? (code ? locateInProject(code.folders, first.path) : null) : null;
-    if (abs) return abs;
-    const folder = first.folder || code?.folders[0]?.label || "";
-    return folder ? { folder, path: first.path.replace(/^\.\//, "") } : null;
-  }, [first, code]);
   if (!first) return null;
-  const goto = open ? (n: number) => open(first.path, first.folder, { line: n }) : undefined;
+  const planFile = !file && isAgentPlanPath(first.path);
+  const goto = open && (file || planFile) ? (n: number) => open(first.path, first.folder, { line: n }) : undefined;
   return (
     <BodyFrame
       kind="edit"
@@ -60,8 +62,9 @@ export function EditBody({ views, start, failed, raw }: { views: readonly EditVi
       }
       actions={
         <>
+          {planFile && open && <TextAction onClick={() => open(first.path, first.folder)}>Open Plans</TextAction>}
           {openChanges && turnId !== null && file && !failed && <TextAction onClick={() => openChanges(turnId, file)}>Open diff</TextAction>}
-          {goto && line !== null && <TextAction onClick={() => goto(line)}>Go to line {line}</TextAction>}
+          {!planFile && goto && line !== null && <TextAction onClick={() => goto(line)}>Go to line {line}</TextAction>}
         </>
       }
     >
@@ -72,28 +75,25 @@ export function EditBody({ views, start, failed, raw }: { views: readonly EditVi
 }
 
 /** Where each snippet edit sits in its file now: the file is read once (on open), each snippet's first changed line looked up. */
-function useSnippetLines(views: readonly EditView[]): readonly (number | null)[] {
+function useSnippetLines(views: readonly EditView[], file: ProjectFile | null): readonly (number | null)[] {
   const { bridge } = useApp();
   const { projectId } = useProject();
-  const code = useOptionalCode();
+  const workspaceId = useOptionalCode()?.workspaceId;
   const [found, setFound] = useState<{ key: string; lines: (number | null)[] } | null>(null);
-  const [first] = views;
-  const key = views.map((v) => `${v.folder}\u0001${v.path}\u0001${v.needle}`).join("\u0002");
+  const viewsRef = useLatest(views);
+  const needsLookup = views.some((v) => !v.placed && v.needle.trim() !== "");
+  const targetFolder = needsLookup ? file?.folder : undefined;
+  const targetPath = needsLookup ? file?.path : undefined;
+  const key = `${workspaceId ?? ""}\u0003${targetFolder ?? ""}\u0003${targetPath ?? ""}\u0003${views.map((v) => `${v.folder}\u0001${v.path}\u0001${v.needle}`).join("\u0002")}`;
   const none = useMemo(() => views.map(() => null), [views]);
-  const target = useMemo(() => {
-    if (!first || views.every((v) => v.placed || !v.needle.trim())) return null;
-    if (first.path.startsWith("/")) return code ? locateInProject(code.folders, first.path) : null;
-    const folder = first.folder || code?.folders[0]?.label;
-    return folder ? { folder, path: first.path.replace(/^\.\//, "") } : null;
-  }, [first, views, code]);
   useEffect(() => {
-    if (!target) return;
+    if (!targetFolder || !targetPath) return;
     let alive = true;
-    bridge.readFile(projectId, target.folder, target.path).then(
+    bridge.readFile(projectId, targetFolder, targetPath, workspaceId ? { workspaceId } : undefined).then(
       (fc) => {
         if (!alive) return;
         const text = fc.content.split("\n");
-        const lines = views.map((view) => {
+        const lines = viewsRef.current.map((view) => {
           if (view.placed || !view.needle.trim()) return null;
           const at = text.findIndex((l) => l === view.needle);
           // The snippet's changed row is `index` rows into it: its first row sits that many lines above.
@@ -104,11 +104,11 @@ function useSnippetLines(views: readonly EditView[]): readonly (number | null)[]
         setFound({ key, lines });
       },
       // Unreadable (gone, moved): the diff shows without line numbers.
-      () => alive && setFound({ key, lines: views.map(() => null) }),
+      () => alive && setFound({ key, lines: viewsRef.current.map(() => null) }),
     );
     return () => {
       alive = false;
     };
-  }, [bridge, projectId, target, views, key]);
+  }, [bridge, projectId, targetFolder, targetPath, workspaceId, key, viewsRef]);
   return found?.key === key ? found.lines : none;
 }

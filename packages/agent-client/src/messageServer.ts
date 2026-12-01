@@ -104,7 +104,7 @@ export function serveBridge(port: MessagePortLike, bridge: Bridge, options: Serv
     unsubscribe?.();
   }
 
-  function handleLspOpen(id: number, projectId: string, serverId: string, workspace?: "review"): void {
+  function handleLspOpen(id: number, projectId: string, serverId: string, workspace?: string): void {
     bridge.openLanguageServer(projectId, serverId, workspace ? { workspace } : undefined).then(
       (sess) => {
         if (disposed) {

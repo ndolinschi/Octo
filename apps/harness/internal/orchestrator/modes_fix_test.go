@@ -5,8 +5,10 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/ndolinschi/Octo/apps/harness/internal/acp"
+	"github.com/ndolinschi/Octo/apps/harness/internal/config"
 	"github.com/ndolinschi/Octo/apps/harness/internal/projectstore"
 )
 
@@ -208,5 +210,70 @@ func TestDescribeToolCall(t *testing.T) {
 	}
 	if got := describeToolCall(acp.ToolCall{Kind: "other", Title: "Run linter"}); got != "Run linter" {
 		t.Fatalf("title describe = %q", got)
+	}
+}
+
+func TestAgentPlanFileDetectionAndResolution(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	projDir := t.TempDir()
+
+	copilotPlan := filepath.Join(home, ".copilot", "session-state", "b73d9d37-1b9c-4bc9-a00f-db60dabbe407", "plan.md")
+	claudePlan := filepath.Join(home, ".claude", "plans", "phase1.md")
+	escapePlan := filepath.Join(home, ".copilot", "session-state", "..", "plan.md")
+	projPlan := filepath.Join(projDir, "plan.md")
+
+	if err := os.MkdirAll(filepath.Dir(copilotPlan), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	wantBody := "# План: PCMS Portal, Фаза 1 «данные в БД»\n\nЦель."
+	if err := os.WriteFile(copilotPlan, []byte(wantBody), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	rt := &runtime{
+		mode:          projectstore.ModeAgent,
+		models:        config.Models{Orchestrator: "acp:copilot/claude-opus"},
+		folders:       []projectstore.Folder{{Label: "repo", Path: projDir}},
+		turnStartedAt: time.Now().Add(-5 * time.Second),
+	}
+
+	if !rt.isAgentPlanFile(copilotPlan) {
+		t.Fatal("expected copilot plan.md to be recognized")
+	}
+	if !rt.isAgentPlanFile(claudePlan) {
+		t.Fatal("expected claude plans/*.md to be recognized")
+	}
+	if rt.isAgentPlanFile(escapePlan) {
+		t.Fatal("must reject escaping path")
+	}
+	if rt.isAgentPlanFile(projPlan) {
+		t.Fatal("must not treat project plan.md as private agent plan file")
+	}
+
+	// Agent-mode turn mentioning Copilot's glued "Info: <path># План: ..." banner resolves the clean file body.
+	glued := "Info: " + copilotPlan + "# План: PCMS Portal"
+	if got := rt.resolveTurnPlan(glued); got != wantBody {
+		t.Fatalf("resolveTurnPlan(glued) = %q, want %q", got, wantBody)
+	}
+
+	// A stale file from an earlier turn must not be re-captured just from text mention.
+	oldTime := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(copilotPlan, oldTime, oldTime); err != nil {
+		t.Fatal(err)
+	}
+	if got := rt.resolveTurnPlan(glued); got != "" {
+		t.Fatalf("resolveTurnPlan(stale) = %q, want empty", got)
+	}
+
+	// Tool-call recorded plan file wins in any mode.
+	rt.noteAgentPlanFile(copilotPlan)
+	if got := rt.resolveTurnPlan("short summary"); got != wantBody {
+		t.Fatalf("resolveTurnPlan(noted) = %q, want %q", got, wantBody)
+	}
+
+	// Strip glued Info banner in Plan mode fallback.
+	if got := stripInfoPlanPrefix("Info: /Users/u/.copilot/session-state/abc/plan.md# План: Фаза 1"); got != "# План: Фаза 1" {
+		t.Fatalf("stripInfoPlanPrefix = %q", got)
 	}
 }

@@ -10,6 +10,16 @@ const KIND_CLASS: Record<HighlightKind, string> = {
   "md-tag": "octo-md-tag",
 };
 
+/** Fast pre-check: `composerSpans` can only match `@` mentions, `/commands`, `#` headings, or `<tags>`. */
+const MAY_HIGHLIGHT = /[@/#<]/;
+
+function syncLayer(ta: HTMLTextAreaElement, el: HTMLDivElement): void {
+  const width = `${ta.clientWidth}px`;
+  if (el.style.width !== width) el.style.width = width;
+  if (el.scrollTop !== ta.scrollTop) el.scrollTop = ta.scrollTop;
+  if (el.scrollLeft !== ta.scrollLeft) el.scrollLeft = ta.scrollLeft;
+}
+
 /**
  * Decision 70: the layer under the composer's text area that colors `@file` mentions, `/commands`, and Markdown syntax.
  * It repeats the same characters in the same box (same font, wrapping, padding, scroll position) with metric-safe color/tint
@@ -28,26 +38,32 @@ export const ComposerHighlight = memo(function ComposerHighlight({
 }) {
   const layer = useRef<HTMLDivElement>(null);
   const code = useOptionalCode();
-  const knownFiles = useMemo(() => {
+  const spanOptions = useMemo(() => {
     const files = code?.loadedFiles;
     if (!files?.length) return undefined;
-    const counts = new Map<string, number>();
-    for (const f of files) {
-      const name = f.path.slice(f.path.lastIndexOf("/") + 1);
-      if (!name.includes(".")) counts.set(name, (counts.get(name) ?? 0) + 1);
-    }
     const unique = new Set<string>();
-    for (const [name, count] of counts) if (count === 1) unique.add(name);
-    return unique.size > 0 ? unique : undefined;
+    const dup = new Set<string>();
+    for (const f of files) {
+      const slash = f.path.lastIndexOf("/");
+      const name = slash < 0 ? f.path : f.path.slice(slash + 1);
+      if (name.includes(".") || dup.has(name)) continue;
+      if (unique.has(name)) {
+        unique.delete(name);
+        dup.add(name);
+      } else {
+        unique.add(name);
+      }
+    }
+    return unique.size > 0 ? { knownFiles: unique } : undefined;
   }, [code?.loadedFiles]);
 
   // P1-5: only a text with something to color is mirrored, and never a huge one (`highlightable`): the mirror's layout was the
-  // seconds-long freeze on a pasted log.
+  // seconds-long freeze on a pasted log. Plain text without sigils skips regex tokenization and Uint8Array allocation altogether.
   const spans = useMemo(() => {
-    if (!highlightable(text)) return null;
-    const all = composerSpans(text, commands, knownFiles ? { knownFiles } : undefined);
+    if (!text || !highlightable(text) || !MAY_HIGHLIGHT.test(text)) return null;
+    const all = composerSpans(text, commands, spanOptions);
     return hasHighlights(all) ? all : null;
-  }, [text, commands, knownFiles]);
+  }, [text, commands, spanOptions]);
 
   const active = spans !== null;
   useLayoutEffect(() => {
@@ -55,20 +71,30 @@ export const ComposerHighlight = memo(function ComposerHighlight({
   }, [active, onActiveChange]);
   useEffect(() => () => onActiveChange?.(false), [onActiveChange]);
 
-  // Both boxes reserve the scrollbar's width (`scrollbar-gutter: stable` on `.octo-composer-input`), so wrapping matches; the layer only follows the scroll.
+  // Match the textarea's exact inner text width (`clientWidth`, excluding its scrollbar gutter) and scroll offset on scroll
+  // and resize; initial and per-edit sync runs in the span-commit effect below so activation never reads/writes layout twice.
   useLayoutEffect(() => {
     if (!active) return;
     const ta = area.current;
     const el = layer.current;
     if (!ta || !el) return;
-    const sync = () => {
-      el.scrollTop = ta.scrollTop;
-      el.scrollLeft = ta.scrollLeft;
-    };
-    sync();
+    const sync = () => syncLayer(ta, el);
     ta.addEventListener("scroll", sync, { passive: true });
-    return () => ta.removeEventListener("scroll", sync);
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(sync);
+    ro?.observe(ta);
+    return () => {
+      ta.removeEventListener("scroll", sync);
+      ro?.disconnect();
+    };
   }, [area, active]);
+
+  useLayoutEffect(() => {
+    if (!active) return;
+    const ta = area.current;
+    const el = layer.current;
+    if (!ta || !el) return;
+    syncLayer(ta, el);
+  }, [area, active, spans]);
 
   if (!spans) return null;
 
@@ -77,7 +103,7 @@ export const ComposerHighlight = memo(function ComposerHighlight({
       ref={layer}
       aria-hidden
       data-composer-highlight
-      className="octo-composer-input pointer-events-none absolute inset-0 overflow-x-hidden overflow-y-auto px-3 wrap-anywhere whitespace-pre-wrap text-fg"
+      className="octo-composer-input pointer-events-none absolute inset-y-0 left-0 overflow-hidden px-3 wrap-anywhere whitespace-pre-wrap text-fg"
     >
       {spans.map((s, i) =>
         s.kind === "text" ? (

@@ -2175,12 +2175,40 @@ export function withDemoBots(base: Bridge, firstProjectId?: string): Bridge {
       if (base.steerQueued) return base.steerQueued(id, qid);
       return { steered: false };
     },
-    listChanges: async (id, turnId) => {
+    listPlans: async (id) => {
       if (id === HOST_PROJECT_ID) {
         await delay();
         return [];
       }
-      return base.listChanges ? base.listChanges(id, turnId) : [];
+      return base.listPlans ? base.listPlans(id) : [];
+    },
+    listSessionPlans: async (id, sid) => {
+      if (id === HOST_PROJECT_ID) {
+        await delay();
+        return [];
+      }
+      return base.listSessionPlans ? base.listSessionPlans(id, sid) : [];
+    },
+    getLatestPlan: async (id) => {
+      if (id === HOST_PROJECT_ID) {
+        await delay();
+        return null;
+      }
+      return base.getLatestPlan ? base.getLatestPlan(id) : null;
+    },
+    getSessionLatestPlan: async (id, sid) => {
+      if (id === HOST_PROJECT_ID) {
+        await delay();
+        return null;
+      }
+      return base.getSessionLatestPlan ? base.getSessionLatestPlan(id, sid) : null;
+    },
+    listChanges: async (id, turnId, opts) => {
+      if (id === HOST_PROJECT_ID) {
+        await delay();
+        return [];
+      }
+      return base.listChanges ? base.listChanges(id, turnId, opts) : [];
     },
     listApprovals: async (id, opts) => {
       if (id === HOST_PROJECT_ID) {

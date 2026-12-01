@@ -4,6 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"os"
+
+	"github.com/ndolinschi/Octo/apps/harness/internal/usererr"
 )
 
 // WorkspaceFolder records one folder mapping inside a workspace.
@@ -273,4 +276,75 @@ func (d *DB) WorkspaceFoldersMap(ctx context.Context, wid string) (map[string]st
 		}
 	}
 	return out, rows.Err()
+}
+
+// ResolvedFolder is one project folder resolved in a workspace: either an
+// isolated worktree checkout (Shared == false) or the project's shared base
+// folder (Shared == true).
+type ResolvedFolder struct {
+	Folder
+	Shared bool
+}
+
+// Missing checks whether the folder directory exists on disk (and is readable
+// for shared folders). A missing shared folder returns folder_missing; a
+// missing worktree folder returns workspace_missing.
+func (f ResolvedFolder) Missing() *usererr.Error {
+	if f.Shared {
+		return f.Folder.Missing()
+	}
+	fi, err := os.Stat(f.Path)
+	if err != nil || !fi.IsDir() {
+		return usererr.WorkspaceMissing(f.Path)
+	}
+	return nil
+}
+
+// ResolveWorkspaceFolders resolves the project's folders inside workspace wid
+// ("" or "shared": the project's shared base folders). Unmapped folders on a
+// valid worktree workspace fall back to the shared base folder. Returns
+// ErrNotFound when wid does not exist, or usererr.WorkspaceMissing when wid is
+// removed or not ready.
+func (d *DB) ResolveWorkspaceFolders(ctx context.Context, wid string) ([]ResolvedFolder, error) {
+	base, err := d.Folders(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if wid == "" || wid == SharedWorkspace {
+		out := make([]ResolvedFolder, len(base))
+		for i, f := range base {
+			out[i] = ResolvedFolder{Folder: f, Shared: true}
+		}
+		return out, nil
+	}
+	ws, err := d.GetWorkspace(ctx, wid)
+	if err != nil {
+		return nil, err
+	}
+	if ws.RemovedAt != "" || ws.State != "ready" {
+		return nil, usererr.WorkspaceMissing(ws.ID)
+	}
+	byID := make(map[string]WorkspaceFolder, len(ws.Folders))
+	byLabel := make(map[string]WorkspaceFolder, len(ws.Folders))
+	for _, wf := range ws.Folders {
+		if wf.FolderID != "" {
+			byID[wf.FolderID] = wf
+		}
+		if wf.FolderLabel != "" {
+			byLabel[wf.FolderLabel] = wf
+		}
+	}
+	out := make([]ResolvedFolder, len(base))
+	for i, f := range base {
+		rf := ResolvedFolder{Folder: f, Shared: true}
+		if wf, ok := byID[f.ID]; ok && wf.Path != "" {
+			rf.Path = wf.Path
+			rf.Shared = wf.Shared
+		} else if wf, ok := byLabel[f.Label]; ok && wf.Path != "" {
+			rf.Path = wf.Path
+			rf.Shared = wf.Shared
+		}
+		out[i] = rf
+	}
+	return out, nil
 }

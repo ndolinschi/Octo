@@ -1,13 +1,15 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { cn } from "../../../lib/cn";
-import { resolveFolder, type FilePosition } from "../../../lib/files";
+import type { FilePosition } from "../../../lib/files";
 import { useCopy } from "../../../lib/hooksMore";
-import { locateInProject } from "../../../lib/toolsMore";
+import { isAgentPlanPath } from "../../../lib/planTitle";
+import { isAbsolutePath, resolveToolFile } from "../../../lib/toolsMore";
 import { callTimes } from "../../../lib/toolView";
 import type { ToolUse } from "../../../lib/transcript";
 import { useOptionalCode } from "../../../state/code";
 import { useHost } from "../../../state/host";
 import { useProject } from "../../../state/project";
+import { useSessionScope } from "../../../state/session";
 import { useOptionalWorkspace } from "../../../state/workspace/WorkspaceProvider";
 import { requestChangesFocus } from "../../../lib/changesFocus";
 import { Button } from "../../primitives/Button";
@@ -130,21 +132,24 @@ export function useCallTimes(use: ToolUse): { start: string | null; end: string 
 export function useOpenAt(): ((path: string, folder: string, at?: FilePosition) => void) | null {
   const { openFile } = useHost();
   const code = useOptionalCode();
+  const ws = useOptionalWorkspace();
   if (openFile) return (path, folder) => openFile(path, folder || undefined);
   if (!code) return null;
   return (path, folder, at) => {
-    const hit = path.startsWith("/") || /^[A-Za-z]:[\\/]/.test(path) ? locateInProject(code.folders, path) : null;
-    const target = hit ? hit.folder : resolveFolder(code.folders, folder || undefined);
-    if (!target) return;
-    code.openFile(target, hit ? hit.path : path.replace(/^\.\//, ""), at);
+    const target = resolveToolFile(path, folder, code);
+    if (target) {
+      code.openFile(target.folder, target.path, at);
+      return;
+    }
+    if (isAbsolutePath(path) && isAgentPlanPath(path) && ws?.toolEnabled("plans")) ws.openTool("plans");
   };
 }
 
 /** The project-relative label of a path an ACP agent reported absolute ("atlas-api/src/x.ts"); the path itself otherwise. */
 export function useShownPath(path: string, folder: string): string {
   const code = useOptionalCode();
-  if (code && (path.startsWith("/") || /^[A-Za-z]:[\\/]/.test(path))) {
-    const hit = locateInProject(code.folders, path);
+  if (code && isAbsolutePath(path)) {
+    const hit = code.locate(path);
     if (hit) return `${hit.folder}/${hit.path}`;
   }
   return folder && code && code.folders.length > 1 ? `${folder}/${path}` : path;
@@ -156,9 +161,14 @@ export function useShownPath(path: string, folder: string): string {
  */
 export function useOpenChanges(): ((turnId: number, file?: { folder: string; path: string }) => void) | null {
   const ws = useOptionalWorkspace();
+  const scope = useSessionScope();
   if (!ws) return null;
   return (turnId, file) => {
-    requestChangesFocus(file ? { turnId, folder: file.folder, path: file.path } : { turnId });
+    requestChangesFocus({
+      turnId,
+      ...(scope ? { sessionId: scope.sessionId } : {}),
+      ...(file ? { folder: file.folder, path: file.path } : {}),
+    });
     ws.openTool("changes");
   };
 }

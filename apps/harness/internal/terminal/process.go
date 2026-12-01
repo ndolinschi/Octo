@@ -15,14 +15,15 @@ const waitDelay = 2 * time.Second
 
 // Spec describes an interactive shell session to launch.
 type Spec struct {
-	Name    string
-	Folder  string
-	Command string
-	Args    []string
-	Env     map[string]string
-	Dir     string
-	Cols    int
-	Rows    int
+	Name        string
+	Folder      string
+	WorkspaceID string
+	Command     string
+	Args        []string
+	Env         map[string]string
+	Dir         string
+	Cols        int
+	Rows        int
 }
 
 type process struct {

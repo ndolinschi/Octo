@@ -222,10 +222,14 @@ export function withDemoCommands(base: Bridge, records: Map<string, ProjectRecor
       status,
       name: entry.run.name,
       ...(entry.run.review_id ? { review_id: entry.run.review_id } : {}),
+      ...(entry.run.workspace_id ? { workspace_id: entry.run.workspace_id } : {}),
     });
   };
 
-  const spawnDemoRun = (pid: string, spec: { name: string; command: string; cwd: string; reviewId?: string }): { run_id: string; run: CommandRun } => {
+  const spawnDemoRun = (
+    pid: string,
+    spec: { name: string; command: string; cwd: string; reviewId?: string; workspaceId?: string },
+  ): { run_id: string; run: CommandRun } => {
     const r = rec(pid);
     const activeCount = [...runs.values()].filter((x) => x.projectId === pid && x.run.status === "running").length;
     if (activeCount >= MAX_RUNNING) throw new BridgeError(409, "too_many_runs", `${MAX_RUNNING} commands are running; stop one first`);
@@ -237,6 +241,7 @@ export function withDemoCommands(base: Bridge, records: Map<string, ProjectRecor
       command: spec.command,
       cwd: spec.cwd,
       ...(spec.reviewId ? { review_id: spec.reviewId } : {}),
+      ...(spec.workspaceId ? { workspace_id: spec.workspaceId } : {}),
       pid: osPid,
       status: "running",
       exit_code: null,
@@ -305,7 +310,7 @@ export function withDemoCommands(base: Bridge, records: Map<string, ProjectRecor
       if (patch.review) r.project.review = { ...(r.project.review ?? DEFAULT_REVIEW), ...structuredClone(patch.review) };
       return base.updateProject(id, patch);
     },
-    listCommandSuggestions: async (pid) => {
+    listCommandSuggestions: async (pid, _options) => {
       await delay();
       const names = new Set((rec(pid).project.commands ?? []).map((c) => c.name.toLowerCase()));
       return SUGGESTIONS.map((s) => ({ ...s, configured: names.has(s.name.toLowerCase()) }));
@@ -322,6 +327,7 @@ export function withDemoCommands(base: Bridge, records: Map<string, ProjectRecor
         command: cmd.command,
         cwd: options?.reviewId ? "/home/you/.octo/projects/demo/review/x" : cmd.cwd ? `${baseCwd}/${cmd.cwd}` : baseCwd,
         ...(options?.reviewId ? { reviewId: options.reviewId } : {}),
+        ...(options?.workspaceId ? { workspaceId: options.workspaceId } : {}),
       });
     },
     startCommandRun: async (pid, input: AdhocCommandInput) => {
@@ -333,14 +339,22 @@ export function withDemoCommands(base: Bridge, records: Map<string, ProjectRecor
       const baseCwd = r.project.folders[0]?.path ?? "/home/you/atlas-api";
       const name = input.name?.trim() || defaultAdhocName(command);
       const cwd = input.cwd?.trim() ? (input.cwd.trim().startsWith("/") ? input.cwd.trim() : `${baseCwd}/${input.cwd.trim()}`) : baseCwd;
-      return spawnDemoRun(pid, { name, command, cwd });
+      return spawnDemoRun(pid, { name, command, cwd, ...(input.workspace_id ? { workspaceId: input.workspace_id } : {}) });
     },
     listCommandRuns: async (pid, options) => {
       await delay();
       ensureSeeded(pid);
       if (options?.reviewId) seedHistory(pid, options.reviewId);
+      const wantWs = options?.workspaceId;
       return [...runs.values()]
-        .filter((x) => x.projectId === pid && (options?.reviewId ? x.run.review_id === options.reviewId : x.run.review_id === undefined))
+        .filter((x) => {
+          if (x.projectId !== pid) return false;
+          if (options?.reviewId ? x.run.review_id !== options.reviewId : x.run.review_id !== undefined) return false;
+          if (wantWs) {
+            return wantWs === "shared" ? !x.run.workspace_id || x.run.workspace_id === "shared" : x.run.workspace_id === wantWs;
+          }
+          return true;
+        })
         .sort((a, b) => Date.parse(b.run.started_at) - Date.parse(a.run.started_at))
         .slice(0, options?.limit ?? 100)
         .map((x) => view(x.run, false, ""));
@@ -371,6 +385,7 @@ export function withDemoCommands(base: Bridge, records: Map<string, ProjectRecor
         command: x.run.command,
         cwd: x.run.cwd,
         ...(x.run.review_id ? { reviewId: x.run.review_id } : {}),
+        ...(x.run.workspace_id ? { workspaceId: x.run.workspace_id } : {}),
       });
     },
     listWorkerProcesses: async (pid) => {

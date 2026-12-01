@@ -13,7 +13,7 @@ export type Group = { id: string; tabs: TabId[]; active: TabId; size: number };
 export type Layout = { groups: Group[]; focused: string };
 
 export type ToolTab =
-  "sessions" | "agents" | "notes" | "files" | "browser" | "terminal" | "processes" | "details" | "usage" | "changes" | "memory" | "review" | "side";
+  "sessions" | "agents" | "notes" | "files" | "browser" | "terminal" | "processes" | "details" | "usage" | "changes" | "plans" | "memory" | "review" | "side";
 export type BotTabSection = "config" | "routines" | "library";
 
 export type TabRef =
@@ -44,6 +44,7 @@ const TOOLS: readonly ToolTab[] = [
   "details",
   "usage",
   "changes",
+  "plans",
   "memory",
   "review",
   "side",
@@ -222,6 +223,17 @@ export function open(layout: Layout, tab: TabId, target: Target): Layout {
     return normalize({ ...withGroup(layout, g.id, (x) => ({ ...x, tabs: insertAfterActive(x, tab), active: tab })), focused: g.id });
   }
   return insertGroup(layout, tab, target.newAfter, "right", target.size);
+}
+
+/** Opens `tab` at `target` without changing the active tab in its group or the focused group (a no-op when already open). */
+export function openBackground(layout: Layout, tab: TabId, target: Target): Layout {
+  if (groupOf(layout, tab)) return layout;
+  if ("group" in target) {
+    const g = layout.groups.find((x) => x.id === target.group) ?? focusedGroup(layout);
+    return normalize(withGroup(layout, g.id, (x) => ({ ...x, tabs: insertAfterActive(x, tab) })));
+  }
+  const next = insertGroup(layout, tab, target.newAfter, "right", target.size);
+  return next === layout ? layout : { ...next, focused: layout.focused };
 }
 
 /**

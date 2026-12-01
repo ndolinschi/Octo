@@ -34,14 +34,15 @@ const (
 	maxFileBytes   = 1 << 20
 )
 
-// Suggestions reads the top level of each project folder for package.json
-// scripts, Makefile targets and justfile recipes. It never runs a command.
-func (s *Service) Suggestions(ctx context.Context, pid string) ([]Suggestion, error) {
+// Suggestions reads the top level of each project folder (or a workspace's
+// worktree folders) for package.json scripts, Makefile targets and justfile
+// recipes. It never runs a command.
+func (s *Service) Suggestions(ctx context.Context, pid string, workspaceID ...string) ([]Suggestion, error) {
 	db, err := s.db(ctx, pid)
 	if err != nil {
 		return nil, err
 	}
-	folders, err := db.Folders(ctx)
+	folders, err := resolveWorkspaceFolders(ctx, db, firstWorkspace(workspaceID))
 	if err != nil {
 		return nil, err
 	}

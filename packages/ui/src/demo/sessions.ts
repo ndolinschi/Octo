@@ -1051,12 +1051,14 @@ export function withDemoSessions(bridge: Bridge, records: Map<string, ProjectRec
       if (!bridge.compactNow) throw new BridgeError(404, "not_found", "compaction is not available");
       return bridge.compactNow(id);
     },
+    listSessionPlans: async (id, sid) => (isDefaultId(id, sid) && bridge.listPlans ? bridge.listPlans(id) : (await delay(), [])),
     getSessionLatestPlan: async (id, sid) => (isDefaultId(id, sid) && bridge.getLatestPlan ? bridge.getLatestPlan(id) : (await delay(), null)),
     rewindSession: async (id, sid, input) => {
       if (isDefaultId(id, sid) && bridge.rewind) return bridge.rewind(id, input);
       await delay();
       throw new BridgeError(409, "rewind_unavailable", "The demo rewinds the default session only.");
     },
+    listChanges: async (id, turnId, opts) => (bridge.listChanges ? await bridge.listChanges(id, turnId) : []).filter(inSession(id, opts?.sessionId)),
     listApprovals: async (id, opts) => (await allApprovals(id)).filter(inSession(id, opts?.sessionId)),
     listInputs: async (id, opts) => (bridge.listInputs ? await bridge.listInputs(id) : []).filter(inSession(id, opts?.sessionId)),
     resolveApproval: async (id, aid, answer) => {

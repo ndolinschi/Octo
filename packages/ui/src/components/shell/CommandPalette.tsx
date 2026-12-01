@@ -144,8 +144,8 @@ export function CommandPalette(props: {
   const [category, setCategory] = useState<SearchCategory>(props.initialMode === "files" ? "files" : "all");
   const [selected, setSelected] = useState(0);
   const [agents, setAgents] = useState<Agent[] | null>(null);
-  const [fileMatches, setFileMatches] = useState<FileSearchMatch[]>([]);
-  const [contentMatches, setContentMatches] = useState<FileSearchMatch[]>([]);
+  const [fileMatches, setFileMatches] = useState<{ scope: string; matches: FileSearchMatch[] }>({ scope: "", matches: [] });
+  const [contentMatches, setContentMatches] = useState<{ scope: string; matches: FileSearchMatch[] }>({ scope: "", matches: [] });
   const baseId = useId();
   const filesOnly = props.initialMode === "files" && props.openProjectId !== null;
   const effectiveCategory: SearchCategory = filesOnly ? "files" : category;
@@ -215,60 +215,73 @@ export function CommandPalette(props: {
   }, [bridge, openId, filesOnly]);
 
   const rawSearch = query.trim();
-  const contentOnly = (filesOnly || effectiveCategory === "files") && rawSearch.startsWith(":");
+  const filesMode = effectiveCategory === "files";
+  const contentOnly = (filesOnly || filesMode) && rawSearch.startsWith(":");
   const searchNeedle = contentOnly ? rawSearch.slice(1).trim() : rawSearch;
-  const fileSearchActive = Boolean(openId && bridge.searchProjectFiles && (effectiveCategory === "files" || searchNeedle.length >= 2));
+  const searchProjectFiles = bridge.searchProjectFiles;
+  // Only query the backend when the active category actually renders file or content matches.
+  const fileSearchActive = Boolean(openId && searchProjectFiles && (filesMode || (effectiveCategory === "all" && searchNeedle.length >= 2)));
 
+  const activeWorkspaceId = workspace?.api.workspaceId?.();
+  const fileScope = `${openId ?? ""}:${activeWorkspaceId ?? ""}`;
   useEffect(() => {
-    const search = bridge.searchProjectFiles;
-    if (!openId || !search || !fileSearchActive) return;
+    if (!openId || !searchProjectFiles || !fileSearchActive) return;
     let alive = true;
-    const filesMode = effectiveCategory === "files";
     const delay = filesMode && searchNeedle === "" ? 0 : 120;
+    const ws = activeWorkspaceId ? { workspaceId: activeWorkspaceId } : {};
+    const limit = filesMode ? 24 : 8;
+    const clear = (prev: { scope: string; matches: FileSearchMatch[] }) =>
+      prev.scope === fileScope && prev.matches.length === 0 ? prev : { scope: fileScope, matches: [] };
     const timer = window.setTimeout(() => {
       if (!contentOnly) {
-        void search(openId, { q: searchNeedle, mode: "name", limit: filesMode ? 24 : 8 }).then(
-          (m) => alive && setFileMatches(m),
-          () => alive && setFileMatches([]),
+        void searchProjectFiles(openId, { q: searchNeedle, mode: "name", limit, ...ws }).then(
+          (matches) => alive && setFileMatches({ scope: fileScope, matches }),
+          () => alive && setFileMatches(clear),
         );
       } else {
-        setFileMatches([]);
+        setFileMatches(clear);
       }
       if (searchNeedle.length >= 2) {
-        void search(openId, { q: searchNeedle, mode: "content", limit: filesMode ? 24 : 8 }).then(
-          (m) => alive && setContentMatches(m),
-          () => alive && setContentMatches([]),
+        void searchProjectFiles(openId, { q: searchNeedle, mode: "content", limit, ...ws }).then(
+          (matches) => alive && setContentMatches({ scope: fileScope, matches }),
+          () => alive && setContentMatches(clear),
         );
       } else {
-        setContentMatches([]);
+        setContentMatches(clear);
       }
     }, delay);
     return () => {
       alive = false;
       window.clearTimeout(timer);
     };
-  }, [bridge, openId, effectiveCategory, contentOnly, searchNeedle, fileSearchActive]);
+  }, [searchProjectFiles, openId, filesMode, contentOnly, searchNeedle, fileSearchActive, activeWorkspaceId, fileScope]);
 
   const visibleCategories = useMemo(() => (openId ? CATEGORIES : CATEGORIES.filter((c) => c.id !== "files")), [openId]);
 
-  const groups = useMemo<Group[]>(() => {
-    const go = runAfterClose;
-    const activeFileMatches = fileSearchActive && !contentOnly ? fileMatches : [];
-    const activeContentMatches = fileSearchActive && searchNeedle.length >= 2 ? contentMatches : [];
-    const fileRows: Item[] = activeFileMatches.map((m) => ({
+  const multiFolder = (openProject?.folder_count ?? 0) > 1;
+  const hasContentNeedle = searchNeedle.length >= 2;
+  const { fileRows, contentRows } = useMemo(() => {
+    const activeFileMatches = fileSearchActive && !contentOnly && fileMatches.scope === fileScope ? fileMatches.matches : [];
+    const activeContentMatches = fileSearchActive && hasContentNeedle && contentMatches.scope === fileScope ? contentMatches.matches : [];
+    const files: Item[] = activeFileMatches.map((m) => ({
       id: `f:${m.folder}:${m.path}`,
       label: m.path,
-      detail: openProject && openProject.folder_count > 1 ? m.folder : undefined,
+      detail: multiFolder ? m.folder : undefined,
       filePath: m.path,
-      run: go(() => workspace?.api.openFile?.(m.folder, m.path)),
+      run: runAfterClose(() => workspace?.api.openFile?.(m.folder, m.path)),
     }));
-    const contentRows: Item[] = activeContentMatches.map((m, idx) => ({
+    const contents: Item[] = activeContentMatches.map((m, idx) => ({
       id: `fc:${m.folder}:${m.path}:${m.line ?? 0}:${idx}`,
       label: `${m.path}${m.line ? `:${m.line}` : ""}`,
       detail: m.preview,
       filePath: m.path,
-      run: go(() => workspace?.api.openFile?.(m.folder, m.path, m.line)),
+      run: runAfterClose(() => workspace?.api.openFile?.(m.folder, m.path, m.line)),
     }));
+    return { fileRows: files, contentRows: contents };
+  }, [fileSearchActive, contentOnly, hasContentNeedle, fileMatches, contentMatches, fileScope, multiFolder, runAfterClose, workspace]);
+
+  const groups = useMemo<Group[]>(() => {
+    const go = runAfterClose;
     if (effectiveCategory === "files") {
       const only: Group[] = [
         { title: "Files", items: fileRows },
@@ -508,15 +521,11 @@ export function CommandPalette(props: {
     deferredQuery,
     effectiveCategory,
     projects,
-    openProject,
     orchestrators,
     requests,
     agents,
-    fileMatches,
-    contentMatches,
-    fileSearchActive,
-    contentOnly,
-    searchNeedle,
+    fileRows,
+    contentRows,
     props.actions,
     openId,
     nav,

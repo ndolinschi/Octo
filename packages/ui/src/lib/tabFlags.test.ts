@@ -15,6 +15,7 @@ test("DEFAULT_TAB_FLAGS: disables sessions, agents, notes, details, usage, memor
     terminal: true,
     processes: true,
     changes: true,
+    plans: true,
     review: true,
     side: true,
   });
@@ -39,14 +40,17 @@ test("resolveTabFlags: applies host overrides and URL ?tabs= query tokens in ord
   assert.equal(selective.terminal, false);
   assert.equal(selective.changes, true);
 
-  const allMinus = resolveTabFlags(undefined, "?tabs=all,-usage,-notes");
+  const allMinus = resolveTabFlags(undefined, "?tabs=all,-usage,-notes,-plans");
   assert.equal(allMinus.sessions, true);
   assert.equal(allMinus.usage, false);
   assert.equal(allMinus.notes, false);
+  assert.equal(allMinus.plans, false);
 });
 
 test("isTabEnabled: combines feature flags with per-project memoryBlocked", () => {
   assert.equal(isTabEnabled(DEFAULT_TAB_FLAGS, "files"), true);
+  assert.equal(isTabEnabled(DEFAULT_TAB_FLAGS, "plans"), true);
+  assert.equal(isTabEnabled(resolveTabFlags({ plans: false }), "plans"), false);
   assert.equal(isTabEnabled(DEFAULT_TAB_FLAGS, "sessions"), false);
   assert.equal(isTabEnabled(DEFAULT_TAB_FLAGS, "memory"), false);
 

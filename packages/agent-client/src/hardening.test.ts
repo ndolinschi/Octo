@@ -296,7 +296,7 @@ test("P1-3: message bridge forwards getTranscript opts, preserves full WireError
         details: "stderr",
       });
     },
-    openLanguageServer: async (projectId: string, serverId: string, opts?: { workspace?: "review" }): Promise<LanguageServerSession> => {
+    openLanguageServer: async (projectId: string, serverId: string, opts?: { workspace?: string }): Promise<LanguageServerSession> => {
       seenLsp.push([projectId, serverId, opts]);
       if (lspShouldFail) {
         throw new BridgeError(409, "no_review_workspace", "no review", {

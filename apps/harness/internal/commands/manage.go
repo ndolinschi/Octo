@@ -16,9 +16,9 @@ import (
 const maxAdhocNameRunes = 48
 
 // StartAdhoc runs a user-supplied shell command in the project's folder (or a
-// subfolder/label under it). Like Start, it is only reachable from the user's
-// HTTP bridge routes.
-func (s *Service) StartAdhoc(ctx context.Context, pid, name, command, cwd string) (projectstore.CommandRun, error) {
+// subfolder/label under it, optionally in a worktree workspace). Like Start, it
+// is only reachable from the user's HTTP bridge routes.
+func (s *Service) StartAdhoc(ctx context.Context, pid, name, command, cwd string, workspaceID ...string) (projectstore.CommandRun, error) {
 	db, err := s.db(ctx, pid)
 	if err != nil {
 		return projectstore.CommandRun{}, err
@@ -34,12 +34,13 @@ func (s *Service) StartAdhoc(ctx context.Context, pid, name, command, cwd string
 		r := []rune(name)
 		name = string(r[:maxAdhocNameRunes])
 	}
+	wsID := firstWorkspace(workspaceID)
 	cmdDef := projcfg.Command{Name: name, Command: command, Cwd: strings.TrimSpace(cwd)}
-	dir, err := resolveDir(ctx, db, cmdDef, "")
+	dir, err := resolveDir(ctx, db, cmdDef, "", wsID)
 	if err != nil {
 		return projectstore.CommandRun{}, err
 	}
-	return s.spawn(ctx, db, pid, cmdDef, dir, "")
+	return s.spawn(ctx, db, pid, cmdDef, dir, "", wsID)
 }
 
 func defaultRunName(command string) string {
@@ -90,7 +91,7 @@ func (s *Service) StopWith(ctx context.Context, pid, rid string, force bool) (pr
 }
 
 // Restart stops rid if it is still running, then starts a fresh run with the
-// same name, command, working directory and review (if any).
+// same name, command, working directory, workspace and review (if any).
 func (s *Service) Restart(ctx context.Context, pid, rid string) (projectstore.CommandRun, error) {
 	prev, err := s.Get(ctx, pid, rid)
 	if err != nil {
@@ -113,12 +114,12 @@ func (s *Service) Restart(ctx context.Context, pid, rid string) (projectstore.Co
 	if name == "" {
 		name = defaultRunName(prev.Command)
 	}
-	return s.spawn(ctx, db, pid, projcfg.Command{Name: name, Command: prev.Command}, dir, prev.ReviewID)
+	return s.spawn(ctx, db, pid, projcfg.Command{Name: name, Command: prev.Command}, dir, prev.ReviewID, prev.WorkspaceID)
 }
 
 func resolveRestartDir(ctx context.Context, db *projectstore.DB, prev projectstore.CommandRun) (string, error) {
 	if prev.ReviewID != "" {
-		base, err := resolveDir(ctx, db, projcfg.Command{}, prev.ReviewID)
+		base, err := resolveDir(ctx, db, projcfg.Command{}, prev.ReviewID, "")
 		if err != nil {
 			return "", err
 		}
@@ -127,7 +128,7 @@ func resolveRestartDir(ctx context.Context, db *projectstore.DB, prev projectsto
 		}
 		return base, nil
 	}
-	folders, err := db.Folders(ctx)
+	folders, err := resolveWorkspaceFolders(ctx, db, prev.WorkspaceID)
 	if err != nil {
 		return "", err
 	}
@@ -136,7 +137,7 @@ func resolveRestartDir(ctx context.Context, db *projectstore.DB, prev projectsto
 			return prev.Cwd, nil
 		}
 	}
-	return resolveDir(ctx, db, projcfg.Command{}, "")
+	return resolveDir(ctx, db, projcfg.Command{}, "", prev.WorkspaceID)
 }
 
 func withinRoot(root, candidate string) bool {

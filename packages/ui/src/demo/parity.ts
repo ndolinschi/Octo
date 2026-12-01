@@ -24,7 +24,7 @@ import { clone, emit, newId, orchestratorOf, type ProjectRecord } from "./store"
 type Demo = {
   rules: ApprovalRule[];
   approvals: Approval[];
-  plan: Plan | null;
+  plans: Plan[];
   /** Manual compactions: the marker and how many tokens the conversation shrank to (for the context overview). */
   compacted: CompactionMarker[];
   /** `src/stale.ts` changes on disk between a rewind's dry run and its confirmation, once. */
@@ -70,7 +70,7 @@ export function withDemoParity(base: Bridge, records: Map<string, ProjectRecord>
     if (!rec) throw new BridgeError(404, "not_found", "project not found");
     let d = states.get(id);
     if (!d) {
-      d = { rules: [], approvals: [], plan: null, compacted: [], staleSeen: false };
+      d = { rules: [], approvals: [], plans: [], compacted: [], staleSeen: false };
       states.set(id, d);
     }
     return { rec, d };
@@ -188,8 +188,9 @@ export function withDemoParity(base: Bridge, records: Map<string, ProjectRecord>
     const poll = setInterval(() => {
       if (rec.turn) return;
       clearInterval(poll);
-      d.plan = { id: newId("plan"), turn_id: turnId, text: PLAN_TEXT, status: "pending", created_at: iso(), approved_at: null };
-      emit(rec, { type: "plan.created", plan: clone(d.plan) });
+      const made: Plan = { id: newId("plan"), turn_id: turnId, text: PLAN_TEXT, status: "pending", created_at: iso(), approved_at: null };
+      d.plans.unshift(made);
+      emit(rec, { type: "plan.created", plan: clone(made) });
     }, 400);
   };
 
@@ -226,27 +227,36 @@ export function withDemoParity(base: Bridge, records: Map<string, ProjectRecord>
       return { ...next, mode: rec.project.mode ?? "agent" };
     },
 
-    // B3 — the plan
+    // B3 — plans
+    listPlans: async (id) => {
+      await delay();
+      const { d } = demo(id);
+      return clone(d.plans);
+    },
     getLatestPlan: async (id) => {
       await delay();
       const { d } = demo(id);
-      return d.plan ? clone(d.plan) : null;
+      const latest = d.plans[0];
+      return latest ? clone(latest) : null;
     },
     approvePlan: async (id, planId) => {
       await delay();
       const { rec, d } = demo(id);
-      if (d.plan?.id !== planId) throw new BridgeError(404, "not_found", "plan not found");
-      if (d.plan.status !== "pending") throw new BridgeError(409, "plan_not_pending", "this plan was already approved");
+      const idx = d.plans.findIndex((p) => p.id === planId);
+      const found = idx >= 0 ? d.plans[idx] : undefined;
+      if (!found) throw new BridgeError(404, "not_found", "plan not found");
+      if (found.status !== "pending") throw new BridgeError(409, "plan_not_pending", "this plan was already approved");
       if (rec.turn) throw new BridgeError(409, "turn_in_progress", "a turn is running");
-      d.plan = { ...d.plan, status: "approved", approved_at: iso() };
-      emit(rec, { type: "plan.approved", plan: clone(d.plan) });
+      const approved: Plan = { ...found, status: "approved", approved_at: iso() };
+      d.plans[idx] = approved;
+      emit(rec, { type: "plan.approved", plan: clone(approved) });
       const sent = await startTurn(id, "The plan above is approved. Carry it out.", { mode: "agent" });
       if (!sent.message) throw new BridgeError(409, "turn_in_progress", "a turn is running");
-      return { plan: clone(d.plan), message: sent.message };
+      return { plan: clone(approved), message: sent.message };
     },
 
     // B2, B4 — approvals and rules
-    listApprovals: async (id) => [...((await base.listApprovals?.(id)) ?? []), ...clone(demo(id).d.approvals)],
+    listApprovals: async (id, opts) => [...((await base.listApprovals?.(id, opts)) ?? []), ...clone(demo(id).d.approvals)],
     resolveApproval: async (id, aid, answer) => {
       const { rec, d } = demo(id);
       const mine = d.approvals.find((a) => a.id === aid);
@@ -315,7 +325,7 @@ export function withDemoParity(base: Bridge, records: Map<string, ProjectRecord>
       rec.agents = rec.agents.filter((a) => !hidden.has(a.id));
       rec.project.agent_count = rec.agents.length;
       d.compacted = d.compacted.filter((c) => c.upto_message_id < input.message_id);
-      if (d.plan && d.plan.turn_id >= input.message_id) d.plan = null;
+      d.plans = d.plans.filter((p) => p.turn_id < input.message_id);
       emit(rec, { type: "conversation.rewound", message_id: input.message_id, request_text: report.request_text });
       contextUpdated(rec);
       return report;

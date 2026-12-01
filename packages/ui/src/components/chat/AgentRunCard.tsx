@@ -5,7 +5,6 @@ import { WAIT_TEXT, agentWaiting, type AgentWait } from "../../lib/agentWaiting"
 import { cn } from "../../lib/cn";
 import { errorMessage } from "../../lib/format";
 import { routeLine } from "../../lib/modelsMore";
-import { locateInProject } from "../../lib/toolsMore";
 import { turnLine } from "../../lib/usage/turnLine";
 import { useApp } from "../../state/app";
 import { useOptionalCode } from "../../state/code";
@@ -75,6 +74,8 @@ export function RunCardBody(props: {
   );
 }
 
+const NO_LOCATE = () => null;
+
 export const RunCardView = memo(function RunCardView(p: {
   asks: string | null;
   agent: Agent;
@@ -94,8 +95,7 @@ export const RunCardView = memo(function RunCardView(p: {
   const names = useModelNames();
   const acp = useAcpNames();
   const code = useOptionalCode();
-  const folders = code?.folders;
-  const locate = useMemo(() => (folders ? (path: string) => locateInProject(folders, path) : () => null), [folders]);
+  const locate = code?.locate ?? NO_LOCATE;
   const running = agent.status === "running";
   const end = agent.status === "cancelled" ? "cancelled" : agent.status === "failed" ? "failed" : null;
   const steps = useMemo(() => runSteps(p.messages ?? [], { running, end, locate, activeTools: p.tools }), [p.messages, running, end, locate, p.tools]);

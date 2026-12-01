@@ -2,6 +2,8 @@ import type { Project, ProjectCommand, ProjectInput, ReviewConfig } from "@octo/
 import { useId, useState } from "react";
 import { renameOffered } from "../../lib/commands/config";
 import { errorMessage } from "../../lib/format";
+import type { ReviewDiffPrefer } from "../../lib/review/diffLayout";
+import { choiceCodec, PREFS, usePersistentState, writePref } from "../../lib/storage";
 import { Button } from "../primitives/Button";
 import { Select } from "../primitives/Select";
 import { SkeletonList } from "../primitives/Skeleton";
@@ -18,43 +20,89 @@ const PREFER = [
   { id: "auto", label: "By width" },
   { id: "unified", label: "One column" },
   { id: "split", label: "Side by side" },
-] as const;
+] as const satisfies readonly { id: ReviewDiffPrefer; label: string }[];
+
+const DIFF_LAYOUT_CODEC = choiceCodec<ReviewDiffPrefer>(["auto", "split", "unified"], "auto");
 
 const DEFAULT_REVIEW: ReviewConfig = { commands: [], mechanical_globs: [], prefer: "auto" };
 
 /**
- * Project scope (decision 74, 78): the project's named commands, and what a pull request review does with them: which are
- * offered, which paths fold as mechanical, one column or side by side. One project at a time; the harness validates, the
- * form says why before it saves.
+ * Global review display preferences on top, followed by per-project commands and pull request review rules
+ * (decisions 74, 78): one project at a time; the harness validates, the form says why before it saves.
  */
 export function CommandsSection({ projectId }: { projectId: string | null }) {
   const { details, update, retry } = useProjectDetails();
-  // B10: the same scope menu as Models, Editor, Memory and Budget (hooks before the early returns).
+  // B10: the same scope menu as Models, Memory and Budget (hooks before the early returns).
   const { sorted, project, choose } = useProjectScope(details.status === "ready" ? details.projects : [], projectId);
-  if (details.status === "loading")
-    return (
-      <SettingsGroup label="Commands">
-        <SkeletonList count={2} size="lg" twoLine />
-      </SettingsGroup>
-    );
-  if (details.status === "error")
-    return (
-      <SettingsGroup label="Commands">
-        <LoadErrorRow what="projects" message={details.message} hint="Check that Octo's local service is running, then retry." onRetry={retry} />
-      </SettingsGroup>
-    );
-  if (details.projects.length === 0)
-    return (
-      <SettingsGroup label="Commands">
-        <SettingsRow title="No projects yet" description="Each project gets its own commands and review settings here." />
-      </SettingsGroup>
-    );
-  if (!project) return null;
   return (
     <>
-      <ScopeRow projects={sorted} value={project.id} onChange={choose} description="Pick a project: these settings are per project." />
-      <ProjectCommands key={project.id} project={project} update={update} />
+      <ReviewDisplayGroup />
+      {details.status === "loading" && (
+        <SettingsGroup label="Commands">
+          <SkeletonList count={2} size="lg" twoLine />
+        </SettingsGroup>
+      )}
+      {details.status === "error" && (
+        <SettingsGroup label="Commands">
+          <LoadErrorRow what="projects" message={details.message} hint="Check that Octo's local service is running, then retry." onRetry={retry} />
+        </SettingsGroup>
+      )}
+      {details.status === "ready" && details.projects.length === 0 && (
+        <SettingsGroup label="Commands">
+          <SettingsRow title="No projects yet" description="Each project gets its own commands and review settings here." />
+        </SettingsGroup>
+      )}
+      {details.status === "ready" && project && (
+        <>
+          <ScopeRow
+            projects={sorted}
+            value={project.id}
+            onChange={choose}
+            description="Applies to the selected project. Commands and pull request review rules are saved per project."
+          />
+          <ProjectCommands key={project.id} project={project} update={update} />
+        </>
+      )}
     </>
+  );
+}
+
+/** Global diff layout preference backed by `PREFS.reviewDiffLayout` (shared directly with the Review toolbar). */
+function ReviewDisplayGroup() {
+  const [diffMode, setDiffMode] = usePersistentState(PREFS.reviewDiffLayout, DIFF_LAYOUT_CODEC, { persistInitial: false });
+  const [saved, run] = useSave();
+  const preferId = useId();
+  return (
+    <SettingsGroup label="Review display" footer="Applies to every pull request review on this device.">
+      <SettingsRow
+        rowId="review-prefer"
+        title="Diff layout"
+        htmlFor={preferId}
+        description="Side by side needs room; narrow panes use one column."
+        status={<SaveStatus state={saved} />}
+        control={
+          <div className={SELECT_W}>
+            <Select
+              size="sm"
+              id={preferId}
+              label="Diff layout"
+              value={diffMode}
+              options={PREFER.map((o) => ({ value: o.id, label: o.label }))}
+              onChange={(value) => {
+                const v = PREFER.find((o) => o.id === value)?.id;
+                if (!v) return;
+                void run(async () => {
+                  if (!writePref(PREFS.reviewDiffLayout, DIFF_LAYOUT_CODEC.stringify(v))) {
+                    throw new Error("Could not save: the browser's storage is full or blocked");
+                  }
+                  setDiffMode(v);
+                });
+              }}
+            />
+          </div>
+        }
+      />
+    </SettingsGroup>
   );
 }
 
@@ -62,8 +110,6 @@ function ProjectCommands({ project, update }: { project: Project; update: Update
   const commands = project.commands ?? [];
   const review = project.review ?? DEFAULT_REVIEW;
   const [editing, setEditing] = useState<Editing>(null);
-  const [saved, run] = useSave();
-  const preferId = useId();
 
   /** Saves and closes on success; on failure the sentence goes back to the dialog, nothing is closed. */
   const save = async (patch: Partial<ProjectInput>): Promise<string | null> => {
@@ -136,28 +182,6 @@ function ProjectCommands({ project, update }: { project: Project; update: Update
             <Button size="sm" onClick={() => setEditing({ kind: "globs" })}>
               Edit
             </Button>
-          }
-        />
-        <SettingsRow
-          rowId="review-prefer"
-          title="Diff layout"
-          htmlFor={preferId}
-          description="Side by side needs room; narrow panes use one column."
-          status={<SaveStatus state={saved} />}
-          control={
-            <div className={SELECT_W}>
-              <Select
-                size="sm"
-                id={preferId}
-                label="Diff layout"
-                value={review.prefer}
-                options={PREFER.map((o) => ({ value: o.id, label: o.label }))}
-                onChange={(value) => {
-                  const v = PREFER.find((o) => o.id === value)?.id;
-                  if (v) void run(() => update(project.id, { review: { ...review, prefer: v } }));
-                }}
-              />
-            </div>
           }
         />
       </SettingsGroup>

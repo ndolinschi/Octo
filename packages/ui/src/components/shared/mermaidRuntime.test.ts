@@ -1,0 +1,129 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { createMermaidCache, cssColorToHex, formatMermaidError, mermaidCacheKey, sanitizeMermaidSvg, scopeSvgIds } from "./mermaidRuntime";
+
+test("sanitizeMermaidSvg strips scripts, event handlers, javascript URIs, and external resource loads", () => {
+  const dirty = [
+    '<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)" onclick=\'evil()\'>',
+    "<style>",
+    '@import url("https://evil.example/inject.css");',
+    ".node { fill: url(#grad1); background-image: url(https://evil.example/pixel.png); }",
+    ".other { background: url('//cdn.evil.example/bg.svg'); }",
+    "</style>",
+    '<defs><marker id="arrowhead"><path d="M0,0 L10,5 L0,10 Z"/></marker></defs>',
+    "<script>alert('xss')</script>",
+    '<SCRIPT src="https://evil.example/x.js"/>',
+    '<iframe src="https://evil.example/frame"></iframe>',
+    "<g onmouseover=alert(2)>",
+    '<a href="javascript:alert(3)" xlink:href="&#106;avascript:alert(4)"><text>Click</text></a>',
+    '<image href="https://evil.example/track.png" xlink:href="http://evil.example/track2.png" width="10" height="10"/>',
+    '<use href="https://evil.example/sprite.svg#icon"/>',
+    '<use href="#local-icon"/>',
+    '<rect style="background: url(https://evil.example/bg.png); fill: url(#grad1);" width="20" height="20"/>',
+    '<path d="M0 0 L10 10" marker-end="url(#arrowhead)" stroke="currentColor"/>',
+    "<text>Docs: https://example.com and onload=true</text>",
+    "</g>",
+    "</svg>",
+  ].join("\n");
+
+  const clean = sanitizeMermaidSvg(dirty);
+
+  // Dangerous constructs are gone.
+  assert.doesNotMatch(clean, /<script/i);
+  assert.doesNotMatch(clean, /<iframe/i);
+  assert.doesNotMatch(clean, /<svg[^>]*\bonload\s*=/i);
+  assert.doesNotMatch(clean, /alert\(1\)/);
+  assert.doesNotMatch(clean, /\bonclick\s*=/i);
+  assert.doesNotMatch(clean, /\bonmouseover\s*=/i);
+  assert.doesNotMatch(clean, /javascript:/i);
+  assert.doesNotMatch(clean, /&#106;avascript:/i);
+  assert.doesNotMatch(clean, /@import/i);
+  assert.doesNotMatch(clean, /evil\.example/i);
+
+  // Legitimate SVG elements, internal refs, and label text survive intact.
+  assert.match(clean, /<path d="M0 0 L10 10" marker-end="url\(#arrowhead\)" stroke="currentColor"\/>/);
+  assert.match(clean, /fill: url\(#grad1\)/);
+  assert.match(clean, /<use href="#local-icon"\/>/);
+  assert.match(clean, /<text>Docs: https:\/\/example\.com and onload=true<\/text>/);
+});
+
+test("sanitizeMermaidSvg strips protocol-relative and obfuscated URIs on image/use/style", () => {
+  const dirty =
+    '<svg><image href="//evil.example/p.png"/><use xlink:href="http://evil.example/s.svg#a"/><a href="java&#x09;script:alert(1)">x</a><g style="background:url(//evil.example/a.png)"></g></svg>';
+  const clean = sanitizeMermaidSvg(dirty);
+  assert.doesNotMatch(clean, /evil\.example/);
+  assert.doesNotMatch(clean, /script:/i);
+  assert.match(clean, /background:none/);
+});
+
+test("cssColorToHex normalizes hex, rgb/rgba, CSS Color 4 space syntax, percentages, and fallbacks", () => {
+  assert.equal(cssColorToHex("#abc"), "#aabbcc");
+  assert.equal(cssColorToHex("#1a2B3c"), "#1a2b3c");
+  assert.equal(cssColorToHex("#1a2b3c80"), "#1a2b3c");
+  assert.equal(cssColorToHex("rgb(255, 0, 128)"), "#ff0080");
+  assert.equal(cssColorToHex("rgba(10, 20, 30, 0.5)"), "#0a141e");
+  assert.equal(cssColorToHex("rgb(255 128 64)"), "#ff8040");
+  assert.equal(cssColorToHex("rgb(255 128 64 / 0.5)"), "#ff8040");
+  assert.equal(cssColorToHex("rgb(255 128 64 / 50%)"), "#ff8040");
+  assert.equal(cssColorToHex("rgb(100%, 50%, 0%)"), "#ff8000");
+
+  // Translucent token composited against a dark backdrop (#1d1d1d = rgb(29, 29, 29)):
+  // 255 * 0.14 + 29 * 0.86 = 60.64 -> 61 -> 0x3d
+  assert.equal(cssColorToHex("rgb(255 255 255 / 0.14)", "#888888", "#1d1d1d"), "#3d3d3d");
+
+  // Fallbacks for unparseable / unresolved values.
+  assert.equal(cssColorToHex("var(--octo-fg)", "#123456"), "#123456");
+  assert.equal(cssColorToHex("", "#abcdef"), "#abcdef");
+  assert.equal(cssColorToHex("not-a-color", "#654321"), "#654321");
+  assert.equal(cssColorToHex("transparent", "#111111"), "#111111");
+  assert.equal(cssColorToHex("transparent", "#111111", "#222222"), "#222222");
+});
+
+test("createMermaidCache enforces LRU capacity and promotes accessed entries", () => {
+  const cache = createMermaidCache(2);
+  cache.set("a", "<svg>a</svg>");
+  cache.set("b", "<svg>b</svg>");
+  assert.equal(cache.size, 2);
+
+  // Accessing "a" makes "b" the least recently used entry.
+  assert.equal(cache.get("a"), "<svg>a</svg>");
+  cache.set("c", "<svg>c</svg>");
+
+  assert.equal(cache.size, 2);
+  assert.equal(cache.has("b"), false);
+  assert.equal(cache.get("a"), "<svg>a</svg>");
+  assert.equal(cache.get("c"), "<svg>c</svg>");
+
+  // Overwriting an existing key keeps size bounded and refreshes recency.
+  cache.set("a", "<svg>a2</svg>");
+  cache.set("d", "<svg>d</svg>");
+  assert.equal(cache.size, 2);
+  assert.equal(cache.has("c"), false);
+  assert.equal(cache.get("a"), "<svg>a2</svg>");
+  assert.equal(cache.get("d"), "<svg>d</svg>");
+
+  cache.clear();
+  assert.equal(cache.size, 0);
+});
+
+test("mermaidCacheKey separates themeKey and code without collisions", () => {
+  assert.notEqual(mermaidCacheKey("a:b", "c"), mermaidCacheKey("a", "b:c"));
+  assert.equal(mermaidCacheKey("dark", "graph TD; A-->B"), mermaidCacheKey("dark", "graph TD; A-->B"));
+});
+
+test("scopeSvgIds rewrites element IDs and references without corrupting hex colors", () => {
+  const svg =
+    '<svg id="m1"><style>#m1 .node{fill:#ffffff;stroke:#123456;}</style><defs><marker id="arr"/></defs><path marker-end="url(#arr)"/><use href="#arr"/></svg>';
+  const scoped = scopeSvgIds(svg, "modal");
+  assert.match(scoped, /id="m1-modal"/);
+  assert.match(scoped, /id="arr-modal"/);
+  assert.match(scoped, /#m1-modal \.node/);
+  assert.match(scoped, /fill:#ffffff;stroke:#123456;/);
+  assert.match(scoped, /marker-end="url\(#arr-modal\)"/);
+  assert.match(scoped, /href="#arr-modal"/);
+});
+
+test("formatMermaidError compacts multiline syntax errors", () => {
+  assert.equal(formatMermaidError(new Error("Parse error on line 2:\nExpecting 'EOF'\n  at parser.js:12")), "Parse error on line 2: Expecting 'EOF'");
+  assert.equal(formatMermaidError(""), "Invalid Mermaid diagram syntax.");
+});

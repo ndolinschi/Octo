@@ -84,3 +84,50 @@ test("folding: five rows, then 'Show all N' adds the rest", () => {
   assert.deepEqual(foldItems(rows, true), { shown: rows, hidden: 0 });
   assert.deepEqual(foldItems(rows.slice(0, 5), false), { shown: rows.slice(0, 5), hidden: 0 });
 });
+
+test("agent-sourced breakdown keeps itemized sections and Free row for the context details dialog", () => {
+  const raw: ContextBreakdown = {
+    agent_id: "orch",
+    model: "acp:copilot/claude-opus",
+    window_tokens: 200_000,
+    window: 200_000,
+    used_tokens: 100_000,
+    free_tokens: 100_000,
+    estimated: false,
+    source: "agent",
+    parts: [],
+    categories: [
+      {
+        id: "system",
+        label: "Briefing",
+        tokens: 4_000,
+        items: [item("system:brief", 2_500), item("system:guidance", 1_500)],
+      },
+      {
+        id: "mcp_tools",
+        label: "MCP tools",
+        tokens: 6_000,
+        items: [item("tool:octo-harness:notes", 6_000, { group: "octo-harness" })],
+      },
+      {
+        id: "agent",
+        label: "Inside the agent — not itemised by GitHub Copilot",
+        tokens: 90_000,
+        items: [item("agent:inside", 90_000)],
+      },
+    ],
+    not_loaded: [item("n1", 500, { loaded: false, path: "/memories/a.md", actions: ["open"] })],
+  };
+  const r = windowReportView(raw);
+  assert.equal(r.view.source, "agent");
+  assert.deepEqual(
+    r.sections.map((s) => s.id),
+    ["agent", "mcp_tools", "system", "free"],
+  );
+  assert.deepEqual(
+    r.sections.find((s) => s.id === "system")?.items.map((i) => i.id),
+    ["system:brief", "system:guidance"],
+  );
+  assert.equal(r.sections.find((s) => s.id === "mcp_tools")?.items[0]?.title, "octo-harness · tool:octo-harness:notes");
+  assert.equal(r.notLoaded.length, 1);
+});

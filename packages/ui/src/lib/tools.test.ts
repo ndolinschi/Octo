@@ -1,7 +1,18 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { SPAWN_TOOL, acpCall, toolMeta, harnessTool } from "./tools";
-import { locateInProject, looksLikeDiff, spawnInput, toolPath, writtenFiles, commandRuns } from "./toolsMore";
+import {
+  collectLocateFolders,
+  commandRuns,
+  isAbsolutePath,
+  locateInProject,
+  looksLikeDiff,
+  resolveToolFile,
+  resolveWorkspaceFolders,
+  spawnInput,
+  toolPath,
+  writtenFiles,
+} from "./toolsMore";
 
 const folders = [
   { label: "infra", path: "/Users/maya/code/infra" },
@@ -152,4 +163,80 @@ test("harnessTool reads MCP-prefixed harness tools as the built-in ones", () => 
   assert.equal(harnessTool("mcp__github__create_issue"), "mcp__github__create_issue");
   assert.equal(harnessTool("my_spawn_agent"), "my_spawn_agent");
   assert.equal(toolMeta("mcp__octo-harness__save_note", { title: "Plan" }).verb, "Saved note");
+});
+
+test("resolveWorkspaceFolders overlays worktree paths while keeping non-git folders on their base path", () => {
+  const base = [
+    { id: "f1", label: "infra", path: "/Users/maya/code/infra" },
+    { id: "f2", label: "docs", path: "/Users/maya/code/docs" },
+  ];
+  const ws = {
+    folders: [{ folder_id: "f1", folder_label: "infra", path: "/Users/maya/.octo/worktrees/wrk_1/infra" }],
+  };
+  assert.deepEqual(resolveWorkspaceFolders(base, ws), [
+    { id: "f1", label: "infra", path: "/Users/maya/.octo/worktrees/wrk_1/infra" },
+    { id: "f2", label: "docs", path: "/Users/maya/code/docs" },
+  ]);
+  assert.deepEqual(resolveWorkspaceFolders(base, undefined), base);
+});
+
+test("collectLocateFolders matches active worktree, other worktrees, and shared checkout paths", () => {
+  const base = [
+    { id: "f1", label: "infra", path: "/Users/maya/code/infra" },
+    { id: "f2", label: "docs", path: "/Users/maya/code/docs" },
+  ];
+  const ws1 = {
+    folders: [{ folder_id: "f1", folder_label: "infra", path: "/Users/maya/.octo/worktrees/wrk_1/infra" }],
+  };
+  const ws2 = {
+    folders: [{ folder_id: "f1", path: "/Users/maya/.octo/worktrees/wrk_2/infra" }],
+  };
+  const active = resolveWorkspaceFolders(base, ws1);
+  const all = collectLocateFolders(active, [ws1, ws2], base);
+
+  assert.deepEqual(locateInProject(all, "/Users/maya/.octo/worktrees/wrk_1/infra/src/main.go"), {
+    folder: "infra",
+    path: "src/main.go",
+  });
+  assert.deepEqual(locateInProject(all, "/Users/maya/.octo/worktrees/wrk_2/infra/src/other.go"), {
+    folder: "infra",
+    path: "src/other.go",
+  });
+  assert.deepEqual(locateInProject(all, "/Users/maya/code/infra/README.md"), {
+    folder: "infra",
+    path: "README.md",
+  });
+  assert.deepEqual(locateInProject(all, "/Users/maya/code/docs/guide.md"), {
+    folder: "docs",
+    path: "guide.md",
+  });
+  assert.deepEqual(locateInProject(all, "./src/rel.go"), {
+    folder: "infra",
+    path: "src/rel.go",
+  });
+});
+
+test("isAbsolutePath detects POSIX and Windows drive paths only", () => {
+  assert.equal(isAbsolutePath("/Users/maya/a.ts"), true);
+  assert.equal(isAbsolutePath("C:\\code\\app\\a.ts"), true);
+  assert.equal(isAbsolutePath("d:/code/app/a.ts"), true);
+  assert.equal(isAbsolutePath("src/a.ts"), false);
+  assert.equal(isAbsolutePath("./src/a.ts"), false);
+  assert.equal(isAbsolutePath("C:relative.ts"), false);
+  assert.equal(isAbsolutePath("https://example.com/a.ts"), false);
+  assert.equal(isAbsolutePath(""), false);
+});
+
+test("resolveToolFile resolves absolute and folder-relative tool paths consistently", () => {
+  const project = { folders, locate: (raw: string) => locateInProject(folders, raw) };
+  assert.deepEqual(resolveToolFile("/Users/maya/code/infra-web/src/a.ts", "", project), { folder: "web", path: "src/a.ts" });
+  assert.equal(resolveToolFile("/etc/hosts", "", project), null);
+  assert.equal(resolveToolFile("/Users/maya/code/infra/a.ts", "infra", null), null);
+  assert.deepEqual(resolveToolFile("./src/a.ts", "", project), { folder: "infra", path: "src/a.ts" });
+  assert.deepEqual(resolveToolFile("src/b.ts", "web", project), { folder: "web", path: "src/b.ts" });
+  assert.equal(resolveToolFile("src/b.ts", "ghost", project), null);
+  assert.deepEqual(resolveToolFile("./src/c.ts", "web", null), { folder: "web", path: "src/c.ts" });
+  assert.equal(resolveToolFile("src/c.ts", "", null), null);
+  assert.equal(resolveToolFile("", "infra", project), null);
+  assert.equal(resolveToolFile("./", "infra", project), null);
 });

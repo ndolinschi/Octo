@@ -62,3 +62,13 @@ func DataDirUnwritable(dir, details string) *Error {
 		Details: clip(strings.TrimSpace(dir + ": " + details)),
 	}
 }
+
+// FilePermissionDenied: the operating system refused access to a file or folder.
+func FilePermissionDenied(details string) *Error {
+	return &Error{
+		Code:    "permission_denied",
+		Message: "Octo does not have permission to access that file or folder.",
+		Hint:    "Check the file permissions on disk, then try again.",
+		Details: clip(details),
+	}
+}

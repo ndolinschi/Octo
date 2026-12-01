@@ -1,6 +1,6 @@
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
-import { type RefObject, useEffect, useRef } from "react";
+import { type RefObject, useCallback, useEffect, useMemo, useRef } from "react";
 import type { Bridge } from "@octo/agent-client";
 import { monoFont } from "../../lib/monoFont";
 import { estimateGrid, measureCell, XTERM_SCROLLBAR } from "../../lib/terminal/grid";
@@ -9,6 +9,12 @@ import { readXtermTheme } from "../../lib/terminal/xtermTheme";
 
 const FONT_SIZE = 13;
 const LINE_HEIGHT = 1.35;
+
+export type TerminalSurfaceHandle = {
+  focus(): void;
+  clear(): void;
+  resetForRestart(): { cols: number; rows: number };
+};
 
 /**
  * The xterm surface of a terminal tab, built once per mount. The tab's frame and bar paint first: opening the tab is a
@@ -23,7 +29,7 @@ export function useTerminalSurface(opts: {
   bridge: Bridge;
   enabled: boolean;
   defaultFolder: string;
-}): RefObject<Terminal | null> {
+}): TerminalSurfaceHandle {
   const { hostRef, entry, bridge, enabled, defaultFolder } = opts;
   const termRef = useRef<Terminal | null>(null);
 
@@ -82,7 +88,7 @@ export function useTerminalSurface(opts: {
         if (cur.status === "exited" && (data === "\r" || data === "\n")) {
           term.reset();
           entry.clearHistory();
-          entry.start(bridge, term.cols || 80, term.rows || 24, cur.folder || defaultFolder);
+          entry.start(bridge, term.cols || 80, term.rows || 24, cur.folder || defaultFolder, cur.workspaceId ?? null);
           return;
         }
         entry.write(data);
@@ -134,5 +140,20 @@ export function useTerminalSurface(opts: {
     };
   }, [bridge, defaultFolder, enabled, entry, hostRef]);
 
-  return termRef;
+  const focus = useCallback(() => {
+    termRef.current?.focus();
+  }, []);
+
+  const clear = useCallback(() => {
+    termRef.current?.clear();
+    termRef.current?.focus();
+  }, []);
+
+  const resetForRestart = useCallback(() => {
+    const term = termRef.current;
+    if (term) term.reset();
+    return { cols: term?.cols ?? 80, rows: term?.rows ?? 24 };
+  }, []);
+
+  return useMemo(() => ({ focus, clear, resetForRestart }), [focus, clear, resetForRestart]);
 }

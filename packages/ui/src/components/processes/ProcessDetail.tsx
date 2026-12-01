@@ -1,4 +1,4 @@
-import { Check, Copy, Globe, OctagonX, RotateCw, Square } from "lucide-react";
+import { Check, Copy, GitBranch, Globe, OctagonX, RotateCw, Square } from "lucide-react";
 import { useLayoutEffect, useRef } from "react";
 import { cn } from "../../lib/cn";
 import { durationText, stripAnsi } from "../../lib/commands/format";
@@ -22,6 +22,7 @@ import {
 import { useOptionalWorkspace } from "../../state/workspace/WorkspaceProvider";
 import { Button } from "../primitives/Button";
 import { CommandLine } from "../primitives/CommandLine";
+import { Glyph } from "../primitives/Glyph";
 import { IconButton } from "../primitives/IconButton";
 import { DetailHeader } from "../primitives/Panel";
 
@@ -38,7 +39,15 @@ const FOLLOW_SLACK_PX = 24;
  * Detail view of a chosen command run or background worker: header with Open in Browser, Restart, Stop and Kill (`SIGKILL`),
  * exact command line, working directory, PID/timing facts, and auto-following output / stderr tail.
  */
-export function ProcessDetail(props: { item: ProcessItem; busy: string | null; canManage: boolean; onStop(): void; onKill(): void; onRestart(): void }) {
+export function ProcessDetail(props: {
+  item: ProcessItem;
+  worktree?: string | null;
+  busy: string | null;
+  canManage: boolean;
+  onStop(): void;
+  onKill(): void;
+  onRestart(): void;
+}) {
   const { item, busy, canManage } = props;
   const ws = useOptionalWorkspace();
   const [copied, copy] = useCopy();
@@ -55,6 +64,8 @@ export function ProcessDetail(props: { item: ProcessItem; busy: string | null; c
   const rawOutput = item.kind === "command" ? item.output : (item.worker.output ?? "");
   const text = stripAnsi(rawOutput);
   const localUrl = item.kind === "command" ? extractLocalUrls(rawOutput)[0] : undefined;
+  const rawWs = item.kind === "command" ? item.run.workspace_id : item.worker.workspace_id;
+  const worktree = props.worktree ?? (rawWs && rawWs !== "shared" ? "Worktree" : null);
 
   useLayoutEffect(() => {
     following.current = true;
@@ -79,6 +90,19 @@ export function ProcessDetail(props: { item: ProcessItem; busy: string | null; c
             <span className={cn("font-medium", TONE_CLASS[tone])}>{statusWords}</span>
             <span>·</span>
             <span>{processKindLabel(item)}</span>
+            {worktree && (
+              <>
+                <span>·</span>
+                <span
+                  data-process-worktree
+                  title={`Worktree: ${worktree}`}
+                  className="inline-flex max-w-52 min-w-0 items-center gap-1 rounded-sm bg-hover px-1.5 py-0.5 font-mono text-fg-2"
+                >
+                  <Glyph icon={GitBranch} size={12} className="shrink-0 text-fg-3" />
+                  <span className="truncate">{worktree}</span>
+                </span>
+              </>
+            )}
             {pid !== undefined && (
               <>
                 <span>·</span>

@@ -50,6 +50,29 @@ func (o *Orchestrator) smallCompletionModel() string {
 	return config.DefaultOllamaSmallModel
 }
 
+// SetCompletionMode swaps the global inline-completion mode ("off" or "small");
+// future completion calls without a per-project override see it at once.
+func (o *Orchestrator) SetCompletionMode(mode string) {
+	m := config.CompletionOff
+	if strings.TrimSpace(mode) == config.CompletionSmall {
+		m = config.CompletionSmall
+	}
+	o.completionModeVal.Store(&m)
+}
+
+// CompletionMode returns the live global inline-completion mode ("off" or "small").
+func (o *Orchestrator) CompletionMode() string { return o.completionMode() }
+
+func (o *Orchestrator) completionMode() string {
+	if p := o.completionModeVal.Load(); p != nil && *p != "" {
+		return *p
+	}
+	if strings.TrimSpace(o.opts.CompletionMode) == config.CompletionSmall {
+		return config.CompletionSmall
+	}
+	return config.CompletionOff
+}
+
 // noBuiltinLoopError is the error a request that needs the built-in agent loop
 // ends with while Options.BuiltinUnavailable is set; its text is the option's.
 type noBuiltinLoopError struct{ msg string }

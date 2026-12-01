@@ -121,3 +121,47 @@ test("decodeBase64 decodes unpadded and padded base64 bytes", () => {
   assert.equal(ascii(decodeBase64("T2N0bw==")), "Octo");
   assert.equal(ascii(decodeBase64("T2N0bw")), "Octo");
 });
+
+test("openTerminal sends workspace_id when workspaceId is given and preserves workspace_id on session", async () => {
+  const calls: Call[] = [];
+  const bridge = createHttpBridge({
+    baseUrl: "http://127.0.0.1:8790",
+    EventSource: FakeEventSource,
+    fetch: async (url, init) => {
+      calls.push({
+        method: init?.method,
+        url,
+        body: init?.body ? JSON.parse(init.body) : undefined,
+        auth: init?.headers?.Authorization,
+      });
+      if (url.endsWith("/terminals") && init?.method === "POST") {
+        const req = init?.body ? (JSON.parse(init.body) as Record<string, unknown>) : {};
+        return {
+          ok: true,
+          status: 201,
+          text: async () =>
+            JSON.stringify({
+              session_id: "tm_ws",
+              folder: "app",
+              cwd: "/workspace/wt/app",
+              shell: "zsh",
+              pid: 5150,
+              ...(typeof req.workspace_id === "string" ? { workspace_id: req.workspace_id } : {}),
+            }),
+        };
+      }
+      return { ok: true, status: 204, text: async () => "" };
+    },
+  });
+
+  assert.ok(bridge.openTerminal);
+  const scoped = await bridge.openTerminal("proj_1", { folder: "app", cols: 80, rows: 24, workspaceId: "wrk_42" });
+  assert.deepEqual(calls[0]?.body, { folder: "app", cols: 80, rows: 24, workspace_id: "wrk_42" });
+  assert.equal(scoped.workspace_id, "wrk_42");
+  await scoped.close();
+
+  const unscoped = await bridge.openTerminal("proj_1", { folder: "app" });
+  assert.deepEqual(calls[2]?.body, { folder: "app" });
+  assert.equal(unscoped.workspace_id, undefined);
+  await unscoped.close();
+});

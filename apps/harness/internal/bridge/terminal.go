@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/ndolinschi/Octo/apps/harness/internal/projectstore"
 	"github.com/ndolinschi/Octo/apps/harness/internal/terminal"
 	"github.com/ndolinschi/Octo/apps/harness/internal/usererr"
 )
@@ -30,10 +31,25 @@ func (s *Server) terminalRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /v1/projects/{pid}/terminals/{tid}", s.deleteTerminalSession)
 }
 
+type terminalCreateReq struct {
+	Folder      string `json:"folder"`
+	WorkspaceID string `json:"workspace_id,omitempty"`
+	Cols        int    `json:"cols"`
+	Rows        int    `json:"rows"`
+}
+
+type terminalCreateResp struct {
+	SessionID   string `json:"session_id"`
+	Folder      string `json:"folder"`
+	Cwd         string `json:"cwd"`
+	WorkspaceID string `json:"workspace_id,omitempty"`
+	Shell       string `json:"shell"`
+	PID         int    `json:"pid"`
+}
+
 func (s *Server) createTerminalSession(w http.ResponseWriter, r *http.Request) {
 	pid := r.PathValue("pid")
-	proj, err := s.svc.Get(r.Context(), pid)
-	if err != nil {
+	if _, err := s.svc.Get(r.Context(), pid); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -41,22 +57,24 @@ func (s *Server) createTerminalSession(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusNotFound, usererr.NotFoundWhat("terminal"))
 		return
 	}
-	if len(proj.Folders) == 0 {
-		writeProblem(w, http.StatusBadRequest, usererr.Generic("no_folder", "project has no folders"))
-		return
-	}
-	var in struct {
-		Folder string `json:"folder"`
-		Cols   int    `json:"cols"`
-		Rows   int    `json:"rows"`
-	}
+	var in terminalCreateReq
 	if r.ContentLength != 0 && !decode(w, r, &in) {
 		return
 	}
-	chosen := proj.Folders[0]
+	wsID := strings.TrimSpace(in.WorkspaceID)
+	folders, err := s.svc.WorkspaceFolders(r.Context(), pid, wsID)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	if len(folders) == 0 {
+		writeProblem(w, http.StatusBadRequest, usererr.Generic("no_folder", "project has no folders"))
+		return
+	}
+	chosen := folders[0]
 	if want := strings.TrimSpace(in.Folder); want != "" {
 		found := false
-		for _, f := range proj.Folders {
+		for _, f := range folders {
 			if strings.EqualFold(f.Label, want) || f.Path == want {
 				chosen = f
 				found = true
@@ -72,21 +90,26 @@ func (s *Server) createTerminalSession(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusConflict, u)
 		return
 	}
+	if wsID == projectstore.SharedWorkspace {
+		wsID = ""
+	}
 	sess, err := s.terminals.Start(r.Context(), pid, terminal.Spec{
-		Folder: chosen.Label,
-		Dir:    chosen.Path,
-		Cols:   in.Cols,
-		Rows:   in.Rows,
+		Folder:      chosen.Label,
+		WorkspaceID: wsID,
+		Dir:         chosen.Path,
+		Cols:        in.Cols,
+		Rows:        in.Rows,
 	})
 	if err != nil {
 		writeTerminalErr(w, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, map[string]any{
-		"session_id": sess.ID,
-		"folder":     chosen.Label,
-		"cwd":        chosen.Path,
-		"shell":      sess.Shell(),
-		"pid":        sess.PID(),
+	writeJSON(w, http.StatusCreated, terminalCreateResp{
+		SessionID:   sess.ID,
+		Folder:      chosen.Label,
+		Cwd:         chosen.Path,
+		WorkspaceID: wsID,
+		Shell:       sess.Shell(),
+		PID:         sess.PID(),
 	})
 }

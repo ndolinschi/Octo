@@ -10,6 +10,7 @@ import (
 	"github.com/ndolinschi/Octo/apps/harness/internal/lsp"
 	"github.com/ndolinschi/Octo/apps/harness/internal/plugins"
 	"github.com/ndolinschi/Octo/apps/harness/internal/project"
+	"github.com/ndolinschi/Octo/apps/harness/internal/projectstore"
 )
 
 // LanguageServers is the plugin registry's language-server view.
@@ -77,16 +78,11 @@ func (s *Server) createLSPSession(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "language server not found or unavailable")
 		return
 	}
-	if len(proj.Folders) == 0 {
-		writeErr(w, &project.Error{Kind: project.KindInvalid, Code: "invalid_request", Message: "project has no folders"})
-		return
-	}
-	folders := make([]lspFolder, 0, len(proj.Folders))
-	for _, f := range proj.Folders {
-		folders = append(folders, lspFolder{URI: fileURI(f.Path), Name: f.Label})
-	}
-	dir := proj.Folders[0].Path
-	if r.URL.Query().Get("workspace") == "review" {
+	wsParam := strings.TrimSpace(r.URL.Query().Get("workspace"))
+	var folders []lspFolder
+	var dir string
+	switch {
+	case wsParam == "review":
 		// The review workspace (a review's worktree) instead of the project's folders.
 		if proj.ReviewWorkspace == nil {
 			writeError(w, http.StatusConflict, "no_review_workspace", "no review is open in the workspace")
@@ -94,6 +90,43 @@ func (s *Server) createLSPSession(w http.ResponseWriter, r *http.Request) {
 		}
 		dir = proj.ReviewWorkspace.Path
 		folders = []lspFolder{{URI: fileURI(dir), Name: "@review"}}
+	case wsParam != "" && wsParam != projectstore.SharedWorkspace:
+		rfs, werr := s.svc.WorkspaceFolders(r.Context(), pid, wsParam)
+		if werr != nil {
+			writeErr(w, werr)
+			return
+		}
+		if len(rfs) == 0 {
+			writeErr(w, &project.Error{Kind: project.KindInvalid, Code: "invalid_request", Message: "project has no folders"})
+			return
+		}
+		for _, f := range rfs {
+			if !f.Shared {
+				if u := f.Missing(); u != nil {
+					writeProblem(w, http.StatusConflict, u)
+					return
+				}
+			}
+		}
+		if u := rfs[0].Missing(); u != nil {
+			writeProblem(w, http.StatusConflict, u)
+			return
+		}
+		folders = make([]lspFolder, 0, len(rfs))
+		for _, f := range rfs {
+			folders = append(folders, lspFolder{URI: fileURI(f.Path), Name: f.Label})
+		}
+		dir = rfs[0].Path
+	default:
+		if len(proj.Folders) == 0 {
+			writeErr(w, &project.Error{Kind: project.KindInvalid, Code: "invalid_request", Message: "project has no folders"})
+			return
+		}
+		folders = make([]lspFolder, 0, len(proj.Folders))
+		for _, f := range proj.Folders {
+			folders = append(folders, lspFolder{URI: fileURI(f.Path), Name: f.Label})
+		}
+		dir = proj.Folders[0].Path
 	}
 	sess, err := s.lsp.Start(r.Context(), pid, lsp.Spec{
 		Name: ls.ID, Command: ls.Command, Args: ls.Args, Env: ls.Env, Dir: dir,

@@ -1140,12 +1140,14 @@ export const SETTING_IDS = {
   modelBalanced: "HARNESS_MODEL_BALANCED",
   modelDeep: "HARNESS_MODEL_DEEP",
   modelCompletion: "HARNESS_MODEL_COMPLETION",
+  completionMode: "HARNESS_COMPLETION_MODE",
   ollamaBaseUrl: "HARNESS_OLLAMA_BASE_URL",
   routerEnabled: "OCTO_ROUTER_ENABLED",
   routerBaseUrl: "OCTO_ROUTER_BASE_URL",
   childEnvAllow: "HARNESS_CHILD_ENV_ALLOW",
   acpTrace: "HARNESS_ACP_TRACE",
   featureAutoMemory: "HARNESS_FEATURE_AUTO_MEMORY",
+  delegationEscalateOnFailure: "HARNESS_DELEGATION_ESCALATE_ON_FAILURE",
 } as const;
 
 export * from "./typesChanges";

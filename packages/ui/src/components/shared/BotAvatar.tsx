@@ -1,7 +1,9 @@
 import type { BotAvatarColor, BotAvatarIcon } from "@octo/agent-client";
-import { memo } from "react";
+import { memo, useRef, type KeyboardEvent } from "react";
 import { cn } from "../../lib/cn";
+import { listKeyTarget } from "../../lib/focus";
 import type { GlyphState } from "../../lib/stateGlyph";
+import { Button } from "../primitives/Button";
 
 export type BotAvatarShape = "orb" | "splat" | "blob" | "rect" | "pebble" | "diamond" | "clover" | "hex";
 
@@ -127,7 +129,7 @@ function colorDef(color: BotAvatarColor | undefined): ColorDef {
 
 /**
  * Playful Grok-style geometric & organic bot avatar with twin pill eyes and an optional
- * bottom-right live status dot when the bot is actively working or waiting for input.
+ * bottom-right static status dot when the bot is actively working or waiting for input.
  */
 export const BotAvatar = memo(function BotAvatar(props: {
   icon?: BotAvatarIcon | undefined;
@@ -162,7 +164,6 @@ export const BotAvatar = memo(function BotAvatar(props: {
             "pointer-events-none absolute -right-0.5 -bottom-0.5 rounded-full ring-[1.5px] ring-panel",
             size <= 18 ? "size-1.5" : "size-2",
             badgeTone,
-            props.glyph === "working" && "motion-safe:animate-pulse",
           )}
         />
       )}
@@ -182,58 +183,94 @@ export const BotAvatarPicker = memo(function BotAvatarPicker(props: {
 }) {
   const activeShape = normalizeBotAvatarShape(props.icon);
   const activeColor = COLOR_MAP.has(props.color) ? props.color : "ivory";
+  const disabled = props.disabled === true;
+  const shapeGroupRef = useRef<HTMLDivElement>(null);
+  const colorGroupRef = useRef<HTMLDivElement>(null);
+
+  const onShapeKey = (e: KeyboardEvent) => {
+    if (disabled) return;
+    const key = e.key === "ArrowRight" ? "ArrowDown" : e.key === "ArrowLeft" ? "ArrowUp" : e.key;
+    const at = Math.max(
+      0,
+      BOT_AVATAR_SHAPES.findIndex((s) => s.id === activeShape),
+    );
+    const to = listKeyTarget(key, at, BOT_AVATAR_SHAPES.length);
+    const next = to === null ? undefined : BOT_AVATAR_SHAPES[to];
+    if (!next) return;
+    e.preventDefault();
+    props.onChangeIcon(next.id);
+    shapeGroupRef.current?.querySelectorAll<HTMLElement>('[role="radio"]')[to ?? 0]?.focus();
+  };
+
+  const onColorKey = (e: KeyboardEvent) => {
+    if (disabled) return;
+    const key = e.key === "ArrowRight" ? "ArrowDown" : e.key === "ArrowLeft" ? "ArrowUp" : e.key;
+    const at = Math.max(
+      0,
+      BOT_AVATAR_COLORS.findIndex((c) => c.id === activeColor),
+    );
+    const to = listKeyTarget(key, at, BOT_AVATAR_COLORS.length);
+    const next = to === null ? undefined : BOT_AVATAR_COLORS[to];
+    if (!next) return;
+    e.preventDefault();
+    props.onChangeColor(next.id);
+    colorGroupRef.current?.querySelectorAll<HTMLElement>('[role="radio"]')[to ?? 0]?.focus();
+  };
 
   return (
     <div data-bot-avatar-picker className="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-4">
-      <div className="grid size-12 shrink-0 place-items-center rounded-md border border-line bg-raised">
-        <BotAvatar icon={activeShape} color={activeColor} size={32} />
+      <div className="grid size-10 shrink-0 place-items-center rounded-md bg-raised">
+        <BotAvatar icon={activeShape} color={activeColor} size={24} />
       </div>
       <div className="flex min-w-0 flex-1 flex-col gap-2">
-        <div role="radiogroup" aria-label="Avatar shape" className="flex flex-wrap gap-1.5">
+        <div ref={shapeGroupRef} role="radiogroup" tabIndex={-1} aria-label="Avatar shape" onKeyDown={onShapeKey} className="flex flex-wrap gap-1.5">
           {BOT_AVATAR_SHAPES.map((s) => {
             const selected = activeShape === s.id;
             return (
-              <button
+              <Button
                 key={s.id}
-                type="button"
+                variant="quiet"
+                size="md"
                 role="radio"
                 aria-checked={selected}
                 aria-label={s.label}
                 title={s.label}
-                disabled={props.disabled}
+                tabIndex={!disabled && selected ? 0 : -1}
+                disabled={disabled}
                 onClick={() => props.onChangeIcon(s.id)}
-                className={cn(
-                  "grid size-8 place-items-center rounded-sm border transition-colors",
-                  selected ? "border-fg bg-tab-active shadow-tab" : "border-line bg-panel hover:border-line-strong hover:bg-hover",
-                  props.disabled && "cursor-not-allowed opacity-50",
-                )}
+                className={cn("w-ctl-md px-0", selected ? "bg-active shadow-tab" : "bg-panel hover:bg-hover")}
               >
                 <BotAvatar icon={s.id} color={activeColor} size={18} />
-              </button>
+              </Button>
             );
           })}
         </div>
-        <div role="radiogroup" aria-label="Avatar color" className="flex flex-wrap items-center gap-1.5">
+        <div
+          ref={colorGroupRef}
+          role="radiogroup"
+          tabIndex={-1}
+          aria-label="Avatar color"
+          onKeyDown={onColorKey}
+          className="flex flex-wrap items-center gap-1.5"
+        >
           {BOT_AVATAR_COLORS.map((c) => {
             const selected = activeColor === c.id;
             return (
-              <button
+              <Button
                 key={c.id}
-                type="button"
+                variant="quiet"
+                size="xs"
                 role="radio"
                 aria-checked={selected}
                 aria-label={c.label}
                 title={c.label}
-                disabled={props.disabled}
+                tabIndex={!disabled && selected ? 0 : -1}
+                disabled={disabled}
                 onClick={() => props.onChangeColor(c.id)}
-                className={cn(
-                  "grid size-6 place-items-center rounded-full border transition-transform",
-                  selected ? "scale-110 border-fg ring-1 ring-fg" : "border-line hover:scale-105",
-                  props.disabled && "cursor-not-allowed opacity-50",
-                )}
+                className={cn("w-ctl-xs rounded-full px-0", selected && "bg-active ring-1 ring-fg")}
               >
                 <span style={{ backgroundColor: c.fill }} className="size-4 rounded-full" />
-              </button>
+              </Button>
             );
           })}
         </div>

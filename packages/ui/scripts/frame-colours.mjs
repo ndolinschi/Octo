@@ -153,10 +153,8 @@ for (const scheme of ["dark", "light"]) {
 for (const scheme of ["dark", "light"]) {
   const page = await fresh(scheme);
   await open(page, "Atlas API");
-  await page
-    .getByRole("button", { name: /^Review/ })
-    .first()
-    .click();
+  await page.locator("[data-tab-plus]:visible").last().click();
+  await page.locator('[role=option][data-picker-row="tool:review"]').first().click();
   await page.getByText("Retry transient 5xx").first().waitFor({ timeout: 20000 });
   await check(`${scheme}: review picker`, page);
   await page.getByText("Retry transient 5xx").first().click();

@@ -1,5 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { cn } from "../../lib/cn";
+import { formatTokens } from "../../lib/format";
 import { barHeights } from "../../lib/usage";
 
 export type DayBar = { key: string; value: number; /** The readout for this day ("Nov 3: 1.2M tokens, 900k in, 300k out"). */ text: string };
@@ -51,6 +52,7 @@ export function DayBars({
     height,
     MIN_BAR,
   );
+  const peak = days.reduce((m, d) => Math.max(m, d.value), 0);
   const shown = active !== null ? days[Math.min(active, n - 1)] : undefined;
 
   const onKeyDown = (e: KeyboardEvent) => {
@@ -63,45 +65,59 @@ export function DayBars({
   };
 
   return (
-    <div className="flex min-w-0 flex-col gap-2">
-      <div
-        ref={box}
-        role="slider"
-        tabIndex={0}
-        aria-label={`${label}${scale === "linear" ? "" : ` (${scale === "sqrt" ? "square-root" : "logarithmic"} scale: one day is much larger than the rest)`}`}
-        aria-valuemin={0}
-        aria-valuemax={Math.max(0, n - 1)}
-        aria-valuenow={active ?? n - 1}
-        aria-valuetext={(days[active ?? n - 1] ?? days[n - 1])?.text ?? ""}
-        data-scale={scale}
-        onKeyDown={onKeyDown}
-        onFocus={() => setActive((a) => a ?? n - 1)}
-        onBlur={() => setActive(null)}
-        onPointerLeave={() => setActive(null)}
-        className="flex items-end rounded-xs"
-        style={{ height, gap }}
-      >
-        {width > 0 &&
-          days.map((d, i) => (
-            <span
-              key={d.key}
-              aria-hidden
-              data-day={d.key}
-              onPointerEnter={() => setActive(i)}
-              className="flex h-full shrink-0 items-end"
-              style={{ width: bar }}
-            >
+    <div className="flex min-w-0 flex-col gap-1">
+      {scale !== "linear" && peak > 0 && (
+        <div
+          aria-hidden
+          data-scale-indicator
+          title={`${scale === "sqrt" ? "Square-root" : "Logarithmic"} scale: one day is much larger than the rest (peak ${peak.toLocaleString()})`}
+          className="flex h-4 items-center justify-end gap-1.5 text-xs text-fg-3 tabular-nums"
+        >
+          <span>{scale === "sqrt" ? "√ scale" : "log scale"}</span>
+          <span>·</span>
+          <span>peak {formatTokens(peak)}</span>
+        </div>
+      )}
+      <div className="flex flex-col">
+        <div
+          ref={box}
+          role="slider"
+          tabIndex={0}
+          aria-label={`${label}${scale === "linear" ? "" : ` (${scale === "sqrt" ? "square-root" : "logarithmic"} scale: one day is much larger than the rest)`}`}
+          aria-valuemin={0}
+          aria-valuemax={Math.max(0, n - 1)}
+          aria-valuenow={active ?? n - 1}
+          aria-valuetext={(days[active ?? n - 1] ?? days[n - 1])?.text ?? ""}
+          data-scale={scale}
+          onKeyDown={onKeyDown}
+          onFocus={() => setActive((a) => a ?? n - 1)}
+          onBlur={() => setActive(null)}
+          onPointerLeave={() => setActive(null)}
+          className="flex items-end rounded-xs"
+          style={{ height, gap }}
+        >
+          {width > 0 &&
+            days.map((d, i) => (
               <span
-                className={cn("block w-full rounded-t-2xs", i === active ? "bg-accent" : "bg-fg-3")}
-                style={{ height: d.value > 0 ? (heights[i] ?? 0) : 0 }}
-              />
-            </span>
-          ))}
+                key={d.key}
+                aria-hidden
+                data-day={d.key}
+                onPointerEnter={() => setActive(i)}
+                className="flex h-full shrink-0 items-end"
+                style={{ width: bar }}
+              >
+                <span
+                  className={cn("block w-full rounded-t-2xs", i === active ? "bg-accent" : "bg-fg-3")}
+                  style={{ height: d.value > 0 ? (heights[i] ?? 0) : 0 }}
+                />
+              </span>
+            ))}
+        </div>
+        {/* The baseline: the axis the bars stand on (days without data show only this). */}
+        <span aria-hidden className="block h-px bg-line-strong" />
       </div>
-      {/* The baseline: the axis the bars stand on (days without data show only this). */}
-      <span aria-hidden className="-mt-2 block h-px bg-line-strong" />
       {ticks && (
-        <span aria-hidden className="-mt-1 flex h-4 items-center justify-between text-xs text-fg-3 tabular-nums">
+        <span aria-hidden className="flex h-4 items-center justify-between text-xs text-fg-3 tabular-nums">
           <span>{ticks[0]}</span>
           <span>{ticks[1]}</span>
         </span>

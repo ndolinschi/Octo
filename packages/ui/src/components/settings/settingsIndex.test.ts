@@ -53,6 +53,9 @@ test("searchSettings: the phone leaves out the desktop-only rows (A8: keyboard s
 test("searchSettings: finds auto-memory and auto-memory feature flag", () => {
   const autoMem = searchSettings("auto memory");
   assert.ok(autoMem.some((r) => r.id === "auto-memory" && r.section === "memory"));
-  assert.ok(autoMem.some((r) => r.id === "feature-auto-memory" && r.section === "privacy"));
+  assert.ok(autoMem.some((r) => r.id === "feature-auto-memory" && r.section === "memory"));
   assert.ok(searchSettings("feature flag").some((r) => r.id === "feature-auto-memory"));
+  assert.ok(searchSettings("tab tints").some((r) => r.id === "tab-session-tint" && r.section === "appearance"));
+  assert.ok(searchSettings("auto-save").some((r) => r.id === "editor-auto-save" && r.section === "editor"));
+  assert.ok(searchSettings("recent exchanges").some((r) => r.id === "recent-exchanges" && r.section === "memory"));
 });

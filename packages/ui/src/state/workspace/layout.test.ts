@@ -26,6 +26,7 @@ import {
   move,
   moveToOtherSide,
   open,
+  openBackground,
   otherSide,
   parseTab,
   parseTabId,
@@ -710,4 +711,41 @@ test("botTab and parseTab support chat and Config/Routines/Library sections", ()
   assert.deepEqual(parseTab(botTab("bot_octo", "library")), { kind: "bot", botId: "bot_octo", section: "library" });
   assert.equal(parseTab("bot:bot_octo:unknown"), null);
   assert.equal(parseTab("bot::config"), null);
+});
+
+test("openBackground adds the Plans tab without taking focus from Chat, and is a no-op if already open", () => {
+  const plans = toolTab("plans");
+  assert.deepEqual(parseTab(plans), { kind: "tool", tool: "plans" });
+
+  const base = initialLayout();
+  const same = openBackground(base, plans, { group: base.focused });
+  assert.deepEqual(same.groups[0]?.tabs, [CHAT, plans]);
+  assert.equal(same.groups[0]?.active, CHAT);
+  assert.equal(same.focused, base.focused);
+  assert.equal(openBackground(same, plans, { group: base.focused }), same);
+
+  const side = openBackground(base, plans, { newAfter: base.focused, size: 0.45 });
+  assert.equal(side.groups.length, 2);
+  assert.deepEqual(side.groups[1]?.tabs, [plans]);
+  assert.equal(side.groups[1]?.active, plans);
+  assert.equal(side.focused, base.focused, "focus stays on Chat");
+
+  // Adding to an existing side group keeps that group's active tab and leaves focus untouched.
+  const files = toolTab("files");
+  const withSide = open(base, files, { newAfter: base.focused, size: 0.5 });
+  const chatFocused = { ...withSide, focused: base.focused };
+  const sideId = chatFocused.groups[1]?.id ?? "";
+  const inSide = openBackground(chatFocused, plans, { group: sideId });
+  assert.deepEqual(inSide.groups[1]?.tabs, [files, plans]);
+  assert.equal(inSide.groups[1]?.active, files);
+  assert.equal(inSide.focused, base.focused);
+
+  // Unknown anchor or MAX_GROUPS cap returns the exact same layout reference.
+  assert.equal(openBackground(base, plans, { newAfter: "missing", size: 0.5 }), base);
+  let full = base;
+  for (const t of [toolTab("files"), toolTab("changes"), toolTab("terminal")]) {
+    full = open(full, t, { newAfter: full.focused, size: 0.25 });
+  }
+  assert.equal(full.groups.length, 4);
+  assert.equal(openBackground(full, plans, { newAfter: full.focused, size: 0.25 }), full);
 });

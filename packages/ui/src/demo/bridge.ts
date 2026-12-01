@@ -528,7 +528,7 @@ export function createDemoBridge(options: DemoOptions = {}): Bridge {
     updated_at: p.updated_at,
   });
 
-  const { unusable, features, limited, ...providerMethods } = demoProviders();
+  const { unusable, features, limited, completionMode, ...providerMethods } = demoProviders();
   /** A project as read: the stored models that cannot run now are listed, never refused (as the harness does). */
   const withIssues = (p: Project): Project => ({ ...clone(p), models_unavailable: unusable(p.models) });
   const remote = createDemoRemote();
@@ -548,12 +548,14 @@ export function createDemoBridge(options: DemoOptions = {}): Bridge {
       };
       const copilot = { value: "acp:copilot" as const, id: "copilot", label: "GitHub Copilot", models: [] };
       const codex = { value: "acp:codex" as const, id: "codex", label: "Codex", models: [] };
+      const comp = completionMode();
+      const baseModels: Models = claudeLoggedOut()
+        ? { ...DEFAULT_MODELS, orchestrator: "acp:claude-code", fast: "acp:claude-code", balanced: "acp:claude-code", deep: "acp:claude-code" }
+        : { ...DEFAULT_MODELS };
       return {
         pick_folder: true,
         // `?claude=loggedout`: the owner's setup, Claude Code the default agent and not logged in.
-        default_models: claudeLoggedOut()
-          ? { ...DEFAULT_MODELS, orchestrator: "acp:claude-code", fast: "acp:claude-code", balanced: "acp:claude-code", deep: "acp:claude-code" }
-          : { ...DEFAULT_MODELS },
+        default_models: { ...baseModels, ...(comp ? { completion: comp } : {}) },
         default_max_depth: 3,
         // An Octo router in front of the harness (decision 37), unless the no-key variant is asked for.
         router: !nokey,
@@ -881,7 +883,7 @@ export function createDemoBridge(options: DemoOptions = {}): Bridge {
     },
     complete: async (id, input, opts) => {
       const rec = get(id);
-      const comp = rec.project.models.completion;
+      const comp = rec.project.models.completion ?? completionMode();
       if (!comp || comp === "off") return null;
       await delay();
       if (opts?.signal?.aborted) return null;

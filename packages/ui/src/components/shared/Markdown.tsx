@@ -1,6 +1,6 @@
 import { Check, Copy, Play } from "lucide-react";
 import { Button } from "../primitives/Button";
-import { memo, Suspense, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
+import { createContext, lazy, memo, Suspense, useContext, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { useScrollFade } from "../../lib/hooks";
@@ -74,14 +74,29 @@ export function HighlightedCode({ code, lang }: { code: string; lang: string | u
   );
 }
 
-function CodeBlock({ children }: { children?: ReactNode }) {
+const StreamingContext = createContext(false);
+
+/** Loaded strictly on the first Mermaid fence (no eager fetch) so initial JS stays untouched. */
+const MermaidBlockLazy = lazy(() => import("./MermaidBlock"));
+
+function PlainMermaidFallback({ code, streaming }: { code: string; streaming?: boolean }) {
+  return (
+    <div className="octo-code-surface my-3 overflow-hidden p-card">
+      <div className="mb-2 flex h-5 items-center gap-2">
+        <span className="font-mono text-xs text-fg-3">mermaid</span>
+        {streaming && <span className="text-xs text-fg-3">Waiting for diagram…</span>}
+      </div>
+      <pre className="octo-code overflow-x-auto rounded-xs font-mono text-xs leading-5">
+        <code>{code}</code>
+      </pre>
+    </div>
+  );
+}
+
+function StandardCodeBlock({ code, lang }: { code: string; lang: string | undefined }) {
   const [copied, copy] = useCopy();
   const [sent, setSent] = useState(false);
   const ws = useOptionalWorkspace();
-  const child: unknown = Array.isArray(children) ? children[0] : children;
-  const className = child && typeof child === "object" && "props" in child ? ((child as { props: { className?: string } }).props.className ?? "") : "";
-  const lang = /language-([\w+-]+)/.exec(className)?.[1];
-  const code = textOf(children).replace(/\n$/, "");
   const canRun = Boolean(ws?.toolEnabled("terminal") && isShellLang(lang) && code.trim().length > 0);
   const pre = useRef<HTMLPreElement>(null);
   const [scrolls, setScrolls] = useState(false);
@@ -133,6 +148,24 @@ function CodeBlock({ children }: { children?: ReactNode }) {
       </pre>
     </div>
   );
+}
+
+function CodeBlock({ children }: { children?: ReactNode }) {
+  const streaming = useContext(StreamingContext);
+  const child: unknown = Array.isArray(children) ? children[0] : children;
+  const className = child && typeof child === "object" && "props" in child ? ((child as { props: { className?: string } }).props.className ?? "") : "";
+  const lang = /language-([\w+-]+)/.exec(className)?.[1];
+  const code = textOf(children).replace(/\n$/, "");
+  if (lang?.toLowerCase() === "mermaid") {
+    // Node SSR (`renderToStaticMarkup`) has no DOM and cannot suspend a lazy chunk.
+    if (typeof document === "undefined") return <PlainMermaidFallback code={code} streaming={streaming} />;
+    return (
+      <Suspense fallback={<PlainMermaidFallback code={code} streaming={streaming} />}>
+        <MermaidBlockLazy code={code} streaming={streaming} />
+      </Suspense>
+    );
+  }
+  return <StandardCodeBlock code={code} lang={lang} />;
 }
 
 type HastNode = { type: string; tagName?: string; value?: string; properties?: Record<string, unknown>; children?: HastNode[] };
@@ -263,7 +296,11 @@ export const Markdown = memo(function Markdown(props: {
           {parts.stable.map((chunk, i) => (
             <MarkdownChunk key={i} text={chunk} components={resolved} />
           ))}
-          {parts.tail && <MarkdownChunk text={parts.tail} components={resolved} keep={false} />}
+          {parts.tail && (
+            <StreamingContext.Provider value={true}>
+              <MarkdownChunk text={parts.tail} components={resolved} keep={false} />
+            </StreamingContext.Provider>
+          )}
         </>
       ) : sections ? (
         sections.map((sec, i) => (
@@ -272,7 +309,9 @@ export const Markdown = memo(function Markdown(props: {
           </div>
         ))
       ) : (
-        <MarkdownChunk text={text} components={resolved} keep={!streaming} />
+        <StreamingContext.Provider value={Boolean(streaming)}>
+          <MarkdownChunk text={text} components={resolved} keep={!streaming} />
+        </StreamingContext.Provider>
       )}
     </div>
   );

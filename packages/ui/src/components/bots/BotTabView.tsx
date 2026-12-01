@@ -1,10 +1,16 @@
+import { Info } from "lucide-react";
 import { lazy, memo, Suspense, type ReactNode } from "react";
 import { focusSoon } from "../../lib/focus";
+import { PANEL_COLUMN } from "../../lib/panelColumn";
+import { usePhone } from "../../lib/phone";
 import { useOptionalBots } from "../../state/bots";
 import type { BotTabSection, TabId } from "../../state/workspace/layout";
 import { Button } from "../primitives/Button";
 import { EmptyState } from "../primitives/EmptyState";
+import { IconButton } from "../primitives/IconButton";
+import { Panel, PanelBody } from "../primitives/Panel";
 import { SkeletonList } from "../primitives/Skeleton";
+import { BOT_SECTION_TABS } from "../shared/botSectionMeta";
 
 const BotConfigPanel = lazy(() => import("./BotConfigPanel").then((m) => ({ default: m.BotConfigPanel })));
 
@@ -21,23 +27,45 @@ export type BotTabViewProps = {
   onClose?: (() => void) | undefined;
 };
 
+function BotSectionFallback({ section }: { section: BotTabSection }) {
+  const phone = usePhone();
+  const meta = BOT_SECTION_TABS[section];
+  return (
+    <Panel
+      name={`bot-${section}`}
+      title={meta.label}
+      lead={phone ? undefined : <IconButton icon={Info} size="sm" label={meta.purpose} className="text-fg-3" />}
+      {...(section === "routines" ? {} : { column: "measure" as const })}
+    >
+      <PanelBody>
+        <div className={PANEL_COLUMN}>
+          <SkeletonList count={4} size="md" twoLine />
+        </div>
+      </PanelBody>
+    </Panel>
+  );
+}
+
 /**
  * Native multi-instance Bot dock tab:
  * - `bot:<botId>` renders Octo's real `ConversationView` with zero extra sub-tab chrome.
  * - `bot:<botId>:config | routines | library` renders that bot-specific section as its own dock tab
- *   so Config, Routines, and Library can live in split dock tab groups beside the bot's chat.
+ *   wrapped in the standard `<Panel>` frame so Config, Routines, and Library can live in split dock tab groups beside the bot's chat.
  */
 export const BotTabView = memo(function BotTabView(props: BotTabViewProps) {
   const { botId, section, tab, renderChat, onOpenSection, onFocusChat, onPrefillChat, onClose } = props;
   const bots = useOptionalBots();
 
   if (!bots || (bots.loading && bots.state.bots.length === 0)) {
+    if (section) {
+      return <BotSectionFallback section={section} />;
+    }
     return (
-      <div className="flex min-h-0 flex-1 flex-col p-4">
-        <div className="mx-auto w-full max-w-settings-page">
+      <PanelBody>
+        <div className={PANEL_COLUMN}>
           <SkeletonList count={4} size="md" />
         </div>
-      </div>
+      </PanelBody>
     );
   }
 
@@ -89,15 +117,7 @@ export const BotTabView = memo(function BotTabView(props: BotTabViewProps) {
   if (section) {
     return (
       <section data-bot-tab={bot.id} data-bot-section={section} aria-label={`${bot.name} ${section}`} className="flex h-full min-h-0 flex-1 flex-col">
-        <Suspense
-          fallback={
-            <div className="p-4">
-              <div className="mx-auto w-full max-w-settings-page">
-                <SkeletonList count={4} size="md" />
-              </div>
-            </div>
-          }
-        >
+        <Suspense fallback={<BotSectionFallback section={section} />}>
           <BotConfigPanel
             bot={bot}
             view={section}

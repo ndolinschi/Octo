@@ -52,6 +52,8 @@ export type CommandRun = {
   cwd: string;
   /** Set when it ran in a review's worktree. */
   review_id?: string;
+  /** Workspace id (`"shared"` or a worktree id `wrk_…`) when scoped to a workspace. */
+  workspace_id?: string;
   status: CommandRunStatus;
   /** Null while running; -1 when a signal ended the process (stopped). */
   exit_code: number | null;
@@ -73,6 +75,7 @@ export type AdhocCommandInput = {
   name?: string;
   command: string;
   cwd?: string;
+  workspace_id?: string;
 };
 
 export type WorkerProcessKind = "lsp" | "agent" | "terminal";
@@ -92,6 +95,8 @@ export type WorkerProcess = {
   output?: string;
   /** Kind `agent`: the project session this worker serves (who started it). */
   session_id?: string;
+  /** Workspace id (`"shared"` or a worktree id `wrk_…`) when scoped to a workspace. */
+  workspace_id?: string;
 };
 
 /** A run tied to a review (`Review.meta.runs`, newest first). */
@@ -118,4 +123,5 @@ export type CommandFinishedEvent = {
   status: CommandRunStatus;
   name: string;
   review_id?: string;
+  workspace_id?: string;
 };

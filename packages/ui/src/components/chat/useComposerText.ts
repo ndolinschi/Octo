@@ -59,6 +59,7 @@ export function useComposerText(draft: ComposerDraft | undefined) {
   const fit = useCallback(() => {
     const el = area.current;
     if (!el || SIZED_BY_CSS) return;
+    const top = el.scrollTop;
     el.style.height = "0px";
     const cs = getComputedStyle(el);
     const raw = el.scrollHeight;
@@ -66,6 +67,7 @@ export function useComposerText(draft: ComposerDraft | undefined) {
     el.style.height = `${h}px`;
     // Scrolls once the text is taller than the box it got (the phone caps it lower than ten lines: CSS max-height).
     el.style.overflowY = raw > h + 1 ? "auto" : "hidden";
+    if (el.scrollTop !== top) el.scrollTop = top;
   }, []);
   useLayoutEffect(fit, [text, fit]);
   useEffect(() => {
@@ -82,13 +84,16 @@ export function useComposerText(draft: ComposerDraft | undefined) {
   }, [fit]);
 
   /** Replaces the text and puts the caret at `caret` (default: the end) once it is rendered. */
-  const place = useCallback((value: string, caret = value.length) => {
-    setText(value);
-    requestAnimationFrame(() => {
-      area.current?.focus();
-      area.current?.setSelectionRange(caret, caret);
-    });
-  }, []);
+  const place = useCallback(
+    (value: string, caret = value.length) => {
+      setText(value);
+      requestAnimationFrame(() => {
+        area.current?.focus();
+        area.current?.setSelectionRange(caret, caret);
+      });
+    },
+    [setText],
+  );
 
   return { text, setText, area, place };
 }
