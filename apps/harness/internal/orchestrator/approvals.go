@@ -241,8 +241,11 @@ func isEditACP(call acp.ToolCall) bool {
 	return false
 }
 
+// asksACP reports whether an ACP permission request needs a card. A read or
+// search inside the project never does; one that names a path outside it (or
+// in a credential directory) asks unless access is full.
 func (rt *runtime) asksACP(ctx context.Context, call acp.ToolCall) bool {
-	if call.Kind == "read" || call.Kind == "search" {
+	if (call.Kind == "read" || call.Kind == "search") && rt.acpPathsReadable(call) {
 		return false
 	}
 	switch rt.accessMode(ctx) {
@@ -373,12 +376,23 @@ func (p approvalPolicy) Decide(ctx context.Context, req permission.Request) perm
 		if p.rt.acpModeAllows(req.ACP.ToolCall) {
 			return permission.AutoApprove{}.Decide(ctx, req)
 		}
+		// A fetch changes nothing here but can carry what was read out (S-2): it is not approved on its own in a
+		// read-only mode, it asks like in Agent mode (a card unless access is full). So does a read outside the
+		// project.
+		if k := req.ACP.ToolCall.Kind; k == "fetch" || k == "read" || k == "search" {
+			return p.decideAsking(ctx, req)
+		}
 		slog.Warn("acp: read-only mode denied permission request",
 			"project", p.rt.pid(), "mode", p.rt.mode,
 			"kind", req.ACP.ToolCall.Kind, "title", req.ACP.ToolCall.Title,
 			"action", describeToolCall(req.ACP.ToolCall))
 		return p.pick(req, approval.Deny, "", p.rt.modeRefusal("this action"))
 	}
+	return p.decideAsking(ctx, req)
+}
+
+// decideAsking is Decide outside the read-only modes: automatic when the access mode does not ask, else a card.
+func (p approvalPolicy) decideAsking(ctx context.Context, req permission.Request) permission.Decision {
 	call := req.ACP.ToolCall
 	if !p.rt.asksACP(ctx, call) {
 		return permission.AutoApprove{}.Decide(ctx, req)

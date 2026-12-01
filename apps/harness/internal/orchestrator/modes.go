@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
-	"path"
 	"path/filepath"
 	"strings"
 
@@ -115,19 +114,12 @@ func (rt *runtime) guardMode(reg *tools.Registry) {
 		return func(ctx context.Context, input json.RawMessage) (string, bool, error) {
 			var in struct{ Command string }
 			_ = json.Unmarshal(input, &in)
-			if !ReadOnlyCommand(in.Command) {
+			if !rt.readOnlyCommand(in.Command) {
 				return rt.modeRefusal("this shell command (only simple read-only commands such as ls, cat, grep, git status or git diff run)"), true, nil
 			}
 			return next(ctx, input)
 		}
 	})
-}
-
-// readOnlyPrograms may run in a read-only mode, as a single simple command.
-var readOnlyPrograms = map[string]bool{
-	"ls": true, "cat": true, "head": true, "tail": true, "wc": true, "pwd": true, "echo": true, "grep": true, "rg": true,
-	"find": true, "which": true, "file": true, "stat": true, "tree": true, "sort": true, "uniq": true, "diff": true,
-	"basename": true, "dirname": true, "date": true, "du": true, "df": true, "cut": true, "tr": true, "nl": true,
 }
 
 var readOnlyGit = map[string]bool{
@@ -139,15 +131,21 @@ var readOnlyGit = map[string]bool{
 // commands that cannot change anything: one simple command, or a pipeline of
 // simple commands separated by unquoted single `|` (each stage checked by
 // approval.Tokens: no redirection, substitution, expansion, or other operator),
-// of known read-only programs without options that write or run something
-// (find -exec, -delete; git --output; rg --pre; sort -o).
-func ReadOnlyCommand(command string) bool {
+// of known read-only programs given only options known to only read (a
+// per-program allow-list, readOnlySpecs). It does not check which paths are
+// read; runtime.readOnlyCommand also keeps them inside the project.
+func ReadOnlyCommand(command string) bool { return readOnlyCommand(command, nil) }
+
+func readOnlyCommand(command string, paths pathCheck) bool {
 	stages, ok := splitReadOnlyPipeline(command)
 	if !ok {
 		return false
 	}
 	for _, stage := range stages {
-		if !readOnlySimpleCommand(stage) {
+		if _, ok := approval.Tokens(stage); !ok {
+			return false
+		}
+		if !readOnlyWords(shellWords(stage), paths) {
 			return false
 		}
 	}
@@ -210,55 +208,18 @@ func splitReadOnlyPipeline(command string) ([]string, bool) {
 	return stages, true
 }
 
-func readOnlySimpleCommand(command string) bool {
-	words, ok := approval.Tokens(command)
-	if !ok {
-		return false
-	}
-	prog := path.Base(words[0])
-	args := words[1:]
-	bad := func(opts ...string) bool {
-		for _, a := range args {
-			for _, o := range opts {
-				if a == o || (strings.HasPrefix(o, "--") && strings.HasPrefix(a, o+"=")) {
-					return true
-				}
-			}
-		}
-		return false
-	}
-	switch {
-	case prog == "git":
-		if len(args) == 0 || !readOnlyGit[args[0]] {
-			return false
-		}
-		for _, a := range args {
-			if strings.HasPrefix(a, "--output") || strings.HasPrefix(a, "--ext-diff") || a == "-c" || strings.HasPrefix(a, "--exec-path") {
-				return false
-			}
-		}
-		return true
-	case prog == "find":
-		return !bad("-exec", "-execdir", "-ok", "-okdir", "-delete", "-fprint", "-fprint0", "-fprintf", "-fls")
-	case prog == "rg":
-		return !bad("--pre", "--hostname-bin")
-	case prog == "sort":
-		return !bad("-o", "--output")
-	case prog == "diff", prog == "tree":
-		return !bad("-o", "--output")
-	}
-	return readOnlyPrograms[prog]
-}
-
 // --- ACP orchestrators ------------------------------------------------------
 
 // acpModeAllows reports whether a read-only mode lets an ACP permission request through.
 func (rt *runtime) acpModeAllows(call acp.ToolCall) bool {
 	switch call.Kind {
-	case "read", "search", "think", "fetch":
+	case "think":
 		return true
+	case "read", "search":
+		// Only inside the project: a read of ~/.ssh or the data directory followed by a fetch would leak it.
+		return rt.acpPathsReadable(call)
 	case "execute":
-		return ReadOnlyCommand(commandOf(call.RawInput))
+		return rt.acpCwdReadable(call) && rt.readOnlyCommand(commandOf(call.RawInput))
 	case "edit":
 		// In Plan mode, ACP agents like GitHub Copilot write their own plan file
 		// under ~/.copilot/session-state/<id>/plan.md (outside the project folders).
