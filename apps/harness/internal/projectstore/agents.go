@@ -128,6 +128,13 @@ func (d *DB) Agents(ctx context.Context) ([]Agent, error) {
 	return out, rows.Err()
 }
 
+// AgentCount is how many agents the project has (rewound rows excluded).
+func (d *DB) AgentCount(ctx context.Context) (int, error) {
+	var n int
+	err := d.sql.QueryRowContext(ctx, `SELECT COUNT(*) FROM agents WHERE rewound_at IS NULL`).Scan(&n)
+	return n, err
+}
+
 // Orchestrator returns the root agent of the project's default session (schema 15: every main session has
 // its own root; the default's is the project's original orchestrator row).
 func (d *DB) Orchestrator(ctx context.Context) (Agent, error) {

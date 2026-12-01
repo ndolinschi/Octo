@@ -72,7 +72,7 @@ func (r *rig) root(t *testing.T, pid, sid string) string {
 
 func (r *rig) view(t *testing.T, pid, sid string) orchestrator.SessionView {
 	t.Helper()
-	d, err := r.svc.GetSession(context.Background(), pid, sid)
+	d, err := r.svc.GetSession(context.Background(), pid, sid, true)
 	if err != nil {
 		t.Fatal(err)
 	}

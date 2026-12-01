@@ -1220,7 +1220,7 @@ func TestBotSelfConfigTools(t *testing.T) {
 		t.Fatalf("create other bot: %v", err)
 	}
 
-	initSess, err := rig.projSvc.GetSession(ctx, HostProjectID, spoke.SessionID)
+	initSess, err := rig.projSvc.GetSession(ctx, HostProjectID, spoke.SessionID, true)
 	if err != nil {
 		t.Fatalf("get initial bot session: %v", err)
 	}
@@ -1344,7 +1344,7 @@ func TestBotSelfConfigTools(t *testing.T) {
 		t.Fatalf("unexpected persisted bot after update_bot_config: %+v", persisted)
 	}
 
-	syncedSess, err := rig.projSvc.GetSession(ctx, HostProjectID, spoke.SessionID)
+	syncedSess, err := rig.projSvc.GetSession(ctx, HostProjectID, spoke.SessionID, true)
 	if err != nil {
 		t.Fatalf("GetSession after update_bot_config: %v", err)
 	}

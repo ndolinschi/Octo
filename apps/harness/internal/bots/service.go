@@ -606,8 +606,8 @@ func (s *Service) DeleteBot(ctx context.Context, id string) error {
 	wasHub := raw.Role == RoleHub
 	if raw.SessionID != "" {
 		if exists, _ := s.projectStore.Has(ctx, HostProjectID); exists {
-			if detail, serr := s.projects.GetSession(ctx, HostProjectID, raw.SessionID); serr == nil {
-				if detail.Session.State == projectstore.SessionWorking || detail.Session.State == projectstore.SessionWaiting {
+			if view, serr := s.projects.GetSessionView(ctx, HostProjectID, raw.SessionID); serr == nil {
+				if view.State == projectstore.SessionWorking || view.State == projectstore.SessionWaiting {
 					return ErrBotRunning
 				}
 			}
@@ -1265,7 +1265,7 @@ func (s *Service) ensureBotSession(ctx context.Context, bot Bot) (Bot, error) {
 		return Bot{}, err
 	}
 	if bot.SessionID != "" {
-		if _, err := s.projects.GetSession(ctx, HostProjectID, bot.SessionID); err == nil {
+		if _, err := s.projects.GetSessionView(ctx, HostProjectID, bot.SessionID); err == nil {
 			return bot, nil
 		}
 	}
