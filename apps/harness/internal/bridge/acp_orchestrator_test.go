@@ -253,7 +253,7 @@ func parseIdentity(t *testing.T, text string) identity {
 func processGone(pid int) bool {
 	raw, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
 	if err != nil {
-		return true
+		return syscall.Kill(pid, 0) == syscall.ESRCH
 	}
 	if i := bytes.LastIndexByte(raw, ')'); i >= 0 && i+2 < len(raw) {
 		return raw[i+2] == 'Z'

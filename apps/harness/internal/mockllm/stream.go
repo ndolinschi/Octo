@@ -96,11 +96,7 @@ func (s *sseWriter) pause() bool {
 	}
 }
 
-func streamReply(w http.ResponseWriter, r *http.Request, req *request, rep reply, u usageNumbers, delay time.Duration) {
-	streamReplyHeld(w, r, req, rep, u, delay, nil)
-}
-
-// streamReplyHeld is streamReply that, with hold, waits after the first text chunk until hold returns (false:
+// streamReplyHeld streams rep as SSE; with hold, it waits after the first text chunk until hold returns (false:
 // the reply is abandoned, the client went away).
 func streamReplyHeld(w http.ResponseWriter, r *http.Request, req *request, rep reply, u usageNumbers, delay time.Duration, hold func() bool) {
 	f, ok := w.(http.Flusher)

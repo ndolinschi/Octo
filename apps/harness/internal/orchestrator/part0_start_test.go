@@ -16,8 +16,7 @@ func TestACPOrchestratorStartFailuresEndTheTurnWithTheError(t *testing.T) {
 	refusing.Env[fakeacp.EnvAuth] = "interactive"
 	refusing.Hint = "Sign in with the Fake CLI first."
 	exits := fakeAgent("fake", true)
-	exits.Env[fakeacp.EnvChild] = "0" // the test binary runs its tests, not an agent: it exits at once
-	exits.Command = "/bin/true"
+	exits.Env[fakeacp.EnvExitBeforeServe] = "1" // child fakeacp exits before initialize
 	for _, tc := range []struct {
 		name  string
 		agent plugins.Agent

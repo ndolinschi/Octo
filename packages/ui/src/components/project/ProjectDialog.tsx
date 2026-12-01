@@ -284,8 +284,8 @@ export function ProjectDialog(props: { project?: Project; onClose(): void; onSub
           </Field>
         </div>
 
-        <fieldset className="grid gap-2">
-          <legend className="mb-1.5 text-sm text-fg-2">
+        <fieldset className="flex flex-col gap-2">
+          <legend className="text-sm text-fg-2">
             Folders <span className="text-xs text-fg-3">agents can only work inside these</span>
           </legend>
           {!editing && (

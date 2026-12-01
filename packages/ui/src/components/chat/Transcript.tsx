@@ -8,6 +8,7 @@ import { cn } from "../../lib/cn";
 import { timeAgo } from "../../lib/format";
 import { formatSeparator, needsSeparator } from "../../lib/timeSeparator";
 import { guessOneLine, promptShape, rememberPromptShape } from "../../lib/promptShape";
+import { promptSource, promptSourceCopy } from "../../lib/promptSource";
 import { useCopy } from "../../lib/hooksMore";
 import { splitComments } from "../../lib/comments";
 import { splitDesignNotes } from "../../lib/browser/designNotes";
@@ -305,7 +306,7 @@ export const Transcript = memo(function Transcript(props: {
                   author={props.promptAuthor}
                   external={!isOrchestrator}
                   steered={steeredAt.has(i)}
-                  autopilot={turn.prompt.command === "autopilot"}
+                  source={promptSource(turn.prompt.command)}
                 />
               )}
               <AssistantTurn
@@ -451,7 +452,7 @@ const UserPrompt = memo(function UserPrompt({
   author,
   external,
   steered,
-  autopilot,
+  source,
 }: {
   text: string;
   /** The prompt message's blocks (a stable array: a filtered copy made each render re-rendered every prompt on every delta). */
@@ -459,9 +460,11 @@ const UserPrompt = memo(function UserPrompt({
   author: string;
   external: boolean;
   steered: boolean;
-  autopilot: boolean;
+  source: ReturnType<typeof promptSource>;
 }) {
-  const { prose: withoutComments, comments } = useMemo(() => splitComments(raw), [raw]);
+  const sourced = source ? promptSourceCopy(source, raw) : null;
+  const displayRaw = sourced?.text || raw;
+  const { prose: withoutComments, comments } = useMemo(() => splitComments(displayRaw), [displayRaw]);
   const { prose: text, notes: designNotes } = useMemo(() => splitDesignNotes(withoutComments), [withoutComments]);
   const images = useMemo(() => content.filter((b) => b.type === "image"), [content]);
   // P1-5: a pasted log's long word is set without kerning, or every layout of the transcript re-shapes it for seconds.
@@ -497,13 +500,13 @@ const UserPrompt = memo(function UserPrompt({
   const hasCards = comments.length > 0 || designNotes.length > 0;
 
   return (
-    <div data-prompt className="relative">
+    <div data-prompt data-source={sourced && source !== "autopilot" ? source : undefined} className="relative">
       {/* The bubble's meta (who sent it, that it landed mid-reply) sits above it, outside the fill, in the meta tone. */}
       {external ? (
         <div className="mb-1 text-xs text-fg-3">From {author}</div>
-      ) : autopilot ? (
-        <div data-autopilot className="mb-1 text-xs text-fg-3">
-          Autopilot
+      ) : sourced ? (
+        <div data-autopilot={source === "autopilot" || undefined} data-prompt-source={source} className="mb-1 text-xs text-fg-3">
+          {sourced.label}
         </div>
       ) : (
         <span className="sr-only">{author}: </span>
@@ -515,7 +518,7 @@ const UserPrompt = memo(function UserPrompt({
       )}
       <div
         data-bubble
-        data-one-line={(oneLine && !external && !steered && !autopilot && images.length === 0 && !hasCards) || undefined}
+        data-one-line={(oneLine && !external && !steered && !source && images.length === 0 && !hasCards) || undefined}
         data-has-cards={hasCards || undefined}
         // R2 (owner's addition 10): the shape, padding and fill are the request bubble's block in styles.css (the raised tone, E1).
         className={cn("transition-[box-shadow] duration-slow forced-colors:border", compact ? "text-sm" : "text-base")}

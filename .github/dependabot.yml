@@ -1,0 +1,48 @@
+# Weekly dependency updates, one grouped PR per ecosystem and folder so the queue stays small. Security updates
+# (Dependabot alerts) are opened as they come regardless of this schedule. GitHub Actions stay pinned to commit SHAs
+# with the tag in a comment (scripts/workflows-pinned.test.mjs); Dependabot updates both.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: gomod
+    directory: /apps/harness
+    schedule:
+      interval: weekly
+    groups:
+      go:
+        patterns: ["*"]
+
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      router:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  - package-ecosystem: cargo
+    directory: /apps/desktop/src-tauri
+    schedule:
+      interval: weekly
+    groups:
+      desktop-shell:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  # pnpm workspace (pnpm-lock.yaml at the root).
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      npm-minor:
+        patterns: ["*"]
+        update-types: [minor, patch]

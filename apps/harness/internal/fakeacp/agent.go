@@ -19,6 +19,9 @@ import (
 // EnvChild marks a test binary re-executed as the fake agent.
 const EnvChild = "OCTO_FAKEACP_CHILD"
 
+// EnvExitBeforeServe makes Main return at once (tests: agent stopped while starting).
+const EnvExitBeforeServe = "OCTO_FAKEACP_EXIT_BEFORE_SERVE"
+
 // EnvProtocolVersion overrides the protocol version the agent answers initialize with.
 const EnvProtocolVersion = "OCTO_FAKEACP_PROTOCOL"
 
@@ -27,6 +30,9 @@ func ChildMode() bool { return os.Getenv(EnvChild) == "1" }
 
 // Main runs the agent on stdin/stdout and returns the process exit code.
 func Main() int {
+	if os.Getenv(EnvExitBeforeServe) == "1" {
+		return 0
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if os.Getenv(EnvProfile) == ProfileAgy {

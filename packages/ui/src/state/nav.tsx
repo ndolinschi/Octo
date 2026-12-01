@@ -57,6 +57,8 @@ export type WorkspaceApi = {
   openFile?(folder: string, path: string, line?: number): void;
   /** Opens a bot tab (`bot:<botId>` or `bot:<botId>:<section>`) in the current project's dock. */
   openBot?(botId: string, section?: BotTabSection): void;
+  /** Closes every dock tab for a bot (`bot:<id>` and `bot:<id>:config|routines|library`). */
+  closeBotTabs?(botId: string): void;
   /** The workspace as it is now, for the palette's tab actions and tab rows (`workspace/paletteCommands`). */
   current(): PaletteWorkspace;
 };

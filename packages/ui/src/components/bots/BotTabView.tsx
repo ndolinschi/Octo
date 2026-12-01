@@ -55,7 +55,32 @@ export const BotTabView = memo(function BotTabView(props: BotTabViewProps) {
             ) : undefined
           }
         >
-          This bot may have been deleted or disabled.
+          This bot may have been deleted.
+        </EmptyState>
+      </div>
+    );
+  }
+
+  if (bots.state.settings?.enabled === false) {
+    return (
+      <div className="flex min-h-0 flex-1 flex-col">
+        <EmptyState title="Bots are turned off">Turn Bots on in Settings to use this bot.</EmptyState>
+      </div>
+    );
+  }
+
+  if (!bot.enabled) {
+    return (
+      <div className="flex min-h-0 flex-1 flex-col">
+        <EmptyState
+          title={`${bot.name} is disabled`}
+          actions={
+            <Button variant="primary" size="sm" onClick={() => void bots.updateBot(bot.id, { enabled: true })}>
+              Enable bot
+            </Button>
+          }
+        >
+          This bot is turned off. Enable it to chat, run routines, or open its library.
         </EmptyState>
       </div>
     );

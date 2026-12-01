@@ -65,11 +65,7 @@ func (rt *runtime) loadHistoryWith(ctx context.Context, agentID string, load ima
 	return history, nil
 }
 
-// messageParam converts a stored message to the SDK's form; false for an empty one.
-func messageParam(m projectstore.Message) (anthropic.MessageParam, bool, error) {
-	return messageParamWith(m, nil)
-}
-
+// messageParamWith converts a stored message to the SDK's form (images through load); false for an empty one.
 func messageParamWith(m projectstore.Message, load imageLoader) (anthropic.MessageParam, bool, error) {
 	var blocks []anthropic.ContentBlockParamUnion
 	if err := json.Unmarshal(resolveImages(m.Raw, load), &blocks); err != nil {

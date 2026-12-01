@@ -155,7 +155,10 @@ func (o *Orchestrator) ClearSession(ctx context.Context, pid, sid string) (Clear
 	if isACP {
 		if st, ok, err := db.ACPSession(ctx, orch.ID); err == nil && ok {
 			// The agent keeps the session being left (on its root and, for older readers, on the session row).
-			_ = db.SetSessionACP(ctx, sid, projectstore.SessionACP{Agent: st.PluginAgent, Model: st.Model, SessionID: st.SessionID})
+			if err := db.SetSessionACP(ctx, sid, projectstore.SessionACP{Agent: st.PluginAgent, Model: st.Model, SessionID: st.SessionID}); err != nil {
+				// The cleared session then cannot resume its ACP conversation later; the clear itself goes on.
+				slog.Warn("keep the ACP session of the cleared session", "project", db.ID(), "session", sid, "err", err)
+			}
 		}
 		if next == sid {
 			if err := db.DeleteACPSession(ctx, orch.ID); err != nil {

@@ -53,7 +53,7 @@ async function home(page) {
 /** Ctrl+K, type, pick the first result with Enter. */
 async function palette(page, text, pick = true) {
   await page.keyboard.press("Control+k");
-  const box = page.getByRole("combobox", { name: /^Search (tabs|or run an action)/ }).first();
+  const box = page.getByRole("combobox", { name: /^Search/ }).first();
   await box.waitFor({ timeout: 6000 });
   if (text) await box.fill(text);
   await page.waitForTimeout(500);
@@ -66,6 +66,45 @@ async function palette(page, text, pick = true) {
 const tool = (page, label) => palette(page, label);
 
 const composer = (page) => page.locator("#octo-composer, #octo-composer-float").first();
+
+/** Pick a composer mode from the Mode menu or `/mode`, never by counting Shift+Tab (Autopilot is in that cycle). */
+async function chooseMode(page, mode) {
+  const box = composer(page);
+  await box.click();
+  const chip = page.locator("[data-chip=mode]").filter({ visible: true }).first();
+  if (await chip.isVisible().catch(() => false)) {
+    await chip.click();
+    const nameRe = new RegExp("^" + mode + "\\b", "i");
+    const item = page.getByRole("menuitemradio", { name: nameRe }).or(page.getByRole("menuitem", { name: nameRe })).first();
+    if (await item.isVisible().catch(() => false)) {
+      await item.click();
+      await page.waitForTimeout(300);
+      return;
+    }
+    await page.keyboard.press("Escape");
+  }
+  await box.fill("/mode " + mode.toLowerCase());
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(400);
+}
+
+/** Expand a Settings → Providers row after the SettingsGroup/SettingsRow redesign (#60). */
+async function openProvider(page, label) {
+  const more = page.getByText(/more providers? can be added/).filter({ visible: true });
+  if (await more.count()) {
+    await page.getByRole("button", { name: "Show", exact: true }).filter({ visible: true }).first().click();
+    await page.waitForTimeout(400);
+  }
+  const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const show = page.getByRole("button", { name: new RegExp("^Show " + escaped + "$") }).first();
+  if (await show.isVisible().catch(() => false)) {
+    await show.click();
+  } else {
+    const exact = label !== "Copilot";
+    await page.getByText(label, { exact }).filter({ visible: true }).first().click();
+  }
+  await page.waitForTimeout(900);
+}
 
 async function send(page, text) {
   const box = composer(page);
@@ -441,10 +480,9 @@ export const GROUPS = {
       run: async (page, env) => {
         await boot(page, env);
         await project(page, env, "Release notes");
+        await chooseMode(page, "Plan");
         const box = composer(page);
         await box.click();
-        await page.keyboard.press("Shift+Tab");
-        await page.keyboard.press("Shift+Tab");
         await box.fill("plan the release checklist");
         await page.keyboard.press("Enter");
         await need(page, page.locator("[data-plan=pending]"), "pending plan card", 40000);
@@ -458,10 +496,9 @@ export const GROUPS = {
       run: async (page, env) => {
         await boot(page, env);
         await project(page, env, "Release notes");
+        await chooseMode(page, "Plan");
         const box = composer(page);
         await box.click();
-        await page.keyboard.press("Shift+Tab");
-        await page.keyboard.press("Shift+Tab");
         await box.fill("plan the release checklist");
         await page.keyboard.press("Enter");
         await need(page, page.locator("[data-plan=pending]"), "pending plan card", 40000);
@@ -738,7 +775,7 @@ export const GROUPS = {
         await boot(page, env);
         await project(page, env, "Design system tokens");
         await page.locator("[data-project-selector]").filter({ visible: true }).first().click({ timeout: 8000 });
-        await need(page, page.getByPlaceholder("Switch project…"), "the project list");
+        await need(page, page.getByPlaceholder("Search projects…"), "the project list");
         await page.waitForTimeout(400);
       },
     },
@@ -1466,13 +1503,8 @@ export const GROUPS = {
       sizes: "one",
       run: async (page, env) => {
         await boot(page, env, "demo=1&providers=owner", "#/settings/providers");
-        const more = page.getByRole("button", { name: /more providers? can be added/ });
-        await more.waitFor({ timeout: 12000 });
-        const row = page.getByRole("group", { name: "Providers" }).getByText(label, { exact: true }).first();
-        if (!(await row.isVisible().catch(() => false))) await more.click();
-        await row.waitFor({ timeout: 8000 });
-        await row.click();
-        await page.waitForTimeout(900);
+        await need(page, page.getByText("Claude Code").first(), "providers list", 12000);
+        await openProvider(page, label);
       },
     })),
     {
@@ -1481,9 +1513,8 @@ export const GROUPS = {
       sizes: "one",
       run: async (page, env) => {
         await boot(page, env, "demo=1", "#/settings/providers");
-        const row = page.getByRole("group", { name: "Providers" }).getByText("Copilot", { exact: false }).first();
-        await row.waitFor({ timeout: 12000 });
-        await row.click();
+        await need(page, page.getByText(/Copilot/i).first(), "providers list", 12000);
+        await openProvider(page, "Copilot");
         await need(page, page.getByText(/not logged in|Check again/i), "login state");
         await page.waitForTimeout(700);
       },
@@ -2123,7 +2154,7 @@ export const GROUPS = {
         await project(page, env, "Atlas API");
         const line = page.locator("[data-turn-changes]").first();
         await line.scrollIntoViewIfNeeded();
-        await line.getByRole("button").nth(1).click({ timeout: 8000 });
+        await line.getByRole("button", { name: "Expand all" }).click({ timeout: 8000 });
         await page.waitForTimeout(800);
       },
     },

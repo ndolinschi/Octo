@@ -3,6 +3,7 @@ package orchestrator_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strconv"
 	"strings"
 	"sync"
@@ -218,10 +219,21 @@ func checkLiveTurn(t *testing.T, r *rig, pid, agentID string, evs []stamped) {
 	if spread := deltas[19].at.Sub(deltas[0].at); spread < 300*time.Millisecond {
 		t.Fatalf("20 chunks sent over 400 ms reached the subscriber within %v: not incremental", spread)
 	}
+	// Each chunk soon after it was sent. One pause of the whole process (the race detector's GC on a loaded machine
+	// once held chunk 10 for 308 ms; the delta path does no I/O) delays the two or three chunks sent during it, so up
+	// to three may be late; text held back for a write or delivered in one lump makes most of them late.
+	var late []string
 	for i, d := range deltas {
-		if lat := d.at.Sub(sentAt(t, d.data["text"].(string))); lat > 250*time.Millisecond {
+		lat := d.at.Sub(sentAt(t, d.data["text"].(string)))
+		if lat > time.Second {
 			t.Fatalf("chunk %d took %v", i, lat)
 		}
+		if lat > 250*time.Millisecond {
+			late = append(late, fmt.Sprintf("chunk %d took %v", i, lat))
+		}
+	}
+	if len(late) > 3 {
+		t.Fatalf("%d of 20 chunks late: %s", len(late), strings.Join(late, "; "))
 	}
 	// Reasoning is not part of the transcript.
 	for _, m := range r.transcript(t, pid, agentID) {

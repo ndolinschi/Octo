@@ -41,11 +41,24 @@ class H(http.server.BaseHTTPRequestHandler):
 http.server.HTTPServer((host, int(port)), H).serve_forever()
 "#;
 
-fn have_python() -> bool {
-    std::process::Command::new("python3")
-        .arg("--version")
+fn python3_bin() -> Option<String> {
+    let out = std::process::Command::new("sh")
+        .args(["-c", "command -v python3"])
         .output()
-        .is_ok()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let path = String::from_utf8(out.stdout).ok()?.trim().to_string();
+    if path.is_empty() {
+        None
+    } else {
+        Some(path)
+    }
+}
+
+fn have_python() -> bool {
+    python3_bin().is_some()
 }
 
 struct Env {
@@ -64,11 +77,12 @@ impl Env {
 
     /// An executable wrapper for `role` ("harness" | "router") in `mode` ("ok" | "die" | "hang").
     fn fake(&self, role: &str, mode: &str) -> PathBuf {
+        let py = python3_bin().expect("need_python!()");
         let p = self.dir.join(format!("fake-{role}"));
         std::fs::write(
             &p,
             format!(
-                "#!/bin/sh\nexec python3 {} {role} {mode} {} \"$@\"\n",
+                "#!/bin/sh\nexec {py} {} {role} {mode} {} \"$@\"\n",
                 self.dir.join("fake.py").display(),
                 self.dir.join("out").display()
             ),
@@ -89,6 +103,7 @@ impl Env {
             cfg = cfg.with_router(self.fake("router", m));
         }
         cfg.health_timeout = Duration::from_secs(10);
+        cfg.skip_login_shell = true;
         cfg.router_health_timeout = if router_mode == Some("hang") {
             Duration::from_millis(1500)
         } else {
@@ -192,6 +207,7 @@ fn the_bundled_phone_client_is_handed_to_the_harness_unless_the_person_chose_one
         )
         .with_web_dirs(vec![e.dir.join("missing"), web.clone()]);
         cfg.health_timeout = Duration::from_secs(10);
+        cfg.skip_login_shell = true;
         Bridge::new(cfg)
     };
     let b = mk();
@@ -451,6 +467,7 @@ fn a_missing_router_binary_is_a_notice_naming_the_path() {
     )
     .with_router("/nonexistent/octo".into());
     cfg.health_timeout = Duration::from_secs(10);
+    cfg.skip_login_shell = true;
     let b = Bridge::new(cfg);
     b.url().unwrap();
     let n = b.notices();
@@ -557,6 +574,7 @@ fn a_failed_router_start_is_retried_by_the_next_restart_and_the_notice_clears() 
     .with_router(e.fake("router", "die"));
     cfg.health_timeout = Duration::from_secs(10);
     cfg.router_health_timeout = Duration::from_secs(10);
+    cfg.skip_login_shell = true;
     let b = Bridge::new(cfg);
     b.url().unwrap();
     assert_eq!(b.notices().len(), 1);

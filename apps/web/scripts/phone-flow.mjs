@@ -65,8 +65,13 @@ log(`on at ${st.url} (listener ${st.listen}), code ${st.pairing.code}`);
 
 const { chromium } = loadPlaywright();
 const browser = await chromium.launch();
-const ctx = await browser.newContext({ viewport: { width: 390, height: HEIGHT }, deviceScaleFactor: 2, isMobile: true, hasTouch: true,
-  userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1" });
+const ctx = await browser.newContext({
+  viewport: { width: 390, height: HEIGHT },
+  deviceScaleFactor: 2,
+  isMobile: true,
+  hasTouch: true,
+  userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1",
+});
 await ctx.addInitScript((theme) => {
   try {
     localStorage.setItem("octo.theme", theme);
@@ -122,20 +127,28 @@ try {
   await page.waitForTimeout(400);
   await shot("7-approval");
   await allow.click();
-  await until("the approved command ran", async () => {
-    try {
-      execSync(`test -f "${PROJECT_DIR}/made.txt"`);
-      return true;
-    } catch {
-      return false;
-    }
-  }, 30000);
+  await until(
+    "the approved command ran",
+    async () => {
+      try {
+        execSync(`test -f "${PROJECT_DIR}/made.txt"`);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    30000,
+  );
   // Further approvals of the same turn (the mock's sub-agent may ask more than once).
-  await until("the turn to end", async () => {
-    const b = page.getByRole("button", { name: /^Allow/ }).first();
-    if (await b.isVisible().catch(() => false)) await b.click().catch(() => undefined);
-    return (await computer("GET", `/v1/projects/${project.id}`)).status === "idle";
-  }, 60000);
+  await until(
+    "the turn to end",
+    async () => {
+      const b = page.getByRole("button", { name: /^Allow/ }).first();
+      if (await b.isVisible().catch(() => false)) await b.click().catch(() => undefined);
+      return (await computer("GET", `/v1/projects/${project.id}`)).status === "idle";
+    },
+    60000,
+  );
   await page.waitForTimeout(800);
   await shot("8-approved");
 
@@ -153,7 +166,13 @@ try {
   await page.waitForTimeout(400);
   await shot("11-settings");
   const locked = await page.getByText("Change this on your computer").filter({ visible: true }).count();
-  if (locked !== 9) throw new Error(`locked settings sections: ${locked}, want 9`);
+  // Locked rows are disabled ListRows, not buttons. Open sections (General, Appearance, About —
+  // DEVICE_OPEN_SECTION_COUNT in lib/remoteDevice.ts) are the only buttons in the list.
+  const open = await page.getByRole("main").getByRole("button").filter({ visible: true }).count();
+  const want = open + locked - 3;
+  if (locked !== want) {
+    throw new Error(`locked settings sections: ${locked}, want ${want} (${open} open + ${locked} locked minus 3 open)`);
+  }
   await page.getByRole("button", { name: "Appearance" }).click();
   await page.getByText("Theme").first().waitFor({ timeout: 10000 });
   await shot("12-appearance");

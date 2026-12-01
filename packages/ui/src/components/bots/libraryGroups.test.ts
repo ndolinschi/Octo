@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { BotLibraryItem, BotLibraryKind } from "@octo/agent-client";
-import { countLibraryFilters, formatByteSize, groupLibraryItems, LIBRARY_GROUP_PAGE_SIZE } from "./libraryGroups";
+import { countLibraryFilters, formatByteSize, groupLibraryItems, isHtmlLibraryItem, LIBRARY_GROUP_PAGE_SIZE } from "./libraryGroups";
 
 const NOW = Date.parse("2026-11-30T15:00:00.000Z");
 const HOUR = 60 * 60 * 1000;
@@ -141,4 +141,12 @@ test("formatByteSize formats B, KB, MB, GB cleanly", () => {
   assert.equal(formatByteSize(28_400), "28 KB");
   assert.equal(formatByteSize(18_432_000), "17.6 MB");
   assert.equal(formatByteSize(2 * 1024 * 1024 * 1024), "2 GB");
+});
+
+test("isHtmlLibraryItem detects HTML pages by mime type or preview prefix", () => {
+  assert.equal(isHtmlLibraryItem({ mime_type: "text/html" }), true);
+  assert.equal(isHtmlLibraryItem({ preview_text: "<!DOCTYPE html><p>Hi</p>" }), true);
+  assert.equal(isHtmlLibraryItem({ preview_text: "<html><body>Hi</body></html>" }), true);
+  assert.equal(isHtmlLibraryItem({ mime_type: "text/markdown", preview_text: "# Hello" }), false);
+  assert.equal(isHtmlLibraryItem({ preview_text: "" }), false);
 });

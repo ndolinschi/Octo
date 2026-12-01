@@ -1,10 +1,10 @@
 import type { Bot } from "@octo/agent-client";
 import { ChevronDown, ChevronUp, Ellipsis, Plus } from "lucide-react";
-import { lazy, memo, Suspense, useMemo, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { lazy, memo, Suspense, useEffect, useMemo, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { errorMessage } from "../../lib/format";
 import { usePhone } from "../../lib/phone";
-import { botHref, navigateToBot } from "../../lib/route";
+import { afterBotDeleted, botHref, navigateToBot } from "../../lib/route";
 import { useApp } from "../../state/app";
 import { botGlyphState, BotsProvider, sortBots, useOptionalBots } from "../../state/bots";
 import { registerBotAvatarRenderer, registerBotSectionMeta } from "../../state/botTabs";
@@ -131,7 +131,7 @@ export const BotsSidebarSection = memo(function BotsSidebarSection(props: BotsSi
       const targetId = deletingBot.id;
       await ctx.deleteBot(targetId);
       setDeletingBot(null);
-      if (props.activeBotId === targetId) navigateToBot(null);
+      afterBotDeleted(targetId, nav.workspace()?.closeBotTabs);
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -286,15 +286,15 @@ export function BotRouteWorkspace(props: {
   const [creating, setCreating] = useState(false);
 
   const list = bots?.state.bots;
+  const requested = props.botId && list ? list.find((b) => b.id === props.botId || b.slug === props.botId) : undefined;
   const activeBot = useMemo(() => {
+    if (requested) return requested;
+    // A stale `#/bots/<id>` must not silently open another bot while we replace the hash.
+    if (props.botId) return undefined;
     if (!list || list.length === 0) return undefined;
-    if (props.botId) {
-      const direct = list.find((b) => b.id === props.botId || b.slug === props.botId);
-      if (direct) return direct;
-    }
     const ordered = sortBots(list);
     return ordered.find((b) => b.enabled && !b.hidden) ?? ordered[0];
-  }, [list, props.botId]);
+  }, [list, props.botId, requested]);
 
   const hostProjectId = activeBot ? activeBot.host_project_id || bots?.state.hostProjectId || "__bots__" : null;
   const sessionId = activeBot?.session_id ?? null;
@@ -304,11 +304,57 @@ export function BotRouteWorkspace(props: {
     [renderWorkspace, hostProjectId, sessionId],
   );
 
-  if (!bots || (bots.loading && bots.state.bots.length === 0)) {
+  // settings is null until the first overview arrives (loading also starts false).
+  const overviewReady = Boolean(bots) && (bots?.state.settings !== null || Boolean(bots?.error));
+
+  useEffect(() => {
+    if (!overviewReady || bots?.loading) return;
+    if (props.botId && !requested) navigateToBot(null, { replace: true });
+  }, [overviewReady, bots?.loading, props.botId, requested]);
+
+  if (!bots || !overviewReady) {
     return props.renderCard(
       <div className="p-4">
         <SkeletonList count={4} size="md" />
       </div>,
+    );
+  }
+
+  if (props.botId && !requested) {
+    return props.renderCard(
+      <div className="p-4">
+        <SkeletonList count={4} size="md" />
+      </div>,
+    );
+  }
+
+  if (bots.state.settings?.enabled === false) {
+    return props.renderCard(
+      <EmptyState
+        title="Bots are turned off"
+        actions={
+          <Button variant="secondary" size="sm" onClick={props.onOpenSettings}>
+            Bot settings
+          </Button>
+        }
+      >
+        Turn Bots on in Settings to chat with a bot or run routines.
+      </EmptyState>,
+    );
+  }
+
+  if (requested && !requested.enabled) {
+    return props.renderCard(
+      <EmptyState
+        title={`${requested.name} is disabled`}
+        actions={
+          <Button variant="primary" size="sm" onClick={() => void bots.updateBot(requested.id, { enabled: true })}>
+            Enable bot
+          </Button>
+        }
+      >
+        This bot is turned off. Enable it to chat, run routines, or open its library.
+      </EmptyState>,
     );
   }
 

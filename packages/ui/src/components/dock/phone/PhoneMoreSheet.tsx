@@ -4,7 +4,7 @@ import { menuOrder } from "../../../lib/commands/config";
 import { runningRuns } from "../../../lib/projectRuns";
 import { navigate, settingsHref } from "../../../lib/route";
 import { workingText } from "../../../lib/statusBar";
-import { deviceMay, mayChangeProject, ON_YOUR_COMPUTER } from "../../../lib/remoteDevice";
+import { deviceMay, deviceMayOpenTool, mayChangeProject, ON_YOUR_COMPUTER } from "../../../lib/remoteDevice";
 import { useHost } from "../../../state/host";
 import { useActivity } from "../../../state/activity";
 import { useApp } from "../../../state/app";
@@ -221,7 +221,7 @@ export default function PhoneMoreSheet(props: { active: TabId; tabs: TabId[]; se
           </Group>
         )}
         {(() => {
-          const enabledPanels = PANELS.filter((tool) => ws.toolEnabled(tool));
+          const enabledPanels = PANELS.filter((tool) => ws.toolEnabled(tool) && deviceMayOpenTool(device, tool));
           const activeBotId = ws.activeBotId;
           const botSections: readonly BotTabSection[] = activeBotId ? ["config", "routines", "library"] : [];
           return (

@@ -48,6 +48,8 @@ export function SearchField({
    */
   align?: "rows";
   clearOnEscape?: boolean;
+  /** When `false`, the trailing clear button is omitted (a surrounding close control is already in the header). Default true. */
+  clearButton?: boolean;
   onKeyDown?(e: KeyboardEvent<HTMLInputElement>): void;
   /** The input element's ref (focus it from a shortcut). */
   ref?: Ref<HTMLInputElement>;
@@ -99,7 +101,7 @@ export function SearchField({
         className="h-full min-w-0 flex-1 bg-transparent text-sm text-fg placeholder:text-fg-3 focus:outline-none focus-visible:shadow-none touch:text-input-touch [&::-webkit-search-cancel-button]:hidden"
         {...props.inputProps}
       />
-      {props.value !== "" ? (
+      {(props.clearButton ?? true) && props.value !== "" ? (
         <IconButton
           icon={X}
           label="Clear search"

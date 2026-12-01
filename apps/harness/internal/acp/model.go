@@ -148,21 +148,6 @@ type optionEntry struct {
 	Options []optionEntry `json:"options"`
 }
 
-func (o configOption) values() []string {
-	var out []string
-	var walk func([]optionEntry)
-	walk = func(es []optionEntry) {
-		for _, e := range es {
-			if e.Value != "" {
-				out = append(out, e.Value)
-			}
-			walk(e.Options)
-		}
-	}
-	walk(o.Options)
-	return out
-}
-
 func (o configOption) current() string {
 	var s string
 	if json.Unmarshal(o.CurrentValue, &s) != nil {

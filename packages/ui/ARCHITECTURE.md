@@ -115,8 +115,10 @@ HostProvider              embedding capabilities (openFile, pickFolder, theme) â
 
 ## Lazy-loading boundary
 
-The initial bundle must stay lean. On 2026-11-19 the entry measured 160.39 kB gzip against a budget of 161.00 kB
-(`BUDGET_KB` in `scripts/check-bundle-size.mjs`; the history of every raise is in that file's header).
+The initial bundle must stay lean. On 2026-12-01 the entry measured 122.67 kB gzip against a budget of 124.50 kB
+(`BUDGET_KB` in `scripts/check-bundle-size.mjs`; the history of every change is in that file's header). The file tree's
+icon chunk is built with only the icons `vscode-icons-js` can name (`scripts/vscode-icons-subset.mjs`, a Vite plugin in
+`apps/desktop/vite.config.ts`: 3.1 MB -> 1.7 MB, 893 -> 594 kB gzip).
 
 What is deliberately kept out of the entry: Monaco and the language-server client, the demo bridge and its fixtures, every
 tool tab, Home, Settings, the palette, the model list, Markdown and the highlighter, the streak canvas, the provider marks,

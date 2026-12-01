@@ -22,7 +22,15 @@ import { PanelBody, PanelEmpty, PanelFilters } from "../primitives/Panel";
 import { Presence } from "../primitives/Presence";
 import { SectionHeader } from "../primitives/SectionHeader";
 import { Markdown } from "../shared/Markdown";
-import { countLibraryFilters, formatByteSize, groupLibraryItems, LIBRARY_GROUP_PAGE_SIZE, type LibraryFilter, type LibraryGroupKey } from "./libraryGroups";
+import {
+  countLibraryFilters,
+  formatByteSize,
+  groupLibraryItems,
+  isHtmlLibraryItem,
+  LIBRARY_GROUP_PAGE_SIZE,
+  type LibraryFilter,
+  type LibraryGroupKey,
+} from "./libraryGroups";
 
 export type BotLibraryTabProps = {
   bot: Bot;
@@ -68,13 +76,22 @@ export function isSafeMediaUrl(value: string): boolean {
 }
 
 function previewMarkdownFor(item: BotLibraryItem): string | null {
+  if (isHtmlLibraryItem(item)) return null;
   if (!item.preview_text) return null;
   const trimmed = item.preview_text.trim();
-  if (!trimmed) return null;
-  if (item.mime_type === "text/html" || trimmed.startsWith("<!doctype") || trimmed.startsWith("<html")) {
-    return `\`\`\`html\n${item.preview_text}\n\`\`\``;
-  }
-  return item.preview_text;
+  return trimmed || null;
+}
+
+function LibraryHtmlPreview(props: { html: string; title: string }) {
+  return (
+    <iframe
+      title={`${props.title} preview`}
+      sandbox=""
+      referrerPolicy="no-referrer"
+      srcDoc={props.html}
+      className="min-h-[20rem] w-full rounded-md border border-line bg-white"
+    />
+  );
 }
 
 function LibraryPreviewDialog(props: { item: BotLibraryItem; busy: boolean; onClose(): void; onTogglePin(): void; onDelete(): void }) {
@@ -114,7 +131,11 @@ function LibraryPreviewDialog(props: { item: BotLibraryItem; busy: boolean; onCl
           <IconButton icon={copied ? Check : Copy} size="xs" label={copied ? "Copied" : "Copy path or URL"} onClick={() => copy(item.path_or_url)} />
         </div>
 
-        {markdown ? (
+        {isHtmlLibraryItem(item) && item.preview_text ? (
+          <div className="border-t border-line pt-3">
+            <LibraryHtmlPreview html={item.preview_text} title={item.title} />
+          </div>
+        ) : markdown ? (
           <div className="border-t border-line pt-3">
             <Markdown text={markdown} />
           </div>

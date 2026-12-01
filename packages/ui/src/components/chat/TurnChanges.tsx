@@ -1,16 +1,13 @@
 import type { FileChangeSummary, TurnChanges as TurnChangeList } from "@octo/agent-client";
 import { ArrowUpRight, ChevronsDownUp, ChevronsUpDown, FileDiff } from "lucide-react";
-import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { chipKeyTarget } from "../../lib/chipKeys";
-import { useRovingRows } from "../../lib/rovingRows";
+import { memo, useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { errorMessage } from "../../lib/format";
 import { firstChangedLine, lineDiff, type DiffRow } from "../../lib/toolView";
-import { filesChanged, kindLabel, netDiff, netIds, rowKey } from "../../lib/v7/changes";
+import { filesChanged, netDiff, netIds, rowKey } from "../../lib/v7/changes";
 import { useApp } from "../../state/app";
 import { useOptionalCode } from "../../state/code";
 import { useProject } from "../../state/project";
 import { loadTurnChanges, turnChangesEntry } from "../../state/turnChanges";
-import { Button } from "../primitives/Button";
 import { Glyph } from "../primitives/Glyph";
 import { IconButton } from "../primitives/IconButton";
 import { ActivityRow } from "./ActivityRow";
@@ -18,10 +15,10 @@ import { DiffPreview, diffMore } from "./tools/DiffPreview";
 import { BodyFrame, Counts, Disclosure, TextAction, useOpenAt, useOpenChanges } from "./tools/parts";
 
 /*
- * retest3 G2 (toolpolish): a turn that changed files says so under its reply, as the turn's summary — "2 files changed +5 −2 ·
- * retry.ts · client.ts" (up to three names, then "+N more"; a name shows that file's diff), "Expand all" (a row per file, the
- * same row and body as an edit call) and "Review changes" (the Changes tab on this turn, where a file or the turn is reverted). The project's
- * changes are read once and shared by every turn (again when a change is recorded): `state/turnChanges`.
+ * retest3 G2 (toolpolish): a turn that changed files says so under its reply, as the turn's summary — "2 files changed +5 −2",
+ * "Expand all" (a row per file, the same row and body as an edit call) and "Open changes" (the Changes tab on this turn, where
+ * a file or the turn is reverted). File names live in the expanded list, not on the summary line. The project's changes are
+ * read once and shared by every turn (again when a change is recorded): `state/turnChanges`.
  */
 
 function useTurnChanges(turnId: number): TurnChangeList | null {
@@ -50,48 +47,16 @@ function useTurnChanges(turnId: number): TurnChangeList | null {
   return data?.find((t) => t.turn_id === turnId) ?? null;
 }
 
-/** 7h: ←/→/Home/End between the `[data-row]` chips of a group (`useRovingRows` keeps it one Tab stop). */
-function useChipKeys(ref: React.RefObject<HTMLElement | null>): void {
-  const bound = useRef<HTMLElement | null>(null);
-  const onKey = useRef((e: KeyboardEvent) => {
-    const box = bound.current;
-    if (!box) return;
-    const rows = [...box.querySelectorAll<HTMLElement>("[data-row]")];
-    const at = rows.findIndex((r) => r === document.activeElement);
-    const to = at < 0 ? null : chipKeyTarget(e.key, at, rows.length);
-    if (to === null) return;
-    e.preventDefault();
-    rows[to]?.focus();
-  });
-  useEffect(() => {
-    const el = ref.current;
-    if (el === bound.current) return;
-    bound.current?.removeEventListener("keydown", onKey.current);
-    el?.addEventListener("keydown", onKey.current);
-    bound.current = el;
-  });
-  useEffect(() => {
-    const handler = onKey.current;
-    return () => bound.current?.removeEventListener("keydown", handler);
-  }, []);
-}
-
-/** File names named on the collapsed line before "+N more". */
-const NAMED = 3;
-
 const VERB: Record<FileChangeSummary["kind"], string> = { created: "Added", deleted: "Deleted", modified: "Edited" };
 
 export const TurnChanges = memo(function TurnChanges({ turnId }: { turnId: number }) {
   const turn = useTurnChanges(turnId);
   const openChanges = useOpenChanges();
   const code = useOptionalCode();
-  // Collapsed: one line that names the files. Listed: a row per file (the same row and body as an edit call); `open` are the
-  // rows whose diff shows. A name on the line lists the files with that one open.
+  // Collapsed: the count and the +/− totals. Listed: a row per file (the same row and body as an edit call); `open` are the
+  // rows whose diff shows.
   const [listed, setListed] = useState(false);
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
-  const chips = useRef<HTMLSpanElement>(null);
-  useRovingRows(chips);
-  useChipKeys(chips);
   if (!turn || turn.files.length === 0) return null;
   const keys = turn.files.map((f) => rowKey(turn.turn_id, f));
   // The folder is named only when this turn touched more than one (the same rule as the tool rows).
@@ -103,70 +68,26 @@ export const TurnChanges = memo(function TurnChanges({ turnId }: { turnId: numbe
       else next.delete(key);
       return next;
     });
-  const named = turn.files.slice(0, NAMED);
-  const rest = turn.files.length - named.length;
   const expandLabel = listed ? "Collapse all" : "Expand all";
   const toggleAll = () => {
     setListed(!listed);
     setOpen(listed ? new Set() : new Set(keys));
   };
   return (
-    // R2: on touch 8px more below, so the file names' touch zones stay off the reply's Copy under them.
+    // R2: on touch 8px more below, so the file rows' touch zones stay off the reply's Copy under them.
     <div data-turn-changes className="-mt-2 flex min-w-0 flex-col touch:mb-3">
-      {/* One line when it fits; in a narrow column the names take a line of their own on the text edge, and actions collapse to icons instead of wrapping. */}
+      {/* One line: the count on the left, actions right-aligned with a clear gap. On a narrow column the actions become icons. */}
       <div className="@container/changes min-w-0">
-        <div className="flex min-w-0 flex-wrap items-center gap-x-2 text-xs text-fg-3 @min-xl/changes:flex-nowrap">
+        <div className="flex min-w-0 items-center gap-x-2 text-xs text-fg-3">
           {/* The glyph sits in the 16px lead slot of an activity row, so the text starts on the rows' text edge. */}
           <span className="flex h-6 w-4 shrink-0 items-center justify-center">
             <Glyph icon={FileDiff} size={14} />
           </span>
-          <span className="flex h-6 shrink-0 items-center gap-1.5">
+          <span className="flex h-6 min-w-0 items-center gap-1.5">
             <span className="text-fg-2">{filesChanged(turn.files.length)}</span>
             <Counts added={turn.added} removed={turn.removed} />
           </span>
-          {/* 7h: the file names are one Tab stop; ←/→ move between them. */}
-          <span
-            ref={chips}
-            role="group"
-            aria-label="Changed files"
-            // R2: on touch, a names line of its own keeps 20px from the actions above it (their 44px touch zones).
-            className="flex h-6 min-w-0 items-center gap-1.5 @max-xl/changes:order-last @max-xl/changes:basis-full @max-xl/changes:pl-6 touch:@max-xl/changes:mt-5"
-          >
-            {named.map((f, i) => {
-              const key = keys[i] ?? "";
-              return (
-                <span key={key} className="flex min-w-0 items-center gap-1.5">
-                  <span aria-hidden className={i === 0 ? "shrink-0 @max-xl/changes:hidden" : "shrink-0"}>
-                    ·
-                  </span>
-                  <Button
-                    variant="link"
-                    tone="quiet"
-                    mono
-                    size="xs"
-                    className="h-6 min-w-0 overflow-hidden"
-                    data-row
-                    title={`${kindLabel(f.kind)}: ${f.folder}/${f.path} — show its diff`}
-                    onClick={() => {
-                      setListed(true);
-                      toggle(key, !(listed && open.has(key)));
-                    }}
-                  >
-                    <span className="min-w-0 truncate">{basename(f.path)}</span>
-                  </Button>
-                </span>
-              );
-            })}
-            {rest > 0 && (
-              <span className="flex shrink-0 items-center gap-1.5">
-                <span aria-hidden>·</span>
-                <Button variant="link" tone="quiet" size="xs" className="h-6" data-row onClick={() => setListed(true)}>
-                  +{rest} more
-                </Button>
-              </span>
-            )}
-          </span>
-          <span className="ml-auto flex h-6 shrink-0 items-center gap-1 pl-2 @min-[25rem]/changes:gap-4">
+          <span className="ml-auto flex h-6 shrink-0 items-center gap-2 pl-4 @min-[25rem]/changes:gap-4">
             <span className="hidden @min-[25rem]/changes:contents">
               <TextAction onClick={toggleAll}>{expandLabel}</TextAction>
             </span>
@@ -224,8 +145,6 @@ export const TurnChanges = memo(function TurnChanges({ turnId }: { turnId: numbe
     </div>
   );
 });
-
-const basename = (path: string) => path.slice(path.lastIndexOf("/") + 1) || path;
 
 type Loaded = { status: "loading" } | { status: "ready"; rows: DiffRow[] } | { status: "none"; why: string };
 

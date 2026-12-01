@@ -32,6 +32,11 @@ func startJobs(t *testing.T, mgr *Manager) (*Session, []int) {
 		t.Fatal(err)
 	}
 	defer release()
+	// macOS bash 3.2 applies history expansion while parsing a line, before set +H runs in that line.
+	if err := sess.WriteInput(context.Background(), []byte("set +H\n")); err != nil {
+		t.Fatal(err)
+	}
+	_ = readUntil(t, ch, "$ ", 2*time.Second)
 	if err := sess.WriteInput(context.Background(), []byte("sleep 777 & echo PID=$!; nohup sleep 778 >/dev/null 2>&1 & echo PID=$!; echo J\"\"OBS\n")); err != nil {
 		t.Fatal(err)
 	}

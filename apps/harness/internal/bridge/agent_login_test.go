@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -133,6 +134,52 @@ func TestLoginOverHTTP(t *testing.T) {
 		}
 	}
 	e.wantError(t, "POST", loginPath("cc@work", sl.ID, "/input"), map[string]string{"data": "x"}, http.StatusNotFound, "not_found")
+}
+
+// A poll sees the login take while the command still runs (it lingers 400 ms
+// after writing its marker, 8 polls): the stream still ends with a check made
+// after the exit frame. CI failed TestLoginOverHTTP on this race (runs
+// 46070084599, 46166118032, 46441240124) when a poll landed between the marker
+// and the exit, so no check followed the exit.
+func TestLoginFinalCheckFollowsExitAfterAnEarlyOK(t *testing.T) {
+	e := newAccountsEnv(t)
+	e.addAccount(t, "cc", "Work")
+	var sl startedLogin
+	e.into(t, "POST", "/v1/providers/cc@work/login", map[string]any{"method": "slow", "cols": 90, "rows": 24}, http.StatusCreated, &sl)
+	st := openSSE(t, e.env, loginPath("cc@work", sl.ID, "/events"), "")
+	if st.status != http.StatusOK {
+		t.Fatalf("events = %d", st.status)
+	}
+	var seen strings.Builder
+	for !strings.Contains(seen.String(), "code?") {
+		if ev := st.next(t); ev.Event == "output" {
+			seen.WriteString(decodeOutput(t, ev))
+		}
+	}
+	if code, _ := e.do(t, "POST", loginPath("cc@work", sl.ID, "/input"), map[string]string{"data": "abc\n"}); code != http.StatusAccepted {
+		t.Fatalf("input = %d", code)
+	}
+	var order, states []string
+	exitAt := -1
+	for ev := range st.events {
+		order = append(order, ev.Event)
+		switch ev.Event {
+		case "exit":
+			exitAt = len(order) - 1
+		case "login":
+			var d struct{ State string }
+			if err := json.Unmarshal([]byte(ev.Data), &d); err != nil {
+				t.Fatal(err)
+			}
+			states = append(states, d.State)
+		}
+	}
+	if exitAt < 0 || order[len(order)-1] != "login" || states[len(states)-1] != "ok" {
+		t.Fatalf("frames %v, login states %v", order, states)
+	}
+	if slices.Index(order, "login") > exitAt {
+		t.Logf("no poll ran before the exit: frames %v", order)
+	}
 }
 
 func TestLoginRoutesAndErrors(t *testing.T) {

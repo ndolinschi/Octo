@@ -14,13 +14,16 @@ import { Clock, Plus, Square, Trash2, Webhook, X, Zap } from "lucide-react";
 import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from "react";
 import { ACCESS_DETAIL, ACCESS_LABEL, ACCESS_MODES } from "../../lib/access";
 import { errorMessage } from "../../lib/format";
+import { afterBotDeleted } from "../../lib/route";
 import { useApp } from "../../state/app";
 import { useBots } from "../../state/bots";
+import { useNav } from "../../state/nav";
 import type { TabId } from "../../state/workspace/layout";
 import { Button } from "../primitives/Button";
 import { Checkbox } from "../primitives/Checkbox";
 import { Dialog } from "../primitives/Dialog";
 import { Field } from "../primitives/Field";
+import { FieldRow } from "../primitives/FieldRow";
 import { Glyph } from "../primitives/Glyph";
 import { IconButton } from "../primitives/IconButton";
 import { ListRow } from "../primitives/ListRow";
@@ -113,6 +116,7 @@ function BotConfigForm(props: { bot: Bot; onDeleted?: (() => void) | undefined }
   const { bot } = props;
   const { projects } = useApp();
   const bots = useBots();
+  const nav = useNav();
   const [name, setName] = useState(bot.name);
   const [charter, setCharter] = useState(bot.charter);
   const [avatarIcon, setAvatarIcon] = useState<BotAvatarIcon>(bot.avatar_icon);
@@ -244,6 +248,7 @@ function BotConfigForm(props: { bot: Bot; onDeleted?: (() => void) | undefined }
     try {
       await bots.deleteBot(bot.id);
       setConfirmDelete(false);
+      afterBotDeleted(bot.id, nav.workspace()?.closeBotTabs);
       props.onDeleted?.();
     } catch (e) {
       setError(errorMessage(e));
@@ -261,8 +266,10 @@ function BotConfigForm(props: { bot: Bot; onDeleted?: (() => void) | undefined }
           {error && <Notice tone="error">{error}</Notice>}
           {notice && <Notice tone="success">{notice}</Notice>}
 
-          <section className="flex flex-col gap-2">
-            <SectionHeader level="caption">Identity</SectionHeader>
+          <section className="flex flex-col gap-1">
+            <SectionHeader level="caption" line="tight">
+              Identity
+            </SectionHeader>
             <div className="flex flex-col gap-4 border-t border-line pt-3">
               <Field label="Avatar" hint="Choose a shape and color shown in the sidebar and tabs.">
                 <BotAvatarPicker icon={avatarIcon} color={avatarColor} onChangeIcon={setAvatarIcon} onChangeColor={setAvatarColor} />
@@ -282,8 +289,10 @@ function BotConfigForm(props: { bot: Bot; onDeleted?: (() => void) | undefined }
             </div>
           </section>
 
-          <section className="flex flex-col gap-2">
-            <SectionHeader level="caption">Execution</SectionHeader>
+          <section className="flex flex-col gap-1">
+            <SectionHeader level="caption" line="tight">
+              Execution
+            </SectionHeader>
             <div className="flex flex-col gap-4 border-t border-line pt-3">
               <Field label="Model" hint="Leave empty to inherit Octo's default orchestrator model.">
                 <div className="flex items-center gap-2">
@@ -302,30 +311,44 @@ function BotConfigForm(props: { bot: Bot; onDeleted?: (() => void) | undefined }
                   {model && <IconButton icon={X} size="sm" label="Use default model" onClick={() => setModel("")} />}
                 </div>
               </Field>
-              <div className="grid grid-cols-1 gap-4 @min-[640px]:grid-cols-2">
-                <Field label="Permissions" hint={`${ACCESS_DETAIL[accessMode]}.`}>
-                  <Segmented<AccessMode> label="Permissions" options={ACCESS_SEGMENTS} value={accessMode} onChange={setAccessMode} />
-                </Field>
-                <Field label="Unattended routines" hint="Applies when routines run on a schedule, webhook, or workspace event.">
-                  <Segmented<BotUnattendedPolicy> label="Unattended routines" options={UNATTENDED_SEGMENTS} value={unattended} onChange={setUnattended} />
-                </Field>
-              </div>
+              <FieldRow
+                fields={[
+                  {
+                    id: "bot-permissions",
+                    label: "Permissions",
+                    hint: `${ACCESS_DETAIL[accessMode]}.`,
+                    control: <Segmented<AccessMode> label="Permissions" options={ACCESS_SEGMENTS} value={accessMode} onChange={setAccessMode} />,
+                  },
+                  {
+                    id: "bot-unattended",
+                    label: "Unattended routines",
+                    hint: "Applies when routines run on a schedule, webhook, or workspace event.",
+                    control: (
+                      <Segmented<BotUnattendedPolicy> label="Unattended routines" options={UNATTENDED_SEGMENTS} value={unattended} onChange={setUnattended} />
+                    ),
+                  },
+                ]}
+              />
             </div>
           </section>
 
-          <section className="flex flex-col gap-2">
-            <SectionHeader level="caption">Sidebar</SectionHeader>
+          <section className="flex flex-col gap-1">
+            <SectionHeader level="caption" line="tight">
+              Sidebar
+            </SectionHeader>
             <div className="flex items-center justify-between gap-4 border-t border-line pt-3">
-              <label htmlFor={pinId} className="min-w-0 text-sm text-fg">
+              <label htmlFor={pinId} className="min-w-0 text-sm leading-5 text-fg-2">
                 Pin in sidebar
-                <span className="block text-xs text-fg-3">Keep this bot near the top of the Bots list.</span>
+                <span className="mt-0.5 block text-xs text-fg-3">Keep this bot near the top of the Bots list.</span>
               </label>
               <Switch id={pinId} label="Pin in sidebar" checked={bot.pinned} onChange={(next) => void handleTogglePin(next)} />
             </div>
           </section>
 
-          <section className="flex flex-col gap-2">
-            <SectionHeader level="caption">Linked projects</SectionHeader>
+          <section className="flex flex-col gap-1">
+            <SectionHeader level="caption" line="tight">
+              Linked projects
+            </SectionHeader>
             {availableProjects.length === 0 ? (
               <p className="border-t border-line pt-3 text-xs text-fg-3">No projects available to link yet.</p>
             ) : (
@@ -337,8 +360,10 @@ function BotConfigForm(props: { bot: Bot; onDeleted?: (() => void) | undefined }
             )}
           </section>
 
-          <section className="flex flex-col gap-2">
-            <SectionHeader level="caption">Workspace</SectionHeader>
+          <section className="flex flex-col gap-1">
+            <SectionHeader level="caption" line="tight">
+              Workspace
+            </SectionHeader>
             <div className="flex flex-col divide-y divide-line border-t border-line">
               {computer && (
                 <div className="flex flex-wrap items-center justify-between gap-3 py-3">
