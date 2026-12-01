@@ -75,10 +75,12 @@ type ValidationError struct{ Message string }
 
 func (e *ValidationError) Error() string { return e.Message }
 
-// readyToDiscover: the agent's command resolves and nothing says it is logged
-// out (its probe answered, or it has none).
+// readyToDiscover: the agent's command resolves, it is not experimental
+// (experimental agents are manual-only and never spawned in the background
+// without a user request), and nothing says it is logged out (its probe
+// answered, or it has none).
 func readyToDiscover(a plugins.Agent) bool {
-	if !a.Available || (a.LoggedIn != nil && !*a.LoggedIn) {
+	if !a.Available || a.Experimental || (a.LoggedIn != nil && !*a.LoggedIn) {
 		return false
 	}
 	// With a probe, wait for its first answer (yes, or "could not tell").

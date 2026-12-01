@@ -373,6 +373,19 @@
         "note": "Logins are kept as files in the account folder, not in the system keychain."
       },
       "auth": {
+        "methods": [
+          {
+            "id": "gemini-api-key",
+            "requiresEnv": "GEMINI_API_KEY"
+          }
+        ],
+        "skip": [
+          "oauth-personal",
+          "oauth-business",
+          "vertex-ai",
+          "agent-platform",
+          "terminal-login"
+        ],
         "login": [
           {
             "id": "google",

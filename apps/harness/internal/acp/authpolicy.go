@@ -24,12 +24,12 @@ type AuthPolicy struct {
 }
 
 var (
-	interactiveIDs   = []string{"device", "pairing", "terminal", "browser", "login"}
-	interactiveWords = []string{"browser", "terminal", "interactive", "pairing", "device code"}
+	interactiveIDs   = []string{"device", "pairing", "terminal", "browser", "login", "oauth", "sso", "signin", "sign-in", "sign_in", "web"}
+	interactiveWords = []string{"browser", "terminal", "interactive", "pairing", "device code", "oauth", "sso", "log in", "sign in", "sign-in"}
 )
 
-// looksInteractive guesses from the id and description that a method needs a
-// person (the agent's type field is checked separately by Unattended).
+// looksInteractive guesses from the id, name and description that a method
+// needs a person (the agent's type field is checked separately by Unattended).
 func (m AuthMethod) looksInteractive() bool {
 	id := strings.ToLower(m.ID)
 	for _, k := range interactiveIDs {
@@ -37,9 +37,9 @@ func (m AuthMethod) looksInteractive() bool {
 			return true
 		}
 	}
-	desc := strings.ToLower(m.Description)
+	text := strings.ToLower(m.Name + " " + m.Description)
 	for _, k := range interactiveWords {
-		if strings.Contains(desc, k) {
+		if strings.Contains(text, k) {
 			return true
 		}
 	}

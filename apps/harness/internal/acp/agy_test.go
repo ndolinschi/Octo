@@ -83,10 +83,10 @@ func TestAgyNotSignedInNeverStartsABrowserSignIn(t *testing.T) {
 	}
 }
 
-// The default policy (no manifest preferences) would try oauth-personal, a
-// browser sign-in agy describes only by name: this is why the manifest lists
-// its methods.
-func TestAgyDefaultPolicyWouldTryTheBrowserSignIn(t *testing.T) {
+// Even the default policy (no manifest preferences) must never try browser
+// OAuth sign-ins such as oauth-personal or oauth-business: calling authenticate
+// with those methods pops up a Google OAuth browser window without asking.
+func TestAgyDefaultPolicyNeverTriesOAuthBrowserSignIn(t *testing.T) {
 	dir := t.TempDir()
 	log := filepath.Join(t.TempDir(), "auth.log")
 	c, err := acp.Start(context.Background(), agySpec(t, dir, map[string]string{fakeacp.EnvAuthLog: log}))
@@ -95,8 +95,14 @@ func TestAgyDefaultPolicyWouldTryTheBrowserSignIn(t *testing.T) {
 	}
 	defer c.Close()
 	_, err = c.NewSession(context.Background(), dir, nil, acp.RunOptions{})
-	if !errors.Is(err, acp.ErrAuthRequired) || !strings.Contains(authLog(t, log), fakeacp.AgyAuthGoogle) {
-		t.Fatalf("err = %v, auth log %q", err, authLog(t, log))
+	got := authLog(t, log)
+	if !errors.Is(err, acp.ErrAuthRequired) {
+		t.Fatalf("err = %v, want ErrAuthRequired", err)
+	}
+	for _, forbidden := range []string{fakeacp.AgyAuthGoogle, fakeacp.AgyAuthEnterprise, fakeacp.AgyAuthTerminal} {
+		if strings.Contains(got, forbidden) {
+			t.Fatalf("default policy called interactive method %q: auth log %q", forbidden, got)
+		}
 	}
 }
 

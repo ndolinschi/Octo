@@ -259,3 +259,25 @@ func TestBuiltinAntigravityEntry(t *testing.T) {
 		t.Fatalf("billing = %v flat=%v env=%v", a.BillingEnv, a.FlatRate, a.Env)
 	}
 }
+
+// The built-in Gemini CLI entry stays experimental and never tries browser
+// OAuth sign-ins unattended: only gemini-api-key (with GEMINI_API_KEY set) is
+// permitted, matching antigravity.
+func TestBuiltinGeminiEntry(t *testing.T) {
+	reg := plugins.Load(context.Background(), t.TempDir(), nil, nil, plugins.WithBuiltin(subscriptionagents.Manifest))
+	a, ok := reg.Agent("gemini")
+	if !ok {
+		t.Fatal("no gemini agent")
+	}
+	if !a.Experimental {
+		t.Fatal("gemini must stay experimental")
+	}
+	if len(a.AuthMethods) != 1 || a.AuthMethods[0].ID != "gemini-api-key" || a.AuthMethods[0].RequiresEnv != "GEMINI_API_KEY" {
+		t.Fatalf("auth methods = %+v", a.AuthMethods)
+	}
+	for _, id := range []string{"oauth-personal", "oauth-business", "vertex-ai", "agent-platform", "terminal-login"} {
+		if !slices.Contains(a.AuthSkip, id) {
+			t.Errorf("auth.skip lacks %s", id)
+		}
+	}
+}
