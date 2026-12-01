@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ndolinschi/Octo/apps/harness/internal/notemd"
 	"github.com/ndolinschi/Octo/apps/harness/internal/project"
@@ -33,12 +34,26 @@ func (r *rig) seedNotes(t *testing.T, pid string, n int) []projectstore.Note {
 	return out
 }
 
+// afterStamp waits until projectstore.Now() is later than stamp.
+func afterStamp(t *testing.T, stamp string) {
+	t.Helper()
+	deadline := time.Now().Add(time.Second)
+	for projectstore.Now() <= stamp {
+		if time.Now().After(deadline) {
+			t.Fatalf("the clock did not pass %s", stamp)
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
 func TestM5PromptHasAnIndexOfDescriptionsWithinTheBudgetAndNoBodies(t *testing.T) {
 	m := &modeLLM{answer: "ok"}
 	r := newRig(t, m.handler())
 	pid := r.project(t, 1)
 	notes := r.seedNotes(t, pid, 100)
-	// Read the oldest note: it moves to the top of the index.
+	// Read the oldest note: it moves to the top of the index. Times have millisecond resolution and equal times put
+	// the later note first, so a read in the millisecond the last note was written would tie with it and lose.
+	afterStamp(t, notes[len(notes)-1].UpdatedAt)
 	if _, err := r.notes.Read(context.Background(), pid, notes[0].ID); err != nil {
 		t.Fatal(err)
 	}
