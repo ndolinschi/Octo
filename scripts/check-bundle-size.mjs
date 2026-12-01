@@ -99,8 +99,12 @@ import { gzipSync } from "node:zlib";
  * in `WorkspaceProvider`/`TabStrip`/`tabInfo`, bot-bound composer chips in `useOrchestratorComposer`, and lazy-mount
  * glue in `AppShell.tsx` (164.77 -> 166.67 kB gzip, +1.90 kB).
  * Budget = measured + ~0.8 = 167.5.
+ *
+ * Lazy project workspace (#68, 2026-12-01): the workspace and its panels left the entry (166.67 -> 122.67 kB gzip,
+ * -44 kB). Budget lowered to measured + ~1.8 = 124.5 so the room is not spent unnoticed; raise it only with a
+ * measurement written here.
  */
-const BUDGET_KB = 167.5;
+const BUDGET_KB = 124.5;
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const dist = path.resolve(process.argv[2] ?? path.join(root, "apps/desktop/dist"));

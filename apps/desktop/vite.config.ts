@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
+import { vscodeIconsSubset } from "../../scripts/vscode-icons-subset.mjs";
 
 const rootDir = fileURLToPath(new URL(".", import.meta.url));
 // @ts-expect-error set by Tauri during mobile dev
@@ -36,7 +37,8 @@ const collectInitialChunks: Plugin = {
 };
 
 export default defineConfig(() => ({
-  plugins: [react(), tailwindcss(), collectInitialChunks],
+  // vscodeIconsSubset: the file tree's icon chunk carries only the icons vscode-icons-js can name (3.1 -> 1.7 MB).
+  plugins: [react(), tailwindcss(), collectInitialChunks, vscodeIconsSubset()],
   build: {
     rolldownOptions: {
       output: {
