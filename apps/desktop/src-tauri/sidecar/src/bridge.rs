@@ -51,6 +51,8 @@ pub struct BridgeConfig {
     /// Where the built phone web client may be, best first (see [`crate::web`]). The first with an `index.html`
     /// becomes the harness's `HARNESS_REMOTE_WEB_DIR` unless the person set one.
     pub web_dir_candidates: Vec<PathBuf>,
+    /// When true, skip the login-shell PATH query (tests: predictable `PATH` and no profile timeout on CI macOS).
+    pub skip_login_shell: bool,
 }
 
 impl BridgeConfig {
@@ -78,6 +80,7 @@ impl BridgeConfig {
             router_health_timeout: ROUTER_HEALTH_TIMEOUT,
             log_max_bytes: DEFAULT_MAX_BYTES,
             web_dir_candidates: Vec::new(),
+            skip_login_shell: false,
         }
     }
 
@@ -431,7 +434,11 @@ impl Bridge {
         let port = port::pick_free_port().map_err(|e| format!("cannot pick a free port: {e}"))?;
         let inherited = std::env::var("PATH").unwrap_or_default();
         let home = std::env::var("HOME").ok();
-        let shell = std::env::var("SHELL").ok();
+        let shell = if cfg.skip_login_shell {
+            None
+        } else {
+            std::env::var("SHELL").ok()
+        };
         // Names the user set in harness.env are theirs: the login shell's value is not forwarded for them.
         let user_set: Vec<String> = std::fs::read_to_string(&cfg.settings_path)
             .map(|t| {
@@ -717,7 +724,9 @@ class H(http.server.BaseHTTPRequestHandler):
 http.server.HTTPServer((host, int(port)), H).serve_forever()
 ' "$addr""#,
             );
-            let b = Bridge::new(BridgeConfig::new(bin, d.join("data"), d.join("logs"), None));
+            let mut cfg = BridgeConfig::new(bin, d.join("data"), d.join("logs"), None);
+            cfg.skip_login_shell = true;
+            let b = Bridge::new(cfg);
             let url = b.url().unwrap();
             assert!(url.starts_with("http://127.0.0.1:"));
             assert_eq!(b.url().unwrap(), url, "second call reuses the process");
