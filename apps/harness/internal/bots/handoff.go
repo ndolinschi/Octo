@@ -173,6 +173,7 @@ func (s *Service) DelegateToBot(
 		handoff = updated
 	}
 	s.events.PublishHandoffUpdated(handoff)
+	s.raiseEvent(ctx, EventHandoffCreated, fromBot.ID, map[string]string{"from_bot": fromBot.Slug, "to_bot": toBot.Slug, "handoff_id": handoff.ID})
 	return handoff, nil
 }
 
@@ -302,6 +303,7 @@ func (s *Service) completeHandoff(
 	}
 
 	s.events.PublishHandoffUpdated(updated)
+	s.raiseEvent(ctx, EventHandoffCompleted, completingBotID, map[string]string{"from_bot": fromBot.Slug, "to_bot": toBot.Slug, "handoff_id": updated.ID})
 	return updated, notified, nil
 }
 

@@ -425,3 +425,45 @@ func TestMaxConcurrentAndEnabledEnforced(t *testing.T) {
 		t.Fatalf("SendMessage to a disabled bot = %v, want ErrBotDisabled", err)
 	}
 }
+
+// F4: event routines fire on bot events, never on the routine's own bot, and need a supported event_type.
+func TestEventRoutinesFire(t *testing.T) {
+	rig := newBotsTestRig(t, nil)
+	ctx := context.Background()
+	alpha, _ := rig.svc.CreateBot(ctx, CreateBotInput{Name: "Alpha", Slug: "alpha"})
+	beta, _ := rig.svc.CreateBot(ctx, CreateBotInput{Name: "Beta", Slug: "beta"})
+
+	if _, err := rig.svc.CreateRoutine(ctx, beta.ID, CreateRoutineInput{Name: "no filter", Instruction: "x", TriggerKind: TriggerEvent}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("event routine without event_type = %v, want ErrInvalid", err)
+	}
+	if _, err := rig.svc.CreateRoutine(ctx, beta.ID, CreateRoutineInput{Name: "bad", Instruction: "x", TriggerKind: TriggerEvent, EventFilter: map[string]string{"event_type": "pr.opened"}}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("unsupported event_type = %v, want ErrInvalid", err)
+	}
+	onAlpha, err := rig.svc.CreateRoutine(ctx, beta.ID, CreateRoutineInput{
+		Name: "After Alpha", Instruction: "review alpha's turn", TriggerKind: TriggerEvent,
+		EventFilter: map[string]string{"event_type": EventBotTurnFinished, "bot": "alpha"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	self, err := rig.svc.CreateRoutine(ctx, alpha.ID, CreateRoutineInput{
+		Name: "Self", Instruction: "loop", TriggerKind: TriggerEvent,
+		EventFilter: map[string]string{"event_type": EventBotTurnFinished, "bot": "alpha"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := rig.svc.SendMessage(ctx, alpha.ID, "do something", "", nil); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "event routine run on beta", func() bool {
+		runs, _ := rig.svc.ListRoutineRuns(ctx, beta.ID, onAlpha.Routine.ID)
+		return len(runs) > 0 && runs[0].TriggerSource == SourceEvent
+	})
+	rig.svc.Scheduler().Wait()
+	waitForBotIdle(t, rig.svc, beta.ID)
+	if runs, _ := rig.svc.ListRoutineRuns(ctx, alpha.ID, self.Routine.ID); len(runs) != 0 {
+		t.Fatalf("a bot's own turn started its own event routine: %+v", runs)
+	}
+}

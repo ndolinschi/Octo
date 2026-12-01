@@ -851,8 +851,11 @@ func (s *Service) CreateRoutine(ctx context.Context, botID string, in CreateRout
 			in.ScheduleSummary = "Webhook trigger"
 		}
 	case TriggerEvent:
+		if err := validateEventFilter(in.EventFilter); err != nil {
+			return RoutineWithSecret{}, err
+		}
 		if strings.TrimSpace(in.ScheduleSummary) == "" {
-			in.ScheduleSummary = "Event trigger"
+			in.ScheduleSummary = "Event: " + strings.TrimSpace(in.EventFilter["event_type"])
 		}
 	}
 
@@ -895,6 +898,15 @@ func (s *Service) UpdateRoutine(ctx context.Context, botID, routineID string, in
 		cronExpr = strings.TrimSpace(*in.CronExpr)
 	}
 
+	if kind == TriggerEvent && (in.TriggerKind != nil || in.EventFilter != nil) {
+		filter := cur.EventFilter
+		if in.EventFilter != nil {
+			filter = *in.EventFilter
+		}
+		if err := validateEventFilter(filter); err != nil {
+			return BotRoutine{}, err
+		}
+	}
 	if kind == TriggerCron && (in.CronExpr != nil || in.Timezone != nil || in.TriggerKind != nil || in.Enabled != nil) {
 		if cronExpr == "" {
 			return BotRoutine{}, fmt.Errorf("%w: cron_expr is required for cron routines", ErrInvalid)
@@ -1570,6 +1582,7 @@ func (s *Service) drainHostEvent(ctx context.Context, ev events.Event, markDirty
 	if ev.Type == events.TurnFinished {
 		if bot, err := s.store.GetBotBySession(ctx, sid); err == nil {
 			s.releaseBotActive(bot.ID)
+			s.raiseEvent(ctx, EventBotTurnFinished, bot.ID, map[string]string{"bot": bot.Slug, "bot_id": bot.ID})
 		}
 	}
 	markDirty(sid)

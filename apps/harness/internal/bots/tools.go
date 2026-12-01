@@ -66,6 +66,7 @@ const (
 		`"cron_expr":{"type":"string","description":"5-field cron expression (minimum 5-minute interval) when trigger_kind is cron."},` +
 		`"timezone":{"type":"string","description":"IANA timezone name (defaults to Bots settings timezone)."},` +
 		`"schedule_summary":{"type":"string","description":"Optional human-readable schedule summary."},` +
+		`"event_filter":{"type":"object","additionalProperties":{"type":"string"},"description":"Required when trigger_kind is event: {\"event_type\": one of bot.turn_finished, handoff.created, handoff.completed} plus optional exact-match attributes (bot, from_bot, to_bot as bot slugs)."},` +
 		`"notify_on":{"type":"string","enum":["always","changes_only"],"description":"Notification policy (default: changes_only)."},` +
 		`"enabled":{"type":"boolean","description":"Whether the routine is enabled immediately (default: true)."}` +
 		`},"required":["name","instruction"]}`
