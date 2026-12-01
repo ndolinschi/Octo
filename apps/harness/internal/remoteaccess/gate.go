@@ -128,6 +128,10 @@ func (m *Manager) apiGate() http.Handler {
 			writeProblem(w, http.StatusForbidden, usererr.Remote("remote_forbidden"))
 			return
 		}
+		if readsSecretFile(r) {
+			writeProblem(w, http.StatusForbidden, usererr.Remote("remote_forbidden"))
+			return
+		}
 		if class == ClassAnswer && isApprovalAnswer(r) && !onceOnly(w, r) {
 			return
 		}
