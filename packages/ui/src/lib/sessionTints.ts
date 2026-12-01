@@ -23,7 +23,7 @@ export type TintableTabRef =
 export type TabSessionContext = {
   /** Active main session shown in the `chat` tab (or `null` when none). */
   chatSessionId: string | null;
-  /** Currently focused session (used by live-scoped tool tabs: `changes`, `plans`, `details`). */
+  /** Currently focused session (used by live-scoped tool tabs and as fallback for restored tabs). */
   focusedSessionId: string | null;
   /** Resolves the session owning a `plan:<id>` tab. */
   planSessionId?: ((planId: string) => string | null | undefined) | undefined;
@@ -31,9 +31,12 @@ export type TabSessionContext = {
   agentSessionId?: ((agentId: string) => string | null | undefined) | undefined;
   /** Resolves the session pinned to a terminal tab (`terminal:<id>` or `tool:terminal`). */
   terminalSessionId?: ((ref: TerminalTabRef) => string | null | undefined) | undefined;
+  /** Resolves the session pinned to an instance tab (`file:*`, `browser:*`, `run:*`) when opened from a chat. */
+  instanceSessionId?: ((ref: Extract<TintableTabRef, { kind: "file" | "browser" | "run" }>) => string | null | undefined) | undefined;
 };
 
-const LIVE_SESSION_TOOLS = new Set(["changes", "plans", "details"]);
+/** Tool tabs that intentionally span all sessions rather than the focused session. */
+const MULTI_SESSION_TOOLS = new Set(["sessions"]);
 
 function nonEmpty(id: string | null | undefined): string | null {
   return id && id.length > 0 ? id : null;
@@ -49,7 +52,14 @@ export function sessionTintIndex(sessionId: string): number {
   return (hash >>> 0) % SESSION_TINT_COUNT;
 }
 
-/** Resolves which session a tab belongs to, or `null` for project-wide tabs that receive no tint. */
+/**
+ * Resolves which session a tab belongs to, or `null` for multi-session / bot tabs that receive no tint.
+ * - `chat`, `session:<id>`, `plan:<id>`, `agent:<id>`: direct session ownership.
+ * - `terminal:<id>` / `tool:terminal`: pinned session (or matching worktree session), falling back to `focusedSessionId`.
+ * - `file:*`, `browser:*`, `run:*`: pinned session captured when opened, falling back to `focusedSessionId`.
+ * - `tool:*` (except `tool:sessions`): live-scoped to `focusedSessionId` (matches active worktree/session view).
+ * - `bot:*` and `tool:sessions`: untinted (`null`).
+ */
 export function tabSessionId(ref: TintableTabRef | null, ctx: TabSessionContext): string | null {
   if (!ref) return null;
   switch (ref.kind) {
@@ -58,17 +68,21 @@ export function tabSessionId(ref: TintableTabRef | null, ctx: TabSessionContext)
     case "session":
       return nonEmpty(ref.sessionId);
     case "plan":
-      return nonEmpty(ctx.planSessionId?.(ref.planId));
+      return nonEmpty(ctx.planSessionId?.(ref.planId)) ?? nonEmpty(ctx.focusedSessionId);
     case "agent":
-      return nonEmpty(ctx.agentSessionId?.(ref.agentId));
+      return nonEmpty(ctx.agentSessionId?.(ref.agentId)) ?? nonEmpty(ctx.focusedSessionId);
     case "terminal":
-      return nonEmpty(ctx.terminalSessionId?.(ref));
+      return nonEmpty(ctx.terminalSessionId?.(ref)) ?? nonEmpty(ctx.focusedSessionId);
     case "tool":
-      if (ref.tool === "terminal") return nonEmpty(ctx.terminalSessionId?.({ kind: "tool", tool: "terminal" }));
-      return LIVE_SESSION_TOOLS.has(ref.tool) ? nonEmpty(ctx.focusedSessionId) : null;
+      if (MULTI_SESSION_TOOLS.has(ref.tool)) return null;
+      if (ref.tool === "terminal") {
+        return nonEmpty(ctx.terminalSessionId?.({ kind: "tool", tool: "terminal" })) ?? nonEmpty(ctx.focusedSessionId);
+      }
+      return nonEmpty(ctx.focusedSessionId);
     case "file":
     case "browser":
     case "run":
+      return nonEmpty(ctx.instanceSessionId?.(ref)) ?? nonEmpty(ctx.focusedSessionId);
     case "bot":
       return null;
   }

@@ -78,6 +78,8 @@ export const PREFS = {
   pinnedProjects: key("pinnedProjects"),
   /** Optional per-session colour tints on tabs (Settings → Appearance): `"on" | "off"` as plain text. */
   tabSessionTint: key("tabSessionTint"),
+  /** Session owning each open instance tab in one project (`file:*`, `terminal:*`, `browser:*`, `run:*`): JSON Record<TabId, sessionId>. */
+  tabSessions: (projectId: string) => key(`tabSessions.${projectId}`),
 } as const;
 
 /** How a value is stored. `parse` never throws: missing, malformed or foreign text becomes a valid (default) value. */

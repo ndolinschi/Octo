@@ -35,7 +35,7 @@ function workspaceLabel(sessions: readonly ProjectSession[], workspaceId: string
 export default function TerminalTab(props: { tab: TabId; terminalId: string }) {
   const { bridge } = useApp();
   const { remoteDevice } = useHost();
-  const { project, projectId, state: projectState } = useProject();
+  const { project, projectId, state: projectState, synced } = useProject();
   const code = useOptionalCode();
   const ws = useOptionalWorkspace();
   const canRunLocal = mayChangeProject(remoteDevice);
@@ -43,15 +43,25 @@ export default function TerminalTab(props: { tab: TabId; terminalId: string }) {
   const folders = useMemo(() => (code && code.folders.length > 0 ? code.folders : (project?.folders ?? [])), [code, project?.folders]);
   const defaultFolder = folders[0]?.label ?? "";
   const focusedWs = code?.workspaceId;
+  const pinnedSessionId = ws?.terminalSessionId(props.terminalId) ?? null;
+  const pinnedSession = pinnedSessionId ? projectState.sessions.list.find((s) => s.id === pinnedSessionId) : undefined;
+  const waitingPinned = pinnedSessionId !== null && pinnedSession === undefined && synced === 0;
+  const initialWs = pinnedSession
+    ? pinnedSession.workspace?.kind === "worktree"
+      ? pinnedSession.workspace.id
+      : undefined
+    : waitingPinned
+      ? undefined
+      : focusedWs;
 
   const entry = useMemo(
-    () => getManagedTerminal(projectId, props.terminalId, defaultFolder, focusedWs),
-    [projectId, props.terminalId, defaultFolder, focusedWs],
+    () => getManagedTerminal(projectId, props.terminalId, defaultFolder, initialWs),
+    [projectId, props.terminalId, defaultFolder, initialWs],
   );
   const snap = useSyncExternalStore(entry.subscribe, entry.snapshot);
 
   const hostRef = useRef<HTMLDivElement>(null);
-  const ready = canRunLocal && !!bridge.openTerminal && folders.length > 0;
+  const ready = canRunLocal && !!bridge.openTerminal && folders.length > 0 && !waitingPinned;
   const surface = useTerminalSurface({ hostRef, entry, bridge, enabled: ready, defaultFolder });
   const visible = ws ? ws.isVisible(props.tab) : true;
 

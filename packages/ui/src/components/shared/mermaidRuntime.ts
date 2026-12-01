@@ -6,11 +6,20 @@ type MermaidModule = typeof import("mermaid").default;
 
 const MAX_CACHE_ENTRIES = 100;
 const MAX_TEXT_SIZE = 50_000;
+const DEFAULT_WIDTH = 800;
+const DEFAULT_HEIGHT = 450;
 const SECURE_KEYS: string[] = ["secure", "securityLevel", "startOnLoad", "maxTextSize", "theme", "themeVariables", "themeCSS"];
 
-export type MermaidCache = {
-  get(key: string): string | undefined;
-  set(key: string, svg: string): void;
+export type MermaidRenderResult = {
+  svg: string;
+  width: number;
+  height: number;
+  blobUrl: string | null;
+};
+
+export type MermaidCache<V = MermaidRenderResult> = {
+  get(key: string): V | undefined;
+  set(key: string, value: V): void;
   has(key: string): boolean;
   clear(): void;
   readonly size: number;
@@ -22,30 +31,39 @@ export function mermaidCacheKey(themeKey: string, code: string): string {
 }
 
 /** Bounded LRU cache keyed by theme + source so remounted turns render without flicker. */
-export function createMermaidCache(maxEntries = MAX_CACHE_ENTRIES): MermaidCache {
-  const entries = new Map<string, string>();
+export function createMermaidCache<V = string>(maxEntries = MAX_CACHE_ENTRIES, onEvict?: (value: V) => void): MermaidCache<V> {
+  const entries = new Map<string, V>();
   const limit = Math.max(1, Math.floor(maxEntries));
   return {
-    get(key: string): string | undefined {
+    get(key: string): V | undefined {
       const hit = entries.get(key);
       if (hit === undefined) return undefined;
       entries.delete(key);
       entries.set(key, hit);
       return hit;
     },
-    set(key: string, svg: string): void {
-      if (entries.has(key)) entries.delete(key);
-      entries.set(key, svg);
+    set(key: string, value: V): void {
+      const prev = entries.get(key);
+      if (prev !== undefined) {
+        entries.delete(key);
+        if (prev !== value) onEvict?.(prev);
+      }
+      entries.set(key, value);
       while (entries.size > limit) {
         const oldest = entries.keys().next().value;
         if (oldest === undefined) break;
+        const evicted = entries.get(oldest);
         entries.delete(oldest);
+        if (evicted !== undefined) onEvict?.(evicted);
       }
     },
     has(key: string): boolean {
       return entries.has(key);
     },
     clear(): void {
+      if (onEvict) {
+        for (const value of entries.values()) onEvict(value);
+      }
       entries.clear();
     },
     get size(): number {
@@ -54,10 +72,20 @@ export function createMermaidCache(maxEntries = MAX_CACHE_ENTRIES): MermaidCache
   };
 }
 
-const svgCache = createMermaidCache(MAX_CACHE_ENTRIES);
+function revokeResult(result: MermaidRenderResult): void {
+  if (result.blobUrl && typeof URL !== "undefined" && typeof URL.revokeObjectURL === "function") {
+    URL.revokeObjectURL(result.blobUrl);
+  }
+}
+
+const renderCache = createMermaidCache<MermaidRenderResult>(MAX_CACHE_ENTRIES, revokeResult);
+
+export function getCachedMermaidResult(code: string, themeKey: string): MermaidRenderResult | undefined {
+  return renderCache.get(mermaidCacheKey(themeKey, code));
+}
 
 export function getCachedMermaidSvg(code: string, themeKey: string): string | undefined {
-  return svgCache.get(mermaidCacheKey(themeKey, code));
+  return renderCache.get(mermaidCacheKey(themeKey, code))?.svg;
 }
 
 type RgbColor = { r: number; g: number; b: number; a: number };
@@ -250,7 +278,6 @@ function isDangerousUri(normalized: string): boolean {
  * `<use href="http...">`), and external CSS `url(...)` / `@import` while preserving internal `#fragment` refs.
  */
 export function sanitizeMermaidSvg(svg: string): string {
-  // 1. Strip dangerous embedded elements outright.
   let out = svg
     .replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, "")
     .replace(/<script\b[^>]*\/\s*>/gi, "")
@@ -261,12 +288,10 @@ export function sanitizeMermaidSvg(svg: string): string {
     .replace(/<link\b[^>]*\/?\s*>/gi, "")
     .replace(/<base\b[^>]*\/?\s*>/gi, "");
 
-  // 2. Sanitize <style> blocks to eliminate @import and external url(http...)/url(//...).
   out = out.replace(/(<style\b[^>]*>)([\s\S]*?)(<\/style\s*>)/gi, (_m, open: string, css: string, close: string) => {
     return `${open}${sanitizeCssBlock(css)}${close}`;
   });
 
-  // 3. Sanitize attributes on every remaining opening tag without touching text content.
   out = out.replace(/<([a-zA-Z][\w:-]*)((?:\s+(?:[^<>"']+|"[^"]*"|'[^']*')*)?)(\s*\/?)>/g, (_tag, tagName: string, attrs: string, selfClose: string) => {
     if (!attrs) return `<${tagName}${selfClose}>`;
     const lowerTag = tagName.toLowerCase();
@@ -309,7 +334,52 @@ export function sanitizeMermaidSvg(svg: string): string {
   return out;
 }
 
-/** Scopes internal SVG element IDs so multiple mounts (e.g. inline + zoom modal) never collide. */
+/** Extracts intrinsic pixel dimensions from the root `<svg>`'s `viewBox` (falling back to numeric `width`/`height`). */
+export function extractSvgDimensions(svg: string): { width: number; height: number } {
+  const openTag = /<svg\b([^>]*)>/i.exec(svg)?.[1];
+  if (!openTag) return { width: DEFAULT_WIDTH, height: DEFAULT_HEIGHT };
+
+  const vb = /\bviewBox\s*=\s*["']\s*([+-]?\d*\.?\d+)[\s,]+([+-]?\d*\.?\d+)[\s,]+([+-]?\d*\.?\d+)[\s,]+([+-]?\d*\.?\d+)\s*["']/i.exec(openTag);
+  if (vb) {
+    const w = Number(vb[3]);
+    const h = Number(vb[4]);
+    if (Number.isFinite(w) && Number.isFinite(h) && w > 0 && h > 0) {
+      return { width: Math.ceil(w), height: Math.ceil(h) };
+    }
+  }
+
+  const wAttr = /\bwidth\s*=\s*["']\s*(\d+(?:\.\d+)?)(?:px)?\s*["']/i.exec(openTag)?.[1];
+  const hAttr = /\bheight\s*=\s*["']\s*(\d+(?:\.\d+)?)(?:px)?\s*["']/i.exec(openTag)?.[1];
+  const w = wAttr ? Number(wAttr) : NaN;
+  const h = hAttr ? Number(hAttr) : NaN;
+  if (Number.isFinite(w) && Number.isFinite(h) && w > 0 && h > 0) {
+    return { width: Math.ceil(w), height: Math.ceil(h) };
+  }
+  return { width: DEFAULT_WIDTH, height: DEFAULT_HEIGHT };
+}
+
+/**
+ * Normalizes the root `<svg>` tag for standalone `image/svg+xml` Blob rendering and crisp vector scaling:
+ * guarantees `xmlns`, removes Mermaid's restrictive `max-width` inline style, and stamps explicit numeric `width`/`height`.
+ */
+export function prepareStandaloneSvg(svg: string, width: number, height: number): string {
+  return svg.replace(/<svg\b([^>]*)>/i, (_full, attrs: string) => {
+    let cleaned = attrs
+      .replace(/\s+width\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "")
+      .replace(/\s+height\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "")
+      .replace(/\s+preserveAspectRatio\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "")
+      .replace(/\s+style\s*=\s*("([^"]*)"|'([^']*)')/gi, (_m, _q: string, dq: string | undefined, sq: string | undefined) => {
+        const val = (dq ?? sq ?? "").replace(/\bmax-width\s*:[^;]*(?:;|$)/gi, "").trim();
+        return val ? ` style="${val}"` : "";
+      });
+    if (!/\bxmlns\s*=/i.test(cleaned)) {
+      cleaned = ` xmlns="http://www.w3.org/2000/svg"${cleaned}`;
+    }
+    return `<svg${cleaned} width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet">`;
+  });
+}
+
+/** Scopes internal SVG element IDs so multiple mounts (when rendered inline) never collide. */
 export function scopeSvgIds(svg: string, suffix: string): string {
   const ids = new Set<string>();
   svg.replace(/\bid="([^"]+)"/g, (_, id: string) => {
@@ -342,25 +412,41 @@ export function formatMermaidError(err: unknown): string {
   return concise.length > 220 ? `${concise.slice(0, 219).trimEnd()}…` : concise;
 }
 
+// Single shared MutationObserver watching ONLY `data-theme` so viewport/scroll/drag style mutations never re-render diagrams.
+const themeListeners = new Set<() => void>();
+let themeObserver: MutationObserver | null = null;
+let cachedThemeKey = "dark";
+
 function readDocumentThemeKey(): string {
   if (typeof document === "undefined") return "dark";
-  const root = document.documentElement;
-  const theme = root.getAttribute("data-theme") ?? "dark";
-  const cls = root.className;
-  const style = root.getAttribute("style") ?? "";
-  return `${theme}|${cls}|${style}`;
+  return document.documentElement.getAttribute("data-theme") ?? "dark";
 }
 
 function subscribeDocumentTheme(onStoreChange: () => void): () => void {
   if (typeof document === "undefined" || typeof MutationObserver === "undefined") {
     return () => undefined;
   }
-  const observer = new MutationObserver(onStoreChange);
-  observer.observe(document.documentElement, {
-    attributes: true,
-    attributeFilter: ["data-theme", "class", "style"],
-  });
-  return () => observer.disconnect();
+  if (themeListeners.size === 0) {
+    cachedThemeKey = readDocumentThemeKey();
+    themeObserver = new MutationObserver(() => {
+      const next = readDocumentThemeKey();
+      if (next === cachedThemeKey) return;
+      cachedThemeKey = next;
+      for (const listener of themeListeners) listener();
+    });
+    themeObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-theme"],
+    });
+  }
+  themeListeners.add(onStoreChange);
+  return () => {
+    themeListeners.delete(onStoreChange);
+    if (themeListeners.size === 0 && themeObserver) {
+      themeObserver.disconnect();
+      themeObserver = null;
+    }
+  };
 }
 
 /** Tracks live theme changes on `document.documentElement` across all 6 Octo palettes. */
@@ -391,7 +477,8 @@ function buildThemeVariables(): Record<string, string | boolean> {
 
   return {
     darkMode: !isLight,
-    fontFamily: '"Inter Variable", ui-sans-serif, system-ui, -apple-system, sans-serif',
+    // System UI font stack ensures identical metrics inside standalone image/svg+xml Blob rendering (no missing webfont flash).
+    fontFamily: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
     fontSize: "13px",
     background: codeBg,
     mainBkg: raised,
@@ -465,6 +552,30 @@ function buildThemeVariables(): Record<string, string | boolean> {
 let mermaidLoader: Promise<MermaidModule> | null = null;
 let renderQueue: Promise<void> = Promise.resolve();
 let renderSeq = 0;
+let lastInitThemeKey: string | null = null;
+let sandboxEl: HTMLDivElement | null = null;
+
+function getRenderSandbox(): HTMLDivElement | undefined {
+  if (typeof document === "undefined") return undefined;
+  if (sandboxEl?.isConnected) return sandboxEl;
+  const el = document.createElement("div");
+  el.setAttribute("aria-hidden", "true");
+  el.style.cssText = "position:fixed;left:-99999px;top:0;width:1px;height:1px;overflow:hidden;visibility:hidden;pointer-events:none;contain:strict;";
+  document.body.appendChild(el);
+  sandboxEl = el;
+  return el;
+}
+
+function yieldFrame(): Promise<void> {
+  if (typeof window === "undefined") return Promise.resolve();
+  return new Promise((resolve) => {
+    if (typeof window.requestAnimationFrame === "function") {
+      window.requestAnimationFrame(() => resolve());
+    } else {
+      window.setTimeout(resolve, 0);
+    }
+  });
+}
 
 function loadMermaid(): Promise<MermaidModule> {
   mermaidLoader ??= import("mermaid").then(
@@ -478,7 +589,11 @@ function loadMermaid(): Promise<MermaidModule> {
 }
 
 function enqueueRender<T>(task: () => Promise<T>): Promise<T> {
-  const run = renderQueue.then(task, task);
+  const run = renderQueue.then(async () => {
+    // Yield a frame between queued renders so back-to-back diagrams never stall typing or scrolling.
+    await yieldFrame();
+    return task();
+  });
   renderQueue = run.then(
     () => undefined,
     () => undefined,
@@ -486,39 +601,66 @@ function enqueueRender<T>(task: () => Promise<T>): Promise<T> {
   return run;
 }
 
+function createSvgBlobUrl(svg: string): string | null {
+  if (typeof Blob === "undefined" || typeof URL === "undefined" || typeof URL.createObjectURL !== "function") {
+    return null;
+  }
+  return URL.createObjectURL(new Blob([svg], { type: "image/svg+xml;charset=utf-8" }));
+}
+
 /**
- * Renders a Mermaid diagram using a serialized queue, hardened Mermaid config, live Octo theme tokens,
- * defense-in-depth SVG sanitization, and an LRU cache.
+ * Renders a Mermaid diagram using an isolated offscreen sandbox, cached per-theme initialization,
+ * defense-in-depth SVG sanitization, standalone Blob URL rasterization (zero DOM bloat, zero CSS flicker),
+ * and a bounded LRU cache.
  */
-export function renderMermaid(code: string, themeKey: string): Promise<string> {
+export function renderMermaid(code: string, themeKey: string): Promise<MermaidRenderResult> {
   const key = mermaidCacheKey(themeKey, code);
-  const cached = svgCache.get(key);
+  const cached = renderCache.get(key);
   if (cached !== undefined) return Promise.resolve(cached);
 
   return enqueueRender(async () => {
-    const insideCached = svgCache.get(key);
+    const insideCached = renderCache.get(key);
     if (insideCached !== undefined) return insideCached;
 
     const mermaid = await loadMermaid();
-    const config: MermaidConfig = {
-      startOnLoad: false,
-      securityLevel: "strict",
-      suppressErrorRendering: true,
-      maxTextSize: MAX_TEXT_SIZE,
-      secure: SECURE_KEYS,
-      theme: "base",
-      themeVariables: buildThemeVariables(),
-    };
-    mermaid.initialize(config);
+    if (lastInitThemeKey !== themeKey) {
+      const config: MermaidConfig = {
+        startOnLoad: false,
+        securityLevel: "strict",
+        suppressErrorRendering: true,
+        maxTextSize: MAX_TEXT_SIZE,
+        secure: SECURE_KEYS,
+        theme: "base",
+        htmlLabels: false,
+        flowchart: { useMaxWidth: false },
+        class: { htmlLabels: false },
+        er: { useMaxWidth: false },
+        sequence: { useMaxWidth: false },
+        gantt: { useMaxWidth: false },
+        pie: { useMaxWidth: false },
+        themeVariables: buildThemeVariables(),
+      };
+      mermaid.initialize(config);
+      lastInitThemeKey = themeKey;
+    }
 
     const id = `octo-mermaid-${++renderSeq}`;
+    const sandbox = getRenderSandbox();
     try {
-      const { svg } = await mermaid.render(id, code);
+      const { svg } = await mermaid.render(id, code, sandbox);
       const safeSvg = sanitizeMermaidSvg(svg);
-      svgCache.set(key, safeSvg);
-      return safeSvg;
+      const { width, height } = extractSvgDimensions(safeSvg);
+      const standaloneSvg = prepareStandaloneSvg(safeSvg, width, height);
+      const result: MermaidRenderResult = {
+        svg: standaloneSvg,
+        width,
+        height,
+        blobUrl: createSvgBlobUrl(standaloneSvg),
+      };
+      renderCache.set(key, result);
+      return result;
     } finally {
-      // Mermaid creates a temporary container `#d<id>` on document.body during render; ensure cleanup on error.
+      if (sandbox) sandbox.replaceChildren();
       if (typeof document !== "undefined") {
         document.getElementById(`d${id}`)?.remove();
       }

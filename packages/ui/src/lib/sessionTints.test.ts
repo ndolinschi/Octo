@@ -37,6 +37,12 @@ const baseCtx = (over: Partial<TabSessionContext> = {}): TabSessionContext => ({
   planSessionId: (id) => (id === "p1" ? "ses_plan" : null),
   agentSessionId: (id) => (id === "a1" ? "ses_agent" : null),
   terminalSessionId: (ref) => (ref.kind === "terminal" ? (ref.terminalId === "t1" ? "ses_term" : null) : "ses_default_term"),
+  instanceSessionId: (ref) => {
+    if (ref.kind === "file" && ref.key === "proj\0src/app.ts") return "ses_file";
+    if (ref.kind === "browser" && ref.browserId === "b1") return "ses_browser";
+    if (ref.kind === "run" && ref.name === "test") return "ses_run";
+    return null;
+  },
   ...over,
 });
 
@@ -48,44 +54,47 @@ test("tabSessionId maps chat, session, plan and agent tabs", () => {
   assert.equal(tabSessionId({ kind: "session", sessionId: "ses_other" }, ctx), "ses_other");
   assert.equal(tabSessionId({ kind: "session", sessionId: "" }, ctx), null);
   assert.equal(tabSessionId({ kind: "plan", planId: "p1" }, ctx), "ses_plan");
-  assert.equal(tabSessionId({ kind: "plan", planId: "missing" }, ctx), null);
+  assert.equal(tabSessionId({ kind: "plan", planId: "missing" }, ctx), "ses_focused");
   assert.equal(tabSessionId({ kind: "agent", agentId: "a1" }, ctx), "ses_agent");
-  assert.equal(tabSessionId({ kind: "agent", agentId: "missing" }, ctx), null);
+  assert.equal(tabSessionId({ kind: "agent", agentId: "missing" }, ctx), "ses_focused");
 });
 
-test("tabSessionId maps live-scoped tool tabs to focusedSessionId", () => {
+test("tabSessionId maps workspace tool tabs (Files, Changes, Plans, Processes, etc.) to focusedSessionId", () => {
   const ctx = baseCtx();
-  assert.equal(tabSessionId({ kind: "tool", tool: "changes" }, ctx), "ses_focused");
-  assert.equal(tabSessionId({ kind: "tool", tool: "plans" }, ctx), "ses_focused");
-  assert.equal(tabSessionId({ kind: "tool", tool: "details" }, ctx), "ses_focused");
-  assert.equal(tabSessionId({ kind: "tool", tool: "changes" }, baseCtx({ focusedSessionId: null })), null);
+  for (const tool of ["files", "changes", "plans", "details", "processes", "review", "browser", "agents", "notes", "usage", "memory", "side"]) {
+    assert.equal(tabSessionId({ kind: "tool", tool }, ctx), "ses_focused", `expected tool:${tool} to follow focusedSessionId`);
+  }
+  assert.equal(tabSessionId({ kind: "tool", tool: "files" }, baseCtx({ focusedSessionId: null })), null);
+  assert.equal(tabSessionId({ kind: "tool", tool: "sessions" }, ctx), null, "tool:sessions spans all sessions");
 });
 
-test("tabSessionId maps session-pinned terminal tabs and returns null when unpinned", () => {
+test("tabSessionId maps session-pinned terminal and instance tabs, falling back to focusedSessionId", () => {
   const ctx = baseCtx();
   assert.equal(tabSessionId({ kind: "terminal", terminalId: "t1" }, ctx), "ses_term");
-  assert.equal(tabSessionId({ kind: "terminal", terminalId: "t2" }, ctx), null);
+  assert.equal(tabSessionId({ kind: "terminal", terminalId: "t2" }, ctx), "ses_focused");
   assert.equal(tabSessionId({ kind: "tool", tool: "terminal" }, ctx), "ses_default_term");
-  assert.equal(tabSessionId({ kind: "tool", tool: "terminal" }, baseCtx({ terminalSessionId: undefined })), null);
-  assert.equal(tabSessionId({ kind: "terminal", terminalId: "t1" }, baseCtx({ terminalSessionId: undefined })), null);
+  assert.equal(tabSessionId({ kind: "tool", tool: "terminal" }, baseCtx({ terminalSessionId: undefined })), "ses_focused");
+  assert.equal(tabSessionId({ kind: "terminal", terminalId: "t1" }, baseCtx({ terminalSessionId: undefined, focusedSessionId: null })), null);
+
+  assert.equal(tabSessionId({ kind: "file", key: "proj\0src/app.ts" }, ctx), "ses_file");
+  assert.equal(tabSessionId({ kind: "file", key: "proj\0other.ts" }, ctx), "ses_focused");
+  assert.equal(tabSessionId({ kind: "browser", browserId: "b1" }, ctx), "ses_browser");
+  assert.equal(tabSessionId({ kind: "browser", browserId: "b2" }, ctx), "ses_focused");
+  assert.equal(tabSessionId({ kind: "run", name: "test" }, ctx), "ses_run");
+  assert.equal(tabSessionId({ kind: "run", name: "lint" }, ctx), "ses_focused");
 });
 
-test("tabSessionId returns null for project-wide and bot tabs", () => {
+test("tabSessionId returns null for bot tabs", () => {
   const ctx = baseCtx();
-  assert.equal(tabSessionId({ kind: "file", key: "proj\0src/app.ts" }, ctx), null);
-  assert.equal(tabSessionId({ kind: "browser", browserId: "b1" }, ctx), null);
-  assert.equal(tabSessionId({ kind: "run", name: "test" }, ctx), null);
   assert.equal(tabSessionId({ kind: "bot", botId: "bot1" }, ctx), null);
   assert.equal(tabSessionId({ kind: "bot", botId: "bot1", section: "config" }, ctx), null);
-  for (const tool of ["files", "review", "browser", "processes", "sessions", "agents", "notes", "usage", "memory", "side"]) {
-    assert.equal(tabSessionId({ kind: "tool", tool }, ctx), null, `expected tool:${tool} to be untinted`);
-  }
 });
 
 test("tabTintIndex returns tint index for scoped tabs and undefined for untinted tabs", () => {
   const ctx = baseCtx();
   assert.equal(tabTintIndex({ kind: "session", sessionId: "ses_chat" }, ctx), sessionTintIndex("ses_chat"));
   assert.equal(tabTintIndex({ kind: "chat" }, ctx), sessionTintIndex("ses_chat"));
-  assert.equal(tabTintIndex({ kind: "tool", tool: "files" }, ctx), undefined);
+  assert.equal(tabTintIndex({ kind: "tool", tool: "files" }, ctx), sessionTintIndex("ses_focused"));
+  assert.equal(tabTintIndex({ kind: "tool", tool: "sessions" }, ctx), undefined);
   assert.equal(tabTintIndex(null, ctx), undefined);
 });

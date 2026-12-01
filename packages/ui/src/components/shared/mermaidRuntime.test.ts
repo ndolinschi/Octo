@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createMermaidCache, cssColorToHex, formatMermaidError, mermaidCacheKey, sanitizeMermaidSvg, scopeSvgIds } from "./mermaidRuntime";
+import {
+  createMermaidCache,
+  cssColorToHex,
+  extractSvgDimensions,
+  formatMermaidError,
+  mermaidCacheKey,
+  prepareStandaloneSvg,
+  sanitizeMermaidSvg,
+  scopeSvgIds,
+} from "./mermaidRuntime";
 
 test("sanitizeMermaidSvg strips scripts, event handlers, javascript URIs, and external resource loads", () => {
   const dirty = [
@@ -126,4 +135,37 @@ test("scopeSvgIds rewrites element IDs and references without corrupting hex col
 test("formatMermaidError compacts multiline syntax errors", () => {
   assert.equal(formatMermaidError(new Error("Parse error on line 2:\nExpecting 'EOF'\n  at parser.js:12")), "Parse error on line 2: Expecting 'EOF'");
   assert.equal(formatMermaidError(""), "Invalid Mermaid diagram syntax.");
+});
+
+test("extractSvgDimensions reads viewBox first, then width/height, then defaults", () => {
+  assert.deepEqual(extractSvgDimensions('<svg viewBox="-8 -8 1240.4 612.1" width="100%" style="max-width: 1240px;"></svg>'), {
+    width: 1241,
+    height: 613,
+  });
+  assert.deepEqual(extractSvgDimensions('<svg width="420px" height="210"></svg>'), { width: 420, height: 210 });
+  assert.deepEqual(extractSvgDimensions("<svg></svg>"), { width: 800, height: 450 });
+});
+
+test("prepareStandaloneSvg adds xmlns, strips max-width style, and stamps numeric dimensions", () => {
+  const input = '<svg id="m1" width="100%" style="max-width: 900px; background-color: #111;" viewBox="0 0 900 400"><g/></svg>';
+  const out = prepareStandaloneSvg(input, 900, 400);
+  assert.match(out, /xmlns="http:\/\/www\.w3\.org\/2000\/svg"/);
+  assert.match(out, /width="900"/);
+  assert.match(out, /height="400"/);
+  assert.match(out, /preserveAspectRatio="xMidYMid meet"/);
+  assert.doesNotMatch(out, /max-width/);
+  assert.match(out, /background-color: #111/);
+});
+
+test("createMermaidCache invokes onEvict when entries are evicted, overwritten, or cleared", () => {
+  const evicted: string[] = [];
+  const cache = createMermaidCache(2, (v) => evicted.push(v));
+  cache.set("a", "blob:1");
+  cache.set("b", "blob:2");
+  cache.set("c", "blob:3");
+  assert.deepEqual(evicted, ["blob:1"]);
+  cache.set("b", "blob:2b");
+  assert.deepEqual(evicted, ["blob:1", "blob:2"]);
+  cache.clear();
+  assert.deepEqual(evicted, ["blob:1", "blob:2", "blob:3", "blob:2b"]);
 });

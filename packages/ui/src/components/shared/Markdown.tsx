@@ -1,6 +1,6 @@
 import { Check, Copy, Play } from "lucide-react";
 import { Button } from "../primitives/Button";
-import { createContext, lazy, memo, Suspense, useContext, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
+import { createContext, memo, Suspense, useContext, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { useScrollFade } from "../../lib/hooks";
@@ -76,8 +76,9 @@ export function HighlightedCode({ code, lang }: { code: string; lang: string | u
 
 const StreamingContext = createContext(false);
 
-/** Loaded strictly on the first Mermaid fence (no eager fetch) so initial JS stays untouched. */
-const MermaidBlockLazy = lazy(() => import("./MermaidBlock"));
+/** Loaded strictly on the first Mermaid fence (no eager fetch); readyLazy avoids 300ms Suspense flashes on remount. */
+const mermaidBlock = readyLazy(() => import("./MermaidBlock").then((m) => m.default));
+const MermaidBlockLazy = mermaidBlock.Component;
 
 function PlainMermaidFallback({ code, streaming }: { code: string; streaming?: boolean }) {
   return (
