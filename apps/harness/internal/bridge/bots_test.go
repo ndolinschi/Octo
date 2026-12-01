@@ -627,10 +627,17 @@ func TestBotsWebhookAuthRotationAndRateLimit(t *testing.T) {
 		t.Fatalf("rate-limited body = %s", raw)
 	}
 
-	// Unknown routine -> 404 not_found.
+	// Unknown routine -> the same 401 and body as a wrong secret, so routine ids cannot be probed (F11).
+	status, _, rawWrong := e.doAuth(t, "POST", webhookPath, "wrong-secret", nil)
+	if status != http.StatusUnauthorized {
+		t.Fatalf("wrong webhook secret = %d, want 401: %s", status, rawWrong)
+	}
 	status, _, raw = e.doAuth(t, "POST", "/v1/webhooks/routines/rtn_missing", secret2, nil)
-	if status != http.StatusNotFound {
-		t.Fatalf("missing webhook routine = %d, want 404: %s", status, raw)
+	if status != http.StatusUnauthorized {
+		t.Fatalf("missing webhook routine = %d, want 401: %s", status, raw)
+	}
+	if string(raw) != string(rawWrong) {
+		t.Fatalf("missing routine body %s differs from wrong secret body %s", raw, rawWrong)
 	}
 }
 

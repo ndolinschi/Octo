@@ -122,7 +122,7 @@ func (s *Store) CreateRoutine(ctx context.Context, botID string, in CreateRoutin
 	}
 	tz := strings.TrimSpace(in.Timezone)
 	if tz == "" {
-		tz = "UTC"
+		tz = LocalTimezone()
 	}
 	enabled := in.Enabled == nil || *in.Enabled
 	evFilter := in.EventFilter

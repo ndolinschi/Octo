@@ -470,7 +470,7 @@ func (s *Service) ExtraPrompt(ctx context.Context, projectID, sessionID string) 
 	} else {
 		b.WriteString("- Spoke role: execute delegated tasks carefully, publish deliverables with `publish_library_item`, and close received handoffs with `bot_handoff_complete`.\n")
 	}
-	b.WriteString("- Self-configuration: use `get_bot_config` to inspect your instructions, model, linked projects, routines, and skills, and `update_bot_config` to update your own name, charter, model, unattended policy, or linked projects when asked (`access_mode` and `role` remain owner-only). Manage your routines and skills with `create_routine`, `delete_routine`, and `save_skill`.\n")
+	b.WriteString("- Self-configuration: use `get_bot_config` to inspect your instructions, model, linked projects, routines, and skills, and `update_bot_config` to update your own name, charter, model, or linked projects when asked (`access_mode`, `unattended_policy`, and `role` remain owner-only). Manage your routines and skills with `create_routine`, `delete_routine`, and `save_skill`.\n")
 	fmt.Fprintf(&b, "- Enforced limits: your permissions follow your access mode (`%s`); in Ask or Plan turns only `list_bots` and `get_bot_config` run (in a draft-only routine run also `publish_library_item`); bot-to-bot chains stop after %d hops.\n", bot.AccessMode, MaxPeerHops)
 
 	if skills, err := s.store.ListSkills(ctx); err == nil {

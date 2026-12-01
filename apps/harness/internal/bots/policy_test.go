@@ -467,3 +467,52 @@ func TestEventRoutinesFire(t *testing.T) {
 		t.Fatalf("a bot's own turn started its own event routine: %+v", runs)
 	}
 }
+
+// F10: the prompt only offers what update_bot_config accepts.
+func TestPromptMatchesSelfConfigTool(t *testing.T) {
+	rig := newBotsTestRig(t, nil)
+	ctx := context.Background()
+	bot, _ := rig.svc.CreateBot(ctx, CreateBotInput{Name: "P", Slug: "p"})
+	prompt := rig.svc.ExtraPrompt(ctx, HostProjectID, bot.SessionID)
+	i := strings.Index(prompt, "`update_bot_config` to update your own")
+	if i < 0 {
+		t.Fatalf("self-configuration line missing: %s", prompt)
+	}
+	line := prompt[i:]
+	line = line[:strings.Index(line, "\n")]
+	if strings.Contains(strings.SplitN(line, "(", 2)[0], "unattended policy") {
+		t.Fatalf("prompt offers changing the unattended policy, which update_bot_config refuses: %s", line)
+	}
+	if !strings.Contains(line, "`unattended_policy`") {
+		t.Fatalf("prompt should name unattended_policy as owner-only: %s", line)
+	}
+}
+
+// F11: an unknown routine answers like a wrong secret.
+func TestWebhookUnknownRoutineLooksLikeBadSecret(t *testing.T) {
+	rig := newBotsTestRig(t, nil)
+	if _, err := rig.svc.TriggerWebhook(context.Background(), "rtn_missing", "Bearer whatever", nil); !errors.Is(err, ErrUnauthorizedWebhook) {
+		t.Fatalf("unknown routine = %v, want ErrUnauthorizedWebhook", err)
+	}
+}
+
+// F14: routines default to the machine's timezone, not UTC.
+func TestLocalTimezoneDefault(t *testing.T) {
+	t.Setenv("TZ", "Europe/Chisinau")
+	if got := detectLocalTimezone(); got != "Europe/Chisinau" {
+		t.Fatalf("detectLocalTimezone with TZ = %q", got)
+	}
+	t.Setenv("TZ", ":America/New_York")
+	if got := detectLocalTimezone(); got != "America/New_York" {
+		t.Fatalf("detectLocalTimezone with :TZ = %q", got)
+	}
+	if got := zoneFromPath("/usr/share/zoneinfo/Europe/Chisinau"); got != "Europe/Chisinau" {
+		t.Fatalf("zoneFromPath = %q", got)
+	}
+	if DefaultSettings().Timezone != LocalTimezone() {
+		t.Fatalf("default timezone %q != local %q", DefaultSettings().Timezone, LocalTimezone())
+	}
+	if !validZoneName(LocalTimezone()) {
+		t.Fatalf("LocalTimezone %q is not loadable", LocalTimezone())
+	}
+}

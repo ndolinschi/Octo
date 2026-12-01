@@ -333,7 +333,10 @@ func (s *Scheduler) TriggerWebhook(ctx context.Context, routineID, bearerToken s
 	}
 	r, err := s.store.GetRoutine(ctx, routineID)
 	if err != nil {
-		return RunRecord{}, fmt.Errorf("load webhook routine: %w", err)
+		// An unknown routine answers exactly like a wrong secret, so routine ids
+		// cannot be probed through the unauthenticated webhook endpoint (F11).
+		s.logger.Debug("webhook for unknown routine", "routine_id", routineID, "error", err)
+		return RunRecord{}, ErrUnauthorizedWebhook
 	}
 	if !VerifyWebhookSecret(stripBearerPrefix(bearerToken), r.WebhookSecretSHA) {
 		return RunRecord{}, ErrUnauthorizedWebhook
