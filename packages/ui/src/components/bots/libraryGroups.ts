@@ -111,3 +111,10 @@ export function formatByteSize(bytes: number): string {
   const gb = mb / 1024;
   return `${gb.toFixed(1).replace(/\.0$/, "")} GB`;
 }
+
+export function isHtmlLibraryItem(item: Pick<BotLibraryItem, "mime_type" | "preview_text">): boolean {
+  if (item.mime_type === "text/html") return true;
+  const trimmed = item.preview_text?.trim().toLowerCase() ?? "";
+  return trimmed.startsWith("<!doctype") || trimmed.startsWith("<html");
+}
+
