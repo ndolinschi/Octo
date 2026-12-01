@@ -46,6 +46,7 @@ export function formatRelative(iso: string, now: number): string {
 }
 
 /** "2h ago", "just now", or a date for anything older than a week. */
+/** A timestamp in the person's local timezone, with a short zone label (e.g. "Dec 2, 12:00 PM GMT+2"). */
 export function timeAgo(iso: string, now: number): string {
   const rel = formatRelative(iso, now);
   if (rel === "now") return "just now";

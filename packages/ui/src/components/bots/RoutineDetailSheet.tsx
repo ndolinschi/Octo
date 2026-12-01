@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { cn } from "../../lib/cn";
 import { CLOCK_MINUTE_MS } from "../../lib/constants";
 import { errorMessage, timeAgo } from "../../lib/format";
+import { formatLocalDateTime } from "../../lib/formatLocal";
 import { useNow } from "../../lib/hooks";
 import { useCopy } from "../../lib/hooksMore";
 import { useApp } from "../../state/app";
@@ -64,12 +65,6 @@ function RunStatusGlyph({ status }: { status: BotRoutineRunStatus }) {
         </span>
       );
   }
-}
-
-function formatDateTime(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 }
 
 function buildWebhookUrl(bridgeUrl: string, path: string | undefined, routineId: string): string {
@@ -257,7 +252,7 @@ export function RoutineDetailSheet(props: RoutineDetailSheetProps) {
             <DetailFieldRow label="Schedule" value={routine.schedule_summary || "Not specified"} />
             {routine.cron_expr && <DetailFieldRow label="Cron" value={routine.cron_expr} mono />}
             <DetailFieldRow label="Timezone" value={routine.timezone || "UTC"} />
-            {routine.next_run_at && <DetailFieldRow label="Next run" value={formatDateTime(routine.next_run_at)} />}
+            {routine.next_run_at && <DetailFieldRow label="Next run" value={formatLocalDateTime(routine.next_run_at)} />}
             <DetailFieldRow label="Notify" value={routine.notify_on === "changes_only" ? "Only on changes" : "Always"} />
           </div>
         </section>

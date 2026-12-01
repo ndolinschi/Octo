@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { basename, errorMessage, excerpt, formatDuration, formatRelative, formatTokens, middleTruncate, timeAgo } from "./format";
+import { formatLocalDateTime } from "./formatLocal";
 import { formatSeparator, needsSeparator } from "./timeSeparator";
 import { agentDuration } from "./duration";
 
@@ -128,4 +129,19 @@ test("errorMessage: an Error's message, anything else by its string form", () =>
   assert.equal(errorMessage(null), "null");
   assert.equal(errorMessage(undefined), "undefined");
   assert.equal(errorMessage({ message: "not an Error" }), "[object Object]");
+});
+
+test("formatLocalDateTime shows the local clock and a zone label", () => {
+  assert.equal(formatLocalDateTime("not-a-date"), "not-a-date");
+  const iso = "2026-12-02T10:00:00.000Z";
+  const out = formatLocalDateTime(iso, "en-US");
+  const expected = new Date(iso).toLocaleString("en-US", {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    timeZoneName: "short",
+  });
+  assert.equal(out, expected);
+  assert.match(out, /(?:AM|PM|GMT|UTC|[A-Z]{2,}|[+-]\d{1,2})/);
 });
