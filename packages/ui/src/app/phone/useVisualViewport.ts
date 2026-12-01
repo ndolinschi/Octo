@@ -8,7 +8,7 @@ const KEYBOARD_MIN = 80;
  * element; `styles.css` places `[data-app-root]` with them), so the composer stays visible right above the keyboard while the
  * conversation keeps its scroll position; `--octo-kb` (the keyboard's height) lifts bottom sheets; `data-keyboard` drops the
  * bottom safe-area inset while it is up. Pinch-zoom (scale ≠ 1) leaves the frame alone. Without `visualViewport` (old
- * engines) nothing is set and the CSS falls back to `100dvh`.
+ * engines) nothing is set and the CSS falls back to `--octo-frame` (`100dvh`, or `100vh` where `dvh` is unsupported).
  */
 export function useVisualViewport(): void {
   useEffect(() => {

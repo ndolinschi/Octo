@@ -47,3 +47,19 @@ export function mayChangeProject(device: RemoteDevice | undefined): boolean {
 export function mayGrantBeyondOnce(device: RemoteDevice | undefined): boolean {
   return device === undefined;
 }
+
+/**
+ * Tools whose feature APIs are ClassDeny for every method in the remote-access allow-list
+ * (`apps/harness/internal/remoteaccess/rules.go`: `/browser`, `/terminals`, `/processes`).
+ * Files, changes, review, memory and the rest stay available: the device may still read them
+ * (GET of project paths is ClassRead). The harness remains the authority.
+ */
+const DEVICE_DENIED_TOOLS: ReadonlySet<string> = new Set(["browser", "terminal", "processes"]);
+
+/** Whether this device may open a dock tool (no device: always). */
+export function deviceMayOpenTool(device: RemoteDevice | undefined, tool: string): boolean {
+  return device === undefined || !DEVICE_DENIED_TOOLS.has(tool);
+}
+
+/** Settings sections a paired device may still use (must stay in sync with {@link DEVICE_SECTIONS}). */
+export const DEVICE_OPEN_SECTION_COUNT = DEVICE_SECTIONS.size;

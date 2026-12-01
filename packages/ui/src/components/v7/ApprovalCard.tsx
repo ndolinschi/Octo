@@ -425,7 +425,7 @@ function CompactApproval(props: ApprovalCardProps) {
           className="-ml-2 max-w-full"
         >
           <span className="shrink-0 text-fg">{approvalCaption(approval)}</span>
-          <span data-allow-truncate className="min-w-0 truncate font-mono text-xs text-fg-2">
+          <span data-allow-truncate className="min-w-0 truncate font-mono text-xs text-fg-2" title={subjectLine(approval)}>
             {subjectLine(approval)}
           </span>
           {diff && <LineCounts added={diff.added} removed={diff.removed} />}

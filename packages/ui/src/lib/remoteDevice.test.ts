@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { deviceMay, mayChangeProject, mayGrantBeyondOnce, sectionLocked, type RemoteDevice } from "./remoteDevice";
+import {
+  DEVICE_OPEN_SECTION_COUNT,
+  deviceMay,
+  deviceMayOpenTool,
+  mayChangeProject,
+  mayGrantBeyondOnce,
+  sectionLocked,
+  type RemoteDevice,
+} from "./remoteDevice";
 
 const full: RemoteDevice = { readOnly: false, permissions: ["send", "answer", "stop"] };
 const readOnly: RemoteDevice = { readOnly: true, permissions: ["send", "answer", "stop"] };
@@ -36,4 +44,22 @@ test("a device answers an approval once only: no rules, no per-request grants", 
   assert.equal(mayGrantBeyondOnce(undefined), true);
   assert.equal(mayGrantBeyondOnce(full), false);
   assert.equal(mayGrantBeyondOnce(noSend), false);
+});
+
+test("a device cannot open tools whose APIs the harness denies entirely", () => {
+  assert.equal(deviceMayOpenTool(undefined, "browser"), true);
+  assert.equal(deviceMayOpenTool(undefined, "terminal"), true);
+  assert.equal(deviceMayOpenTool(full, "browser"), false);
+  assert.equal(deviceMayOpenTool(full, "terminal"), false);
+  assert.equal(deviceMayOpenTool(full, "processes"), false);
+  assert.equal(deviceMayOpenTool(full, "files"), true);
+  assert.equal(deviceMayOpenTool(full, "changes"), true);
+  assert.equal(deviceMayOpenTool(full, "review"), true);
+  assert.equal(deviceMayOpenTool(full, "side"), true);
+  assert.equal(deviceMayOpenTool(readOnly, "files"), true);
+  assert.equal(deviceMayOpenTool(readOnly, "browser"), false);
+});
+
+test("DEVICE_OPEN_SECTION_COUNT is general, appearance and about", () => {
+  assert.equal(DEVICE_OPEN_SECTION_COUNT, 3);
 });

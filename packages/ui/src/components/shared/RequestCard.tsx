@@ -39,10 +39,14 @@ export const RequestCard = forwardRef<HTMLElement, RequestCardProps>(function Re
         <>
           {/* 7a: the 12px glyph and a 12px gap put the title 24px in, where the activity rows' labels start. */}
           {glyph === "needs" && <StateGlyph state="needs" className="mr-1" />}
-          <h3 id={titleId} className="min-w-0 truncate text-heading text-fg">
+          <h3 id={titleId} className="min-w-0 truncate text-heading text-fg" title={typeof title === "string" ? title : undefined}>
             {title}
           </h3>
-          {asks && <span className="min-w-0 truncate text-fg-3">{asks}</span>}
+          {asks && (
+            <span className="min-w-0 truncate text-fg-3" data-request-asks="" title={typeof asks === "string" ? asks : undefined}>
+              {asks}
+            </span>
+          )}
           {meta && <span className="ml-auto shrink-0 pl-2 text-xs text-fg-3 tabular-nums">{meta}</span>}
         </>
       }

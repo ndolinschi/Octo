@@ -2279,19 +2279,27 @@ svg.lucide :where(path, circle, rect, line, polyline, polygon, ellipse) {
 /* ============================================================================================================================
    Direction 7: the phone layout. `OctoApp` sets `data-phone` on the root element from `PHONE_QUERY` (lib/phone.ts); the `phone:`
    variant and every rule below hang off it, so the desktop and tablet layouts are untouched while it is off. WebKit notes: no
-   `:has`, no container queries and no `dvh` here; `env(safe-area-inset-*)` needs `viewport-fit=cover` in the host's viewport
-   meta (0 without it); the visual-viewport variables come from `app/phone/useVisualViewport` (100vh before it runs). */
+   `:has` and no container queries here; `env(safe-area-inset-*)` needs `viewport-fit=cover` in the host's viewport
+   meta (0 without it); the visual-viewport variables come from `app/phone/useVisualViewport` (`--octo-frame` before it runs:
+   `100dvh` where the engine supports it, else `100vh`). */
 @custom-variant phone (&:where([data-phone], [data-phone] *));
 
 :root[data-phone] {
   /* Every touch target is at least 44px: the touch row and control size, and the hit area around smaller controls. */
   --spacing-ctl-lg: 44px;
   --spacing-touch: 44px;
+  /* Frame height before useVisualViewport sets --octo-vvh: 100vh, upgraded to 100dvh where supported. */
+  --octo-frame: 100vh;
   --octo-safe-top: env(safe-area-inset-top, 0px);
   --octo-safe-bottom: env(safe-area-inset-bottom, 0px);
   /* The header line under the top inset; Home and Settings leave this much room above their content (`pt-bar`). */
   --spacing-bar: calc(var(--spacing-ctl-lg) + var(--octo-safe-top));
   -webkit-tap-highlight-color: transparent;
+}
+@supports (height: 100dvh) {
+  :root[data-phone] {
+    --octo-frame: 100dvh;
+  }
 }
 /* The keyboard covers the home indicator: no bottom inset while it is up. */
 :root[data-phone][data-keyboard] {
@@ -2302,7 +2310,7 @@ svg.lucide :where(path, circle, rect, line, polyline, polygon, ellipse) {
   position: fixed;
   inset-inline: 0;
   top: var(--octo-vv-top, 0px);
-  height: var(--octo-vvh, 100vh);
+  height: var(--octo-vvh, var(--octo-frame));
 }
 [data-phone] :is(a, button, [role="button"], [role="treeitem"]) {
   -webkit-touch-callout: none;
@@ -2318,7 +2326,7 @@ svg.lucide :where(path, circle, rect, line, polyline, polygon, ellipse) {
 /* Sheets (primitives/Sheet): from the bottom, at most 85% of what is visible, above the keyboard; or the whole screen. */
 .octo-sheet[data-sheet="bottom"] {
   bottom: var(--octo-kb, 0px);
-  max-height: calc(var(--octo-vvh, 100vh) * 0.85);
+  max-height: calc(var(--octo-vvh, var(--octo-frame)) * 0.85);
   border-radius: var(--radius-xl) var(--radius-xl) 0 0;
   padding-bottom: var(--octo-safe-bottom);
   box-shadow: var(--octo-shadow-pop);
@@ -2326,7 +2334,7 @@ svg.lucide :where(path, circle, rect, line, polyline, polygon, ellipse) {
 }
 .octo-sheet[data-sheet="full"] {
   top: var(--octo-vv-top, 0px);
-  height: var(--octo-vvh, 100vh);
+  height: var(--octo-vvh, var(--octo-frame));
   padding-top: var(--octo-safe-top);
   padding-bottom: var(--octo-safe-bottom);
   background: var(--octo-window);
@@ -2356,7 +2364,7 @@ svg.lucide :where(path, circle, rect, line, polyline, polygon, ellipse) {
   width: auto !important;
   min-width: 0 !important;
   max-width: none !important;
-  max-height: calc(var(--octo-vvh, 100vh) * 0.85) !important;
+  max-height: calc(var(--octo-vvh, var(--octo-frame)) * 0.85) !important;
   border-radius: var(--radius-xl) var(--radius-xl) 0 0 !important;
   padding-bottom: var(--octo-safe-bottom);
   box-shadow:
@@ -2389,7 +2397,7 @@ svg.lucide :where(path, circle, rect, line, polyline, polygon, ellipse) {
 :root[data-phone] [role="dialog"][aria-label="Command palette"] {
   position: fixed;
   inset: var(--octo-vv-top, 0px) 0 auto 0;
-  height: var(--octo-vvh, 100vh);
+  height: var(--octo-vvh, var(--octo-frame));
   max-height: none;
   max-width: none;
   border-radius: 0;
@@ -2549,7 +2557,7 @@ svg.lucide :where(path, circle, rect, line, polyline, polygon, ellipse) {
   /* One line is one line: the empty field is as tall as a line of text (was 22, so the second line grew it by 18). */
   min-height: 20px;
   /* Six lines, fewer when the keyboard leaves little room: the conversation keeps most of the screen. */
-  max-height: min(120px, calc(var(--octo-vvh, 100vh) * 0.2));
+  max-height: min(120px, calc(var(--octo-vvh, var(--octo-frame)) * 0.2));
 }
 [data-phone] [data-composer-wrap] {
   padding-bottom: var(--octo-safe-bottom);
@@ -2580,6 +2588,44 @@ svg.lucide :where(path, circle, rect, line, polyline, polygon, ellipse) {
 [data-phone] :is([data-v7-approval], [data-v7-form]) button:not([aria-label], [role="radio"], [role="checkbox"]) {
   min-height: var(--spacing-touch);
   padding-inline: 16px;
+}
+/* Approval titles: wrap on their own lines (ellipsis squeezed "3 approvals" into a letter column).
+   The compact command line keeps truncate; the full string is on the title attribute. */
+[data-phone] :is([data-v7-approval], [data-v7-approval-group]) > div:first-child {
+  flex-wrap: wrap;
+  height: auto;
+  align-items: center;
+}
+[data-phone] :is([data-v7-approval], [data-v7-approval-group]) h3 {
+  flex: 1 1 8rem;
+  min-width: 8ch;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: unset;
+  overflow-wrap: break-word;
+}
+[data-phone] :is([data-v7-approval], [data-v7-approval-group]) [data-request-asks] {
+  flex: 1 1 100%;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: unset;
+  overflow-wrap: break-word;
+}
+/* Settings search: the field itself, not only the outer frame, is a 44px target. */
+[data-phone] [role="search"] {
+  min-height: var(--spacing-ctl-lg);
+}
+[data-phone] [role="search"] input {
+  min-height: var(--spacing-ctl-lg);
+}
+/* Pinned request chip: one line of text plus padding was 40px. */
+[data-phone] [data-pinned-box] > button {
+  min-height: var(--spacing-touch);
+}
+/* Bot avatar pickers (#65): visual glyphs stay 32/24, the hit area is 44px. */
+[data-phone] [data-bot-avatar-picker] [role="radio"] {
+  width: var(--spacing-touch);
+  height: var(--spacing-touch);
 }
 /* A group row's caption disclosure keeps its text on the row's edge, as `-ml-2` does on the desktop. */
 [data-phone] [data-v7-approval] [data-approval-details] {
