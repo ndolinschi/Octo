@@ -15,19 +15,21 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # -race makes the suite several times slower (orchestrator ~9 min on 8 cores locally).
+    timeout-minutes: 40
     defaults:
       run:
         working-directory: apps/harness
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: apps/harness/go.mod
+          cache-dependency-path: apps/harness/go.sum
       - name: gofmt
         run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
       - run: go vet ./...
-      - run: go test ./...
+      - run: go test -race ./...
       - run: go build -o /tmp/octo-harness ./cmd/harness
 
   # The scripted end-to-end checks (curl against a real `harness serve`; mock model, scripted ACP agent) and the
@@ -36,14 +38,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: apps/harness/go.mod
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+          cache-dependency-path: apps/harness/go.sum
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: 10.33.4
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "22"
           cache: pnpm
@@ -60,5 +63,36 @@ jobs:
       - run: bash apps/harness/scripts/e2e-router.sh
       - run: bash apps/harness/scripts/e2e-v7.sh
       - run: bash apps/harness/scripts/e2e-accounts.sh
+      - run: bash apps/harness/scripts/e2e-bots.sh
       - run: pnpm test:dev-sh
       - run: pnpm test:dev-sh -- --router --mock
+
+  # Known vulnerabilities in what ships: the Go module (reachable code only), the router's and the desktop shell's
+  # Cargo.lock (ignores, with the reason for each, in .cargo/audit.toml) and the production npm dependencies.
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: apps/harness/go.mod
+          cache-dependency-path: apps/harness/go.sum
+      - name: govulncheck
+        working-directory: apps/harness
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        with:
+          tool: cargo-audit@0.23.0
+      - name: cargo audit (router)
+        run: cargo audit
+      - name: cargo audit (desktop shell)
+        run: cargo audit --file apps/desktop/src-tauri/Cargo.lock
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 10.33.4
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+      - name: pnpm audit (production dependencies)
+        run: pnpm audit --prod
