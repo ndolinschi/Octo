@@ -715,13 +715,17 @@ mod tests {
                 &d,
                 r#"while [ $# -gt 0 ]; do [ "$1" = "--addr" ] && addr="$2"; shift; done
 exec python3 -c '
-import http.server, sys
+import http.server, socketserver, sys
 host, port = sys.argv[1].split(":")
 class H(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         self.send_response(200); self.send_header("Content-Length","2"); self.end_headers(); self.wfile.write(b"ok")
     def log_message(self, *a): pass
-http.server.HTTPServer((host, int(port)), H).serve_forever()
+class S(http.server.HTTPServer):
+    def server_bind(self):
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+S((host, int(port)), H).serve_forever()
 ' "$addr""#,
             );
             let mut cfg = BridgeConfig::new(bin, d.join("data"), d.join("logs"), None);

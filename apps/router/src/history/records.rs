@@ -296,7 +296,11 @@ impl History {
     }
 }
 
-async fn delete_batches(pool: &SqlitePool, sql: &str, arg: i64) -> Result<u64, HistoryError> {
+async fn delete_batches(
+    pool: &SqlitePool,
+    sql: &'static str,
+    arg: i64,
+) -> Result<u64, HistoryError> {
     let mut total = 0;
     loop {
         let done = sqlx::query(sql)
