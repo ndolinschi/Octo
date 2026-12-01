@@ -14,7 +14,6 @@ import { Clock, Plus, Square, Trash2, Webhook, X, Zap } from "lucide-react";
 import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from "react";
 import { ACCESS_DETAIL, ACCESS_LABEL, ACCESS_MODES } from "../../lib/access";
 import { errorMessage } from "../../lib/format";
-import { PANEL_COLUMN } from "../../lib/panelColumn";
 import { useApp } from "../../state/app";
 import { useBots } from "../../state/bots";
 import type { TabId } from "../../state/workspace/layout";
@@ -254,9 +253,9 @@ function BotConfigForm(props: { bot: Bot; onDeleted?: (() => void) | undefined }
   const computer = bots.state.computer;
 
   return (
-    <div data-bot-config-root className="flex h-full min-h-0 flex-1 flex-col">
+    <div data-bot-config-root className="@container flex h-full min-h-0 flex-1 flex-col">
       <PanelBody fade className="min-h-0 flex-1">
-        <div data-bot-config-panel className={`flex flex-col gap-6 px-2 pt-3 pb-4 ${PANEL_COLUMN}`}>
+        <div data-bot-config-panel className="mx-auto flex w-full max-w-settings-page flex-col gap-6 px-4 pt-6 pb-8 max-sm:px-2 max-sm:pt-3">
           {error && <Notice tone="error">{error}</Notice>}
           {notice && <Notice tone="success">{notice}</Notice>}
 
@@ -301,12 +300,14 @@ function BotConfigForm(props: { bot: Bot; onDeleted?: (() => void) | undefined }
                   {model && <IconButton icon={X} size="sm" label="Use default model" onClick={() => setModel("")} />}
                 </div>
               </Field>
-              <Field label="Permissions" hint={`${ACCESS_DETAIL[accessMode]}.`}>
-                <Segmented<AccessMode> label="Permissions" options={ACCESS_SEGMENTS} value={accessMode} onChange={setAccessMode} />
-              </Field>
-              <Field label="Unattended routines" hint="Applies when routines run on a schedule, webhook, or workspace event.">
-                <Segmented<BotUnattendedPolicy> label="Unattended routines" options={UNATTENDED_SEGMENTS} value={unattended} onChange={setUnattended} />
-              </Field>
+              <div className="grid grid-cols-1 gap-4 @min-[640px]:grid-cols-2">
+                <Field label="Permissions" hint={`${ACCESS_DETAIL[accessMode]}.`}>
+                  <Segmented<AccessMode> label="Permissions" options={ACCESS_SEGMENTS} value={accessMode} onChange={setAccessMode} />
+                </Field>
+                <Field label="Unattended routines" hint="Applies when routines run on a schedule, webhook, or workspace event.">
+                  <Segmented<BotUnattendedPolicy> label="Unattended routines" options={UNATTENDED_SEGMENTS} value={unattended} onChange={setUnattended} />
+                </Field>
+              </div>
             </div>
           </section>
 
@@ -326,7 +327,7 @@ function BotConfigForm(props: { bot: Bot; onDeleted?: (() => void) | undefined }
             {availableProjects.length === 0 ? (
               <p className="border-t border-line pt-3 text-xs text-fg-3">No projects available to link yet.</p>
             ) : (
-              <div className="flex flex-col gap-2 border-t border-line pt-3">
+              <div className="grid grid-cols-1 gap-2 border-t border-line pt-3 @min-[640px]:grid-cols-2">
                 {availableProjects.map((project) => (
                   <Checkbox key={project.id} checked={linked.includes(project.id)} onChange={(on) => toggleProject(project.id, on)} label={project.name} />
                 ))}
@@ -385,7 +386,7 @@ function BotConfigForm(props: { bot: Bot; onDeleted?: (() => void) | undefined }
 
       {dirty && (
         <div data-bot-config-dirty className="shrink-0 border-t border-line bg-panel px-pane py-3">
-          <div className={`flex items-center justify-between gap-2 px-2 ${PANEL_COLUMN}`}>
+          <div className="mx-auto flex w-full max-w-settings-page items-center justify-between gap-2 px-4 max-sm:px-2">
             <span className="text-xs text-fg-2">Unsaved changes</span>
             <div className="flex items-center gap-2">
               <Button variant="quiet" size="sm" disabled={saving} onClick={resetDraft}>
@@ -500,7 +501,7 @@ function BotRoutinesView(props: { bot: Bot; onEditInChat?: ((prompt: string) => 
         </PanelEmpty>
       ) : (
         <PanelBody fade className="min-h-0 flex-1">
-          <div className={`flex flex-col gap-2 pt-2 ${PANEL_COLUMN}`}>
+          <div className="mx-auto flex w-full max-w-settings-page flex-col gap-2 px-4 pt-4 pb-6 max-sm:px-2 max-sm:pt-2">
             <SectionHeader
               inset
               aside={

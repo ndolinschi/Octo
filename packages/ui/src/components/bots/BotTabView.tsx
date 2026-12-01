@@ -34,7 +34,9 @@ export const BotTabView = memo(function BotTabView(props: BotTabViewProps) {
   if (!bots || (bots.loading && bots.state.bots.length === 0)) {
     return (
       <div className="flex min-h-0 flex-1 flex-col p-4">
-        <SkeletonList count={4} size="md" />
+        <div className="mx-auto w-full max-w-settings-page">
+          <SkeletonList count={4} size="md" />
+        </div>
       </div>
     );
   }
@@ -65,7 +67,9 @@ export const BotTabView = memo(function BotTabView(props: BotTabViewProps) {
         <Suspense
           fallback={
             <div className="p-4">
-              <SkeletonList count={4} size="md" />
+              <div className="mx-auto w-full max-w-settings-page">
+                <SkeletonList count={4} size="md" />
+              </div>
             </div>
           }
         >

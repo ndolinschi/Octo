@@ -5,7 +5,6 @@ import { CLOCK_MINUTE_MS } from "../../lib/constants";
 import { errorMessage, formatRelative } from "../../lib/format";
 import { useNow } from "../../lib/hooks";
 import { useCopy } from "../../lib/hooksMore";
-import { PANEL_COLUMN } from "../../lib/panelColumn";
 import { useBots } from "../../state/bots";
 import type { TabId } from "../../state/workspace/layout";
 import { useOptionalWorkspace } from "../../state/workspace/WorkspaceProvider";
@@ -222,7 +221,7 @@ export function BotLibraryTab(props: BotLibraryTabProps) {
     <div data-bot-library className="flex h-full min-h-0 flex-1 flex-col">
       {library.length > 0 && (
         <PanelFilters className="border-b border-line">
-          <div data-library-filters className="min-w-0">
+          <div data-library-filters className="mx-auto w-full max-w-settings-page min-w-0 px-4 max-sm:px-2">
             <FilterTabs<LibraryFilter> label="Library filter" bare options={filterOptions} value={filter} onChange={setFilter} />
           </div>
         </PanelFilters>
@@ -243,7 +242,7 @@ export function BotLibraryTab(props: BotLibraryTabProps) {
         </PanelEmpty>
       ) : (
         <PanelBody fade className="min-h-0 flex-1">
-          <div className={`flex flex-col gap-3 pt-1 ${PANEL_COLUMN}`}>
+          <div className="mx-auto flex w-full max-w-settings-page flex-col gap-3 px-4 pt-3 pb-6 max-sm:px-2 max-sm:pt-1">
             {error && (
               <div className="px-2">
                 <Notice tone="error" form="line">
