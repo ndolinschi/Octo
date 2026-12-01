@@ -13,15 +13,7 @@ registerWarm("monaco", () => import("../components/files/monaco"));
  * open with a project (files, changes). Monaco, the terminal, and the other tool tabs load on intent (`data-warm` hover /
  * pointerdown / focus) so an idle start does not fetch several megabytes the person has not opened.
  */
-const IDLE_WARM = [
-  "palette",
-  "model",
-  "settings",
-  "tool:files",
-  "tool:changes",
-  "tab-picker",
-  "project-dialog",
-];
+const IDLE_WARM = ["palette", "model", "settings", "tool:files", "tool:changes", "tab-picker", "project-dialog"];
 /** Idle warming starts this long after the shell mounts (the project's first load has the main thread before that). */
 const SHELL_SETTLES_MS = 1200;
 
