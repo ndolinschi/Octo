@@ -157,12 +157,14 @@ export function BotsSection() {
   const [cleaning, setCleaning] = useState(false);
   const [cleanNotice, setCleanNotice] = useState<{ tone: "success" | "error"; text: string } | null>(null);
 
+  const [enabledSave, runEnabledSave] = useSave();
   const [coordinatorSave, runCoordinatorSave] = useSave();
   const [delegationSave, runDelegationSave] = useSave();
   const [concurrentSave, runConcurrentSave] = useSave();
   const [timezoneSave, runTimezoneSave] = useSave();
   const [policySave, runPolicySave] = useSave();
 
+  const enabledId = useId();
   const coordinatorId = useId();
   const delegationId = useId();
   const concurrentId = useId();
@@ -315,6 +317,22 @@ export function BotsSection() {
 
       <SettingsGroup label="Defaults">
         <SettingsRow
+          rowId="bots-enabled"
+          title="Bots on"
+          htmlFor={enabledId}
+          description="When off, no bot takes messages and no routine runs."
+          status={<SaveStatus state={enabledSave} />}
+          control={
+            <Switch
+              id={enabledId}
+              label="Bots on"
+              checked={settings?.enabled ?? true}
+              onChange={(next) => void runEnabledSave(() => bots.updateSettings({ enabled: next }))}
+            />
+          }
+        />
+
+        <SettingsRow
           rowId="bots-coordinator"
           title="Coordinator bot"
           htmlFor={coordinatorId}
@@ -355,7 +373,7 @@ export function BotsSection() {
           rowId="bots-concurrent"
           title="Max concurrent bots"
           htmlFor={concurrentId}
-          description="Maximum number of bots that can run turns at the same time."
+          description="Maximum number of bots that can run turns at the same time. Others wait in their queue."
           status={<SaveStatus state={concurrentSave} />}
           control={
             <div className={SELECT_W}>

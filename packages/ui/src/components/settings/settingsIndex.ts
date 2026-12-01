@@ -140,6 +140,13 @@ export const SETTINGS_INDEX: readonly IndexedRow[] = [
   },
   {
     section: "bots",
+    id: "bots-enabled",
+    title: "Bots on",
+    description: "Turn all bots and their routines on or off",
+    keywords: "bots enable disable off pause routines all",
+  },
+  {
+    section: "bots",
     id: "bots-coordinator",
     title: "Coordinator bot",
     description: "Optional bot that summarizes status and delegates scoped work to other bots",
@@ -156,7 +163,7 @@ export const SETTINGS_INDEX: readonly IndexedRow[] = [
     section: "bots",
     id: "bots-concurrent",
     title: "Max concurrent bots",
-    description: "Maximum number of bots that can run turns at the same time",
+    description: "Maximum number of bots that can run turns at the same time; others wait in their queue",
     keywords: "bots concurrency parallel limit",
   },
   {
