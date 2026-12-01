@@ -355,3 +355,26 @@ func TestAcceptEditsAsksForEditsOutsideTheProject(t *testing.T) {
 		}
 	}
 }
+
+// S-5: the access mode fails closed: an unreadable project or an unknown value is supervised, not full.
+func TestAccessModeFailsClosed(t *testing.T) {
+	rt, _, _, store := accessRT(t, projectstore.ModeAgent, projectstore.AccessFull)
+	ctx := context.Background()
+	if got := rt.accessMode(ctx); got != projectstore.AccessFull {
+		t.Fatalf("accessMode = %q, want full", got)
+	}
+	weird := "everything"
+	if err := rt.db.UpdateInfo(ctx, projectstore.InfoPatch{Access: &weird}); err != nil {
+		t.Fatal(err)
+	}
+	if got := rt.accessMode(ctx); got != projectstore.AccessSupervised {
+		t.Fatalf("unknown access: accessMode = %q, want supervised", got)
+	}
+	_ = store.Close()
+	if got := rt.accessMode(ctx); got != projectstore.AccessSupervised {
+		t.Fatalf("unreadable project: accessMode = %q, want supervised", got)
+	}
+	if !rt.asksACP(ctx, acp.ToolCall{Kind: "execute"}) {
+		t.Fatal("unreadable project: an execute request must ask")
+	}
+}
