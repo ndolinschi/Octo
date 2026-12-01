@@ -3,8 +3,8 @@
 The system overview: what runs, who starts whom, how a request travels, which module does what, and the rules every part
 keeps. It describes the code in the working tree. It was rebuilt on 2026-11-22 from the code and from tools run against it
 (`go list`, `cargo metadata`, an import graph of the TypeScript packages, line counts); the earlier passes of 2026-11-11 and
-2026-11-19 are kept where they were still accurate. Where a spec and the code disagree, the code is described and the
-difference is listed in [Known contradictions](#known-contradictions). Anything not checked says **not verified**.
+2026-11-19 are kept where they were still accurate. Where a design spec and the code disagree, the code is described (the
+specs are not part of this repository). Anything not checked says **not verified**.
 
 Companion documents:
 
@@ -15,8 +15,7 @@ Companion documents:
 
 Contents: [At a glance](#at-a-glance) · [Parts](#the-parts) · [Data](#data-locations) · [Flows](#main-flows) ·
 [Module map](#module-map) · [Cross-cutting rules](#cross-cutting-rules) · [Where to look](#where-to-look) ·
-[Environment](#environment-variables-and-settings) · [Status](#status) · [Specs index](#specs-index) ·
-[Gates](#gates-and-scripts) · [Contradictions](#known-contradictions)
+[Environment](#environment-variables-and-settings) · [Status](#status) · [Gates](#gates-and-scripts)
 
 ## At a glance
 
@@ -272,10 +271,37 @@ write-only. Models, the allow list, the trace and the feature flags apply at onc
 children get, each agent's command and login probe, the router state and the last 200 scrubbed log lines; see
 [SYSTEM.md](SYSTEM.md#diagnostics).
 
+### 10. Autopilot
+
+Autopilot is a fourth turn mode beside Agent, Ask and Plan (`projectstore.ModeAutopilot`, chosen per message in the
+composer's mode chip). The turn itself runs like an Agent turn (read-write, its prompt says to finish the requirements end
+to end). What differs is what happens around it:
+
+- **After the turn.** When an Autopilot turn completes (not cancelled, not aborted by a mode rule, no human message queued),
+  a tool-less **judge** reads the project brief, the approved plan, the recent conversation (at most 40 entries, 24,000
+  characters) and the latest reply, and answers JSON: `continue` with the next message, `done`, or `escalate`. `continue`
+  starts the next turn with the judge's message as a user message marked `command: "autopilot"` (the UI badges it).
+  `escalate`, a judge error or an unreadable answer ends with the `autopilot_escalated` notice; after 10 consecutive
+  judge turns (`Options.AutopilotMaxSteps`) the chain stops with `autopilot_paused`. A human message resets the count and
+  takes precedence over the next judge turn; cancel, `/clear` and rewind stop the chain.
+- **Forms.** A `request_input` form in an Autopilot turn goes to the judge first. It may answer at most 5 forms per turn,
+  never one with a password field, and only with values that pass `inputs.CheckAnswer`; anything else goes to the human.
+- **The judge's model.** `models.judge` picks it (an API model, a tier name, or `acp:<agent>`); empty or `auto` uses the
+  project's built-in model when there is one, else a tool-less prompt on the active ACP agent. An ACP judge runs in a new
+  session with no MCP servers, switched to an ask/read-only mode when the agent offers one; it is not run at all if it would
+  stay in a self-approving mode (`secureJudgeMode`), and its handler refuses every permission request and file access.
+  Each judge call is bounded by 60 s.
+
+The judge never answers approval cards (`orchestrator/autopilot.go` has no approval path): in a supervised project they
+still wait for the human, and an unanswered one is denied after its timeout as in any other mode. Code: `orchestrator/autopilot.go`, `orchestrator/orchestrator.go`
+(`runTurn`), `config.Models.Judge`; tests: `orchestrator/autopilot_test.go`, `autopilot_internal_test.go`,
+`autopilot_judge_internal_test.go`. Bots can run unattended with the `autopilot` policy (`bots/types.go`), which is a
+different setting.
+
 ## Module map
 
 One table per part. "Tests" counts the test files beside the code; the gates that run them are under
-[Gates](#gates-and-scripts). Sizes are tracked source lines on 2026-11-22.
+[Gates](#gates-and-scripts). Sizes are tracked source lines on 2026-11-22 (the harness table: 2026-12-01).
 
 ### Router (`apps/router`, crate `octo`, 91 source files, 16,405 lines; 29 test files, 13,181 lines)
 
@@ -296,25 +322,28 @@ One table per part. "Tests" counts the test files beside the code; the gates tha
 Product docs: [`apps/router/docs/README.md`](../apps/router/docs/README.md) (architecture, proxy, autoroute, history, prices,
 configuration, status).
 
-### Harness (`apps/harness`, Go; 409 source files, 76,882 lines; 297 test files, 50,884 lines)
+### Harness (`apps/harness`, Go; 451 source files, 90,893 lines; 337 test files, 60,796 lines)
 
 Generated from `go list -json ./...` (imports and test files) with a hand-written purpose per package. "Depends on" and
 "Used by" list internal packages only; a `+N` means N more.
 
 | Package | Purpose | Depends on (internal) | Used by | Files / lines | Test files |
 | --- | --- | --- | --- | --- | --- |
-| `cmd/harness` | The binary: `serve` (wires every package below), `doctor`, `mcp-relay`, `run` / `sessions` / `show` (legacy one-shot CLI), `version` | `acptrace`, `agent`, `anthropicclient`, `apitoken`, `bridge` +31 | - | 7 / 1037 | 14 |
-| `acp` | Agent Client Protocol client: JSON-RPC over a child's stdio, session/new, load, prompt, auth, model selection | `acptrace`, `childenv` | `orchestrator`, `permission`, `providers` | 11 / 2191 | 9 |
-| `accounts` | Extra logins (accounts) of ACP agents: the store `{data-dir}/agent-accounts.json`, add, rename, remove (with the folder Octo created, on request), read by the plugin registry on every call | `plugins` | `bridge`, `cmd/harness` | 3 / 503 | 2 |
+| `cmd/harness` | The binary: `serve` (wires every package below), `doctor`, `mcp-relay`, `run` / `sessions` / `show` (legacy one-shot CLI), `version` | `acptrace`, `agent`, `anthropicclient`, `apitoken`, `bridge` +31 | - | 7 / 1097 | 15 |
+| `acp` | Agent Client Protocol client: JSON-RPC over a child's stdio, session/new, load, prompt, auth, model selection | `acptrace`, `childenv` | `orchestrator`, `permission`, `providers` | 12 / 2240 | 9 |
+| `accounts` | Extra logins (accounts) of ACP agents: the store `{data-dir}/agent-accounts.json`, add, rename, remove (with the folder Octo created, on request), read by the plugin registry on every call | `plugins` | `bridge`, `cmd/harness` | 5 / 594 | 3 |
 | `acptrace` | Opt-in wire trace of ACP sessions under `{data-dir}/traces/` (redacted, 5 MB x 20 files) | - | `acp`, `cmd/harness`, `diag` | 2 / 350 | 1 |
 | `activity` | The one-line "what the agent is doing now" label (Reading x, Running `cmd`) | - | `agent`, `orchestrator` | 1 / 159 | 1 |
-| `agent` | The built-in Messages-API tool loop (`agent.Loop`): streaming, concurrent tools, caching breakpoints, compaction, tool-result clearing; `Runner` for the legacy CLI | `activity`, `router`, `store`, `tools` | `cmd/harness`, `orchestrator` | 7 / 1008 | 6 |
-| `agentlogin` | Runs an agent's own login command in a PTY and rechecks the login while it runs (`/v1/providers/{id}/login`) | `plugins`, `terminal` | `bridge`, `cmd/harness` | 3 / 323 | 1 |
+| `agent` | The built-in Messages-API tool loop (`agent.Loop`): streaming, concurrent tools, caching breakpoints, compaction, tool-result clearing; `Runner` for the legacy CLI | `activity`, `router`, `store`, `tools` | `cmd/harness`, `orchestrator` | 7 / 1017 | 6 |
+| `agentlogin` | Runs an agent's own login command in a PTY and rechecks the login while it runs (`/v1/providers/{id}/login`) | `plugins`, `terminal` | `bridge`, `cmd/harness` | 3 / 362 | 2 |
 | `anthropicclient` | The Anthropic SDK client with base URL, key source and a response observer (rate-limit headers) | - | `cmd/harness` | 1 / 99 | 2 |
 | `apitoken` | The bridge's bearer token: from `HARNESS_API_TOKEN` or generated into `{data-dir}/api-token` | - | `bridge`, `cmd/harness` | 1 / 119 | 1 |
-| `approval` | Pending approval requests and turn grants; one waiting request blocks only its agent | `globx`, `projectstore` | `orchestrator`, `project` | 2 / 663 | 2 |
+| `approval` | Pending approval requests and turn grants; one waiting request blocks only its agent | `globx`, `projectstore` | `orchestrator`, `project` | 2 / 761 | 5 |
 | `attachments` | Images attached to a message: sniffed type, size, hash name | - | `bridge`, `orchestrator`, `project`, `projectstore` | 1 / 131 | 1 |
-| `bridge` | HTTP + SSE server: every `/v1` route, `/health`, `/mcp/...`, CORS, token check, loopback rules | `apitoken`, `attachments`, `browserproxy`, `buildinfo`, `childenv` +17 | `cmd/harness` | 35 / 4050 | 55 |
+| `bots` | Bots (hub-and-spoke): bot CRUD and settings, per-bot sessions, routines (schedule, webhook, event), handoffs between bots, skills and library, the bot tools, its own SQLite store | `approval`, `bots/computer`, `bots/scheduler`, `events`, `inputs` +5 | `bridge`, `cmd/harness` | 11 / 5592 | 2 |
+| `bots/computer` | The pluggable shared-computer workspace backend a bot works in (v1: `LocalWorkspaceBackend`; Docker/VM later) | - | `bots` | 2 / 613 | 1 |
+| `bots/scheduler` | Routine triggers: 5-field cron schedules (minimum interval), the polling tick, webhook tokens, rate limits | - | `bots` | 3 / 1160 | 1 |
+| `bridge` | HTTP + SSE server: every `/v1` route, `/health`, `/mcp/...`, CORS, token check, loopback rules | `apitoken`, `attachments`, `browserproxy`, `buildinfo`, `childenv` +17 | `cmd/harness` | 39 / 5168 | 61 |
 | `browserproxy` | Loopback reverse proxy for the Browser tab: header stripping, rewriting, inspector injection | - | `bridge`, `cmd/harness` | 3 / 921 | 1 |
 | `budget` | A project's spend: the router's last report, else usage rows plus price estimates | `prices`, `projectstore`, `router` | `orchestrator`, `project` | 1 / 78 | - |
 | `buildinfo` | The version and commit stamped at build time (`harness --version`, `/health`) | - | `bridge`, `cmd/harness` | 1 / 57 | 1 |
@@ -322,38 +351,38 @@ Generated from `go list -json ./...` (imports and test files) with a hand-writte
 | `changes` | Change tracker: explicit writes plus before/after snapshots of the folders, pre-images, revert | `diff`, `gitx`, `projectstore` | `orchestrator`, `project` | 5 / 777 | 1 |
 | `childenv` | Allow-list environment for every child process (bash, agents, language servers, probes) | - | `acp`, `bridge`, `cmd/harness`, `codehost` +9 | 1 / 239 | 2 |
 | `codehost` | Code-host adapter for PR review (GitHub through the user's `gh`) | `childenv`, `gitx` | `cmd/harness`, `review` | 3 / 1237 | 2 |
-| `commands` | A project's named commands and ad-hoc runs (Processes tab): start, stream, stop, restart | `childenv`, `events`, `proctree`, `projcfg`, `projectstore` +1 | `bridge`, `cmd/harness` | 4 / 1029 | 4 |
+| `commands` | A project's named commands and ad-hoc runs (Processes tab): start, stream, stop, restart | `childenv`, `events`, `proctree`, `projcfg`, `projectstore` +1 | `bridge`, `cmd/harness` | 5 / 1070 | 4 |
 | `completion` | Pure part of inline completion: validation, fill-in-the-middle prompt, post-processing | - | `bridge`, `orchestrator`, `project` | 1 / 264 | 1 |
-| `config` | Environment, flags and `harness.env` into `Config`; model tiers; context windows | `tools` | `cmd/harness`, `orchestrator`, `project`, `providers` +1 | 4 / 762 | 5 |
-| `datalock` | One harness per data directory (OS lock on `harness.lock`) | - | `cmd/harness` | 2 / 82 | 2 |
-| `diag` | The diagnostics report (`harness doctor`, `GET /v1/diagnostics`), scrubbed log ring of 200 lines | `acptrace`, `childenv`, `plugins` | `cmd/harness` | 2 / 605 | 1 |
+| `config` | Environment, flags and `harness.env` into `Config`; model tiers; context windows | `tools` | `cmd/harness`, `orchestrator`, `project`, `providers` +1 | 4 / 780 | 5 |
+| `datalock` | One harness per data directory (OS lock on `harness.lock`) | - | `cmd/harness` | 4 / 118 | 2 |
+| `diag` | The diagnostics report (`harness doctor`, `GET /v1/diagnostics`), scrubbed log ring of 200 lines | `acptrace`, `childenv`, `plugins` | `cmd/harness` | 2 / 613 | 1 |
 | `diff` | Line counts added/removed between two texts (Myers, bounded) | - | `changes`, `orchestrator` | 2 / 159 | 2 |
 | `events` | Per-project event hub with a monotonic `seq` | - | `cmd/harness`, `commands`, `orchestrator`, `project` +2 | 1 / 197 | 1 |
-| `fakeacp` | Scripted ACP agent for tests and demos (`examples/fakeacp`) | - | `examples/fakeacp` | 12 / 2495 | - |
+| `fakeacp` | Scripted ACP agent for tests and demos (`examples/fakeacp`) | - | `examples/fakeacp` | 13 / 2724 | 1 |
 | `fakelsp` | Scripted language server for tests | `lsp` | - | 1 / 137 | - |
 | `fakerouter` | Stand-in Octo router for tests (health, result headers, call records, route, outcomes) | - | - | 5 / 632 | - |
 | `features` | Process-wide feature flags (`HARNESS_FEATURE_AUTO_MEMORY`, `HARNESS_DELEGATION_ESCALATE_ON_FAILURE`) | - | `bridge`, `cmd/harness`, `orchestrator`, `settings` | 1 / 121 | 1 |
-| `files` | Confined list/read/write of files under a folder root; refuses writes into `.git` | `tools/local` | `orchestrator`, `project` | 2 / 332 | 2 |
+| `files` | Confined list/read/write of files under a folder root; refuses writes into `.git` | `tools/local` | `orchestrator`, `project` | 3 / 674 | 3 |
 | `gitx` | Hardened `git` runner (argv only, no hooks, no fsmonitor): refs, worktrees, branches, diffs | `childenv` | `changes`, `codehost`, `project`, `review` +2 | 4 / 1187 | 3 |
 | `globx` | Doublestar glob matching (approval rules) | - | `approval`, `tools/local` | 1 / 130 | 1 |
 | `inputs` | Forms agents open with `request_input`, incl. JSON-schema forms | `projectstore`, `secrets` | `bridge`, `orchestrator`, `project` | 7 / 1519 | 3 |
 | `instructions` | Reads AGENTS.md / CLAUDE.md of the project folders for the built-in loop | `tools/local` | `orchestrator`, `project` | 1 / 321 | 1 |
 | `limits` | Latest rate-limit headers per provider and model (memory only) | - | `bridge`, `cmd/harness` | 1 / 141 | 1 |
-| `lsp` | Language-server processes and the stdio relay (frames, never interprets LSP) | `childenv` | `bridge`, `cmd/harness`, `fakelsp` | 6 / 762 | 5 |
+| `lsp` | Language-server processes and the stdio relay (frames, never interprets LSP) | `childenv` | `bridge`, `cmd/harness`, `fakelsp` | 7 / 791 | 5 |
 | `mcp` | Small MCP server (Streamable HTTP) that gives an ACP orchestrator the harness's tools | - | `bridge`, `orchestrator` | 2 / 317 | 1 |
-| `mcprelay` | `harness mcp-relay`: stdio-to-HTTP bridge for agents that only speak stdio MCP | - | `cmd/harness` | 1 / 183 | 1 |
+| `mcprelay` | `harness mcp-relay`: stdio-to-HTTP bridge for agents that only speak stdio MCP | - | `cmd/harness` | 1 / 191 | 1 |
 | `memory` | Orchestrator memory: task records, memory files, search shaping, digest merge, redaction | `projectstore` | `orchestrator`, `project` | 9 / 2069 | 5 |
-| `mockllm` | Scripted Anthropic-compatible Messages server (`examples/mockllm`) | - | `examples/mockllm` | 13 / 1511 | 4 |
+| `mockllm` | Scripted Anthropic-compatible Messages server (`examples/mockllm`) | - | `examples/mockllm` | 13 / 1507 | 4 |
 | `notemd` | Markdown form of a note (front matter + body) and the description index | - | `orchestrator`, `project`, `projectstore` | 1 / 500 | 1 |
-| `orchestrator` | Turns per main session, sub-agents, `spawn_agent` incl. `tier: auto`, outcomes and escalation, ACP host and orchestrator, approvals glue, queue, compaction, memory window, side question, modes, recovery | `acp`, `activity`, `agent`, `approval`, `attachments` +23 | `bridge`, `cmd/harness`, `project` | 59 / 14503 | 66 |
+| `orchestrator` | Turns per main session, sub-agents, `spawn_agent` incl. `tier: auto`, outcomes and escalation, ACP host and orchestrator, approvals glue, queue, compaction, memory window, side question, modes, recovery | `acp`, `activity`, `agent`, `approval`, `attachments` +23 | `bridge`, `cmd/harness`, `project` | 64 / 16795 | 79 |
 | `permission` | The one place that answers an ACP agent's permission request | `acp` | `orchestrator` | 1 / 87 | 1 |
 | `prices` | Optional `prices.toml` of the harness (never the router's) | - | `budget`, `cmd/harness`, `orchestrator`, `project` | 1 / 194 | 1 |
-| `proctree` | Stops a child with everything it started; `children.json` ledger for leftovers | - | `cmd/harness`, `commands`, `terminal` | 3 / 272 | 1 |
+| `proctree` | Stops a child with everything it started; `children.json` ledger for leftovers | - | `cmd/harness`, `commands`, `terminal` | 5 / 337 | 1 |
 | `projcfg` | Shapes of per-project settings kept outside the project row (commands, review config) | - | `commands`, `project`, `review` | 2 / 301 | 2 |
-| `project` | Service layer between bridge and orchestrator/store: validation, defaults, files, notes, sessions, branches, workspaces, usage, imports | `approval`, `attachments`, `budget`, `changes`, `completion` +19 | `bridge`, `cmd/harness` | 27 / 5345 | 1 |
-| `projectstore` | SQLite: `registry.sqlite` and one `project.sqlite` per project, migrations (schema 16), backups | `attachments`, `notemd`, `usererr` | `approval`, `bridge`, `budget`, `changes` +7 | 44 / 9247 | 23 |
-| `providers` | "What can run a model now": built-in loop, router, every ACP agent, with states and models; Ollama and loopback probes | `acp`, `config`, `plugins`, `usererr` | `bridge`, `cmd/harness`, `project` | 7 / 1842 | 4 |
-| `remoteaccess` | Remote access: `cloudflared` quick tunnel, second listener, pairing, device tokens, allow-list, long-poll | `childenv`, `events`, `usererr` | `cmd/harness` | 14 / 2412 | 11 |
+| `project` | Service layer between bridge and orchestrator/store: validation, defaults, files, notes, sessions, branches, workspaces, usage, imports | `approval`, `attachments`, `budget`, `changes`, `completion` +19 | `bridge`, `cmd/harness` | 27 / 5485 | 1 |
+| `projectstore` | SQLite: `registry.sqlite` and one `project.sqlite` per project, migrations (schema 16), backups | `attachments`, `notemd`, `usererr` | `approval`, `bridge`, `budget`, `changes` +7 | 44 / 9408 | 25 |
+| `providers` | "What can run a model now": built-in loop, router, every ACP agent, with states and models; Ollama and loopback probes | `acp`, `config`, `plugins`, `usererr` | `bridge`, `cmd/harness`, `project` | 7 / 1961 | 5 |
+| `remoteaccess` | Remote access: `cloudflared` quick tunnel, second listener, pairing, device tokens, allow-list, long-poll | `childenv`, `events`, `usererr` | `cmd/harness` | 15 / 2469 | 11 |
 | `review` | Pull-request review (RV1): sources, worktrees, viewed marks, findings, comments, submit | `codehost`, `events`, `gitx`, `projcfg`, `projectstore` +1 | `bridge`, `cmd/harness` | 13 / 3769 | 8 |
 | `review/reviewtest` | Fixtures for review tests (throw-away repo, fake `gh`) | `gitx` | - | 1 / 643 | - |
 | `router` | Harness side of the router: detection, hint headers, result headers, call records, spend, route call, outcome reports | - | `agent`, `bridge`, `budget`, `cmd/harness` +2 | 6 / 877 | 4 |
@@ -361,16 +390,16 @@ Generated from `go list -json ./...` (imports and test files) with a hand-writte
 | `sessionimport` | Imports other tools' sessions (`~/.claude/projects`, `~/.codex/sessions`, ...) | - | `project` | 5 / 1133 | 1 |
 | `settings` | Backend of the settings screen: the fixed list, `harness.env` writes, apply-now hooks | `childenv`, `config`, `features` | `bridge`, `cmd/harness` | 2 / 663 | 2 |
 | `store` | Legacy CLI session store (`harness.sqlite`) | - | `agent`, `cmd/harness` | 1 / 149 | 1 |
-| `terminal` | PTY shells per project (Terminal tab) | `childenv`, `proctree` | `bridge`, `cmd/harness` | 5 / 833 | 2 |
+| `terminal` | PTY shells per project (Terminal tab) | `childenv`, `proctree` | `bridge`, `cmd/harness` | 7 / 960 | 2 |
 | `tools` | Tool registry, result caps, `ToolUseID` | - | `agent`, `cmd/harness`, `config`, `orchestrator` +3 | 3 / 218 | 2 |
-| `tools/local` | `bash`, `read_file`, `write_file`, `edit`, `list_dir`, `search_files` over labelled, confined roots | `childenv`, `gitx`, `globx`, `tools` | `cmd/harness`, `files`, `instructions`, `orchestrator` +1 | 7 / 1041 | 4 |
+| `tools/local` | `bash`, `read_file`, `write_file`, `edit`, `list_dir`, `search_files` over labelled, confined roots | `childenv`, `gitx`, `globx`, `tools` | `cmd/harness`, `files`, `instructions`, `orchestrator` +1 | 8 / 1109 | 4 |
 | `tools/remote` | Remote HTTP tool discovery and invocation (`--remote`) | `cache`, `tools` | `cmd/harness` | 1 / 135 | 1 |
 | `tools/webfetch` | `web_fetch`: one GET, no private addresses unless allowed | `tools` | `orchestrator` | 1 / 387 | 1 |
-| `usererr` | The error catalogue: message, hint, command, action, details for everything said to a person | - | `bridge`, `cmd/harness`, `commands`, `orchestrator` +5 | 12 / 1399 | 3 |
+| `usererr` | The error catalogue: message, hint, command, action, details for everything said to a person | - | `bridge`, `cmd/harness`, `commands`, `orchestrator` +5 | 14 / 1648 | 4 |
 | `examples/fakeacp` | `main` around `internal/fakeacp` | `fakeacp` | - | 1 / 11 | - |
 | `examples/mockllm` | `main` around `internal/mockllm` | `mockllm` | - | 1 / 45 | - |
 | `examples/remotetool` | Minimal remote tool server (manual demo of `--remote`) | - | - | 1 / 51 | - |
-| `plugins` | Plugin manifests (language servers, ACP agents, tool servers), login and version probes | `childenv` | `bridge`, `cmd/harness`, `diag`, `orchestrator` +2 | 12 / 2024 | 11 |
+| `plugins` | Plugin manifests (language servers, ACP agents, tool servers), login and version probes | `childenv` | `bridge`, `cmd/harness`, `diag`, `orchestrator` +2 | 16 / 2673 | 14 |
 | `plugins-examples/subscription-agents` | Embeds the built-in `subscription-agents` manifest (12 ACP agents) | - | `cmd/harness` | 1 / 14 | - |
 
 Other directories: `examples/` (three `main` packages), `plugins-examples/` (manifests: `subscription-agents` is embedded in
@@ -488,7 +517,7 @@ reads three keys of `harness.env` and writes the router's config fragments; the 
 | Orchestrator on an ACP agent, MCP | `internal/{acp,permission,mcp,mcprelay}`, `internal/orchestrator/acp_*.go`; `apps/harness/docs/acp-orchestrator.md` | `apps/harness/docs/acp-orchestrator.md` | `apps/harness/scripts/e2e-acp-orchestrator.sh` |
 | Plugins, agent manifests, login probes | `internal/plugins`, `apps/harness/plugins-examples/` | `apps/harness/docs/providers.md`, `plugins-examples/` | `apps/harness/scripts/test-subscriptions.sh` (live, needs the CLIs and accounts) |
 | Agent accounts (several logins of one agent), login button, usage limits | `internal/{accounts,agentlogin}`, `internal/plugins/{accounts,accounts_types,manifest_accounts,limits}.go`, `internal/bridge/{accounts,agent_login}.go`, `internal/orchestrator/{acp_accounts,acp_limits}.go`; UI `packages/ui/src/components/settings/AgentAccountsPane.tsx`, `settings/accounts` (rows, Log in, login sheet), `components/chat/LimitChooser.tsx`, `lib/providers/accounts.ts` | `apps/harness/docs/providers.md` (primary), `acp-orchestrator.md`, `errors.md` | `go test ./internal/{accounts,agentlogin,plugins,orchestrator}`; `e2e-accounts.sh` (scripted agent only) |
-| Child process environment | `internal/childenv` | `2026-11-10-subscription-agents-design.md` | `go test ./internal/childenv` |
+| Child process environment | `internal/childenv` | `apps/harness/docs/providers.md` (allow-list) | `go test ./internal/childenv` |
 | Language servers | `internal/{lsp,fakelsp}`; UI `packages/ui/src/lsp` | `apps/harness/docs/README.md` | `go test` (real `gopls` test when installed) |
 | Files and code pane | `internal/files`, `packages/ui/src/components/files` | `apps/harness/docs/architecture.md` | `go test`; UI scripts |
 | Usage, cost, limits, prices | `internal/{prices,limits}`, usage rows in `projectstore` | `apps/harness/docs/settings.md` | `go test` |
@@ -656,9 +685,10 @@ a row that says "not verified".
 | Harness project sessions (schema 13) and error catalogue `internal/usererr` (structured `message`, `hint`, `command`, `action`, `details`) | Built | Go gates (catalogue and sweep tests) | Real agents' failures; an older UI against the new bodies |
 | Memory M4 (sessions as exchanges), M5 (notes with descriptions), M6 (a task exists only when a turn did work; `project.sqlite.pre-m6`; the schema 14 migration) | Built | Go gates | A real project's migration on existing data |
 | Slash commands and `/clear`, `remember`, images, side question on the project's agent, itemised context | Built | Go gates; Playwright on demo data | Real agents (does each accept images; which commands each advertises) |
-| Component library (decision 90) | Primitives built; 15 `octo/no-native-controls` warnings left on 2026-11-22 (49 in `research/2026-11-12-ui-component-audit.md`); 198 ESLint warnings in `packages/ui` in all, 31 of them `no-deprecated` | `pnpm lint` (0 errors) | The remaining batches B3–B10 |
+| Component library (decision 90) | Primitives built; 15 `octo/no-native-controls` warnings left on 2026-11-22 (49 at the component audit of 2026-11-12); 198 ESLint warnings in `packages/ui` in all, 31 of them `no-deprecated` | `pnpm lint` (0 errors) | The remaining batches B3–B10 |
 | Entry bundle | 160.39 kB gzip, budget 161.00 (2026-11-19; the budget has been raised by hand in `scripts/check-bundle-size.mjs` as features landed, the history is in that file's header) | `pnpm --filter @octo/desktop build && node scripts/check-bundle-size.mjs`; CI runs it | A cold start over a slow disk |
 | Browser tab and Design Mode (`browserproxy` + `@octo/ui`, `apps/harness/docs/browser.md`) | Built | `go test -race ./internal/browserproxy/...`, `remoteaccess` rules test, `@octo/agent-client` and `@octo/ui` unit tests, `pnpm lint`, `check-bundle-size.mjs`, Chromium Playwright E2E + `spacing-audit` / `frame-colours` across dark/light + desktop/phone on demo data | Full `apps/harness` `go build` here (proxy 403 on `modernc.org/sqlite@v1.62.0`); live `harness serve` against real external sites / Vite HMR in Tauri/WebKit |
+| Autopilot mode (#56): judge after each turn, judged `request_input` forms, step cap, `models.judge` | Built | Go tests with the mock model and the scripted ACP agent (`TestAutopilot*`, judge mode and deny paths) | A real model as judge; how often it continues, stops or escalates on real work |
 | Parity backlog | B1–B7, B11–B13 built in batches 1 to 4 (slash commands, `/clear`, images, side question, always-allow, modes, plans, rewind, steer); B8–B10 not built | Go gates; Playwright on demo data | B8–B10; every item against a real agent |
 | UI polish and performance pass, 2026-11-18/19 (decisions 98 and 99 and the "As built" sections of the UI spec from "work-surface polish" on): dock tool tabs share one anatomy (a 40 px bar with no title, one hairline), resizable sidebar (200-480) and file-tree column, compact folders (decision 98: `chain` on `GET /files`, Settings → Editor), "Add to chat" in the editor and tree menus, "Ask first" as the one name of the permission level, Processes say who started a process, instant first opens (`readyLazy`, warm-up), motion tokens, long conversations (send lands at the end, background tabs keep their place, cheaper scroll and drag), changing project without a blink (decision 99, `project-switch.mjs`) | Built | Playwright Chromium on demo data and, for the file tree, the branch chip and the Markdown images, against a real `harness serve` on the mock model; `spacing-audit`, `frame-colours`, `flicker`, `layout-shift`, `project-switch`, `scroll-*`, `file-open-stability`; UI unit tests | WebKit, macOS, the Tauri window, a real agent, a phone by eye; 4x CPU scroll is **not shown to meet its target** (43-45 frames over 50 ms of 60, before 49-51) |
 | Branch chip and picker (decision 100, was a second "98"): `GET /v1/projects/{pid}/branches`, `POST .../branches/switch`, switch only when tracked files are clean and no session works in the checkout, else "Start in a worktree from <branch>"; `POST .../sessions/{sid}/worktree` | Built | Go tests with real temporary repositories; real `harness serve` + Chromium (switch, create, both refusals, move to a worktree) | Windows paths, submodules, a repository with thousands of branches, a real agent working in a worktree; no route applies a worktree's work back to the main checkout |
@@ -678,7 +708,8 @@ a row that says "not verified".
 | Area | Gate (from the repo root unless stated) |
 | --- | --- |
 | Router | `cargo fmt --check`, `cargo clippy -p octo --all-targets -- -D warnings`, `cargo test -p octo` |
-| Harness | `cd apps/harness && gofmt -l . && go vet ./... && go test ./...` (CI runs `gofmt`, `go vet`, `go test`, `go build`); `go test -race -timeout 30m ./...` locally before touching concurrency code, not in CI |
+| Harness | `cd apps/harness && gofmt -l . && go vet ./... && go test -race ./...` (CI runs `gofmt`, `go vet`, `go test -race`, `go build`) |
+| Dependency audit (`audit` job of harness.yml) | `cd apps/harness && go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...`; `cargo audit` and `cargo audit --file apps/desktop/src-tauri/Cargo.lock` (ignores with reasons in `.cargo/audit.toml`); `pnpm audit --prod`. Dependabot (`.github/dependabot.yml`) opens weekly grouped updates |
 | agent-client | `pnpm --filter @octo/agent-client lint`, `... test`, `... format:check` |
 | ui | `pnpm --filter @octo/ui lint`, `... test`, `... format:check`; `node packages/ui/scripts/spacing-audit.mjs --url http://localhost:1420` against a dev server must print `total=0` |
 | desktop | `pnpm --filter @octo/desktop lint`, `... test`, `... build`; `node scripts/check-bundle-size.mjs` after the build |
@@ -686,7 +717,7 @@ a row that says "not verified".
 | whole frontend | `pnpm lint` (tsc, eslint, `scripts/check-cycles.mjs`), `pnpm format:check`, `pnpm test:scripts` (also `scripts/workflows-pinned.test.mjs`: every action in `.github/workflows` is pinned to a commit SHA with its tag in a comment; `dtolnay/rust-toolchain` then names its `toolchain` explicitly) |
 | Browser scripts (not in CI; need a dev server and Playwright) | `node packages/ui/scripts/<name>.mjs --url http://localhost:1420` for `spacing-audit`, `flicker`, `layout-shift`, `project-switch` (changing project), `scroll-on-send`, `file-open-stability`, `frame-colours`, ...; `node apps/desktop/scripts/traffic-lights.mjs` (the macOS title bar geometry, on `?demo=1&titlebar=mac`) |
 | Shell | `cd apps/desktop/src-tauri && cargo test -p octo-sidecar`; `cargo check` needs the sidecar binaries and WebKitGTK |
-| End to end (`e2e` job of harness.yml) | `bash apps/harness/scripts/e2e-acp-orchestrator.sh`, `e2e-router.sh` (needs `cargo build -p octo` first), `e2e-v7.sh`, `e2e-accounts.sh` (accounts of the scripted agent; ports 8840 and 8841 move on when busy); `pnpm test:dev-sh` |
+| End to end (`e2e` job of harness.yml) | `bash apps/harness/scripts/e2e-acp-orchestrator.sh`, `e2e-router.sh` (needs `cargo build -p octo` first), `e2e-v7.sh`, `e2e-accounts.sh` (accounts of the scripted agent; ports 8840 and 8841 move on when busy), `e2e-bots.sh` (Hub bot, spokes, skills, threads, cron and webhook routines, library, persistence across a restart; mock model); `pnpm test:dev-sh` |
 | Not in CI (manual, scripted) | `bash apps/harness/scripts/e2e-parity.sh`, `e2e-remote.sh`, `e2e-sessions.sh` (fixed ports); `apps/web/scripts/phone-flow.sh` |
 | Live (needs accounts) | `bash apps/harness/scripts/test-subscriptions.sh [agent ...]` (or `all`) |
 

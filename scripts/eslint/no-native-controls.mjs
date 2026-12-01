@@ -1,6 +1,6 @@
 // ESLint rule `octo/no-native-controls`: a feature composes the primitives in `components/primitives`; it never styles
 // a native control. Reports `<button>`, `<input>`, `<select>`, `<textarea>` and `<dialog>` in JSX outside the allowed
-// folder (decision 90, docs/superpowers/research/2026-11-12-ui-component-audit.md).
+// folder (decision 90, UI component audit of 2026-11-12).
 //
 // Severity is `warn` while the code base still has copies; the count is recorded in the audit as a baseline and may only
 // go down. Fix a warning by using (or extending) a primitive, never by disabling the rule.

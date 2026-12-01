@@ -2,7 +2,7 @@
 //
 // Severity policy: a rule is an error when the code already meets it. A rule the code cannot meet yet is a
 // warning, listed under its debt row in packages/ui/ARCHITECTURE.md; the warning count is the baseline that steps
-// Q3-Q5 of docs/superpowers/plans/2026-11-10-frontend-code-quality.md drive to zero.
+// Q3-Q5 of the frontend code-quality plan of 2026-11-10 (not in this repository) drive to zero.
 //
 // Import boundaries encode the "Allowed imports" table in packages/ui/ARCHITECTURE.md: the `octo/layer-imports` rule
 // (scripts/eslint/layer-imports.mjs) classifies every relative import by the layer it resolves to. There are no
@@ -143,7 +143,7 @@ export default tseslint.config(
   },
 
   // ---- Components: a feature composes primitives and never styles a native control (decision 90) ----
-  // A warning while copies remain; the baseline count is in docs/superpowers/research/2026-11-12-ui-component-audit.md
+  // A warning while copies remain; the baseline (49) is from the UI component audit of 2026-11-12
   // and may only go down. The rule itself skips components/primitives.
   {
     files: [`${UI}/**/*.tsx`],
