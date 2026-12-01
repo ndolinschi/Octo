@@ -14,14 +14,29 @@ import (
 
 // startSession runs bash as a session leader with job control on (as an
 // interactive terminal shell has), starting background jobs in process groups of
-// their own and one that leaves the session with setsid; it returns the
-// leader's pid and the jobs' pids.
+// their own and, where setsid exists, a descendant that leaves the session with
+// setsid; it returns the leader's pid and the jobs' pids.
+//
+// The setsid job runs inside a subshell, where job control is off: setsid then
+// is not a process-group leader and calls setsid(2) itself, so $! is the
+// process that left the session, and it stays a descendant of the leader. Run
+// straight from the job-control shell, setsid would lead its own group, fork,
+// and exit at once, and the test would race that exit (CI runs 46286278748,
+// 46386279453: "job N not running") while the real sleep escaped untracked.
+// The subshells print their pids concurrently with the leader, so the reader
+// waits for the number it expects instead of an end marker.
 func startSession(t *testing.T) (*exec.Cmd, []int) {
 	t.Helper()
 	if _, err := exec.LookPath("bash"); err != nil {
 		t.Skip("no bash")
 	}
-	cmd := exec.Command("bash", "-c", `set -m; sleep 777 & echo $!; (sleep 778 & echo $!; wait) & if command -v setsid >/dev/null; then setsid sleep 779 & echo $!; fi; echo done; wait`)
+	want := 2
+	script := `set -m; sleep 777 & echo $!; (sleep 778 & echo $!; wait) &`
+	if _, err := exec.LookPath("setsid"); err == nil {
+		want = 3
+		script += ` (setsid sleep 779 & echo $!; wait) &`
+	}
+	cmd := exec.Command("bash", "-c", script+" wait")
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	out, err := cmd.StdoutPipe()
 	if err != nil {
@@ -32,12 +47,8 @@ func startSession(t *testing.T) (*exec.Cmd, []int) {
 	}
 	var pids []int
 	sc := bufio.NewScanner(out)
-	for sc.Scan() {
-		line := strings.TrimSpace(sc.Text())
-		if line == "done" {
-			break
-		}
-		if n, err := strconv.Atoi(line); err == nil {
+	for len(pids) < want && sc.Scan() {
+		if n, err := strconv.Atoi(strings.TrimSpace(sc.Text())); err == nil {
 			pids = append(pids, n)
 		}
 	}
