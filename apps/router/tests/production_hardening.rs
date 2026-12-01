@@ -190,7 +190,17 @@ fn sample_delegation(request_id: &str) -> DelegationInsert {
 }
 
 async fn count(history: &History, table: &str) -> i64 {
-    sqlx::query_scalar(&format!("SELECT COUNT(*) FROM {table}"))
+    let sql = match table {
+        "autoroute_calls" => "SELECT COUNT(*) FROM autoroute_calls",
+        "calls" => "SELECT COUNT(*) FROM calls",
+        "decisions" => "SELECT COUNT(*) FROM decisions",
+        "session_outcomes" => "SELECT COUNT(*) FROM session_outcomes",
+        "delegations" => "SELECT COUNT(*) FROM delegations",
+        "delegation_outcomes" => "SELECT COUNT(*) FROM delegation_outcomes",
+        "budget_spend" => "SELECT COUNT(*) FROM budget_spend",
+        other => panic!("unexpected table in count(): {other}"),
+    };
+    sqlx::query_scalar(sql)
         .fetch_one(history.pool().unwrap())
         .await
         .unwrap()

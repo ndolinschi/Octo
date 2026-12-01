@@ -60,9 +60,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev patchelf
-      - uses: dtolnay/rust-toolchain@547f64eaa184fd62768e02b77019e5408713ca53 # 1.90.0 (branch)
-        with:
-          toolchain: 1.90.0 # pinned by SHA, the action no longer reads the version from its ref
+      - uses: dtolnay/rust-toolchain@46ce8032f0e3e2d70554c4eb1961fc1ca5fde79f # 1.94.0 (branch)
       # tauri-build requires every bundle.externalBin file (harness and the octo router) to exist; the real ones are
       # built by scripts/build-sidecar.sh.
       - name: Placeholder sidecars for cargo check
@@ -116,9 +114,7 @@ jobs:
       - run: pnpm --filter @octo/desktop test
       - working-directory: apps/harness
         run: go vet ./... && go test -timeout 30m ./...
-      - uses: dtolnay/rust-toolchain@547f64eaa184fd62768e02b77019e5408713ca53 # 1.90.0 (branch)
-        with:
-          toolchain: 1.90.0 # pinned by SHA, the action no longer reads the version from its ref
+      - uses: dtolnay/rust-toolchain@46ce8032f0e3e2d70554c4eb1961fc1ca5fde79f # 1.94.0 (branch)
       - name: Placeholder sidecars for cargo check
         run: |
           triple="$(rustc -vV | sed -n 's/^host: //p')"

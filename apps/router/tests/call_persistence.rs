@@ -424,7 +424,12 @@ fn row(model: &str, cost_usd: f64) -> CallRow {
 }
 
 async fn count(history: &History, table: &str) -> i64 {
-    sqlx::query_scalar(&format!("SELECT COUNT(*) FROM {table}"))
+    let sql = match table {
+        "autoroute_calls" => "SELECT COUNT(*) FROM autoroute_calls",
+        "budget_spend" => "SELECT COUNT(*) FROM budget_spend",
+        other => panic!("unexpected table in count(): {other}"),
+    };
+    sqlx::query_scalar(sql)
         .fetch_one(history.pool().unwrap())
         .await
         .unwrap()

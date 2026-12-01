@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 const FAKE_PY: &str = r#"
-import http.server, json, os, re, signal, sys, time
+import http.server, json, os, re, signal, socketserver, sys, time
 role, mode, outdir = sys.argv[1], sys.argv[2], sys.argv[3]
 args = sys.argv[4:]
 rec = {"role": role, "args": args, "env": {k: os.environ.get(k) for k in ("HARNESS_OCTO_KEY", "HARNESS_API_TOKEN", "ANTHROPIC_API_KEY", "OCTO_CONFIG", "HARNESS_REMOTE_WEB_DIR", "HARNESS_EXIT_ON_STDIN_CLOSE", "OCTO_EXIT_ON_STDIN_CLOSE")}}
@@ -38,7 +38,11 @@ class H(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         self.send_response(200); self.send_header("Content-Length", "2"); self.end_headers(); self.wfile.write(b"ok")
     def log_message(self, *a): pass
-http.server.HTTPServer((host, int(port)), H).serve_forever()
+class S(http.server.HTTPServer):
+    def server_bind(self):
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+S((host, int(port)), H).serve_forever()
 "#;
 
 fn python3_bin() -> Option<String> {
