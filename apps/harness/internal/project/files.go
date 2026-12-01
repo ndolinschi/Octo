@@ -45,16 +45,7 @@ func NewFiles(store *projectstore.Store, hub *events.Hub) *Files {
 // moved by refreshing the review, which would discard edits.
 const ReviewFolder = "@review"
 
-func (f *Files) root(ctx context.Context, pid, folder string) (string, error) {
-	root, _, err := f.rootFor(ctx, pid, folder)
-	return root, err
-}
-
-// rootFor resolves a folder label; review is true for the review workspace.
-func (f *Files) rootFor(ctx context.Context, pid, folder string) (root string, review bool, err error) {
-	return f.rootForWorkspace(ctx, pid, folder, "")
-}
-
+// rootForWorkspace resolves a folder label (in workspaceID, when set); review is true for the review workspace.
 func (f *Files) rootForWorkspace(ctx context.Context, pid, folder, workspaceID string) (root string, review bool, err error) {
 	db, err := f.store.Get(ctx, pid)
 	if errors.Is(err, projectstore.ErrNotFound) {

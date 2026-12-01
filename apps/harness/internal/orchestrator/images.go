@@ -113,17 +113,6 @@ func (rt *runtime) userContent(ctx context.Context, text string, ids []string) (
 	return json.Marshal(blocks)
 }
 
-// imageIDs lists the attachment ids of a stored message, in order.
-func imageIDs(m projectstore.Message) []string {
-	var ids []string
-	for _, b := range m.Content {
-		if b.Type == "image" && b.AttachmentID != nil {
-			ids = append(ids, *b.AttachmentID)
-		}
-	}
-	return ids
-}
-
 // acpImages loads the images of a user message as ACP image blocks.
 func (rt *runtime) acpImages(ctx context.Context, m projectstore.Message) []acp.Image {
 	load := rt.imageLoader(ctx)
