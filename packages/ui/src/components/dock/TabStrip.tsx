@@ -138,7 +138,7 @@ export function TabStrip(props: {
   const drag = useDrag();
   const counts = useOptionalComments()?.counts;
   const showTints = useTabSessionTint();
-  const tintCtx: TabSessionContext | null = showTints
+  const baseTintCtx: TabSessionContext | null = showTints
     ? {
         chatSessionId: ws.chatSessionId ?? state.sessions.defaultId,
         focusedSessionId: ws.focusedSessionId ?? state.sessions.defaultId,
@@ -153,10 +153,29 @@ export function TabStrip(props: {
           }
           return null;
         },
-        terminalSessionId: (ref) => ws.terminalSessionId(ref.kind === "terminal" ? ref.terminalId : "default"),
+        terminalSessionId: (ref) => {
+          const tid = ref.kind === "terminal" ? ref.terminalId : "default";
+          const meta = getTerminalTabState(projectId, tid);
+          const known = state.sessions.list;
+          const valid = (sid: string | null | undefined) => (sid && (known.length === 0 || known.some((s) => s.id === sid)) ? sid : null);
+          const pinned = valid(meta.sessionId) ?? valid(ws.terminalSessionId(tid));
+          if (meta.workspaceId && meta.workspaceId !== "shared") {
+            const pinnedObj = pinned ? known.find((s) => s.id === pinned) : undefined;
+            if (pinnedObj?.workspace?.id === meta.workspaceId) return pinned;
+            const wsMatch = known.find((s) => s.workspace?.id === meta.workspaceId)?.id ?? null;
+            if (wsMatch) return wsMatch;
+          }
+          return pinned;
+        },
       }
     : null;
-  const tintOf = (tab: TabId): number | undefined => (tintCtx ? tabTintIndex(parseTab(tab), tintCtx) : undefined);
+  const tintOf = (tab: TabId): number | undefined => {
+    if (!baseTintCtx) return undefined;
+    const pinned = ws.tabSessionId(tab);
+    const known = state.sessions.list;
+    const validPinned = pinned && (known.length === 0 || known.some((s) => s.id === pinned)) ? pinned : null;
+    return tabTintIndex(parseTab(tab), validPinned ? { ...baseTintCtx, instanceSessionId: () => validPinned } : baseTintCtx);
+  };
   const ctx = {
     state,
     projectName: project?.name,
