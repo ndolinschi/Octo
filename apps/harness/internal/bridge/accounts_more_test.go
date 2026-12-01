@@ -26,7 +26,8 @@ import (
 const accountsManifest = `{"name":"p","version":"1","agents":[
  {"id":"cc","label":"Claude Code","command":"sh","accounts":{"env":"CLAUDE_CONFIG_DIR","default":"~/.cc-default"},
   "auth":{"command":"cc auth login","probe":["sh","-c","test -f \"$CLAUDE_CONFIG_DIR/ok\""],"notLoggedInExit":[1],
-   "login":[{"id":"script","label":"Script","args":["sh","-c","printf 'code? '; read x; touch \"$CLAUDE_CONFIG_DIR/ok\"; echo thanks-$x"]}]}},
+   "login":[{"id":"script","label":"Script","args":["sh","-c","printf 'code? '; read x; touch \"$CLAUDE_CONFIG_DIR/ok\"; echo thanks-$x"]},
+    {"id":"slow","label":"Slow exit","args":["sh","-c","printf 'code? '; read x; touch \"$CLAUDE_CONFIG_DIR/ok\"; sleep 0.4; echo thanks-$x"]}]}},
  {"id":"cop","label":"Copilot","command":"sh","accounts":{"unsupported":"the keychain is shared"}},
  {"id":"plain","label":"Plain","command":"sh"},
  {"id":"gone","label":"Gone CLI","command":"octo-test-no-such-cli","install":"Run npm install -g gone-cli first.",

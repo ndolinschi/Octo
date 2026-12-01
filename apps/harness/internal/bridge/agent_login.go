@@ -172,19 +172,31 @@ func (s *Server) loginEvents(w http.ResponseWriter, r *http.Request) {
 
 	ticker := time.NewTicker(s.ping)
 	defer ticker.Stop()
+	// The output channel closes a little after the process exits (the last
+	// output is read first), so a check made after the exit can arrive here
+	// before it does. Such a check is held back and sent after the exit frame,
+	// as the stream promises; watching states stops until then, and later
+	// results wait in the channel (it keeps the newest).
+	var held []string
+	live := states
 	for {
 		select {
 		case <-r.Context().Done():
 			return
 		case chunk, open := <-out:
 			if !open {
-				s.loginFinish(r.Context(), l, states, send)
+				s.loginFinish(r.Context(), l, held, states, send)
 				return
 			}
 			if !send("output", map[string]string{"data": base64.StdEncoding.EncodeToString(chunk)}) {
 				return
 			}
-		case st := <-states:
+		case st := <-live:
+			if l.Session().Finished() {
+				held = append(held, st)
+				live = nil
+				continue
+			}
 			if !send("login", map[string]string{"state": st}) {
 				return
 			}
@@ -197,9 +209,9 @@ func (s *Server) loginEvents(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// loginFinish sends `exit`, then the checks still to come (the last one runs
-// after the process exited), and closes the session.
-func (s *Server) loginFinish(ctx context.Context, l *agentlogin.Login, states <-chan string, send func(string, any) bool) {
+// loginFinish sends `exit`, then the held checks and those still to come (the
+// last one runs after the process exited), and closes the session.
+func (s *Server) loginFinish(ctx context.Context, l *agentlogin.Login, held []string, states <-chan string, send func(string, any) bool) {
 	info, err := l.Session().Exit(ctx)
 	if err != nil {
 		return
@@ -210,6 +222,11 @@ func (s *Server) loginFinish(ctx context.Context, l *agentlogin.Login, states <-
 	}
 	if !send("exit", payload) {
 		return
+	}
+	for _, st := range held {
+		if !send("login", map[string]string{"state": st}) {
+			return
+		}
 	}
 	wait := time.NewTimer(loginFinalWait)
 	defer wait.Stop()

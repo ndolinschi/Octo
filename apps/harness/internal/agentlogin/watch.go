@@ -9,7 +9,7 @@ import (
 )
 
 // watch checks the agent's login every PollEvery while the command runs (until
-// a check says ok), once more when it exits, and stops the command after
+// a check says ok), once more when it exits (always), and stops the command after
 // MaxLife. It ends when the process has exited, which MaxLife and the terminal
 // manager's shutdown both force; the finished session is closed Linger later
 // (an event stream that saw the end closes it sooner), so one whose client went
@@ -34,9 +34,10 @@ func (s *Service) watch(l *Login) {
 	for {
 		select {
 		case <-exited:
-			if last != StateOK {
-				s.check(l)
-			}
+			// Always check once more after the exit, even when a poll already
+			// saw ok: the event stream promises the final check after the exit
+			// frame, and the login may have changed as the command finished.
+			s.check(l)
 			return
 		case <-ticks:
 			if last = s.check(l); last == StateOK {
