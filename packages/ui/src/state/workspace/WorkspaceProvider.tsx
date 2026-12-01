@@ -137,6 +137,8 @@ export type WorkspaceValue = {
   activeBotId: string | null;
   /** Opens (or focuses) a Bot chat tab (`bot:<botId>`) or a bot-specific section tab (`bot:<botId>:config|routines|library`). */
   openBot(botId: string, section?: L.BotTabSection): void;
+  /** Closes every dock tab for a bot (`bot:<id>` and `bot:<id>:config|routines|library`). */
+  closeBotTabs(botId: string): void;
   /** Opens (or focuses) a tab in a given group. */
   openIn(tab: TabId, groupId: string): void;
   /** Removes a tab without asking (a restored file that no longer exists). */
@@ -754,6 +756,13 @@ export function WorkspaceProvider({
         commit(L.open(layoutRef.current, tab, { group: groupId }));
       },
       dropTab: (tab) => commit(L.close(layoutRef.current, [tab])),
+      closeBotTabs: (botId) => {
+        const tabs = L.allTabs(layoutRef.current).filter((t) => {
+          const ref = L.parseTab(t);
+          return ref?.kind === "bot" && ref.botId === botId;
+        });
+        if (tabs.length) commit(L.close(layoutRef.current, tabs));
+      },
       canClose: (tab) => canCloseTab(layout, tab),
       requestClose,
       confirmClose: () => {
@@ -1140,6 +1149,7 @@ export function WorkspaceProvider({
       dropTab: (tab) => valueRef.current.dropTab(tab),
       openFile: (folder, path, line) => code.current?.openFile?.(folder, path, line),
       openBot: (id, section) => valueRef.current.openBot(id, section),
+      closeBotTabs: (id) => valueRef.current.closeBotTabs(id),
       current: () => valueRef.current,
     };
     nav.setWorkspace(api);

@@ -14,8 +14,10 @@ import { Clock, Plus, Square, Trash2, Webhook, X, Zap } from "lucide-react";
 import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from "react";
 import { ACCESS_DETAIL, ACCESS_LABEL, ACCESS_MODES } from "../../lib/access";
 import { errorMessage } from "../../lib/format";
+import { afterBotDeleted } from "../../lib/route";
 import { useApp } from "../../state/app";
 import { useBots } from "../../state/bots";
+import { useNav } from "../../state/nav";
 import type { TabId } from "../../state/workspace/layout";
 import { Button } from "../primitives/Button";
 import { Checkbox } from "../primitives/Checkbox";
@@ -113,6 +115,7 @@ function BotConfigForm(props: { bot: Bot; onDeleted?: (() => void) | undefined }
   const { bot } = props;
   const { projects } = useApp();
   const bots = useBots();
+  const nav = useNav();
   const [name, setName] = useState(bot.name);
   const [charter, setCharter] = useState(bot.charter);
   const [avatarIcon, setAvatarIcon] = useState<BotAvatarIcon>(bot.avatar_icon);
@@ -244,6 +247,7 @@ function BotConfigForm(props: { bot: Bot; onDeleted?: (() => void) | undefined }
     try {
       await bots.deleteBot(bot.id);
       setConfirmDelete(false);
+      afterBotDeleted(bot.id, nav.workspace()?.closeBotTabs);
       props.onDeleted?.();
     } catch (e) {
       setError(errorMessage(e));

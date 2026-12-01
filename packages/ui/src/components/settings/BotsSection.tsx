@@ -1,17 +1,19 @@
 import type { Bot, BotSkill, BotUnattendedPolicy, ProvidersResponse } from "@octo/agent-client";
-import { ExternalLink, Pin, PinOff, Plus } from "lucide-react";
+import { ExternalLink, Pin, PinOff, Plus, Trash2 } from "lucide-react";
 import { lazy, Suspense, useEffect, useId, useMemo, useState } from "react";
 import { errorMessage } from "../../lib/format";
 import { chipLabel, useProviders } from "../../lib/providers";
-import { navigateToBot } from "../../lib/route";
+import { afterBotDeleted, navigateToBot } from "../../lib/route";
 import { useApp } from "../../state/app";
 import { botGlyphState, useOptionalBots } from "../../state/bots";
 import { useNav } from "../../state/nav";
 import type { BotTabSection } from "../../state/workspace/layout";
 import { Button } from "../primitives/Button";
+import { Dialog } from "../primitives/Dialog";
 import { Glyph } from "../primitives/Glyph";
 import { IconMenu } from "../primitives/IconMenu";
 import { Notice } from "../primitives/Notice";
+import { Presence } from "../primitives/Presence";
 import { Select, type SelectOption } from "../primitives/Select";
 import { SkeletonList } from "../primitives/Skeleton";
 import { Switch } from "../primitives/Switch";
@@ -99,8 +101,9 @@ function BotRosterRow(props: {
   providers: ProvidersResponse | null;
   onOpenSection(section?: BotTabSection): void;
   onUpdate(patch: { enabled?: boolean; pinned?: boolean }): Promise<unknown>;
+  onDelete(): void;
 }) {
-  const { bot, providers, onOpenSection, onUpdate } = props;
+  const { bot, providers, onOpenSection, onUpdate, onDelete } = props;
   const [saveState, runSave] = useSave();
   const busy = saveState.kind === "saving";
   const glyph = botGlyphState(bot);
@@ -131,6 +134,14 @@ function BotRosterRow(props: {
                 icon: bot.pinned ? PinOff : Pin,
                 run: () => void runSave(() => onUpdate({ pinned: !bot.pinned })),
               },
+              { id: "sep-delete", separator: true },
+              {
+                id: "delete",
+                label: "Delete…",
+                icon: Trash2,
+                disabled: bot.state === "working" || bot.state === "waiting",
+                run: onDelete,
+              },
             ]}
           />
         </div>
@@ -156,6 +167,9 @@ export function BotsSection() {
   const [skillDialog, setSkillDialog] = useState<{ open: boolean; skill: BotSkill | null }>({ open: false, skill: null });
   const [cleaning, setCleaning] = useState(false);
   const [cleanNotice, setCleanNotice] = useState<{ tone: "success" | "error"; text: string } | null>(null);
+  const [deletingBot, setDeletingBot] = useState<Bot | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const [enabledSave, runEnabledSave] = useSave();
   const [coordinatorSave, runCoordinatorSave] = useSave();
@@ -283,6 +297,22 @@ export function BotsSection() {
     }
   };
 
+  const handleConfirmDelete = async () => {
+    if (!deletingBot) return;
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      const targetId = deletingBot.id;
+      await bots.deleteBot(targetId);
+      setDeletingBot(null);
+      afterBotDeleted(targetId, nav.workspace()?.closeBotTabs);
+    } catch (e) {
+      setDeleteError(errorMessage(e));
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   return (
     <div data-bots-settings className="flex flex-col gap-6">
       <SettingsGroup name="Bots" id="row-bots-roster">
@@ -296,6 +326,10 @@ export function BotsSection() {
               providers={providers}
               onOpenSection={(section) => openBotSection(bot.id, section)}
               onUpdate={(patch) => bots.updateBot(bot.id, patch)}
+              onDelete={() => {
+                setDeleteError(null);
+                setDeletingBot(bot);
+              }}
             />
           ))
         )}
@@ -507,6 +541,27 @@ export function BotsSection() {
           <SkillEditorDialog open={skillDialog.open} skill={skillDialog.skill} bots={allBots} onClose={() => setSkillDialog({ open: false, skill: null })} />
         </Suspense>
       )}
+      <Presence show={deletingBot !== null}>
+        {deletingBot && (
+          <Dialog
+            title={`Delete ${deletingBot.name}?`}
+            onClose={() => setDeletingBot(null)}
+            footer={
+              <>
+                <Button variant="quiet" size="sm" onClick={() => setDeletingBot(null)}>
+                  Cancel
+                </Button>
+                <Button variant="danger" size="sm" loading={deleting} onClick={() => void handleConfirmDelete()}>
+                  Delete bot
+                </Button>
+              </>
+            }
+          >
+            {deleteError && <Notice tone="error">{deleteError}</Notice>}
+            {deletingBot.state === "working" && <Notice tone="warn">Stop this bot before deleting it.</Notice>}
+          </Dialog>
+        )}
+      </Presence>
     </div>
   );
 }

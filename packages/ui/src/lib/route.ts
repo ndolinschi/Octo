@@ -147,9 +147,23 @@ export function botHref(botId?: string | null): string {
   return botId ? `#/bots/${encodeURIComponent(botId)}` : "#/bots";
 }
 
-export function navigateToBot(botId?: string | null): void {
+export function navigateToBot(botId?: string | null, opts?: { replace?: boolean }): void {
   const next = botHref(botId);
-  if (window.location.hash !== next) window.location.hash = next;
+  if (window.location.hash === next) return;
+  if (opts?.replace) {
+    const url = `${window.location.pathname}${window.location.search}${next}`;
+    window.history.replaceState(window.history.state, "", url);
+    window.dispatchEvent(new Event("hashchange"));
+    return;
+  }
+  window.location.hash = next;
+}
+
+/** After a bot is deleted: drop its dock tabs and replace `#/bots/<id>` so the URL does not stay on a gone bot. */
+export function afterBotDeleted(botId: string, closeBotTabs?: (botId: string) => void): void {
+  closeBotTabs?.(botId);
+  const route = parseBotHash(window.location.hash);
+  if (route?.botId === botId) navigateToBot(null, { replace: true });
 }
 
 /** The active bots route in the location hash, or null when not on `#/bots`. */
