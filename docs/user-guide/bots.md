@@ -51,7 +51,13 @@ Switch the inspector to **Library** to browse artifacts saved by the bot:
 
 ## Safety and guardrails
 
-- **Unattended routine policy:** Scheduled, webhook, and event runs default to `draft_only`, pausing with an approval card before writing files or triggering external side effects.
+- **Access mode:** A bot's Permissions (`Ask first` / `Accept edits` / `Allow all`) decide which of its actions wait for your approval.
+- **Unattended routine policy:** Scheduled, webhook, and event runs default to `draft_only`, which runs read-only: the bot can look things up, reply with a draft, and publish it to its Library, but cannot change files, run writing commands, or hand work to other bots. `Ask first` (supervised) runs make every write and command wait for your approval. `Autopilot` runs on the bot's own Permissions.
+- **Ask and Plan modes:** In these read-only modes a bot cannot change its own settings, create routines or skills, or message or delegate to other bots.
+- **Bot-to-bot loops:** A chain of bots messaging each other stops after 3 hops, and each bot can send at most 30 messages to other bots an hour.
+- **Bots on / Max concurrent bots:** In Settings → Bots, turning **Bots on** off stops all bots and routines; **Max concurrent bots** limits how many bots work at once, and the rest wait in their queue. A disabled bot does not take messages.
+- **Event routines:** Choose what starts the routine (a bot finished a turn, a handoff was delegated, or a handoff was completed) and optionally which bot. A bot's own events never start its own routines.
+- **Routine timezone:** New routines use your computer's timezone unless you pick another in Settings → Bots.
 - **Rate limits:** Cron schedules have a 5-minute minimum interval. Default hourly caps are 60 runs/hour per routine and 200 runs/hour across all routines; bursts past the limit are recorded as `skipped_rate_limit`.
 - **Webhook authentication:** Incoming webhook triggers require `Authorization: Bearer <secret>` verified in constant time against a stored SHA-256 hash. Payloads are wrapped as untrusted data.
 - **One-way memory boundary:** Each bot can write memory only under its own `bots/<slug>/` folder or `shared/handoffs/`. Other bots' folders are read-only.

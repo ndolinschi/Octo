@@ -145,6 +145,28 @@ WH_RUN2_ID=$(jget 'd["run"]["id"]' <"$WH_OUT2")
 wait_routine_run "$SPOKE_ID" "$WH_ID" "$WH_RUN2_ID"
 wait_bot_idle "$SPOKE_ID"
 
+echo "== prod-readiness guards: webhook probing, Bots off, disabled bot, event routines"
+# Unknown routine answers exactly like a wrong secret (no routine-id probing).
+UNK_OUT=$TMP/wh_unknown.json; BAD_OUT=$TMP/wh_bad.json
+UNK_CODE=$(command curl -s -o "$UNK_OUT" -w '%{http_code}' -X POST "$BASE/v1/webhooks/routines/rtn_doesnotexist" -H "Authorization: Bearer $NEW_SEC" -d '{}')
+BAD_CODE=$(command curl -s -o "$BAD_OUT" -w '%{http_code}' -X POST "$BASE/v1/webhooks/routines/$WH_ID" -H "Authorization: Bearer wrong" -d '{}')
+[ "$UNK_CODE" = 401 ] && [ "$BAD_CODE" = 401 ] || fail "unknown routine=$UNK_CODE wrong secret=$BAD_CODE, want 401/401"
+cmp -s "$UNK_OUT" "$BAD_OUT" || fail "unknown-routine and wrong-secret webhook bodies differ"
+# Bots off: both the bots API and the plain session API (what the bot chat uses) refuse; webhooks report disabled.
+post PATCH /v1/bots/settings '{"enabled":false}' | jget 'd["settings"]["enabled"]' | grep -qx False || fail "turning Bots off failed"
+[ "$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/v1/bots/$SPOKE_ID/messages" -H 'content-type: application/json' -d '{"text":"hi"}')" = 409 ] || fail "bots API accepted a message with Bots off"
+[ "$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/v1/projects/__bots__/sessions/$SPOKE_SID/messages" -H 'content-type: application/json' -d '{"text":"hi"}')" = 409 ] || fail "session API accepted a message with Bots off"
+[ "$(command curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/v1/webhooks/routines/$WH_ID" -H "Authorization: Bearer $NEW_SEC" -d '{}')" = 409 ] || fail "webhook ran with Bots off"
+post PATCH /v1/bots/settings '{"enabled":true}' >/dev/null
+# A disabled bot refuses messages on the session API too.
+post PATCH "/v1/bots/$SPOKE_ID" '{"enabled":false}' >/dev/null
+[ "$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/v1/projects/__bots__/sessions/$SPOKE_SID/messages" -H 'content-type: application/json' -d '{"text":"hi"}')" = 409 ] || fail "session API accepted a message for a disabled bot"
+post PATCH "/v1/bots/$SPOKE_ID" '{"enabled":true}' >/dev/null
+# Event routines need a supported event_type.
+[ "$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/v1/bots/$SPOKE_ID/routines" -H 'content-type: application/json' -d '{"name":"Dead","instruction":"x","trigger_kind":"event"}')" = 400 ] || fail "event routine without event_type accepted"
+EV=$(post POST "/v1/bots/$SPOKE_ID/routines" '{"name":"After hub","instruction":"Review the hub turn","trigger_kind":"event","event_filter":{"event_type":"bot.turn_finished","bot":"chief-of-staff"},"enabled":false}')
+[ "$(echo "$EV" | jget 'd["routine"]["event_filter"]["event_type"]')" = bot.turn_finished ] || fail "event routine not created: $EV"
+
 echo "== library & computer controls"
 LIB_ID=$(post POST "/v1/bots/$SPOKE_ID/library" '{"kind":"file","title":"QA_PASS6.md","path_or_url":"bots/octo-bot/QA_PASS6.md","mime_type":"text/markdown","size_bytes":1024}' | jget 'd["item"]["id"]')
 post PATCH "/v1/bots/$SPOKE_ID/library/$LIB_ID" '{"pinned":true}' | jget 'd["item"]["pinned"]' | grep -qx True || fail "library pin failed"

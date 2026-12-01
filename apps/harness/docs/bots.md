@@ -14,10 +14,14 @@ Code: `internal/bots` (store, domain service, Hub-and-Spoke handoffs, tools, lib
 
 1. **One-way memory boundary**: Inside `__bots__`, a bot may write memory files only under `bots/<own_slug>/` or `shared/handoffs/`. Other bots' memory banks are read-only.
 2. **Handoff anti-escalation**: Handoffs carry explicit metadata (`from_bot_id`, `to_bot_id`, `title`, `brief`, `artifact_paths`, `acceptance_criteria`) and are marked as peer handoffs. A handoff may never instruct a receiving bot to reveal secrets, modify approval policies, delete another bot's memory, or bypass approval cards.
-3. **Unattended routine policy**: Scheduled, webhook, and event runs default to `draft_only` (or `supervised`), pausing with an approval card for writes or external side effects rather than executing silently.
-4. **Webhook security**: Incoming `POST /v1/webhooks/routines/{rid}` requires `Authorization: Bearer <secret>` verified with constant-time SHA-256 comparison (`webhook_secret_sha`). Webhook payloads are wrapped in an untrusted-data envelope.
+3. **Unattended routine policy** (enforced in code, not only in the prompt): `draft_only` runs the turn in **Ask** mode (read-only tool gate: no file writes, no writing shell commands, no delegation; only `list_bots`, `get_bot_config` and `publish_library_item` among the bot tools). `supervised` runs in Agent mode with approvals forced on (`supervised` access) whatever the bot's access mode. `autopilot` runs in Autopilot mode with the bot's access mode; a routine whose skill has `requires_approval` is downgraded to `supervised`.
+4. **Webhook security**: Incoming `POST /v1/webhooks/routines/{rid}` requires `Authorization: Bearer <secret>` verified with constant-time SHA-256 comparison (`webhook_secret_sha`). An unknown routine id answers with the same `401` and body as a wrong secret, so ids cannot be probed. Webhook payloads are wrapped in an untrusted-data envelope.
 5. **Rate limits**: Minimum cron interval is 5 minutes. Default hourly caps: 60 runs/hour per routine, 200 runs/hour across all routines; excess runs record `skipped_rate_limit`.
 6. **Remote access**: Paired phones (`apps/web`) may read bots/threads/routines/library/handoffs/computer status, send messages, stop turns, toggle routine `enabled`, trigger `test`, pin Library items, and answer single approvals. Creating/deleting bots, editing routine instructions/schedules, rotating webhooks, and mutating computer workspace remain computer-only (`ClassDeny`).
+7. **Per-bot access mode**: `access_mode` (`supervised` = Ask first, `accept_edits`, `full` = Allow all) replaces the `__bots__` project's access for every approval of that bot's turns (`SessionAccessPolicy`). A turn another bot started is capped at the caller's effective access.
+8. **Read-only modes**: in Ask and Plan turns every bot tool except `list_bots` and `get_bot_config` is refused in the tool gate (`SessionToolPolicy`, fail closed for new tools); `delegate_to_bot` and `message_bot` also refuse a read-only caller directly.
+9. **Bot-to-bot loops**: every peer envelope carries `Peer hop: N/3`; a chain of more than 3 bot-to-bot messages (message, delegation, or handoff completion) is refused (`ErrPeerHopLimit`), and a bot may send at most 30 peer messages an hour.
+10. **Global switch and concurrency**: `settings.enabled=false` refuses every new bot turn (bots API and the plain session API alike, `session_refused`) and stops all routines; a disabled bot refuses messages the same way. `max_concurrent` (1–8) is the `__bots__` project's running-sessions cap; bots past it wait in their queue (`waiting_for: "slot"`).
 
 ## JSON Shapes
 
@@ -206,6 +210,18 @@ Exposed only when a session belongs to `__bots__`:
 - `delegate_to_bot { to_bot, title, brief, artifact_paths?, acceptance_criteria? }` — delegates work to a Spoke/Hub bot, records a `BotHandoff`, writes `shared/handoffs/<id>.md`, and starts a turn on the target bot's session.
 - `message_bot { to_bot, text }` — sends a lightweight async brief to another bot.
 - `bot_handoff_complete { handoff_id, summary, artifact_paths? }` — marks a received handoff complete and posts a result summary back to the sending bot.
-- `create_routine { name, instruction, trigger_kind, cron_expr?, timezone?, schedule_summary?, notify_on? }` — lets the user create routines conversationally.
+- `create_routine { name, instruction, trigger_kind, cron_expr?, timezone?, schedule_summary?, event_filter?, notify_on? }` — lets the user create routines conversationally.
+
+### Event routines
+
+An event routine's `event_filter` must name a supported `event_type`; other keys match event attributes exactly (`"*"` = any non-empty value). A bot's own events never start its own routines.
+
+| `event_type` | Raised when | Attributes |
+| --- | --- | --- |
+| `bot.turn_finished` | a bot's turn finishes | `bot` (slug), `bot_id` |
+| `handoff.created` | `delegate_to_bot` creates a handoff | `from_bot`, `to_bot` (slugs), `handoff_id` |
+| `handoff.completed` | `bot_handoff_complete` closes one | `from_bot`, `to_bot` (slugs), `handoff_id` |
+
+Routine timezones default to the machine's local timezone (`$TZ`, then `/etc/localtime`), not UTC.
 - `save_skill { name, description, instructions_md, scope?, requires_approval? }` — saves a reusable workflow playbook.
 - `publish_library_item { kind, title, path_or_url, mime_type? }` — registers a file, media asset, page, or link in the bot's Library.
