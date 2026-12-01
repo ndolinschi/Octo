@@ -4,5 +4,7 @@ packages:
   - "apps/web"
 
 # monaco-editor pins dompurify 3.4.15 (5 low advisories, fixed in 3.4.17); same minor, same API.
+# cross-spawn < 7.1.0 (via eslint, dev only): command injection on Windows batch files (critical advisory).
 overrides:
+  cross-spawn: ^7.1.2
   dompurify: 3.4.18
