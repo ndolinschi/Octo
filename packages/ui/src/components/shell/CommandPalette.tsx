@@ -629,6 +629,7 @@ export function CommandPalette(props: {
           <SearchField
             variant="header"
             className="min-w-0 flex-1 border-b-0!"
+            clearButton={false}
             label={filesOnly ? "Open a file" : "Search"}
             placeholder={
               effectiveCategory === "files"
