@@ -167,8 +167,8 @@ func TestMigrateToSchema15GivesEverySessionItsRoot(t *testing.T) {
 	ctx := context.Background()
 	f := makeV15Fixture(t)
 	s, db := f.open(t)
-	if v, _ := userVersion(ctx, db.sql); v != 15 {
-		t.Fatalf("user_version = %d", v)
+	if v, _ := userVersion(ctx, db.sql); v != SchemaVersion {
+		t.Fatalf("user_version = %d, want %d", v, SchemaVersion)
 	}
 	if _, err := os.Stat(filepath.Join(s.ProjectDir(f.pid), "project.sqlite"+BackupSuffixV15)); err != nil {
 		t.Fatalf("no backup: %v", err)

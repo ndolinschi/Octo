@@ -20,7 +20,9 @@ const (
 )
 
 // SchemaVersion is the PRAGMA user_version written and understood by this binary.
-const SchemaVersion = 1
+// 1 is the first release; 2 rebuilds idx_bot_routines_bot and idx_bot_routines_enabled
+// with their wider column lists (CREATE INDEX IF NOT EXISTS keeps a pre-existing definition).
+const SchemaVersion = 2
 
 // NewerSchemaError reports that bots.sqlite was written by a newer version of Octo.
 type NewerSchemaError struct {
@@ -245,8 +247,35 @@ INSERT OR IGNORE INTO bots_settings (
 	if err != nil {
 		return fmt.Errorf("seed bots settings: %w", err)
 	}
+	var v int
+	if err := db.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&v); err != nil {
+		return fmt.Errorf("read bots schema version: %w", err)
+	}
+	if err := migrateV2RoutineIndexes(ctx, db, v); err != nil {
+		return err
+	}
 	if _, err := db.ExecContext(ctx, fmt.Sprintf(`PRAGMA user_version = %d`, SchemaVersion)); err != nil {
 		return fmt.Errorf("stamp bots schema version: %w", err)
+	}
+	return nil
+}
+
+// migrateV2RoutineIndexes drops and recreates the two routine indexes whose column
+// lists changed: CREATE INDEX IF NOT EXISTS is a no-op when the name already exists,
+// so a schema-1 database would keep (bot_id, created_at) and (enabled, trigger_kind).
+func migrateV2RoutineIndexes(ctx context.Context, db *sql.DB, from int) error {
+	if from >= 2 {
+		return nil
+	}
+	for _, q := range []string{
+		`DROP INDEX IF EXISTS idx_bot_routines_bot`,
+		`DROP INDEX IF EXISTS idx_bot_routines_enabled`,
+		`CREATE INDEX IF NOT EXISTS idx_bot_routines_bot ON bot_routines(bot_id, enabled, created_at)`,
+		`CREATE INDEX IF NOT EXISTS idx_bot_routines_enabled ON bot_routines(enabled, trigger_kind, next_run_at)`,
+	} {
+		if _, err := db.ExecContext(ctx, q); err != nil {
+			return fmt.Errorf("schema 2 routine indexes: %w", err)
+		}
 	}
 	return nil
 }

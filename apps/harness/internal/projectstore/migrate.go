@@ -62,9 +62,10 @@ var columnsAdded = []struct {
 // Numbering: 9 slash commands and /clear (columns), 10 notes, 11 attachments, 12 sessions and exchanges, 13 project
 // sessions (kind, parent, state, current; session ids on messages and compactions), 14 task state and the M6 clean-up of
 // request-only tasks, 15 parallel sessions (a root agent per main session, per-session queue, workspace and
-// coordination tables). The next free version is 16; take it and add `migrate_v16_<name>.go` (parallel work renumbers
+// coordination tables), 16 query indexes (usage by agent; sessions by root, parent and agent; messages and live
+// exchanges by session). The next free version is 17; take it and add `migrate_v17_<name>.go` (parallel work renumbers
 // its migration when it lands).
-const SchemaVersion = 15
+const SchemaVersion = 16
 
 // NewerSchemaError says a database belongs to a newer version of the app. The
 // database is not touched.
@@ -185,14 +186,10 @@ func (d *DB) migrate(ctx context.Context) error {
 	if err := d.migrateV15ParallelSessions(ctx); err != nil {
 		return err
 	}
-	if _, err := d.sql.ExecContext(ctx, `
-CREATE INDEX IF NOT EXISTS sessions_root_agent ON sessions (kind, root_agent_id);
-CREATE INDEX IF NOT EXISTS sessions_parent ON sessions (kind, parent_session_id);
-CREATE INDEX IF NOT EXISTS sessions_agent ON sessions (kind, agent_id);
-CREATE INDEX IF NOT EXISTS messages_session_id ON messages (session_id, id DESC);
-CREATE INDEX IF NOT EXISTS exchanges_session_live ON exchanges (session_id, started_at DESC) WHERE removed = 0;
-`); err != nil {
-		return fmt.Errorf("session performance indexes: %w", err)
+	// Schema 16: query indexes (migrate_v16_query_indexes.go), including usage_agent and the session
+	// performance indexes that used to be created unversioned after v15.
+	if err := d.migrateV16QueryIndexes(ctx); err != nil {
+		return err
 	}
 	return stampVersion(ctx, d.sql)
 }
