@@ -32,7 +32,7 @@ func startJobs(t *testing.T, mgr *Manager) (*Session, []int) {
 		t.Fatal(err)
 	}
 	defer release()
-	if err := sess.WriteInput(context.Background(), []byte("sleep 777 & echo PID=$!; nohup sleep 778 >/dev/null 2>&1 & echo PID=$!; echo J\"\"OBS\n")); err != nil {
+	if err := sess.WriteInput(context.Background(), []byte("set +H; sleep 777 & echo PID=$!; nohup sleep 778 >/dev/null 2>&1 & echo PID=$!; echo J\"\"OBS\n")); err != nil {
 		t.Fatal(err)
 	}
 	out := readUntil(t, ch, "JOBS", 5*time.Second)

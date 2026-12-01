@@ -33,6 +33,23 @@ func fakeTools(t *testing.T, scripts map[string]string) string {
 	return dir
 }
 
+// fakeToolsIsolated puts only scripts on PATH so a "missing chooser" test cannot
+// find the host's real program (e.g. macOS /usr/bin/osascript).
+func fakeToolsIsolated(t *testing.T, scripts map[string]string) string {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("uses sh")
+	}
+	dir := t.TempDir()
+	for name, body := range scripts {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", dir)
+	return dir
+}
+
 func pickEnv(t *testing.T, goos string) *env {
 	t.Helper()
 	t.Cleanup(bridge.SetPickerGOOS(goos))
@@ -195,7 +212,7 @@ func TestPickFolderMacOS(t *testing.T) {
 	if got := pick(t, e, ""); got.Cancelled || got.Error != "failed" {
 		t.Fatalf("failure: %+v", got)
 	}
-	fakeTools(t, map[string]string{})
+	fakeToolsIsolated(t, map[string]string{})
 	if got := pick(t, e, ""); got.Error != "unavailable" || !strings.Contains(got.Message, "osascript") {
 		t.Fatalf("missing osascript: %+v", got)
 	}

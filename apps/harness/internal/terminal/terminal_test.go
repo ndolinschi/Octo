@@ -52,8 +52,10 @@ func TestInteractivePTYResizeReplayAndExit(t *testing.T) {
 		t.Fatalf("WriteInput: %v", err)
 	}
 	out := readUntil(t, ch, "READY_ONE", 5*time.Second)
-	if !strings.Contains(out, "IS_A_TTY") || !strings.Contains(out, "/dev/pts/") {
-		t.Fatalf("expected interactive /dev/pts/ TTY in output, got %q", out)
+	hasTTY := strings.Contains(out, "IS_A_TTY")
+	hasDev := strings.Contains(out, "/dev/pts/") || strings.Contains(out, "/dev/tty")
+	if !hasTTY || !hasDev {
+		t.Fatalf("expected interactive TTY in output, got %q", out)
 	}
 
 	if err := sess.Resize(132, 43); err != nil {
