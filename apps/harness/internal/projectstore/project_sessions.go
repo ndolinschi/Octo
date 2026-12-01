@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 )
 
@@ -754,8 +755,11 @@ func (d *DB) syncAgentSession(ctx context.Context, id string) {
 	if a.FinishedAt != nil {
 		end = *a.FinishedAt
 	}
-	_, _ = d.sql.ExecContext(ctx, `UPDATE sessions SET state = ?, model = ?, ended_at = ? WHERE kind = 'agent' AND agent_id = ?`,
-		agentSessionState(a.Status), a.Model, end, id)
+	if _, err := d.sql.ExecContext(ctx, `UPDATE sessions SET state = ?, model = ?, ended_at = ? WHERE kind = 'agent' AND agent_id = ?`,
+		agentSessionState(a.Status), a.Model, end, id); err != nil {
+		// Best effort (the agent row is the source of truth), but a session list showing a stale state must be traceable.
+		slog.Warn("sync agent session state", "project", d.id, "agent", id, "state", agentSessionState(a.Status), "err", err)
+	}
 }
 
 // SessionMessages returns the messages of a session: for a main session the orchestrator messages stored in

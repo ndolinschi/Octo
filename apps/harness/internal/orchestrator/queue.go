@@ -402,7 +402,10 @@ func (o *Orchestrator) startHead(db *projectstore.DB, sid string) bool {
 			return false
 		}
 		slog.Error("start queued message", "project", db.ID(), "session", sid, "err", err)
-		_ = db.SetSessionQueuePaused(ctx, sid, true)
+		if err := db.SetSessionQueuePaused(ctx, sid, true); err != nil {
+			// The queue stays unpaused on disk: the next release retries the same head; say why it keeps failing.
+			slog.Error("pause the queue after a failed start", "project", db.ID(), "session", sid, "err", err)
+		}
 		delete(o.waiting, skey(db.ID(), sid))
 		o.publishQueue(ctx, db, sid)
 		return false
@@ -411,7 +414,9 @@ func (o *Orchestrator) startHead(db *projectstore.DB, sid string) bool {
 		slog.Error("dequeue started message", "project", db.ID(), "err", err)
 	}
 	if rest, _, err := db.SessionQueue(ctx, sid); err == nil && len(rest) > 0 {
-		_ = db.SetWaitingFor(ctx, sid, projectstore.WaitingTurn)
+		if err := db.SetWaitingFor(ctx, sid, projectstore.WaitingTurn); err != nil {
+			slog.Warn("mark the queue as waiting for the turn", "project", db.ID(), "session", sid, "err", err)
+		}
 	}
 	o.publishQueue(ctx, db, sid)
 	return true
