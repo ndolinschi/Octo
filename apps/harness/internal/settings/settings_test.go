@@ -550,3 +550,41 @@ func TestFeatureAutoMemoryDefaultAndApply(t *testing.T) {
 		t.Fatalf("feature applier calls = %v, want [false true]", calls)
 	}
 }
+
+func TestCompletionModeDefaultValidationAndApply(t *testing.T) {
+	r := newRig(t, "", nil, nil, nil)
+	s := r.get(t)[settings.IDCompletionMode]
+	if s.Kind != settings.KindText || s.Group != settings.GroupModels || s.Applies != settings.AppliesNow || s.Value != "off" || s.Set {
+		t.Fatalf("completion mode default = %+v", s)
+	}
+	var calls []string
+	r2 := settings.New(settings.Options{
+		DataDir: r.dir,
+		Lookup:  func(string) (string, bool) { return "", false },
+		Apply: settings.Applier{
+			CompletionMode: func(mode string) { calls = append(calls, mode) },
+		},
+	})
+	if _, err := r2.Put(settings.Update{Set: map[string]any{settings.IDCompletionMode: "invalid"}}); err == nil {
+		t.Fatal("expected invalid value error for HARNESS_COMPLETION_MODE=invalid")
+	} else {
+		wantCode(t, err, "invalid_value")
+	}
+	v, err := r2.Put(settings.Update{Set: map[string]any{settings.IDCompletionMode: "small"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := byID(v, settings.IDCompletionMode); got.Value != "small" || !got.Set || len(v.RestartRequired) != 0 {
+		t.Fatalf("after small = %+v (restart=%v)", got, v.RestartRequired)
+	}
+	v, err = r2.Put(settings.Update{Unset: []string{settings.IDCompletionMode}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := byID(v, settings.IDCompletionMode); got.Value != "off" || got.Set {
+		t.Fatalf("after unset = %+v", got)
+	}
+	if !slices.Equal(calls, []string{"small", "off"}) {
+		t.Fatalf("applier calls = %v, want [small off]", calls)
+	}
+}

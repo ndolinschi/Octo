@@ -170,6 +170,15 @@ func (m Models) ForTier(tier string) string {
 	return ""
 }
 
+// DefaultCompletionMode returns the global inline-completion mode from
+// HARNESS_COMPLETION_MODE: "small" when enabled, "off" otherwise.
+func DefaultCompletionMode() string {
+	if strings.TrimSpace(os.Getenv("HARNESS_COMPLETION_MODE")) == CompletionSmall {
+		return CompletionSmall
+	}
+	return CompletionOff
+}
+
 // DefaultModels returns the built-in tiers with HARNESS_MODEL_* overrides applied.
 func DefaultModels() Models { return defaultModels() }
 
@@ -256,19 +265,23 @@ type Config struct {
 	// dedicated small inline-completion tier (HARNESS_OLLAMA_BASE_URL; default
 	// DefaultOllamaBaseURL).
 	OllamaBaseURL string
+	// CompletionMode is the global inline-completion mode (HARNESS_COMPLETION_MODE:
+	// "off" or "small", default "off").
+	CompletionMode string
 }
 
 func Load() (Config, error) {
 	cfg := Config{
-		APIKey:        os.Getenv("ANTHROPIC_API_KEY"),
-		BaseURL:       os.Getenv("ANTHROPIC_BASE_URL"),
-		OctoKey:       os.Getenv("HARNESS_OCTO_KEY"),
-		OllamaBaseURL: envOr("HARNESS_OLLAMA_BASE_URL", DefaultOllamaBaseURL),
-		DataDir:       defaultDataDir,
-		MaxTurns:      defaultMaxTurns,
-		Stream:        true,
-		Models:        defaultModels(),
-		ACPIdle:       DefaultACPIdle,
+		APIKey:         os.Getenv("ANTHROPIC_API_KEY"),
+		BaseURL:        os.Getenv("ANTHROPIC_BASE_URL"),
+		OctoKey:        os.Getenv("HARNESS_OCTO_KEY"),
+		OllamaBaseURL:  envOr("HARNESS_OLLAMA_BASE_URL", DefaultOllamaBaseURL),
+		CompletionMode: DefaultCompletionMode(),
+		DataDir:        defaultDataDir,
+		MaxTurns:       defaultMaxTurns,
+		Stream:         true,
+		Models:         defaultModels(),
+		ACPIdle:        DefaultACPIdle,
 
 		MaxRunningSessions: DefaultMaxRunningSessions,
 

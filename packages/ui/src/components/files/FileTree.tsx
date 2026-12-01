@@ -1,6 +1,8 @@
 import { ChevronRight } from "lucide-react";
 import { Button } from "../primitives/Button";
+import { CommandLine } from "../primitives/CommandLine";
 import { Glyph } from "../primitives/Glyph";
+import { Notice } from "../primitives/Notice";
 import { forwardRef, lazy, memo, Suspense, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { cn } from "../../lib/cn";
 import { ancestors, fileKey, fileName, parentPath } from "../../lib/files";
@@ -9,7 +11,9 @@ import { useFileIconTheme } from "../../lib/fileIconsPref";
 import { TreeScrollController } from "../../lib/treeScroll";
 import { useApp } from "../../state/app";
 import { useCode } from "../../state/code";
-import { isNode, treeRows, TYPE_AHEAD_MS, typeAhead, type NodeRow, type Row } from "./treeRows";
+import { useOptionalProject } from "../../state/project";
+import { useOptionalWorkspace } from "../../state/workspace/WorkspaceProvider";
+import { isNode, treeRows, TYPE_AHEAD_MS, typeAhead, type NodeRow, type Row, type StateRow } from "./treeRows";
 import { useOptionalComments } from "../../state/comments";
 import { CommentCount, commentsDescription } from "./CommentCount";
 import { fileIcon } from "../primitives/fileIcons";
@@ -297,6 +301,7 @@ export const FileTree = forwardRef<
 
   const onKeyDown = useCallback(
     (e: KeyboardEvent, row: Row) => {
+      if (e.target !== e.currentTarget) return;
       const i = ids.indexOf(row.id);
       const parentId = () => {
         if (row.kind !== "dir" && row.kind !== "file") return fileKey(row.folder, row.path);
@@ -349,6 +354,25 @@ export const FileTree = forwardRef<
       {rows.map((row) => {
         const indent = indentOf(row.level);
         if (!isNode(row)) {
+          if (row.kind === "error" && row.path === "") {
+            return (
+              <div
+                key={row.id}
+                ref={(el) => setRowRef(row.id, el)}
+                role="treeitem"
+                aria-selected={false}
+                aria-level={row.level}
+                tabIndex={row.id === tabId ? 0 : -1}
+                onFocus={() => setFocusId(row.id)}
+                onKeyDown={(e) => onKeyDown(e, row)}
+                className="my-1 rounded-sm px-1 focus-inset"
+              >
+                <RootErrorCard row={row} onRetry={() => code.reloadDir(row.folder, row.path)} />
+              </div>
+            );
+          }
+          const errText = row.errorDetail?.message ?? row.error;
+          const errTip = [errText, row.errorDetail?.hint].filter(Boolean).join(" — ") || undefined;
           return (
             <div
               key={row.id}
@@ -369,8 +393,8 @@ export const FileTree = forwardRef<
                 "Loading…"
               ) : (
                 <>
-                  <span className="min-w-0 truncate" title={row.error ?? undefined}>
-                    Couldn't load{row.error ? `: ${row.error}` : ""}
+                  <span className="min-w-0 truncate" title={errTip}>
+                    Couldn't load{errText ? `: ${errText}` : ""}
                   </span>
                   <Button variant="quiet" size="xs" tabIndex={-1} onClick={() => code.reloadDir(row.folder, row.path)} className="ml-auto">
                     Retry
@@ -487,4 +511,94 @@ function rowMenu(row: NodeRow, caps: RowMenuCaps, onAction: (action: FileTreeAct
     });
   }
   return items;
+}
+
+/** Readable recovery card for a root folder that failed to load (missing folder, vanished worktree, permission denied). */
+function RootErrorCard({ row, onRetry }: { row: StateRow; onRetry(): void }) {
+  const { bridge } = useApp();
+  const ws = useOptionalWorkspace();
+  const projectCtx = useOptionalProject();
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const [startingSession, setStartingSession] = useState(false);
+
+  const detail = row.errorDetail;
+  const errCode = detail?.code ?? null;
+  const message = `${(detail?.message ?? row.error ?? `Couldn't load ${row.folder}`).replace(/\.$/, "")}.`;
+  const hint = detail?.hint;
+  const hasDetails = Boolean(detail?.details || detail?.command);
+  const isFolderMissing = errCode === "folder_missing" || detail?.action === "open_settings";
+  const isWorkspaceError = errCode === "workspace_missing" || errCode === "workspace_not_found";
+
+  const activeSid = ws?.focusedSessionId ?? projectCtx?.state.sessions.defaultId ?? null;
+  const sessions = projectCtx?.state.sessions.list ?? [];
+  const fallbackSession = isWorkspaceError
+    ? (sessions.find((s) => s.id !== activeSid && (!s.workspace?.id || s.workspace.id === "shared") && (s.default || s.current)) ??
+      sessions.find((s) => s.id !== activeSid && (!s.workspace?.id || s.workspace.id === "shared")) ??
+      (projectCtx?.state.sessions.defaultId && projectCtx.state.sessions.defaultId !== activeSid
+        ? sessions.find((s) => s.id === projectCtx.state.sessions.defaultId)
+        : undefined))
+    : undefined;
+
+  const recoverWorkspace = () => {
+    if (!ws || !projectCtx) return;
+    if (fallbackSession) {
+      ws.showSession(fallbackSession.id);
+      return;
+    }
+    if (startingSession) return;
+    setStartingSession(true);
+    void bridge
+      .createSession(projectCtx.projectId, { workspace: { kind: "shared" } })
+      .then(
+        ({ session }) => {
+          projectCtx.applySession({ kind: "upsert", session });
+          ws.showSession(session.id);
+        },
+        () => projectCtx.reload(),
+      )
+      .finally(() => setStartingSession(false));
+  };
+
+  return (
+    <Notice
+      tone="error"
+      form="block"
+      className="text-xs"
+      actions={
+        <>
+          <Button size="xs" variant="secondary" onClick={onRetry}>
+            Retry
+          </Button>
+          {isFolderMissing && ws && (
+            <Button size="xs" variant="secondary" onClick={ws.openSettings}>
+              Project settings
+            </Button>
+          )}
+          {isWorkspaceError && ws && projectCtx && (
+            <Button size="xs" variant="secondary" loading={startingSession} disabled={startingSession} onClick={recoverWorkspace}>
+              {fallbackSession
+                ? !fallbackSession.workspace?.id || fallbackSession.workspace.id === "shared"
+                  ? "Switch to shared session"
+                  : "Switch to default session"
+                : "New shared session"}
+            </Button>
+          )}
+          {hasDetails && (
+            <Button size="xs" variant="quiet" aria-expanded={detailsOpen} onClick={() => setDetailsOpen((o) => !o)}>
+              {detailsOpen ? "Hide details" : "Details"}
+            </Button>
+          )}
+        </>
+      }
+    >
+      <span className="text-fg">{message}</span>
+      {hint && <span className="mt-1 block text-xs text-fg-3">{hint.replace(/`/g, "")}</span>}
+      {detailsOpen && hasDetails && (
+        <div className="mt-2 flex flex-col gap-1.5">
+          {detail?.command && <CommandLine command={detail.command} />}
+          {detail?.details && <p className="font-mono text-xs break-words whitespace-pre-wrap text-fg-3">{detail.details}</p>}
+        </div>
+      )}
+    </Notice>
+  );
 }

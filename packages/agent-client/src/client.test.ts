@@ -409,3 +409,26 @@ test("openBrowserProxy and closeBrowserProxy call /browser/proxy routes", async 
   await close.bridge.closeBrowserProxy?.("p/1");
   assert.deepEqual(close.calls, [{ url: "http://h:1/v1/projects/p%2F1/browser/proxy", method: "DELETE", body: undefined }]);
 });
+
+test("command methods forward workspaceId and workspace_id", async () => {
+  const { bridge, calls } = bridgeWith(200, '{"suggestions":[],"runs":[],"run_id":"run_1","run":{"id":"run_1","workspace_id":"wrk_1"}}');
+  await bridge.listCommandSuggestions?.("p", { workspaceId: "wrk_1" });
+  await bridge.listCommandSuggestions?.("p");
+  await bridge.runCommand?.("p", "Tests", { workspaceId: "wrk_1" });
+  await bridge.runCommand?.("p", "Tests", { reviewId: "rev_1", workspaceId: "wrk_1" });
+  await bridge.runCommand?.("p", "Tests", { reviewId: "", workspaceId: "" });
+  await bridge.startCommandRun?.("p", { name: "Dev", command: "pnpm dev", cwd: "web", workspace_id: "wrk_1" });
+  await bridge.listCommandRuns?.("p", { workspaceId: "wrk_1" });
+  await bridge.listCommandRuns?.("p", { reviewId: "rev_1", workspaceId: "wrk_1", limit: 10 });
+
+  assert.deepEqual(calls, [
+    { url: "http://h:1/v1/projects/p/commands/suggestions?workspace=wrk_1", method: "GET", body: undefined },
+    { url: "http://h:1/v1/projects/p/commands/suggestions", method: "GET", body: undefined },
+    { url: "http://h:1/v1/projects/p/commands/Tests/run", method: "POST", body: '{"workspace_id":"wrk_1"}' },
+    { url: "http://h:1/v1/projects/p/commands/Tests/run", method: "POST", body: '{"review_id":"rev_1","workspace_id":"wrk_1"}' },
+    { url: "http://h:1/v1/projects/p/commands/Tests/run", method: "POST", body: "{}" },
+    { url: "http://h:1/v1/projects/p/runs", method: "POST", body: '{"name":"Dev","command":"pnpm dev","cwd":"web","workspace_id":"wrk_1"}' },
+    { url: "http://h:1/v1/projects/p/runs?workspace=wrk_1", method: "GET", body: undefined },
+    { url: "http://h:1/v1/projects/p/runs?review_id=rev_1&workspace=wrk_1&limit=10", method: "GET", body: undefined },
+  ]);
+});

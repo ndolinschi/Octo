@@ -151,7 +151,7 @@ function Files({ children }: { children: ReactNode }) {
 function CodeLink() {
   const ws = useWorkspace();
   const code = useCode();
-  const { project } = useProject();
+  const { project, parallel, synced } = useProject();
   useLayoutEffect(() => {
     ws.attachCode({
       modified: (key) => code.file(key)?.modified ?? false,
@@ -162,17 +162,18 @@ function CodeLink() {
       openFile: (folder, path, line) => code.openFile(folder, path, line ? { line, column: 1 } : undefined),
     });
     return () => ws.attachCode(null);
-  });
+  }, [ws, code]);
 
   const restored = useRef(false);
   useEffect(() => {
-    if (restored.current || !project) return;
+    // Wait for the initial session list sync in parallel-sessions mode so restored files load from the focused session's worktree.
+    if (restored.current || !project || (parallel && synced === 0)) return;
     restored.current = true;
     for (const tab of allTabs(ws.layout)) {
       const ref = parseTab(tab);
       if (ref?.kind === "file") code.restore(ref.key);
     }
-  }, [project, ws.layout, code]);
+  }, [project, parallel, synced, ws.layout, code]);
 
   const active = focusedGroup(ws.layout).active;
   const { select } = code;

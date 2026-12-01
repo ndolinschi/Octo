@@ -160,3 +160,25 @@ test("session satisfies the public type", async () => {
   const typed: LanguageServerSession = session;
   assert.equal(typeof typed.close, "function");
 });
+
+test("openLanguageServer appends encoded workspace query param for review and worktree workspaces", async () => {
+  const { bridge, calls } = setup({
+    "POST http://h/v1/projects/p/lsp/gopls/sessions?workspace=wrk_123": [201, CREATED],
+    "POST http://h/v1/projects/p/lsp/gopls/sessions?workspace=review": [201, CREATED],
+    "POST http://h/v1/projects/p/lsp/gopls/sessions?workspace=wrk%2Fa%20b": [201, CREATED],
+    "POST http://h/v1/projects/p/lsp/gopls/sessions": [201, CREATED],
+  });
+  await bridge.openLanguageServer("p", "gopls", { workspace: "wrk_123" });
+  await bridge.openLanguageServer("p", "gopls", { workspace: "review" });
+  await bridge.openLanguageServer("p", "gopls", { workspace: "wrk/a b" });
+  await bridge.openLanguageServer("p", "gopls", { workspace: "" });
+  assert.deepEqual(
+    calls.map((c) => c.url),
+    [
+      "http://h/v1/projects/p/lsp/gopls/sessions?workspace=wrk_123",
+      "http://h/v1/projects/p/lsp/gopls/sessions?workspace=review",
+      "http://h/v1/projects/p/lsp/gopls/sessions?workspace=wrk%2Fa%20b",
+      "http://h/v1/projects/p/lsp/gopls/sessions",
+    ],
+  );
+});

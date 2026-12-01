@@ -46,11 +46,12 @@ export function useUsageReports(view: Pick<UsageView, "period" | "scope">): Load
  * Rate limits from `getLimits()` (re-read every 15 s while `shown`: the tab visible and the page not hidden — decision
  * 36) and the available ACP agents (for the plan-limits note).
  */
-export function useLimits(shown: boolean): { limits: Load<Limit[]>; agents: PluginAgent[]; agentsRead: boolean } {
+export function useLimits(shown: boolean): { limits: Load<Limit[]>; agents: PluginAgent[]; agentsRead: boolean; retry(): void } {
   const { bridge } = useApp();
   const [limits, setLimits] = useState<Load<Limit[]>>({ status: "loading" });
   const [agents, setAgents] = useState<PluginAgent[]>([]);
   const [agentsRead, setAgentsRead] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     if (!shown) return;
     let cancelled = false;
@@ -65,7 +66,7 @@ export function useLimits(shown: boolean): { limits: Load<Limit[]>; agents: Plug
       cancelled = true;
       window.clearInterval(id);
     };
-  }, [bridge, shown]);
+  }, [bridge, shown, attempt]);
   useEffect(() => {
     let cancelled = false;
     // Without the plugin list the note simply names no agents.
@@ -81,5 +82,9 @@ export function useLimits(shown: boolean): { limits: Load<Limit[]>; agents: Plug
       cancelled = true;
     };
   }, [bridge]);
-  return { limits, agents, agentsRead };
+  const retry = () => {
+    setLimits({ status: "loading" });
+    setAttempt((n) => n + 1);
+  };
+  return { limits, agents, agentsRead, retry };
 }

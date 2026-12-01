@@ -1,22 +1,37 @@
 import { memo, useEffect, type ReactNode } from "react";
 import { fileLookup, looksLikePath, resolveFileRef, type FileRef } from "../../lib/fileLinks";
+import { isAgentPlanPath } from "../../lib/planTitle";
 import { useOptionalCode } from "../../state/code";
 import { useOptionalProject } from "../../state/project";
+import { hasKeptFilesFor } from "../../state/projectCache";
+import { useOptionalWorkspace } from "../../state/workspace/WorkspaceProvider";
 import { fileIcon } from "../primitives/fileIcons";
 import { Glyph } from "../primitives/Glyph";
 import { InlineButton } from "../primitives/InlineButton";
 
 type FlatFile = { folder: string; path: string };
-const keptFlatCache = new WeakMap<Map<string, readonly string[]>, { size: number; files: FlatFile[] }>();
+const keptFlatCache = new WeakMap<Map<string, readonly string[]>, { refs: readonly (readonly string[])[]; files: FlatFile[] }>();
 
 function cachedKeptFiles(map: Map<string, readonly string[]>): FlatFile[] {
   const hit = keptFlatCache.get(map);
-  if (hit && hit.size === map.size) return hit.files;
+  if (hit && hit.refs.length === map.size) {
+    let same = true;
+    let i = 0;
+    for (const paths of map.values()) {
+      if (hit.refs[i++] !== paths) {
+        same = false;
+        break;
+      }
+    }
+    if (same) return hit.files;
+  }
   const files: FlatFile[] = [];
+  const refs: (readonly string[])[] = [];
   for (const [folder, paths] of map) {
+    refs.push(paths);
     for (const path of paths) files.push({ folder, path });
   }
-  keptFlatCache.set(map, { size: map.size, files });
+  keptFlatCache.set(map, { refs, files });
   return files;
 }
 
@@ -26,19 +41,28 @@ function cachedKeptFiles(map: Map<string, readonly string[]>): FlatFile[] {
  */
 export function useFileRef(text: string | null): { ref: FileRef; title: string; open(): void } | null {
   const code = useOptionalCode();
-  const candidate = text !== null && looksLikePath(text);
+  const ws = useOptionalWorkspace();
+  const agentPlan = text !== null && isAgentPlanPath(text);
+  const candidate = text !== null && !agentPlan && looksLikePath(text);
   const status = code?.fileIndex.status;
   const indexFiles = code?.indexFiles;
   useEffect(() => {
     if (candidate && status === "idle") indexFiles?.();
   }, [candidate, status, indexFiles]);
-  // Decision 99: until this view's walk is done, the files as last walked (a project shown again, or read before it was shown),
-  // so a link is a link in the first frame; `CodeProvider` keeps `kept.files` updated once per completed walk.
+  // Decision 99: until this view's walk is done, the files as last walked for this workspace (a project shown again, or read
+  // before it was shown), so a link is a link in the first frame; `CodeProvider` keeps `kept.files` updated per completed walk.
   const kept = useOptionalProject()?.kept;
   const done = status === "done";
   const loaded = code?.loadedFiles;
-  const files = !done && kept?.files.size ? cachedKeptFiles(kept.files) : loaded;
-  const ref = candidate && code && text && files ? resolveFileRef(text, fileLookup(files)) : null;
+  const files = !done && hasKeptFilesFor(kept, code?.workspaceId) && kept ? cachedKeptFiles(kept.files) : loaded;
+  if (agentPlan && text && ws?.toolEnabled("plans")) {
+    return {
+      ref: { folder: "", path: text },
+      title: "Open Plans for this chat",
+      open: () => ws.openTool("plans"),
+    };
+  }
+  const ref = candidate && code && text && files ? resolveFileRef(text, fileLookup(files), code.locate) : null;
   if (!ref || !code) return null;
   const where = ref.start ? (ref.end ? `, lines ${ref.start}–${ref.end}` : `, line ${ref.start}`) : "";
   return {

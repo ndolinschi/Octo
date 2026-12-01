@@ -13,6 +13,7 @@ import { useSave } from "./useSave";
 import { startupCodec, useMotionPref } from "./prefs";
 import type { Backdrop, ThemePref } from "../../state/app";
 import { THEME_CHOICES } from "../../lib/themeChoices";
+import { setTabSessionTint, useTabSessionTint } from "../../lib/tabSessionTintPref";
 
 export function GeneralSection() {
   const [startup, setStartup] = usePersistentState(PREFS.startup, startupCodec);
@@ -179,10 +180,13 @@ export function AppearanceSection() {
   const forced = backdrop === "off" && backdropPref !== "off";
   const [motion, setMotion] = useMotionPref();
   const motionId = useId();
+  const tabSessionTint = useTabSessionTint();
+  const tintId = useId();
   // S2: every section confirms a change in the same place ("Saved" left of the control); these apply at once.
   const [themeSaved, saveTheme] = useSave();
   const [backdropSaved, saveBackdrop] = useSave();
   const [motionSaved, saveMotion] = useSave();
+  const [tintSaved, saveTint] = useSave();
   const now = (set: () => void) => async () => {
     set();
     await Promise.resolve();
@@ -236,6 +240,25 @@ export function AppearanceSection() {
             label="Reduce motion"
             checked={motion === "reduced"}
             onChange={(on) => void saveMotion(now(() => setMotion(on ? "reduced" : "system")))}
+          />
+        }
+      />
+      <SettingsRow
+        rowId="tab-session-tint"
+        title="Session tab tints"
+        htmlFor={tintId}
+        description="Tint each session's tabs with a subtle colour so you can tell which tabs belong to which chat."
+        status={<SaveStatus state={tintSaved} />}
+        control={
+          <Switch
+            id={tintId}
+            label="Session tab tints"
+            checked={tabSessionTint}
+            onChange={(on) =>
+              void saveTint(async () => {
+                if (!setTabSessionTint(on)) throw new Error("Could not save: the browser's storage is full or blocked");
+              })
+            }
           />
         }
       />

@@ -3,6 +3,7 @@ package projectstore
 import (
 	"context"
 	"database/sql"
+	"strings"
 )
 
 // Statuses of a command run.
@@ -22,10 +23,11 @@ type CommandRun struct {
 	Name    string `json:"name"`
 	Command string `json:"command"`
 	// PID is the OS process id while Status is "running"; omitted once finished.
-	PID      int    `json:"pid,omitempty"`
-	Cwd      string `json:"cwd"`
-	ReviewID string `json:"review_id,omitempty"`
-	Status   string `json:"status"`
+	PID         int    `json:"pid,omitempty"`
+	Cwd         string `json:"cwd"`
+	ReviewID    string `json:"review_id,omitempty"`
+	WorkspaceID string `json:"workspace_id,omitempty"`
+	Status      string `json:"status"`
 	// ExitCode is null while running; -1 when a signal ended the process.
 	ExitCode   *int   `json:"exit_code"`
 	StartedAt  string `json:"started_at"`
@@ -38,13 +40,13 @@ type CommandRun struct {
 	Tail string `json:"tail,omitempty"`
 }
 
-const runCols = `id, name, command, cwd, review_id, status, exit_code, started_at, finished_at, duration_ms, output_bytes, truncated`
+const runCols = `id, name, command, cwd, review_id, workspace_id, status, exit_code, started_at, finished_at, duration_ms, output_bytes, truncated`
 
 func scanRun(r scanner, withTail bool) (CommandRun, error) {
 	var c CommandRun
 	var exit sql.NullInt64
 	var trunc int
-	dest := []any{&c.ID, &c.Name, &c.Command, &c.Cwd, &c.ReviewID, &c.Status, &exit, &c.StartedAt, &c.FinishedAt, &c.DurationMS, &c.OutputBytes, &trunc}
+	dest := []any{&c.ID, &c.Name, &c.Command, &c.Cwd, &c.ReviewID, &c.WorkspaceID, &c.Status, &exit, &c.StartedAt, &c.FinishedAt, &c.DurationMS, &c.OutputBytes, &trunc}
 	if withTail {
 		dest = append(dest, &c.Tail)
 	}
@@ -61,8 +63,12 @@ func scanRun(r scanner, withTail bool) (CommandRun, error) {
 
 // AddRun stores a started run.
 func (d *DB) AddRun(ctx context.Context, c CommandRun) error {
-	_, err := d.sql.ExecContext(ctx, `INSERT INTO command_runs (id, name, command, cwd, review_id, status, started_at) VALUES (?,?,?,?,?,?,?)`,
-		c.ID, c.Name, c.Command, c.Cwd, c.ReviewID, c.Status, c.StartedAt)
+	ws := strings.TrimSpace(c.WorkspaceID)
+	if ws == "" {
+		ws = SharedWorkspace
+	}
+	_, err := d.sql.ExecContext(ctx, `INSERT INTO command_runs (id, name, command, cwd, review_id, workspace_id, status, started_at) VALUES (?,?,?,?,?,?,?,?)`,
+		c.ID, c.Name, c.Command, c.Cwd, c.ReviewID, ws, c.Status, c.StartedAt)
 	return err
 }
 
@@ -91,15 +97,28 @@ func (d *DB) Run(ctx context.Context, id string) (CommandRun, error) {
 }
 
 // Runs lists runs, newest first (no tails); reviewID "" = all, limit <= 0 = 100.
-func (d *DB) Runs(ctx context.Context, reviewID string, limit int) ([]CommandRun, error) {
+// An optional workspaceID narrows to runs started in that workspace.
+func (d *DB) Runs(ctx context.Context, reviewID string, limit int, workspaceID ...string) ([]CommandRun, error) {
 	if limit <= 0 {
 		limit = 100
 	}
+	ws := ""
+	if len(workspaceID) > 0 {
+		ws = strings.TrimSpace(workspaceID[0])
+	}
 	q := `SELECT ` + runCols + ` FROM command_runs`
+	var conds []string
 	var args []any
 	if reviewID != "" {
-		q += ` WHERE review_id = ?`
+		conds = append(conds, `review_id = ?`)
 		args = append(args, reviewID)
+	}
+	if ws != "" {
+		conds = append(conds, `workspace_id = ?`)
+		args = append(args, ws)
+	}
+	if len(conds) > 0 {
+		q += ` WHERE ` + strings.Join(conds, ` AND `)
 	}
 	q += ` ORDER BY started_at DESC, rowid DESC LIMIT ?`
 	args = append(args, limit)

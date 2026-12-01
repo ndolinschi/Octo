@@ -232,6 +232,18 @@ func (s *Service) SetDefaultTiers(orchestrator, fast, balanced, deep string) {
 	s.defaults.Models.Deep = deep
 }
 
+// SetDefaultCompletion swaps the global inline-completion mode exposed in
+// GET /v1/config (default_models.completion: "small" when enabled, "" when off).
+func (s *Service) SetDefaultCompletion(mode string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if strings.TrimSpace(mode) == config.CompletionSmall {
+		s.defaults.Models.Completion = config.CompletionSmall
+	} else {
+		s.defaults.Models.Completion = ""
+	}
+}
+
 // TurnRecoverer closes the turn a previous process left running in a project
 // (orchestrator.RecoverInterrupted): its streamed text kept, its open tool calls
 // closed, its exchange recorded. Recover calls it before the rows are settled.
@@ -348,6 +360,7 @@ func (s *Service) Create(ctx context.Context, in Input) (Project, error) {
 		return Project{}, err
 	}
 	base := s.Defaults().Models
+	base.Completion = ""
 	// A project is a folder and settings: it never waits for a provider or an
 	// agent login. A project that names no models gets what can run now, else
 	// the defaults as they are; readiness is said when a request is sent.

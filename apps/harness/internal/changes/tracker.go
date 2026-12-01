@@ -57,7 +57,7 @@ type Tracker struct {
 	idx         map[string]map[string]*entry // folder path -> slash path -> entry
 	shadowHave  map[string]int64             // hash -> size of the shadow copy
 	shadowBytes int64
-	inflight    int
+	inflight    map[string]int // folder path -> open snapshot windows
 }
 
 // NewTracker starts with an empty pre-image store (a previous process's copies
@@ -65,30 +65,48 @@ type Tracker struct {
 func NewTracker(db *projectstore.DB) *Tracker {
 	t := &Tracker{
 		db: db, shadowDir: filepath.Join(db.Dir(), "shadow"),
-		idx: map[string]map[string]*entry{}, shadowHave: map[string]int64{},
+		idx: map[string]map[string]*entry{}, shadowHave: map[string]int64{}, inflight: map[string]int{},
 	}
 	_ = os.RemoveAll(t.shadowDir)
 	return t
 }
 
-// Begin takes the "before" snapshot. While another snapshot window is open the
-// folders are not rescanned (that would absorb the other window's changes
-// unrecorded); the first window to end gets them.
+// Begin takes the "before" snapshot. While another snapshot window is open on
+// the same folder it is not rescanned (that would absorb the other window's
+// changes unrecorded); independent worktree folders keep independent windows.
 func (t *Tracker) Begin(ctx context.Context, folders []Folder) {
+	if len(folders) == 0 {
+		return
+	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if t.inflight == 0 {
-		t.scan(ctx, folders, false, Scope{}, nil)
+	var idle []Folder
+	for _, f := range folders {
+		if t.inflight[f.Path] == 0 {
+			idle = append(idle, f)
+		}
+		t.inflight[f.Path]++
 	}
-	t.inflight++
+	if len(idle) > 0 {
+		t.scan(ctx, idle, false, Scope{}, nil)
+	}
 }
 
 // End takes the "after" snapshot and records what differs from the index as
 // changes of scope. Every Begin needs one End.
 func (t *Tracker) End(ctx context.Context, folders []Folder, scope Scope) []projectstore.Change {
+	if len(folders) == 0 {
+		return nil
+	}
 	var recorded []projectstore.Change
 	t.mu.Lock()
-	t.inflight = max(t.inflight-1, 0)
+	for _, f := range folders {
+		if n := t.inflight[f.Path] - 1; n > 0 {
+			t.inflight[f.Path] = n
+		} else {
+			delete(t.inflight, f.Path)
+		}
+	}
 	t.scan(context.WithoutCancel(ctx), folders, true, scope, &recorded)
 	t.mu.Unlock()
 	t.notify(recorded)

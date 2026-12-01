@@ -1,6 +1,7 @@
 package orchestrator
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"os"
@@ -115,90 +116,11 @@ func (o *Orchestrator) RewindSession(ctx context.Context, pid, sid string, messa
 	if err != nil {
 		return rep, err
 	}
-	type key struct{ folder, path string }
-	groups := map[key][]projectstore.Change{}
-	var order []key
-	for _, c := range all {
-		if c.TurnID < messageID || (c.SessionID != "" && c.SessionID != sid) {
-			continue // before the request, or another session's work
-		}
-		k := key{c.Folder, c.Path}
-		if _, seen := groups[k]; !seen {
-			order = append(order, k)
-		}
-		groups[k] = append(groups[k], c)
+	todo, conflicts, err := planRewindActions(ctx, db, sid, messageID, all, folders)
+	if err != nil {
+		return rep, err
 	}
-	// Newest change first: the order the files are restored in (and listed).
-	slices.SortStableFunc(order, func(a, b key) int {
-		return int(groups[b][len(groups[b])-1].ID - groups[a][len(groups[a])-1].ID)
-	})
-	type action struct {
-		f      RewindFile
-		root   string
-		abs    string
-		before string
-	}
-	var todo []action
-	for _, k := range order {
-		list := groups[k]
-		first, last := list[0], list[len(list)-1]
-		ids := make([]int64, len(list))
-		for i := range list {
-			ids[len(list)-1-i] = list[i].ID
-		}
-		conflict := func(reason string) {
-			rep.Conflicts = append(rep.Conflicts, RewindConflict{Folder: k.folder, Path: k.path, Reason: reason})
-		}
-		root := ""
-		for _, f := range folders {
-			if f.Label == k.folder {
-				root = f.Path
-			}
-		}
-		if root == "" {
-			conflict(ConflictFolder)
-			continue
-		}
-		abs, err := local.ResolveWritable(root, k.path) // never restores a file inside .git
-		if err != nil {
-			conflict(ConflictFolder)
-			continue
-		}
-		hash, exists, err := changes.HashFile(abs)
-		if err != nil {
-			conflict(ConflictModified)
-			continue
-		}
-		switch {
-		case last.Kind == projectstore.ChangeDeleted:
-			if exists {
-				conflict(ConflictModified)
-				continue
-			}
-		case last.AfterHash == nil:
-			conflict(ConflictUnavailable) // the file's state after the change was not kept: it cannot be compared
-			continue
-		case !exists || hash != *last.AfterHash:
-			conflict(ConflictModified)
-			continue
-		}
-		a := action{f: RewindFile{Folder: k.folder, Path: k.path, ChangeIDs: ids}, root: root, abs: abs}
-		if first.Kind == projectstore.ChangeCreated {
-			a.f.Action = "delete"
-		} else {
-			if first.BeforeHash == nil {
-				conflict(ConflictUnavailable)
-				continue
-			}
-			before, ok, err := db.Blob(ctx, *first.BeforeHash)
-			if err != nil || !ok {
-				conflict(ConflictUnavailable)
-				continue
-			}
-			a.f.Action, a.before = "restore", before
-		}
-		todo = append(todo, a)
-	}
+	rep.Conflicts = conflicts
 	for _, a := range todo {
 		rep.Files = append(rep.Files, a.f)
 	}
@@ -214,21 +136,8 @@ func (o *Orchestrator) RewindSession(ctx context.Context, pid, sid string, messa
 	if dryRun {
 		return rep, nil
 	}
-	for _, a := range todo {
-		switch a.f.Action {
-		case "delete":
-			if err := os.Remove(a.abs); err != nil && !errors.Is(err, os.ErrNotExist) {
-				return rep, err
-			}
-		default:
-			if err := os.MkdirAll(filepath.Dir(a.abs), 0o755); err != nil {
-				return rep, err
-			}
-			if _, err := files.Write(a.root, a.f.Path, a.before, nil); err != nil {
-				return rep, err
-			}
-		}
-		o.hub.Publish(pid, events.FileChanged, map[string]any{"folder": a.f.Folder, "path": a.f.Path, "source": events.SourceUser})
+	if err := o.applyRewindActions(pid, todo); err != nil {
+		return rep, err
 	}
 	routed, _ := db.RoutedCutIn(ctx, sid, messageID)
 	res, err := db.RewindIn(ctx, sid, messageID)
@@ -248,6 +157,154 @@ func (o *Orchestrator) RewindSession(ctx context.Context, pid, sid string, messa
 	o.hub.Publish(pid, events.ConversationRewound, map[string]any{"message_id": messageID, "request_text": text, "session_id": sid})
 	o.hub.Publish(pid, events.ContextUpdated, map[string]any{"project_id": pid, "session_id": sid})
 	return rep, nil
+}
+
+type rewindAction struct {
+	f           RewindFile
+	root        string
+	abs         string
+	before      string
+	workspaceID string
+}
+
+// rewindFolderResolver caches per-workspace folder maps so rewinding many files
+// queries WorkspaceFoldersMap once per workspace instead of once per file.
+type rewindFolderResolver struct {
+	db      *projectstore.DB
+	base    map[string]string
+	wsCache map[string]map[string]string
+}
+
+func newRewindFolderResolver(db *projectstore.DB, folders []projectstore.Folder) *rewindFolderResolver {
+	base := make(map[string]string, len(folders))
+	for _, f := range folders {
+		base[f.Label] = f.Path
+	}
+	return &rewindFolderResolver{db: db, base: base, wsCache: map[string]map[string]string{}}
+}
+
+func (r *rewindFolderResolver) root(ctx context.Context, workspaceID, folderLabel string) (string, error) {
+	if workspaceID != "" && workspaceID != projectstore.SharedWorkspace {
+		m, loaded := r.wsCache[workspaceID]
+		if !loaded {
+			var err error
+			m, err = r.db.WorkspaceFoldersMap(ctx, workspaceID)
+			if err != nil {
+				return "", err
+			}
+			r.wsCache[workspaceID] = m
+		}
+		if p := m[folderLabel]; p != "" {
+			return p, nil
+		}
+	}
+	return r.base[folderLabel], nil
+}
+
+func planRewindActions(ctx context.Context, db *projectstore.DB, sid string, messageID int64, all []projectstore.Change, folders []projectstore.Folder) ([]rewindAction, []RewindConflict, error) {
+	type key struct{ folder, path string }
+	groups := map[key][]projectstore.Change{}
+	var order []key
+	for _, c := range all {
+		if c.TurnID < messageID || (c.SessionID != "" && c.SessionID != sid) {
+			continue // before the request, or another session's work
+		}
+		k := key{c.Folder, c.Path}
+		if _, seen := groups[k]; !seen {
+			order = append(order, k)
+		}
+		groups[k] = append(groups[k], c)
+	}
+	// Newest change first: the order the files are restored in (and listed).
+	slices.SortStableFunc(order, func(a, b key) int {
+		return cmp.Compare(groups[b][len(groups[b])-1].ID, groups[a][len(groups[a])-1].ID)
+	})
+	resolver := newRewindFolderResolver(db, folders)
+	var todo []rewindAction
+	conflicts := []RewindConflict{}
+	for _, k := range order {
+		list := groups[k]
+		first, last := list[0], list[len(list)-1]
+		ids := make([]int64, len(list))
+		for i := range list {
+			ids[len(list)-1-i] = list[i].ID
+		}
+		conflict := func(reason string) {
+			conflicts = append(conflicts, RewindConflict{Folder: k.folder, Path: k.path, Reason: reason})
+		}
+		root, err := resolver.root(ctx, last.WorkspaceID, k.folder)
+		if err != nil {
+			return nil, nil, err
+		}
+		if root == "" {
+			conflict(ConflictFolder)
+			continue
+		}
+		abs, err := local.ResolveWritable(root, k.path) // never restores a file inside .git
+		if err != nil {
+			conflict(ConflictFolder)
+			continue
+		}
+		if reason := checkRewindState(abs, last); reason != "" {
+			conflict(reason)
+			continue
+		}
+		a := rewindAction{f: RewindFile{Folder: k.folder, Path: k.path, ChangeIDs: ids}, root: root, abs: abs, workspaceID: last.WorkspaceID}
+		if first.Kind == projectstore.ChangeCreated {
+			a.f.Action = "delete"
+		} else {
+			if first.BeforeHash == nil {
+				conflict(ConflictUnavailable)
+				continue
+			}
+			before, ok, err := db.Blob(ctx, *first.BeforeHash)
+			if err != nil || !ok {
+				conflict(ConflictUnavailable)
+				continue
+			}
+			a.f.Action, a.before = "restore", before
+		}
+		todo = append(todo, a)
+	}
+	return todo, conflicts, nil
+}
+
+func checkRewindState(abs string, last projectstore.Change) string {
+	hash, exists, err := changes.HashFile(abs)
+	if err != nil {
+		return ConflictModified
+	}
+	switch {
+	case last.Kind == projectstore.ChangeDeleted:
+		if exists {
+			return ConflictModified
+		}
+	case last.AfterHash == nil:
+		return ConflictUnavailable // the file's state after the change was not kept: it cannot be compared
+	case !exists || hash != *last.AfterHash:
+		return ConflictModified
+	}
+	return ""
+}
+
+func (o *Orchestrator) applyRewindActions(pid string, todo []rewindAction) error {
+	for _, a := range todo {
+		switch a.f.Action {
+		case "delete":
+			if err := os.Remove(a.abs); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+		default:
+			if err := os.MkdirAll(filepath.Dir(a.abs), 0o755); err != nil {
+				return err
+			}
+			if _, err := files.Write(a.root, a.f.Path, a.before, nil); err != nil {
+				return err
+			}
+		}
+		o.hub.Publish(pid, events.FileChanged, fileChangedFields(a.f.Folder, a.f.Path, events.SourceUser, a.workspaceID))
+	}
+	return nil
 }
 
 type cutCount struct{ messages, agents int }

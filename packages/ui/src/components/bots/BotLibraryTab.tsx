@@ -1,14 +1,17 @@
 import type { Bot, BotLibraryItem, BotLibraryKind } from "@octo/agent-client";
-import { Check, Copy, ExternalLink, FileText, Image as ImageIcon, LayoutDashboard, Link2, Pin, PinOff, Trash2 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { ExternalLink, FileText, Image as ImageIcon, Info, LayoutDashboard, Link2, Pin, PinOff, Trash2 } from "lucide-react";
+import { useMemo, useState, type ReactNode } from "react";
+import { cn } from "../../lib/cn";
 import { CLOCK_MINUTE_MS } from "../../lib/constants";
 import { errorMessage, formatRelative } from "../../lib/format";
 import { useNow } from "../../lib/hooks";
-import { useCopy } from "../../lib/hooksMore";
+import { PANEL_COLUMN } from "../../lib/panelColumn";
+import { usePhone } from "../../lib/phone";
 import { useBots } from "../../state/bots";
 import type { TabId } from "../../state/workspace/layout";
 import { useOptionalWorkspace } from "../../state/workspace/WorkspaceProvider";
 import { Button } from "../primitives/Button";
+import { CommandLine } from "../primitives/CommandLine";
 import { Dialog } from "../primitives/Dialog";
 import { FilterTabs, type Filter } from "../primitives/FilterTabs";
 import { Glyph } from "../primitives/Glyph";
@@ -18,9 +21,11 @@ import { MoreRow } from "../primitives/InfoList";
 import { ListRow } from "../primitives/ListRow";
 import type { MenuItem } from "../primitives/Menu";
 import { Notice } from "../primitives/Notice";
-import { PanelBody, PanelEmpty, PanelFilters } from "../primitives/Panel";
+import { Panel, PanelBody, PanelEmpty, PanelFilters } from "../primitives/Panel";
 import { Presence } from "../primitives/Presence";
 import { SectionHeader } from "../primitives/SectionHeader";
+import { SkeletonList } from "../primitives/Skeleton";
+import { BOT_SECTION_TABS } from "../shared/botSectionMeta";
 import { Markdown } from "../shared/Markdown";
 import {
   countLibraryFilters,
@@ -35,7 +40,11 @@ import {
 export type BotLibraryTabProps = {
   bot: Bot;
   library: BotLibraryItem[];
+  loading?: boolean | undefined;
+  loadError?: string | null | undefined;
+  onRetry?: (() => void) | undefined;
   tab?: TabId | undefined;
+  views?: ReactNode;
   onOpenMedia(item: { src: string; title: string; subtitle?: string }): void;
 };
 
@@ -96,7 +105,7 @@ function LibraryHtmlPreview(props: { html: string; title: string }) {
 
 function LibraryPreviewDialog(props: { item: BotLibraryItem; busy: boolean; onClose(): void; onTogglePin(): void; onDelete(): void }) {
   const { item, busy, onClose, onTogglePin, onDelete } = props;
-  const [copied, copy] = useCopy();
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const markdown = previewMarkdownFor(item);
   const external = isHttpUrl(item.path_or_url);
 
@@ -108,28 +117,37 @@ function LibraryPreviewDialog(props: { item: BotLibraryItem; busy: boolean; onCl
       reading
       onClose={onClose}
       footer={
-        <>
-          <Button variant="danger" size="sm" icon={Trash2} disabled={busy} className="min-[421px]:mr-auto" onClick={onDelete}>
-            Delete
-          </Button>
-          <Button variant="secondary" size="sm" icon={item.pinned ? PinOff : Pin} disabled={busy} onClick={onTogglePin}>
-            {item.pinned ? "Unpin" : "Pin"}
-          </Button>
-          {external && (
-            <Button variant="primary" size="sm" icon={ExternalLink} onClick={() => window.open(item.path_or_url, "_blank", "noopener,noreferrer")}>
-              Open URL
+        confirmDelete ? (
+          <>
+            <p className="basis-full text-sm text-fg-2 max-[420px]:order-last max-[420px]:basis-auto sm:flex-1 sm:basis-0">
+              Delete <span className="text-fg">{item.title}</span> from this bot&apos;s library?
+            </p>
+            <Button variant="quiet" disabled={busy} onClick={() => setConfirmDelete(false)}>
+              Cancel
             </Button>
-          )}
-        </>
+            <Button variant="danger" autoFocus loading={busy} disabled={busy} onClick={onDelete}>
+              Delete item
+            </Button>
+          </>
+        ) : (
+          <>
+            <Button variant="quiet" icon={Trash2} disabled={busy} className="min-[421px]:mr-auto" onClick={() => setConfirmDelete(true)}>
+              Delete
+            </Button>
+            <Button variant="secondary" icon={item.pinned ? PinOff : Pin} disabled={busy} onClick={onTogglePin}>
+              {item.pinned ? "Unpin" : "Pin"}
+            </Button>
+            {external && (
+              <Button variant="primary" icon={ExternalLink} onClick={() => window.open(item.path_or_url, "_blank", "noopener,noreferrer")}>
+                Open URL
+              </Button>
+            )}
+          </>
+        )
       }
     >
       <div data-library-preview className="flex flex-col gap-3">
-        <div className="octo-code-surface flex min-h-ctl-md min-w-0 items-center gap-2 py-1 pr-1 pl-3">
-          <code className="min-w-0 flex-1 truncate font-mono text-xs text-fg-2" title={item.path_or_url}>
-            {item.path_or_url}
-          </code>
-          <IconButton icon={copied ? Check : Copy} size="xs" label={copied ? "Copied" : "Copy path or URL"} onClick={() => copy(item.path_or_url)} />
-        </div>
+        <CommandLine command={item.path_or_url} label="path or URL" />
 
         {isHtmlLibraryItem(item) && item.preview_text ? (
           <div className="border-t border-line pt-3">
@@ -142,7 +160,6 @@ function LibraryPreviewDialog(props: { item: BotLibraryItem; busy: boolean; onCl
         ) : (
           <div className="border-t border-line pt-3">
             <p className="text-sm text-fg-2">No inline text preview is available for this item.</p>
-            <p className="mt-1 font-mono text-xs break-all text-fg-3">{item.path_or_url}</p>
           </div>
         )}
       </div>
@@ -150,11 +167,12 @@ function LibraryPreviewDialog(props: { item: BotLibraryItem; busy: boolean; onCl
   );
 }
 
-/** Library tab of a Bot: non-scrolling `PanelFilters` bar over recency-grouped artifacts with media lightbox and Markdown preview. */
+/** Library tab of a Bot: standard `Panel` frame with `PanelFilters` over recency-grouped artifacts, media lightbox, and Markdown preview. */
 export function BotLibraryTab(props: BotLibraryTabProps) {
-  const { bot, library, tab, onOpenMedia } = props;
+  const { bot, library, loading = false, loadError, onRetry, tab, views, onOpenMedia } = props;
   const bots = useBots();
   const ws = useOptionalWorkspace();
+  const phone = usePhone();
   const paused = Boolean(tab && ws && !ws.isVisible(tab));
   const now = useNow(true, CLOCK_MINUTE_MS, paused);
 
@@ -238,90 +256,134 @@ export function BotLibraryTab(props: BotLibraryTabProps) {
     },
   ];
 
+  const countLabel = !loading && library.length > 0 ? `${library.length} ${library.length === 1 ? "item" : "items"}` : undefined;
+  const noticeNode =
+    error || (loadError && library.length > 0) ? (
+      <Notice
+        tone="error"
+        form="line"
+        {...(loadError && onRetry
+          ? {
+              action: (
+                <Button variant="quiet" size="sm" onClick={onRetry}>
+                  Try again
+                </Button>
+              ),
+            }
+          : {})}
+      >
+        {error ?? loadError}
+      </Notice>
+    ) : undefined;
+
+  const filtersNode =
+    !loading && library.length > 0 ? (
+      <PanelFilters className={PANEL_COLUMN}>
+        <div data-library-filters className="min-w-0 flex-1">
+          <FilterTabs<LibraryFilter> label="Library filter" bare options={filterOptions} value={filter} onChange={setFilter} />
+        </div>
+      </PanelFilters>
+    ) : undefined;
+
   return (
     <div data-bot-library className="flex h-full min-h-0 flex-1 flex-col">
-      {library.length > 0 && (
-        <PanelFilters className="border-b border-line">
-          <div data-library-filters className="mx-auto w-full max-w-settings-page min-w-0 px-4 max-sm:px-2">
-            <FilterTabs<LibraryFilter> label="Library filter" bare options={filterOptions} value={filter} onChange={setFilter} />
-          </div>
-        </PanelFilters>
-      )}
+      <Panel
+        name="bot-library"
+        title={`${bot.name} — ${BOT_SECTION_TABS.library.label}`}
+        lead={phone ? undefined : <IconButton icon={Info} size="sm" label={BOT_SECTION_TABS.library.purpose} className="text-fg-3" />}
+        meta={countLabel}
+        notice={noticeNode}
+        filters={filtersNode}
+        views={views}
+        column="measure"
+      >
+        {loading && library.length === 0 ? (
+          <PanelBody>
+            <div className={PANEL_COLUMN}>
+              <SkeletonList count={5} size="lg" twoLine />
+            </div>
+          </PanelBody>
+        ) : loadError && library.length === 0 ? (
+          <PanelEmpty
+            title="Could not load library"
+            actions={
+              onRetry ? (
+                <Button variant="quiet" size="sm" onClick={onRetry}>
+                  Try again
+                </Button>
+              ) : undefined
+            }
+          >
+            {loadError}
+          </PanelEmpty>
+        ) : library.length === 0 ? (
+          <PanelEmpty title="No library items yet">Files, screenshots, and pages saved by {bot.name} appear here.</PanelEmpty>
+        ) : groups.length === 0 ? (
+          <PanelEmpty
+            title="No matching items"
+            actions={
+              <Button variant="quiet" size="sm" onClick={() => setFilter("all")}>
+                Show all
+              </Button>
+            }
+          >
+            No items match this filter.
+          </PanelEmpty>
+        ) : (
+          <PanelBody fade>
+            <div className={cn("flex flex-col gap-3", PANEL_COLUMN)}>
+              {groups.map((group) => {
+                const isExpanded = expanded[group.key] === true;
+                const visible = isExpanded ? group.items : group.items.slice(0, LIBRARY_GROUP_PAGE_SIZE);
+                const hiddenCount = group.items.length - visible.length;
+                return (
+                  <section key={group.key} className="flex flex-col gap-0.5">
+                    <SectionHeader as="h3" inset line="tight" aside={<span className="text-xs text-fg-3 tabular-nums">{group.items.length}</span>}>
+                      {group.label}
+                    </SectionHeader>
+                    {visible.map((item) => {
+                      const metaParts = [item.size_bytes > 0 ? formatByteSize(item.size_bytes) : null, formatRelative(item.created_at, now)].filter(Boolean);
+                      const safeThumb = item.kind === "media" && item.preview_url && isSafeMediaUrl(item.preview_url) ? item.preview_url : null;
+                      const leading = safeThumb ? (
+                        <img src={safeThumb} alt="" className="size-4 shrink-0 rounded-xs object-cover ring-1 ring-line" />
+                      ) : (
+                        <Glyph icon={KIND_ICON[item.kind]} size={14} className="text-fg-3" />
+                      );
 
-      {library.length === 0 ? (
-        <PanelEmpty title="No library items yet">Files, screenshots, and pages saved by {bot.name} appear here.</PanelEmpty>
-      ) : groups.length === 0 ? (
-        <PanelEmpty
-          title="No matching items"
-          actions={
-            <Button variant="quiet" size="sm" onClick={() => setFilter("all")}>
-              Show all
-            </Button>
-          }
-        >
-          No items match this filter.
-        </PanelEmpty>
-      ) : (
-        <PanelBody fade className="min-h-0 flex-1">
-          <div className="mx-auto flex w-full max-w-settings-page flex-col gap-3 px-4 pt-3 pb-6 max-sm:px-2 max-sm:pt-1">
-            {error && (
-              <div className="px-2">
-                <Notice tone="error" form="line">
-                  {error}
-                </Notice>
-              </div>
-            )}
-
-            {groups.map((group) => {
-              const isExpanded = expanded[group.key] === true;
-              const visible = isExpanded ? group.items : group.items.slice(0, LIBRARY_GROUP_PAGE_SIZE);
-              const hiddenCount = group.items.length - visible.length;
-              return (
-                <section key={group.key} className="flex flex-col gap-0.5">
-                  <SectionHeader as="h3" inset line="tight" aside={<span className="text-xs text-fg-3 tabular-nums">{group.items.length}</span>}>
-                    {group.label}
-                  </SectionHeader>
-                  {visible.map((item) => {
-                    const metaParts = [item.size_bytes > 0 ? formatByteSize(item.size_bytes) : null, formatRelative(item.created_at, now)].filter(Boolean);
-                    const safeThumb = item.kind === "media" && item.preview_url && isSafeMediaUrl(item.preview_url) ? item.preview_url : null;
-                    const leading = safeThumb ? (
-                      <img src={safeThumb} alt="" className="size-4 shrink-0 rounded-xs object-cover ring-1 ring-line" />
-                    ) : (
-                      <Glyph icon={KIND_ICON[item.kind]} size={14} className="text-fg-3" />
-                    );
-
-                    return (
-                      <div key={item.id} data-library-item={item.id}>
-                        <ListRow
-                          size="lg"
-                          leading={leading}
-                          title={item.title}
-                          description={metaParts.join(" · ")}
-                          meta={item.pinned ? <Glyph icon={Pin} size={14} className="text-fg-3" /> : undefined}
-                          onClick={() => openItem(item)}
-                          trailing={<IconMenu size="xs" label={`More actions for ${item.title}`} items={buildMenuItems(item)} />}
-                        />
-                      </div>
-                    );
-                  })}
-                  {group.items.length > LIBRARY_GROUP_PAGE_SIZE && (
-                    <MoreRow
-                      slot
-                      expanded={isExpanded}
-                      label={isExpanded ? "Show less" : `Show more (${hiddenCount})`}
-                      onClick={() => setExpanded((prev) => ({ ...prev, [group.key]: !isExpanded }))}
-                    />
-                  )}
-                </section>
-              );
-            })}
-          </div>
-        </PanelBody>
-      )}
+                      return (
+                        <div key={item.id} data-library-item={item.id}>
+                          <ListRow
+                            size="lg"
+                            leading={leading}
+                            title={item.title}
+                            description={metaParts.join(" · ")}
+                            meta={item.pinned ? <Glyph icon={Pin} size={14} className="text-fg-3" /> : undefined}
+                            onClick={() => openItem(item)}
+                            trailing={<IconMenu size="xs" label={`More actions for ${item.title}`} items={buildMenuItems(item)} />}
+                          />
+                        </div>
+                      );
+                    })}
+                    {group.items.length > LIBRARY_GROUP_PAGE_SIZE && (
+                      <MoreRow
+                        slot
+                        expanded={isExpanded}
+                        label={isExpanded ? "Show less" : `Show more (${hiddenCount})`}
+                        onClick={() => setExpanded((prev) => ({ ...prev, [group.key]: !isExpanded }))}
+                      />
+                    )}
+                  </section>
+                );
+              })}
+            </div>
+          </PanelBody>
+        )}
+      </Panel>
 
       <Presence show={previewItem !== null}>
         {previewItem && (
           <LibraryPreviewDialog
+            key={previewItem.id}
             item={previewItem}
             busy={busyId === previewItem.id}
             onClose={() => setPreviewId(null)}

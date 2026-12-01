@@ -56,6 +56,7 @@ const (
 	IDModelBalanced     = "HARNESS_MODEL_BALANCED"
 	IDModelDeep         = "HARNESS_MODEL_DEEP"
 	IDModelCompletion   = "HARNESS_MODEL_COMPLETION"
+	IDCompletionMode    = "HARNESS_COMPLETION_MODE"
 	IDOllamaBaseURL     = "HARNESS_OLLAMA_BASE_URL"
 	IDRouterEnabled     = "OCTO_ROUTER_ENABLED"
 	IDRouterBaseURL     = "OCTO_ROUTER_BASE_URL"
@@ -137,6 +138,8 @@ var defs = []def{
 		builtin: func() string { return config.BuiltinModels().Balanced }},
 	{id: IDModelDeep, kind: KindModel, label: "Deep tier model", group: GroupModels, applies: AppliesNow,
 		builtin: func() string { return config.BuiltinModels().Deep }},
+	{id: IDCompletionMode, kind: KindText, label: "Inline code suggestions", group: GroupModels, applies: AppliesNow,
+		hint: "Global inline completion mode for all workspaces: off or small (Ollama small tier).", builtin: func() string { return config.CompletionOff }},
 	{id: IDModelCompletion, kind: KindModel, label: "Inline completion model (Ollama small tier)", group: GroupModels, applies: AppliesNow,
 		hint: "Ollama model tag used when inline completion runs through the dedicated small tier.", builtin: func() string { return config.DefaultOllamaSmallModel }},
 	{id: IDOllamaBaseURL, kind: KindText, label: "Ollama server URL", group: GroupModels, applies: AppliesNow,
@@ -179,6 +182,8 @@ type Applier struct {
 	Models func(orchestrator, fast, balanced, deep string)
 	// Ollama swaps the base URL and small-tier model used for inline completion.
 	Ollama func(baseURL, model string)
+	// CompletionMode swaps the global inline-completion mode ("off" or "small").
+	CompletionMode func(mode string)
 	// ChildEnvAllow swaps the operator allow-list for child processes.
 	ChildEnvAllow func(spec string)
 	// ACPTrace switches the ACP wire trace for sessions that start afterwards.
@@ -353,7 +358,13 @@ func fromRaw(d def, raw string, have bool) (any, bool) {
 		return raw, true
 	default:
 		if !have {
+			if d.builtin != nil {
+				return d.builtin(), true
+			}
 			return nil, true
+		}
+		if d.id == IDCompletionMode && raw != config.CompletionOff && raw != config.CompletionSmall {
+			return nil, false
 		}
 		return raw, true
 	}
@@ -511,6 +522,9 @@ func storeForm(d def, val any) (string, error) {
 		if len(s) > maxTextLen {
 			return "", bad("at most %d characters", maxTextLen)
 		}
+		if d.id == IDCompletionMode && s != "" && s != config.CompletionOff && s != config.CompletionSmall {
+			return "", bad("must be off or small")
+		}
 		if (d.id == IDRouterBaseURL || d.id == IDOllamaBaseURL) && s != "" {
 			if err := validBaseURL(s); err != nil {
 				return "", bad("%s", err)
@@ -581,7 +595,7 @@ func (m *Manager) effective(id string, file map[string]string) string {
 
 // applyNow pushes the changed apply-now settings into the running process.
 func (m *Manager) applyNow(changed []string, file map[string]string) {
-	var models, ollama, allow, trace, feat, key bool
+	var models, ollama, compMode, allow, trace, feat, key bool
 	for _, id := range changed {
 		switch id {
 		case IDAnthropicKey:
@@ -594,6 +608,8 @@ func (m *Manager) applyNow(changed []string, file map[string]string) {
 			models = true
 		case IDModelCompletion, IDOllamaBaseURL:
 			ollama = true
+		case IDCompletionMode:
+			compMode = true
 		case IDChildEnvAllow:
 			allow = true
 		}
@@ -615,6 +631,13 @@ func (m *Manager) applyNow(changed []string, file map[string]string) {
 			url = config.DefaultOllamaBaseURL
 		}
 		m.opts.Apply.Ollama(url, strings.TrimSpace(m.effective(IDModelCompletion, file)))
+	}
+	if compMode && m.opts.Apply.CompletionMode != nil {
+		mode := strings.TrimSpace(m.effective(IDCompletionMode, file))
+		if mode != config.CompletionSmall {
+			mode = config.CompletionOff
+		}
+		m.opts.Apply.CompletionMode(mode)
 	}
 	if key && m.opts.Apply.APIKey != nil {
 		m.opts.Apply.APIKey(m.effective(IDAnthropicKey, file))

@@ -1,16 +1,21 @@
 import { useMemo } from "react";
 import type { UsageReport } from "@octo/agent-client";
+import { cn } from "../../lib/cn";
 import { formatTokens } from "../../lib/format";
+import { useDelayedLoading } from "../../lib/hooksMore";
+import { budgetState } from "../../lib/modelsMore";
 import { roleText } from "../../lib/orchestrator";
-import { bucketTokens, daysWithData, fillDays, mergeBy } from "../../lib/usage";
-import { chartDays, periodText, placeRoles, usageRows } from "../../lib/usage/model";
+import { settingsHref } from "../../lib/route";
+import { bucketTokens, daysWithData, fillDays, formatUsd, mergeBy } from "../../lib/usage";
+import { chartDays, periodText, placeRoles, usageRows, usageTotals } from "../../lib/usage/model";
 import type { UsageView } from "../../lib/usageView";
 import { useModelNames } from "../../state/modelNames";
 import { useProject } from "../../state/project";
+import { Button } from "../primitives/Button";
+import { Card } from "../primitives/Card";
 import { DayBars } from "../primitives/DayBars";
 import { Notice } from "../primitives/Notice";
 import { UsageTable, UsageTableSkeleton, type UsageTableRow } from "../shared/UsageTable";
-import { useDelayedLoading } from "../../lib/hooksMore";
 import type { Load, UsageData } from "./useUsage";
 
 /** Height of the daily chart (px). */
@@ -18,6 +23,114 @@ const CHART = 64;
 
 export function dayLabel(key: string): string {
   return new Date(`${key}T12:00:00Z`).toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" });
+}
+
+function openBudgetSettings() {
+  try {
+    window.sessionStorage.setItem("octo:settings-focus", "budget");
+  } catch {
+    // Storage may be unavailable; hash navigation still opens Usage settings.
+  }
+  window.location.hash = settingsHref("usage");
+}
+
+/**
+ * KPI summary strip at the top of the Usage tab (Total spend, Total tokens, Requests, and — when scoped to the open
+ * project — Project budget with a 4px meter and a direct jump to `#/settings/usage`).
+ */
+export function UsageSummaryStrip({ load, view }: { load: Load<UsageData>; view: UsageView }) {
+  const { project } = useProject();
+  const data = load.status === "ok" ? load.value : null;
+  const totals = useMemo(() => (data ? usageTotals(usageRows(data.models.buckets)) : null), [data]);
+  if (!totals || totals.total === 0) return null;
+
+  const showBudget = view.scope === "project" && project !== null && project.id !== "__bots__";
+  const budget = showBudget ? budgetState(project.spent_usd, project.budget_usd) : null;
+  const budgetPct = budget ? Math.min(100, Math.round(budget.share * 100)) : 0;
+
+  const spendPrimary =
+    totals.cost.spent !== null ? formatUsd(totals.cost.spent) : totals.cost.equivalent > 0 ? `≈ ${formatUsd(totals.cost.equivalent)}` : "No price";
+  const spendMuted = totals.cost.spent === null;
+
+  return (
+    <Card surface="raised" padding="md" as="section" aria-label="Usage summary">
+      <div className={cn("grid grid-cols-2 gap-3", showBudget ? "@lg/usage:grid-cols-4" : "@sm/usage:grid-cols-3")}>
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <span className="text-xs text-fg-3">Total spend</span>
+          <span className={cn("truncate text-heading tabular-nums", spendMuted ? "text-fg-3" : "text-fg")}>{spendPrimary}</span>
+          {totals.cost.equivalent > 0 && totals.cost.spent !== null && (
+            <span className="truncate text-xs text-fg-3 tabular-nums" title="Estimated subscription value; not counted as spend">
+              ≈ {formatUsd(totals.cost.equivalent)} sub
+            </span>
+          )}
+          {totals.cost.equivalent > 0 && totals.cost.spent === null && <span className="truncate text-xs text-fg-3">on subscription</span>}
+          {totals.unpriced && (
+            <span className="truncate text-xs text-fg-3" title="Some models in this range have no configured price in prices.toml">
+              partial — unpriced models
+            </span>
+          )}
+        </div>
+
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <span className="text-xs text-fg-3">Total tokens</span>
+          <span className="truncate text-heading text-fg tabular-nums" title={`${totals.total.toLocaleString()} tokens`}>
+            {totals.tokensEstimated && <span className="text-fg-3">~</span>}
+            {formatTokens(totals.total)}
+          </span>
+          <span className="truncate text-xs text-fg-3 tabular-nums">
+            {formatTokens(totals.input)} in · {formatTokens(totals.output)} out
+          </span>
+        </div>
+
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <span className="text-xs text-fg-3">Requests</span>
+          <span className="truncate text-heading text-fg tabular-nums">{totals.requests.toLocaleString()}</span>
+          <span className="truncate text-xs text-fg-3">{periodText(view.period)}</span>
+        </div>
+
+        {showBudget && (
+          <div className="flex min-w-0 flex-col gap-0.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="truncate text-xs text-fg-3">Project budget</span>
+              <Button variant="link" tone="quiet" size="xs" onClick={openBudgetSettings}>
+                {budget ? "Edit" : "Set budget"}
+              </Button>
+            </div>
+            {budget ? (
+              <>
+                <span
+                  className={cn("truncate text-heading tabular-nums", budget.tone === "err" ? "text-err" : budget.tone === "warn" ? "text-warn" : "text-fg")}
+                >
+                  {budget.text}
+                </span>
+                <span
+                  role="meter"
+                  aria-label="Project budget used"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={budgetPct}
+                  className="mt-1 block h-1 w-full overflow-hidden rounded-full bg-active"
+                >
+                  <span
+                    className={cn("block h-full min-w-0.5 rounded-full", budget.share >= 1 ? "bg-err" : budget.share >= 0.8 ? "bg-warn" : "bg-fg-2")}
+                    style={{ width: `${Math.min(100, budget.share * 100)}%` }}
+                  />
+                </span>
+                {budget.reached && <span className="truncate text-xs text-err">Budget reached</span>}
+              </>
+            ) : (
+              <>
+                <span className="truncate text-sm text-fg-3">No budget set</span>
+                <span className="truncate text-xs text-fg-3 tabular-nums">
+                  {typeof project.spent_usd === "number" && project.spent_usd > 0 ? `${formatUsd(project.spent_usd)} all-time` : "Optional all-time cap"}
+                </span>
+              </>
+            )}
+          </div>
+        )}
+      </div>
+    </Card>
+  );
 }
 
 /** Loading / error / empty, in one place for the views. */
@@ -28,7 +141,7 @@ function UsageState({ load, empty, first, children }: { load: Load<UsageData>; e
   if (load.status === "error")
     return (
       <Notice form="block" tone="error" title="Couldn't read usage">
-        {load.message}. Check that Octo's local service is running, then reopen this tab.
+        {load.message}. Check that Octo&apos;s local service is running, then reopen this tab.
       </Notice>
     );
   // The tab shows its one empty state itself (`usageEmpty`, P1); here an empty report draws nothing.
@@ -109,28 +222,32 @@ export function UsageByDay({ load, view, now }: { load: Load<UsageData>; view: U
   const span = chartDays(view.period, first, now);
   const days = useMemo(() => fillDays(data?.days ?? null, span, now), [data, span, now]);
   const rows = useMemo(() => (data ? usageRows(data.days.buckets, (b) => dayLabel(b.key), "key-desc") : []), [data]);
+  const multiDay = view.period !== "today" && view.period !== "session";
+  const activeDays = daysWithData(days);
   return (
     <UsageState load={load} first="Day" empty={!data || !hasUsage(data.days)}>
-      <section aria-label="Tokens per day" className="px-2">
-        {daysWithData(days) >= 2 ? (
-          <DayBars
-            label={`Tokens per day, last ${span} days`}
-            height={CHART}
-            ticks={[dayLabel(days[0]?.key ?? ""), dayLabel(days[days.length - 1]?.key ?? "")]}
-            days={days.map((d) => ({
-              key: d.key,
-              value: d.total,
-              text: d.total
-                ? `${dayLabel(d.key)}: ${formatTokens(d.total)} tokens, ${formatTokens(d.input)} in, ${formatTokens(d.output)} out, ${d.requests} ${d.requests === 1 ? "response" : "responses"}`
-                : `${dayLabel(d.key)}: no usage`,
-            }))}
-            summary={`${daysWithData(days)} of ${span} days with usage`}
-          />
-        ) : (
-          // One day is not a trend: say what there is instead of drawing a lone bar.
-          <p className="text-xs text-fg-3">The daily chart appears once a second day has usage.</p>
-        )}
-      </section>
+      {(activeDays >= 2 || multiDay) && (
+        <section aria-label="Tokens per day" className="px-2">
+          {activeDays >= 2 ? (
+            <DayBars
+              label={`Tokens per day, last ${span} days`}
+              height={CHART}
+              ticks={[dayLabel(days[0]?.key ?? ""), dayLabel(days[days.length - 1]?.key ?? "")]}
+              days={days.map((d) => ({
+                key: d.key,
+                value: d.total,
+                text: d.total
+                  ? `${dayLabel(d.key)}: ${formatTokens(d.total)} tokens, ${formatTokens(d.input)} in, ${formatTokens(d.output)} out, ${d.requests} ${d.requests === 1 ? "response" : "responses"}`
+                  : `${dayLabel(d.key)}: no usage`,
+              }))}
+              summary={`${activeDays} of ${span} days with usage`}
+            />
+          ) : (
+            // One day is not a trend: say what there is instead of drawing a lone bar.
+            <p className="text-xs text-fg-3">The daily chart appears once a second day has usage.</p>
+          )}
+        </section>
+      )}
       <UsageTable
         first="Day"
         label={`Tokens per day, ${periodText(view.period).toLowerCase()}`}

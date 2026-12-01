@@ -40,6 +40,27 @@ func (s *Service) ListWorkspaces(ctx context.Context, pid string) ([]projectstor
 	return list, nil
 }
 
+// WorkspaceFolders returns the project's folders resolved for workspaceID
+// ("" or "shared": the base folders). Unknown workspaces return
+// workspace_not_found; removed/unready workspaces return workspace_missing.
+func (s *Service) WorkspaceFolders(ctx context.Context, pid, workspaceID string) ([]projectstore.ResolvedFolder, error) {
+	db, err := s.db(ctx, pid)
+	if err != nil {
+		return nil, err
+	}
+	rfs, err := db.ResolveWorkspaceFolders(ctx, workspaceID)
+	if errors.Is(err, projectstore.ErrNotFound) {
+		return nil, of(KindNotFound, usererr.WorkspaceNotFound(workspaceID))
+	}
+	if u := usererr.As(err); u != nil {
+		return nil, of(KindConflict, u)
+	}
+	if err != nil {
+		return nil, storeErr(err)
+	}
+	return rfs, nil
+}
+
 // MoveSessionToWorktree creates an isolated git worktree workspace and moves main session sid into it.
 func (s *Service) MoveSessionToWorktree(ctx context.Context, pid, sid string, in MoveWorktreeInput) (MoveWorktreeResult, error) {
 	db, err := s.db(ctx, pid)
@@ -84,6 +105,19 @@ func (s *Service) MoveSessionToWorktree(ctx context.Context, pid, sid string, in
 	if err := db.SetSessionWorkspace(ctx, sid, ws.ID); err != nil {
 		return MoveWorktreeResult{}, storeErr(err)
 	}
+	// Clear the persisted ACP session so the next turn opens a fresh ACP session
+	// in the worktree cwd with the worktree briefing (same pattern as rewind.go).
+	rootAgentID := info.RootAgentID
+	if rootAgentID == "" {
+		if root, rerr := db.RootAgent(ctx, sid); rerr == nil {
+			rootAgentID = root.ID
+		}
+	}
+	if rootAgentID != "" {
+		if err := db.DeleteACPSession(ctx, rootAgentID); err != nil {
+			return MoveWorktreeResult{}, storeErr(err)
+		}
+	}
 	if dr, ok := s.turns.(interface{ DropSessionRuntime(string, string) }); ok {
 		dr.DropSessionRuntime(pid, sid)
 	}
@@ -103,7 +137,14 @@ func (s *Service) createWorktreeForProject(ctx context.Context, db *projectstore
 	}
 	wid := projectstore.NewID("wrk")
 	type createdWT struct{ repo, path string }
+	type repoWT struct {
+		wtRoot     string
+		repoRoot   string
+		baseBranch string
+		baseCommit string
+	}
 	var created []createdWT
+	byRepo := map[string]repoWT{}
 	cleanup := func() {
 		for _, c := range created {
 			_ = gitx.WorktreeRemove(context.Background(), c.repo, c.path)
@@ -123,38 +164,51 @@ func (s *Service) createWorktreeForProject(ctx context.Context, db *projectstore
 			cleanup()
 			return projectstore.Workspace{}, of(KindConflict, usererr.SessionWorktreeFailed(err.Error()))
 		}
+		canonRepo := repoRoot
+		if r, rerr := filepath.EvalSymlinks(repoRoot); rerr == nil {
+			canonRepo = r
+		}
+		canonFolder := f.Path
+		if r, rerr := filepath.EvalSymlinks(f.Path); rerr == nil {
+			canonFolder = r
+		}
 		gitCount++
-		baseBranch, _ := gitx.HeadBranch(ctx, repoRoot)
-		startPoint := strings.TrimSpace(baseRef)
-		var baseCommit string
-		if startPoint != "" {
-			baseCommit, err = gitx.Resolve(ctx, repoRoot, startPoint)
-		} else {
-			baseCommit, err = gitx.HeadCommit(ctx, repoRoot)
-		}
-		if err != nil {
-			cleanup()
-			return projectstore.Workspace{}, of(KindConflict, usererr.SessionWorktreeFailed(err.Error()))
-		}
-		wtRoot := filepath.Join(db.Dir(), "worktrees", wid, f.Label)
-		if err := gitx.WorktreeAddBranch(ctx, repoRoot, wtRoot, branch, baseCommit); err != nil {
-			cleanup()
-			return projectstore.Workspace{}, of(KindConflict, usererr.SessionWorktreeFailed(err.Error()))
-		}
-		created = append(created, createdWT{repo: repoRoot, path: wtRoot})
-		if carry {
-			if err := gitx.CarryWorkingTreeChanges(ctx, repoRoot, wtRoot); err != nil {
+		rw, exists := byRepo[canonRepo]
+		if !exists {
+			baseBranch, _ := gitx.HeadBranch(ctx, repoRoot)
+			startPoint := strings.TrimSpace(baseRef)
+			var baseCommit string
+			if startPoint != "" {
+				baseCommit, err = gitx.Resolve(ctx, repoRoot, startPoint)
+			} else {
+				baseCommit, err = gitx.HeadCommit(ctx, repoRoot)
+			}
+			if err != nil {
 				cleanup()
 				return projectstore.Workspace{}, of(KindConflict, usererr.SessionWorktreeFailed(err.Error()))
 			}
+			wtRoot := filepath.Join(db.Dir(), "worktrees", wid, f.Label)
+			if err := gitx.WorktreeAddBranch(ctx, repoRoot, wtRoot, branch, baseCommit); err != nil {
+				cleanup()
+				return projectstore.Workspace{}, of(KindConflict, usererr.SessionWorktreeFailed(err.Error()))
+			}
+			created = append(created, createdWT{repo: repoRoot, path: wtRoot})
+			if carry {
+				if err := gitx.CarryWorkingTreeChanges(ctx, repoRoot, wtRoot); err != nil {
+					cleanup()
+					return projectstore.Workspace{}, of(KindConflict, usererr.SessionWorktreeFailed(err.Error()))
+				}
+			}
+			rw = repoWT{wtRoot: wtRoot, repoRoot: repoRoot, baseBranch: baseBranch, baseCommit: baseCommit}
+			byRepo[canonRepo] = rw
 		}
-		folderPath := wtRoot
-		if rel, err := filepath.Rel(repoRoot, f.Path); err == nil && rel != "." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && rel != ".." {
-			folderPath = filepath.Join(wtRoot, rel)
+		folderPath := rw.wtRoot
+		if rel, err := filepath.Rel(canonRepo, canonFolder); err == nil && rel != "." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && rel != ".." {
+			folderPath = filepath.Join(rw.wtRoot, rel)
 		}
 		wf = append(wf, projectstore.WorkspaceFolder{
 			WorkspaceID: wid, FolderID: f.ID, FolderLabel: f.Label, Path: folderPath,
-			RepoRoot: repoRoot, Branch: branch, BaseBranch: baseBranch, BaseCommit: baseCommit,
+			RepoRoot: rw.repoRoot, Branch: branch, BaseBranch: rw.baseBranch, BaseCommit: rw.baseCommit,
 		})
 	}
 	if gitCount == 0 {

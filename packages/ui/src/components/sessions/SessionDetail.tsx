@@ -4,7 +4,8 @@ import { lazy, Suspense, useState } from "react";
 import { formatTokens } from "../../lib/format";
 import { DETAIL_COLUMN } from "../../lib/panelColumn";
 import { EMPTY_FIRST_LINE, EMPTY_SESSION_LINE } from "../../lib/sessions/carry";
-import { detailLine, earlierSession, hasNoRequests, isDefaultSession, isWorking, parentOf } from "../../lib/sessions/model";
+import { archiveSessionCleanly, canArchiveSession } from "../../lib/sessions/deleteSession";
+import { detailLine, earlierSession, failureText, hasNoRequests, isDefaultSession, isWorking, parentOf } from "../../lib/sessions/model";
 import { roleText } from "../../lib/orchestrator";
 import { useApp } from "../../state/app";
 import { useModelNames } from "../../state/modelNames";
@@ -58,9 +59,29 @@ export function SessionDetail(props: {
   const [renaming, setRenaming] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [movingWorktree, setMovingWorktree] = useState(false);
+  const [archiving, setArchiving] = useState(false);
+  const [archiveError, setArchiveError] = useState<string | null>(null);
   const parent = parentOf(props.list, s);
   const agent: Agent | undefined = s.kind === "agent" && s.agent_id ? state.agents[s.agent_id] : undefined;
   const orchestratorName = project?.name ?? "Octo";
+
+  const handleArchive = async (next: boolean) => {
+    setArchiveError(null);
+    if (!next) {
+      await actions.archive(s.id, false);
+      return;
+    }
+    setArchiving(true);
+    try {
+      const res = await archiveSessionCleanly(bridge, projectId, s, props.list);
+      if (res.replacementId) applySession({ kind: "current", id: res.replacementId, previous: s.id });
+      applySession({ kind: "upsert", session: res.session });
+    } catch (e) {
+      setArchiveError(failureText(e));
+    } finally {
+      setArchiving(false);
+    }
+  };
 
   const openRequest = () => {
     if (!s.turn_id) return;
@@ -69,23 +90,24 @@ export function SessionDetail(props: {
     else ws?.focusChat();
     nav.requestTurn({ projectId, messageId: s.turn_id });
   };
+  const headerError = archiveError ?? actions.error;
   return (
     <div ref={ref} className={DETAIL_MAX}>
       <SessionHeader
         session={s}
         line={detailLine(s, props.now, name)}
         renaming={renaming}
-        busy={actions.busy}
+        busy={archiving ? "archive" : actions.busy}
         onStartRename={() => setRenaming(true)}
         onCancelRename={() => setRenaming(false)}
         onRename={(title) => {
           setRenaming(false);
           void actions.rename(s.id, title);
         }}
-        onMakeDefault={() => void actions.makeDefault(s.id)}
         onMoveToWorktree={bridge.moveSessionToWorktree ? () => setMovingWorktree(true) : undefined}
         onOpen={s.kind === "main" && ws ? () => ws.showSession(s.id) : undefined}
-        onArchive={(next) => void actions.archive(s.id, next)}
+        canArchive={s.archived || canArchiveSession(s, props.list)}
+        onArchive={(next) => void handleArchive(next)}
         canDelete={Boolean(bridge.deleteSession)}
         onDelete={() => {
           actions.clear();
@@ -110,9 +132,9 @@ export function SessionDetail(props: {
           <Prose size="compact" text={s.summary} />
         </div>
       )}
-      {actions.error && !confirm && s.kind === "main" && (
+      {headerError && !confirm && (s.kind === "main" || archiveError !== null) && (
         <div className="px-2 pb-2">
-          <Notice tone="error">{actions.error}</Notice>
+          <Notice tone="error">{headerError}</Notice>
         </div>
       )}
       <div className="px-2">
@@ -151,12 +173,7 @@ export function SessionDetail(props: {
         {s.kind === "agent" ? (
           <SessionComposer key={`${s.id}:${s.can_message}`} session={s} actions={actions} />
         ) : (
-          <MainFooter
-            session={s}
-            busy={actions.busy}
-            onMakeDefault={() => void actions.makeDefault(s.id)}
-            onOpenConversation={() => (ws ? ws.showSession(s.id) : undefined)}
-          />
+          <MainFooter session={s} onOpenConversation={() => (ws ? ws.showSession(s.id) : undefined)} />
         )}
       </footer>
       {confirm && <DeleteSessionDialog session={s} actions={actions} onClose={() => setConfirm(false)} onDeleted={props.onGone} />}
@@ -174,8 +191,8 @@ export function SessionDetail(props: {
   );
 }
 
-/** Decision 96: every main session is open; "Open" shows its conversation (where it continues), "Make default" moves where unaddressed messages go. */
-function MainFooter(props: { session: ProjectSession; busy: string | null; onMakeDefault(): void; onOpenConversation(): void }) {
+/** Decision 96: every main session is open; "Open" shows its conversation (where it continues). */
+function MainFooter(props: { session: ProjectSession; onOpenConversation(): void }) {
   const isDefault = isDefaultSession(props.session);
   return (
     <div className="flex min-w-0 items-center gap-2">
@@ -186,12 +203,7 @@ function MainFooter(props: { session: ProjectSession; busy: string | null; onMak
             ? "Archived. Open it to continue; a message brings it back."
             : "Open it to continue this session."}
       </QuietLine>
-      {!isDefault && (
-        <Button variant="quiet" size="sm" className="ml-auto shrink-0" loading={props.busy === "resume"} onClick={props.onMakeDefault}>
-          Make default
-        </Button>
-      )}
-      <Button variant="primary" size="sm" icon={MessageSquareShare} className={isDefault ? "ml-auto shrink-0" : "shrink-0"} onClick={props.onOpenConversation}>
+      <Button variant="primary" size="sm" icon={MessageSquareShare} className="ml-auto shrink-0" onClick={props.onOpenConversation}>
         Open
       </Button>
     </div>

@@ -18,6 +18,7 @@ import (
 	"github.com/ndolinschi/Octo/apps/harness/internal/lsp"
 	"github.com/ndolinschi/Octo/apps/harness/internal/plugins"
 	"github.com/ndolinschi/Octo/apps/harness/internal/project"
+	"github.com/ndolinschi/Octo/apps/harness/internal/projectstore"
 )
 
 func fakeLSPRegistry(t *testing.T) *plugins.Registry {
@@ -436,4 +437,47 @@ func TestLSPWithoutManager(t *testing.T) {
 		t.Fatalf("servers = %v", resp.Servers)
 	}
 	e.wantError(t, "POST", "/v1/projects/"+pid+"/lsp/fake/sessions", nil, http.StatusNotFound, "not_found")
+}
+
+func TestLSPWorktreeWorkspace(t *testing.T) {
+	e := newLSPEnv(t, lsp.Options{})
+	sharedDir := t.TempDir()
+	pid := newLSPProject(t, e, sharedDir)
+
+	db, err := e.store.Get(context.Background(), pid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	folders, err := db.Folders(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	wtDir := filepath.Join(db.Dir(), "worktrees", "wrk_lsp1", folders[0].Label)
+	if err := os.MkdirAll(wtDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ws, err := db.CreateWorktreeWorkspace(context.Background(), projectstore.Workspace{
+		ID: "wrk_lsp1", Kind: "worktree", Title: "lsp-wt", State: "ready",
+	}, []projectstore.WorkspaceFolder{
+		{WorkspaceID: "wrk_lsp1", FolderID: folders[0].ID, FolderLabel: folders[0].Label, Path: wtDir},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var s lspSession
+	e.into(t, "POST", "/v1/projects/"+pid+"/lsp/fake/sessions?workspace="+url.QueryEscape(ws.ID), nil, http.StatusCreated, &s)
+	wantURI := (&url.URL{Scheme: "file", Path: filepath.ToSlash(wtDir)}).String()
+	if s.RootURI != wantURI || len(s.Folders) != 1 || s.Folders[0]["uri"] != wantURI {
+		t.Fatalf("lsp worktree session = %+v, want root_uri %q", s, wantURI)
+	}
+
+	// Unknown workspace returns 404 workspace_not_found.
+	e.wantError(t, "POST", "/v1/projects/"+pid+"/lsp/fake/sessions?workspace=wrk_missing", nil, http.StatusNotFound, "workspace_not_found")
+
+	// Removed worktree directory returns 409 workspace_missing.
+	if err := os.RemoveAll(wtDir); err != nil {
+		t.Fatal(err)
+	}
+	e.wantError(t, "POST", "/v1/projects/"+pid+"/lsp/fake/sessions?workspace="+url.QueryEscape(ws.ID), nil, http.StatusConflict, "workspace_missing")
 }

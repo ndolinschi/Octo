@@ -114,6 +114,14 @@ const settingDefs: Omit<Setting, "source" | "editable">[] = [
     hint: "Ollama model tag used when inline completion runs through the dedicated small tier.",
   },
   {
+    id: "HARNESS_COMPLETION_MODE",
+    kind: "text",
+    label: "Inline completion mode",
+    group: "models",
+    applies: "now",
+    hint: "Default editor inline completion mode: off, small (Ollama small tier), ollama:<tag>, or a model/tier.",
+  },
+  {
     id: "HARNESS_OLLAMA_BASE_URL",
     kind: "text",
     label: "Ollama server URL",
@@ -161,7 +169,17 @@ const settingDefs: Omit<Setting, "source" | "editable">[] = [
     applies: "now",
     hint: "When on, agents ask before saving memories (or save in Allow/Review mode) and update end-of-turn digests when allowed. Turn off to disable all automatic memory writes.",
   },
+  {
+    id: "HARNESS_DELEGATION_ESCALATE_ON_FAILURE",
+    kind: "bool",
+    label: "Retry a failed delegation once on a stronger candidate",
+    group: "router",
+    applies: "now",
+    hint: "Policy delegation.escalate_on_failure: on = once, off = off. Only for sub-agents the router chose (tier auto); never for a stopped run, never twice, within the project budget.",
+  },
 ];
+
+const URL_SETTINGS = new Set(["HARNESS_OLLAMA_BASE_URL", "OCTO_ROUTER_BASE_URL"]);
 
 const BOOL_DEFAULTS: Record<string, boolean> = {
   HARNESS_FEATURE_AUTO_MEMORY: true,
@@ -173,6 +191,7 @@ const BUILTIN: Record<string, string> = {
   HARNESS_MODEL_BALANCED: "claude-sonnet-5-5",
   HARNESS_MODEL_DEEP: "claude-opus-5-5",
   HARNESS_MODEL_COMPLETION: "qwen2.5-coder:1.5b",
+  HARNESS_COMPLETION_MODE: "off",
 };
 
 function noneFromUrl(): boolean {
@@ -231,6 +250,8 @@ export function demoProviders(options: DemoProvidersOptions = {}): Required<
   unusable(models: Partial<Models>): ModelIssue[];
   /** Live process-wide feature flags derived from settings. */
   features(): Record<string, boolean>;
+  /** Effective inline completion mode from `HARNESS_COMPLETION_MODE` (`undefined` when unset or `"off"`). */
+  completionMode(): string | undefined;
 } {
   const none = options.none ?? noneFromUrl();
   // The file: id → value. Secrets are kept only to know they are set; they are never returned.
@@ -481,7 +502,13 @@ export function demoProviders(options: DemoProvidersOptions = {}): Required<
       auto_memory: file.has("HARNESS_FEATURE_AUTO_MEMORY")
         ? file.get("HARNESS_FEATURE_AUTO_MEMORY") === true
         : BOOL_DEFAULTS.HARNESS_FEATURE_AUTO_MEMORY === true,
+      escalate_on_failure: file.get("HARNESS_DELEGATION_ESCALATE_ON_FAILURE") === true,
     }),
+    completionMode: () => {
+      const raw = file.get("HARNESS_COMPLETION_MODE");
+      const mode = typeof raw === "string" ? raw.trim() : "";
+      return !mode || mode.toLowerCase() === "off" ? undefined : mode;
+    },
     setProviderPrefs: async (id, change) => {
       await delay();
       if (!providers().providers.some((x) => x.id === id && x.kind === "agent")) throw new BridgeError(404, "not_found", `no agent ${id}`);
@@ -569,7 +596,7 @@ export function demoProviders(options: DemoProvidersOptions = {}): Required<
       for (const [id, value] of Object.entries(update.set ?? {})) {
         const def = settingDefs.find((d) => d.id === id);
         if (!def) throw new BridgeError(400, "unknown_setting", `unknown setting ${id}`);
-        if (def.kind === "text" && typeof value === "string" && value && !/^https?:\/\/\S+$/.test(value))
+        if (URL_SETTINGS.has(id) && typeof value === "string" && value && !/^https?:\/\/\S+$/.test(value))
           throw new BridgeError(400, "invalid_setting", `${def.label}: not a URL (http://host:port)`);
       }
       for (const [id, value] of Object.entries(update.set ?? {})) {

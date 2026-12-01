@@ -193,3 +193,16 @@ test("a plan tab shows its title, icon and pending glyph", () => {
   assert.equal(fallback.label, "Plan");
   assert.equal(fallback.glyph, null);
 });
+
+test("the Plans tool tab shows its label, plan icon, and pending glyph when a plan awaits approval", () => {
+  const base = { state: emptyProjectState(), orchestratorId: "root", file: () => undefined, comments: () => 0, runStatus: () => null };
+  const idle = tabInfo(toolTab("plans"), base);
+  assert.equal(idle.label, "Plans");
+  assert.equal(idle.icon, GLYPH.plan);
+  assert.equal(idle.glyph, null);
+
+  const pending = tabInfo(toolTab("plans"), { ...base, hasPendingPlan: true });
+  assert.equal(pending.label, "Plans");
+  assert.equal(pending.icon, GLYPH.plan);
+  assert.equal(pending.glyph, "needs");
+});

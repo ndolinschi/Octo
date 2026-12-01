@@ -1,7 +1,6 @@
-import { lazy, memo, Suspense, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { lazy, memo, Suspense, useLayoutEffect, useRef, useState } from "react";
 
 import { cn } from "../../lib/cn";
-import { locateInProject } from "../../lib/toolsMore";
 import {
   callRow,
   editView,
@@ -114,10 +113,12 @@ function tipOf(run: readonly Item[]): string {
  * problems as a quiet suffix; its glyph shows the worst state only when every call ended that way (`groupState`).
  * `end`: how the turn ended (a stop's call reads "stopped"); `interrupted`: a restart cut the turn (its calls read "interrupted").
  */
+const NO_LOCATE = () => null;
+
 export const ToolGroup = memo(function ToolGroup({ uses, end = null, interrupted = false }: { uses: ToolUse[]; end?: TurnEnd; interrupted?: boolean }) {
   const ctx = useTranscript();
   const code = useOptionalCode();
-  const locate = useMemo(() => (code ? (p: string) => locateInProject(code.folders, p) : () => null), [code]);
+  const locate = code?.locate ?? NO_LOCATE;
   // A refusal (the agent's "rejected", the harness's deny) reads as stopped, never failed (retest3 G1).
   const items: Item[] = uses.map((use) => {
     const result = ctx.results.get(use.id);

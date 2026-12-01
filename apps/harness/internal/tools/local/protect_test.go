@@ -92,3 +92,142 @@ func TestBashIsNotConfinedToTheDataDir(t *testing.T) {
 		t.Fatalf("bash could not read the file (%q, error %v): the residual risk in the docs is out of date", out, isErr)
 	}
 }
+
+func TestProtectedDataDirAllowsManagedWorktreesAndReviewCheckouts(t *testing.T) {
+	home := t.TempDir()
+	data := filepath.Join(home, "octo-data")
+	projDir := filepath.Join(data, "projects", "prj_1")
+	wt1 := filepath.Join(projDir, "worktrees", "wrk_1", "app")
+	wt1Sub := filepath.Join(wt1, "pkg", "sub")
+	wt2 := filepath.Join(projDir, "worktrees", "wrk_2", "app")
+	revDir := filepath.Join(projDir, "review", "rev_1")
+
+	for _, dir := range []string{wt1Sub, wt2, revDir} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(data, "api-token"), []byte(secretToken+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(projDir, "project.sqlite"), []byte("sqlite-secret"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(wt1, "main.go"), []byte("package main // needle-wt1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(wt1Sub, "helper.go"), []byte("package sub // needle-sub\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(wt2, "sibling.txt"), []byte("sibling-secret"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(revDir, "diff.go"), []byte("package rev // needle-rev\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// Symlinks inside wt1 and revDir attempting to escape to protected files or sibling worktrees.
+	for name, target := range map[string]string{
+		"link-token":   filepath.Join(data, "api-token"),
+		"link-db":      filepath.Join(projDir, "project.sqlite"),
+		"link-sibling": filepath.Join(wt2, "sibling.txt"),
+	} {
+		if err := os.Symlink(target, filepath.Join(wt1, name)); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(target, filepath.Join(revDir, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	ProtectDir(data)
+
+	// 1. Outside roots ($HOME, <DataDir>, <DataDir>/projects/<pid>, intermediate worktrees/review dirs)
+	// MUST remain completely blocked from api-token, project.sqlite, and worktrees.
+	blockedCases := []struct {
+		root string
+		rel  string
+	}{
+		{home, "octo-data/api-token"},
+		{home, "octo-data/projects/prj_1/project.sqlite"},
+		{home, "octo-data/projects/prj_1/worktrees/wrk_1/app/main.go"},
+		{home, "octo-data/projects/prj_1/review/rev_1/diff.go"},
+		{data, "api-token"},
+		{data, "projects/prj_1/project.sqlite"},
+		{data, "projects/prj_1/worktrees/wrk_1/app/main.go"},
+		{projDir, "project.sqlite"},
+		{projDir, "worktrees/wrk_1/app/main.go"},
+		{projDir, "review/rev_1/diff.go"},
+		{filepath.Join(projDir, "worktrees", "wrk_1"), "app/main.go"},
+		{filepath.Join(projDir, "review"), "rev_1/diff.go"},
+	}
+	for _, tc := range blockedCases {
+		if _, err := Resolve(tc.root, tc.rel); err == nil || !strings.Contains(err.Error(), "data directory") {
+			t.Errorf("Resolve(%q, %q) = %v, want ErrProtectedDir", tc.root, tc.rel, err)
+		}
+	}
+
+	// 2. Managed worktree root CAN resolve, write, read, and search inside itself (including subdirs).
+	if _, err := Resolve(wt1, "main.go"); err != nil {
+		t.Fatalf("Resolve(wt1, main.go) failed: %v", err)
+	}
+	if _, err := ResolveWritable(wt1, "created.txt"); err != nil {
+		t.Fatalf("ResolveWritable(wt1, created.txt) failed: %v", err)
+	}
+	if _, err := Resolve(wt1Sub, "helper.go"); err != nil {
+		t.Fatalf("Resolve(wt1Sub, helper.go) failed: %v", err)
+	}
+
+	reg := tools.NewRegistry()
+	if err := RegisterRoots(reg, []Root{{Label: "app", Path: wt1}}, ToolReadFile, ToolWriteFile, ToolSearchFiles); err != nil {
+		t.Fatal(err)
+	}
+	writeTool, _ := reg.Get(ToolWriteFile)
+	if out, isErr, _ := writeTool.Handle(context.Background(), json.RawMessage(`{"path":"newdir/created.txt","content":"needle-created\n"}`)); isErr {
+		t.Fatalf("write_file inside worktree failed: %s", out)
+	}
+	readTool, _ := reg.Get(ToolReadFile)
+	if out, isErr, _ := readTool.Handle(context.Background(), json.RawMessage(`{"path":"newdir/created.txt"}`)); isErr || !strings.Contains(out, "needle-created") {
+		t.Fatalf("read_file inside worktree = %q (err=%v)", out, isErr)
+	}
+	searchTool, _ := reg.Get(ToolSearchFiles)
+	out, isErr, _ := searchTool.Handle(context.Background(), json.RawMessage(`{"pattern":"needle"}`))
+	if isErr || !strings.Contains(out, "main.go") || !strings.Contains(out, "pkg/sub/helper.go") || !strings.Contains(out, "newdir/created.txt") {
+		t.Fatalf("search_files inside worktree = %q (err=%v)", out, isErr)
+	}
+
+	// 3. Managed worktree root CANNOT escape via .. or symlinks to project.sqlite, sibling worktrees, or api-token.
+	for _, rel := range []string{
+		"../../../project.sqlite",
+		"../../../../../api-token",
+		"../../wrk_2/app/sibling.txt",
+		"link-token",
+		"link-db",
+		"link-sibling",
+	} {
+		if _, err := Resolve(wt1, rel); err == nil {
+			t.Errorf("Resolve(wt1, %q) succeeded, want refusal", rel)
+		}
+	}
+
+	// 4. Managed review checkout root CAN resolve/read/search inside itself and CANNOT escape.
+	if _, err := Resolve(revDir, "diff.go"); err != nil {
+		t.Fatalf("Resolve(revDir, diff.go) failed: %v", err)
+	}
+	revReg := tools.NewRegistry()
+	if err := RegisterRoots(revReg, []Root{{Label: "@review", Path: revDir}}, ToolReadFile, ToolSearchFiles); err != nil {
+		t.Fatal(err)
+	}
+	revRead, _ := revReg.Get(ToolReadFile)
+	if out, isErr, _ := revRead.Handle(context.Background(), json.RawMessage(`{"path":"diff.go"}`)); isErr || !strings.Contains(out, "needle-rev") {
+		t.Fatalf("read_file inside review checkout = %q (err=%v)", out, isErr)
+	}
+	revSearch, _ := revReg.Get(ToolSearchFiles)
+	if out, isErr, _ := revSearch.Handle(context.Background(), json.RawMessage(`{"pattern":"needle-rev"}`)); isErr || !strings.Contains(out, "diff.go") {
+		t.Fatalf("search_files inside review checkout = %q (err=%v)", out, isErr)
+	}
+	for _, rel := range []string{"../../project.sqlite", "../../../../api-token", "link-token", "link-db", "link-sibling"} {
+		if _, err := Resolve(revDir, rel); err == nil {
+			t.Errorf("Resolve(revDir, %q) succeeded, want refusal", rel)
+		}
+	}
+}

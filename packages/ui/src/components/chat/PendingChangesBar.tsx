@@ -5,7 +5,8 @@ import { filesChanged } from "../../lib/v7/changes";
 import { useApp } from "../../state/app";
 import { keepAllFiles, keptChangesSnapshot, subscribeKeptChanges } from "../../state/keptChanges";
 import { useProject } from "../../state/project";
-import { loadTurnChanges, turnChangesEntry } from "../../state/turnChanges";
+import { useSessionScope } from "../../state/session";
+import { loadTurnChanges, refreshTurnChanges, subscribeTurnChanges, turnChangesEntry } from "../../state/turnChanges";
 import { useOptionalWorkspace } from "../../state/workspace/WorkspaceProvider";
 import { Button } from "../primitives/Button";
 import { Glyph } from "../primitives/Glyph";
@@ -20,15 +21,10 @@ import { summarizePendingChanges } from "./pendingChanges";
 export const PendingChangesBar = memo(function PendingChangesBar() {
   const { bridge } = useApp();
   const { projectId, onEvent, reload } = useProject();
+  const scope = useSessionScope();
   const ws = useOptionalWorkspace();
   const entry = useMemo(() => turnChangesEntry(bridge, projectId), [bridge, projectId]);
-  const subscribeEntry = useCallback(
-    (l: () => void) => {
-      entry.listeners.add(l);
-      return () => entry.listeners.delete(l);
-    },
-    [entry],
-  );
+  const subscribeEntry = useCallback((l: () => void) => subscribeTurnChanges(entry, l), [entry]);
   const turns = useSyncExternalStore(subscribeEntry, () => entry.data);
   const kept = useSyncExternalStore(subscribeKeptChanges, () => keptChangesSnapshot(projectId));
 
@@ -37,8 +33,7 @@ export const PendingChangesBar = memo(function PendingChangesBar() {
     () =>
       onEvent((ev) => {
         if (ev.type !== "change.recorded" && ev.type !== "turn.finished") return;
-        entry.stale = true;
-        void loadTurnChanges(bridge, projectId, entry);
+        void refreshTurnChanges(bridge, projectId, entry);
       }),
     [onEvent, bridge, projectId, entry],
   );
@@ -80,6 +75,7 @@ export const PendingChangesBar = memo(function PendingChangesBar() {
             onClick={() => {
               requestChangesFocus({
                 turnId: summary.turnId,
+                ...(scope ? { sessionId: scope.sessionId } : {}),
                 ...(summary.firstUnkept ? { folder: summary.firstUnkept.folder, path: summary.firstUnkept.path } : {}),
               });
               ws?.openTool("changes");

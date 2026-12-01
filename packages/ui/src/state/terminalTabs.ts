@@ -1,7 +1,19 @@
 import { useSyncExternalStore } from "react";
 
 /** `ordinal`: the tab's number among the project's tabs of the same name (item 15; written by the terminal's session store). */
-export type TerminalTabMeta = { shell: string; folder: string; title: string; ordinal?: number };
+export type TerminalTabMeta = {
+  shell: string;
+  folder: string;
+  title: string;
+  ordinal?: number;
+  workspaceId?: string;
+  sessionId?: string;
+};
+
+export type TerminalTabPatch = Partial<Omit<TerminalTabMeta, "workspaceId" | "sessionId">> & {
+  workspaceId?: string | undefined;
+  sessionId?: string | undefined;
+};
 
 const EMPTY: TerminalTabMeta = { shell: "", folder: "", title: "" };
 const state = new Map<string, TerminalTabMeta>();
@@ -24,11 +36,30 @@ export function terminalTabName(t?: TerminalTabMeta): string {
 
 export const getTerminalTabState = (pid: string, id: string): TerminalTabMeta => state.get(`${pid}:${id}`) ?? EMPTY;
 
-export function updateTerminalTabState(pid: string, id: string, patch: Partial<TerminalTabMeta>): void {
+export function updateTerminalTabState(pid: string, id: string, patch: TerminalTabPatch): void {
   const k = `${pid}:${id}`;
   const prev = state.get(k) ?? EMPTY;
-  const next = { ...prev, ...patch };
-  if (prev.shell === next.shell && prev.folder === next.folder && prev.title === next.title && prev.ordinal === next.ordinal) return;
+  const nextWs = "workspaceId" in patch ? (patch.workspaceId && patch.workspaceId !== "shared" ? patch.workspaceId : undefined) : prev.workspaceId;
+  const nextSid = "sessionId" in patch ? patch.sessionId || undefined : prev.sessionId;
+  const nextOrd = patch.ordinal ?? prev.ordinal;
+  const next: TerminalTabMeta = {
+    shell: patch.shell ?? prev.shell,
+    folder: patch.folder ?? prev.folder,
+    title: patch.title ?? prev.title,
+    ...(nextOrd !== undefined ? { ordinal: nextOrd } : {}),
+    ...(nextWs !== undefined ? { workspaceId: nextWs } : {}),
+    ...(nextSid !== undefined ? { sessionId: nextSid } : {}),
+  };
+  if (
+    prev.shell === next.shell &&
+    prev.folder === next.folder &&
+    prev.title === next.title &&
+    prev.ordinal === next.ordinal &&
+    prev.workspaceId === next.workspaceId &&
+    prev.sessionId === next.sessionId
+  ) {
+    return;
+  }
   state.set(k, next);
   bump(pid);
 }

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { isRunning, runsFor, runsReducer } from "../../lib/commands/runs";
 import { errorMessage } from "../../lib/format";
+import { useOptionalCode } from "../../state/code";
 import { useProjectRunsState, useRunsStore } from "../../state/projectRuns";
 import { RunPanel } from "./RunPanel";
 import { RunsContextProvider } from "./RunsContext";
@@ -16,6 +17,7 @@ export default function RunTab({ name }: { name: string }) {
   const api = useCommandsApi();
   const store = useRunsStore();
   const state = useProjectRunsState();
+  const workspaceId = useOptionalCode()?.workspaceId;
   const [selected, setSelected] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -40,11 +42,11 @@ export default function RunTab({ name }: { name: string }) {
     async (n: string) => {
       if (!api || !store) return;
       setError(null);
-      const r = await startProjectRun(api, store, n);
+      const r = await startProjectRun(api, store, n, workspaceId);
       if ("runId" in r) setSelected(r.runId);
       else setError(r.problem);
     },
-    [api, store],
+    [api, store, workspaceId],
   );
   const stop = useCallback(
     async (id: string) => {

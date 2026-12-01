@@ -1,6 +1,7 @@
 package orchestrator
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -8,7 +9,9 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
+	"time"
 
 	"github.com/ndolinschi/Octo/apps/harness/internal/acp"
 	"github.com/ndolinschi/Octo/apps/harness/internal/approval"
@@ -229,33 +232,170 @@ func (rt *runtime) acpModeAllows(call acp.ToolCall) bool {
 	return false
 }
 
+func underDir(root, clean string) bool {
+	rel, err := filepath.Rel(root, clean)
+	return err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+func agentStateRoots() (copilotRoot, claudeRoot string, ok bool) {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return "", "", false
+	}
+	return filepath.Clean(filepath.Join(home, ".copilot", "session-state")),
+		filepath.Clean(filepath.Join(home, ".claude", "plans")),
+		true
+}
+
+// isExternalAbsPath reports whether p is an absolute path outside the project
+// folders, returning its cleaned form.
+func (rt *runtime) isExternalAbsPath(p string) (string, bool) {
+	if !filepath.IsAbs(p) {
+		return "", false
+	}
+	clean := filepath.Clean(p)
+	if _, _, _, err := rt.locate(clean); err == nil {
+		return "", false
+	}
+	return clean, true
+}
+
 // isAgentSessionStateWrite reports whether call targets only files inside an
-// ACP agent's private session-state directory (e.g. ~/.copilot/session-state/)
-// and never inside any project folder.
+// ACP agent's private session-state/plans directory (e.g. ~/.copilot/session-state/
+// or ~/.claude/plans/) and never inside any project folder.
 func (rt *runtime) isAgentSessionStateWrite(call acp.ToolCall) bool {
 	paths := toolCallPaths(call)
 	if len(paths) == 0 {
 		return false
 	}
-	home, err := os.UserHomeDir()
-	if err != nil || home == "" {
+	copilotRoot, claudeRoot, ok := agentStateRoots()
+	if !ok {
 		return false
 	}
-	allowedRoot := filepath.Clean(filepath.Join(home, ".copilot", "session-state"))
 	for _, p := range paths {
-		if !filepath.IsAbs(p) {
-			return false
-		}
-		clean := filepath.Clean(p)
-		if _, _, _, err := rt.locate(clean); err == nil {
+		clean, ok := rt.isExternalAbsPath(p)
+		if !ok {
 			return false // never allow edits inside a project folder in Plan mode
 		}
-		rel, err := filepath.Rel(allowedRoot, clean)
-		if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		if !underDir(copilotRoot, clean) && !underDir(claudeRoot, clean) {
 			return false
 		}
 	}
 	return true
+}
+
+// isAgentPlanFile reports whether path is an ACP agent's private plan file
+// (~/.copilot/session-state/<id>/plan.md or ~/.claude/plans/<name>.md) outside
+// the project folders.
+func (rt *runtime) isAgentPlanFile(path string) bool {
+	copilotRoot, claudeRoot, ok := agentStateRoots()
+	if !ok {
+		return false
+	}
+	return rt.isAgentPlanFileUnder(path, copilotRoot, claudeRoot)
+}
+
+func (rt *runtime) isAgentPlanFileUnder(path, copilotRoot, claudeRoot string) bool {
+	clean, ok := rt.isExternalAbsPath(path)
+	if !ok {
+		return false
+	}
+	if underDir(copilotRoot, clean) && strings.EqualFold(filepath.Base(clean), "plan.md") {
+		return true
+	}
+	return underDir(claudeRoot, clean) && strings.EqualFold(filepath.Ext(clean), ".md")
+}
+
+// noteAgentPlanToolCall records any private agent plan file targeted by a
+// mutating ACP tool call so resolveTurnPlan can capture its full content.
+func (rt *runtime) noteAgentPlanToolCall(call acp.ToolCall) {
+	if call.Kind == "read" || call.Kind == "search" {
+		return
+	}
+	paths := toolCallPaths(call)
+	if len(paths) == 0 {
+		return
+	}
+	copilotRoot, claudeRoot, ok := agentStateRoots()
+	if !ok {
+		return
+	}
+	for _, p := range paths {
+		if rt.isAgentPlanFileUnder(p, copilotRoot, claudeRoot) {
+			rt.noteAgentPlanFile(p)
+		}
+	}
+}
+
+const agentPlanPathPattern = `(?:[A-Za-z]:[\\/]|/)[^\s#"'` + "`" + `<>]+?(?:[\\/]\.copilot[\\/]session-state[\\/][^\\/\s#"'` + "`" + `<>]+[\\/]plan\.md|[\\/]\.claude[\\/]plans[\\/][^\\/\s#"'` + "`" + `<>]+\.md)`
+
+var (
+	agentPlanPathRe     = regexp.MustCompile(`(?i)` + agentPlanPathPattern)
+	infoAgentPlanPrefix = regexp.MustCompile(`(?i)^\s*Info:\s*` + agentPlanPathPattern + `\s*`)
+)
+
+// findAgentPlanFileInText finds an ACP agent plan file mentioned in text that
+// exists on disk and was modified during the current turn.
+func (rt *runtime) findAgentPlanFileInText(text string, since time.Time) string {
+	matches := agentPlanPathRe.FindAllString(text, -1)
+	if len(matches) == 0 {
+		return ""
+	}
+	copilotRoot, claudeRoot, ok := agentStateRoots()
+	if !ok {
+		return ""
+	}
+	cutoff := since.Add(-2 * time.Second)
+	for _, match := range matches {
+		if !rt.isAgentPlanFileUnder(match, copilotRoot, claudeRoot) {
+			continue
+		}
+		info, err := os.Stat(match)
+		if err != nil || info.IsDir() {
+			continue
+		}
+		if !since.IsZero() && info.ModTime().Before(cutoff) {
+			continue
+		}
+		return filepath.Clean(match)
+	}
+	return ""
+}
+
+// stripInfoPlanPrefix removes a leading "Info: /.../.copilot/session-state/.../plan.md"
+// banner that Copilot sometimes prepends directly before the plan markdown.
+func stripInfoPlanPrefix(text string) string {
+	return strings.TrimSpace(infoAgentPlanPrefix.ReplaceAllString(text, ""))
+}
+
+func readNonEmptyFile(path string) (string, bool) {
+	if path == "" {
+		return "", false
+	}
+	b, err := os.ReadFile(path)
+	if err != nil || len(bytes.TrimSpace(b)) == 0 {
+		return "", false
+	}
+	return string(b), true
+}
+
+// resolveTurnPlan determines the plan markdown to store for a completed turn:
+//  1. A private agent plan file written via tool calls during this turn (any mode).
+//  2. A fresh agent plan file referenced in an ACP orchestrator's response text (any mode).
+//  3. The response text itself when the turn ran in Plan mode.
+func (rt *runtime) resolveTurnPlan(resText string) string {
+	if body, ok := readNonEmptyFile(rt.agentPlanFile()); ok {
+		return body
+	}
+	if rt.isACPOrchestrator() {
+		if body, ok := readNonEmptyFile(rt.findAgentPlanFileInText(resText, rt.turnStartedAt)); ok {
+			return body
+		}
+	}
+	if rt.mode == projectstore.ModePlan {
+		return stripInfoPlanPrefix(resText)
+	}
+	return ""
 }
 
 // toolCallPaths extracts absolute/target file paths from an ACP tool call's
@@ -581,6 +721,23 @@ func (o *Orchestrator) LatestSessionPlan(ctx context.Context, pid, sid string) (
 		return projectstore.Plan{}, err
 	}
 	return db.LatestSessionPlan(ctx, sid)
+}
+
+// ListPlans returns all plans of the default session, newest first.
+func (o *Orchestrator) ListPlans(ctx context.Context, pid string) ([]projectstore.Plan, error) {
+	return o.ListSessionPlans(ctx, pid, "")
+}
+
+// ListSessionPlans returns all plans of a main session ("": the default's), newest first.
+func (o *Orchestrator) ListSessionPlans(ctx context.Context, pid, sid string) ([]projectstore.Plan, error) {
+	db, err := o.store.Get(ctx, pid)
+	if err != nil {
+		return nil, err
+	}
+	if sid, err = o.mainSession(ctx, db, sid); err != nil {
+		return nil, err
+	}
+	return db.ListSessionPlans(ctx, sid)
 }
 
 // ApprovePlan marks the plan approved and starts an agent turn with it pinned

@@ -38,6 +38,7 @@ type SessionTurns interface {
 	CompactSession(ctx context.Context, pid, sid string) (orchestrator.CompactResult, error)
 	RewindSession(ctx context.Context, pid, sid string, messageID int64, dryRun bool) (orchestrator.RewindReport, error)
 	LatestSessionPlan(ctx context.Context, pid, sid string) (projectstore.Plan, error)
+	ListSessionPlans(ctx context.Context, pid, sid string) ([]projectstore.Plan, error)
 	SessionsAttention(pid string) []orchestrator.SessionNeed
 	OnDefaultChanged(f func(pid string))
 	Reschedule()
@@ -142,6 +143,25 @@ func (s *Service) PostSessionMessage(ctx context.Context, pid, sid, text string,
 	if folders, err := db.Folders(ctx); err == nil {
 		if u := projectstore.MissingFolder(folders); u != nil {
 			return msg, nil, folderMissing(u)
+		}
+	}
+	if info, err := db.SessionInfoOf(ctx, sid); err == nil && info.Workspace != nil && info.Workspace.ID != "" && info.Workspace.ID != projectstore.SharedWorkspace {
+		rfs, werr := db.ResolveWorkspaceFolders(ctx, info.Workspace.ID)
+		if errors.Is(werr, projectstore.ErrNotFound) {
+			return msg, nil, of(KindNotFound, usererr.WorkspaceNotFound(info.Workspace.ID))
+		}
+		if u := usererr.As(werr); u != nil {
+			return msg, nil, of(KindConflict, u)
+		}
+		if werr != nil {
+			return msg, nil, storeErr(werr)
+		}
+		for _, rf := range rfs {
+			if !rf.Shared {
+				if u := rf.Missing(); u != nil {
+					return msg, nil, of(KindConflict, u)
+				}
+			}
 		}
 	}
 	if len(attach) > 0 {
@@ -507,6 +527,18 @@ func (s *Service) LatestSessionPlan(ctx context.Context, pid, sid string) (proje
 		return projectstore.Plan{}, err
 	}
 	return s.sessions().LatestSessionPlan(ctx, pid, sid)
+}
+
+// ListSessionPlans is GET /plans and GET /sessions/{sid}/plans: all plans of that main session, newest first.
+func (s *Service) ListSessionPlans(ctx context.Context, pid, sid string) ([]projectstore.Plan, error) {
+	db, err := s.db(ctx, pid)
+	if err != nil {
+		return nil, err
+	}
+	if sid, err = s.mainSessionID(ctx, db, sid); err != nil {
+		return nil, err
+	}
+	return s.sessions().ListSessionPlans(ctx, pid, sid)
 }
 
 // SessionContext is GET /sessions/{sid}/context: the context of the session's root agent.

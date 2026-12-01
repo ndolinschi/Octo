@@ -210,7 +210,6 @@ export function useOrchestratorComposer(tab: TabId): Omit<ComposerProps, "commen
     focusChat?.();
   });
   useEffect(() => (focusChat && !embeddedBot ? registerChatSubmit((p) => submitInline.current(p)) : undefined), [focusChat, submitInline, embeddedBot]);
-  const currentDefaultId = state.sessions.currentId ?? "";
   const sessionProp = useMemo<ComposerProps["session"]>(() => {
     if (!activeSession || !ws || isBotsHost) return undefined;
     const title = activeSession.title.trim() || "New session";
@@ -219,14 +218,6 @@ export function useOrchestratorComposer(tab: TabId): Omit<ComposerProps, "commen
       title,
       isDefault: isDef,
       branch: sessionWorkspaceLabel(activeSession),
-      onMakeDefault: isDef
-        ? undefined
-        : () => {
-            void bridge.setDefaultSession(projectId, activeSession.id).then((updated) => {
-              applySession({ kind: "upsert", session: updated });
-              applySession({ kind: "current", id: updated.id, previous: currentDefaultId });
-            });
-          },
       ...(ws.toolEnabled("sessions") ? { onShowAll: () => ws.openTool("sessions") } : {}),
       ...(bridge.moveSessionToWorktree && canMoveToWorktree(activeSession)
         ? {
@@ -238,7 +229,7 @@ export function useOrchestratorComposer(tab: TabId): Omit<ComposerProps, "commen
           }
         : {}),
     };
-  }, [activeSession, ws, bridge, projectId, isBotsHost, applySession, currentDefaultId]);
+  }, [activeSession, ws, bridge, projectId, isBotsHost, applySession]);
   // One object while nothing it holds changes: the composer is memoised, and the conversation re-renders on every scroll past a
   // turn (the pinned prompt, the rail) and every project event, which re-rendered the whole composer with it.
   return useMemo(

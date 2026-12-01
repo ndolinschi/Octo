@@ -37,7 +37,7 @@ function LightboxDialog({ media, onClose }: { media: LightboxMedia; onClose(): v
         <>
           {safeSrc && (
             <>
-              <Button variant="quiet" size="sm" icon={zoomed ? ZoomOut : ZoomIn} pressed={zoomed} onClick={() => setZoomed((z) => !z)}>
+              <Button variant="quiet" icon={zoomed ? ZoomOut : ZoomIn} pressed={zoomed} onClick={() => setZoomed((z) => !z)}>
                 {zoomed ? "Fit view" : "Zoom 100%"}
               </Button>
               <a
@@ -45,7 +45,7 @@ function LightboxDialog({ media, onClose }: { media: LightboxMedia; onClose(): v
                 download={downloadNameFor(media.title)}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="touch-hit inline-flex h-ctl-sm shrink-0 press items-center justify-center gap-1.5 rounded-sm border border-line-strong px-2.5 text-sm whitespace-nowrap text-fg hover:bg-hover"
+                className="touch-hit inline-flex h-ctl-md shrink-0 press items-center justify-center gap-1.5 rounded-sm border border-line-strong px-3 text-sm whitespace-nowrap text-fg hover:bg-hover"
               >
                 <Glyph icon={Download} size={14} />
                 Download
@@ -54,14 +54,14 @@ function LightboxDialog({ media, onClose }: { media: LightboxMedia; onClose(): v
                 href={safeSrc}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="touch-hit inline-flex h-ctl-sm shrink-0 press items-center justify-center gap-1.5 rounded-sm px-2 text-sm whitespace-nowrap text-fg-2 hover:bg-hover hover:text-fg"
+                className="touch-hit inline-flex h-ctl-md shrink-0 press items-center justify-center gap-1.5 rounded-sm px-3 text-sm whitespace-nowrap text-fg-2 hover:bg-hover hover:text-fg"
               >
                 <Glyph icon={ExternalLink} size={14} />
                 Open
               </a>
             </>
           )}
-          <Button variant="primary" size="sm" onClick={onClose}>
+          <Button variant="primary" onClick={onClose}>
             Done
           </Button>
         </>
@@ -71,7 +71,7 @@ function LightboxDialog({ media, onClose }: { media: LightboxMedia; onClose(): v
         <ScrollArea
           axis="both"
           className={cn(
-            "flex max-h-[68dvh] min-h-48 rounded-lg border border-line bg-window p-2",
+            "flex max-h-[68dvh] min-h-48 rounded-md border border-line bg-window p-2",
             zoomed ? "items-start justify-start" : "items-center justify-center",
           )}
         >

@@ -5,9 +5,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 )
+
+// ErrProtectedDir reports that a resolved path falls inside a protected harness
+// data directory outside an authorized managed checkout root.
+var ErrProtectedDir = errors.New("path is not available: it is inside the harness data directory")
 
 var (
 	protectedMu sync.RWMutex
@@ -16,8 +21,11 @@ var (
 
 // ProtectDir closes dir (the harness data directory, which holds the bridge
 // API token) to every path this package resolves, wherever a project folder
-// sits, including a folder that contains the data directory. It is for the
-// harness's own file tools and file API; a shell command is not confined.
+// sits, including a folder that contains the data directory. Managed worktree
+// checkouts (<dir>/projects/<pid>/worktrees/<wid>/<label>) and review checkouts
+// (<dir>/projects/<pid>/review/<rid>) remain usable ONLY when the workspace
+// root itself is strictly inside that checkout. It is for the harness's own
+// file tools and file API; a shell command is not confined.
 func ProtectDir(dir string) {
 	abs, err := filepath.Abs(dir)
 	if err != nil {
@@ -25,22 +33,59 @@ func ProtectDir(dir string) {
 	}
 	protectedMu.Lock()
 	defer protectedMu.Unlock()
-	protected = append(protected, abs)
-	if real, err := filepath.EvalSymlinks(abs); err == nil && real != abs {
+	if !slices.Contains(protected, abs) {
+		protected = append(protected, abs)
+	}
+	if real, err := filepath.EvalSymlinks(abs); err == nil && real != abs && !slices.Contains(protected, real) {
 		protected = append(protected, real)
 	}
 }
 
-// isProtected reports whether p (an absolute path) is in or under a protected directory.
-func isProtected(p string) bool {
+// isProtectedFor reports whether target (an absolute path) is in or under a
+// protected directory that workspace is not authorized to access. Access is
+// allowed only when workspace itself is strictly inside a managed checkout root
+// (<protected>/projects/<pid>/worktrees/<wid>/<label>[/...] or
+// <protected>/projects/<pid>/review/<rid>[/...]) and target stays inside
+// workspace.
+func isProtectedFor(workspace, target string) bool {
 	protectedMu.RLock()
 	defer protectedMu.RUnlock()
 	for _, d := range protected {
-		if pathWithinRoot(p, d) {
-			return true
+		if !pathWithinRoot(target, d) {
+			continue
 		}
+		if isManagedCheckoutRoot(workspace, d) && pathWithinRoot(target, workspace) {
+			continue
+		}
+		return true
 	}
 	return false
+}
+
+// isManagedCheckoutRoot reports whether workspace is strictly inside an
+// Octo-managed project worktree or review checkout under protectedDir.
+func isManagedCheckoutRoot(workspace, protectedDir string) bool {
+	if workspace == "" || !pathWithinRoot(workspace, protectedDir) {
+		return false
+	}
+	rel, err := filepath.Rel(protectedDir, workspace)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return false
+	}
+	segs := strings.Split(filepath.ToSlash(rel), "/")
+	if len(segs) < 4 || segs[0] != "projects" || segs[1] == "" {
+		return false
+	}
+	switch segs[2] {
+	case "worktrees":
+		// projects/<pid>/worktrees/<wid>/<label>[/...] (depth >= 4 below projects)
+		return len(segs) >= 5 && segs[3] != "" && segs[4] != ""
+	case "review":
+		// projects/<pid>/review/<rid>[/...] (depth >= 3 below projects)
+		return segs[3] != ""
+	default:
+		return false
+	}
 }
 
 // Resolve returns the absolute path of rel under root, rejecting absolute
@@ -122,8 +167,8 @@ func resolveUnderWorkspace(workspace, rel string) (string, error) {
 	if !pathWithinRoot(realTarget, realWorkspace) {
 		return "", fmt.Errorf("path escapes workspace")
 	}
-	if isProtected(realTarget) || isProtected(absTarget) {
-		return "", fmt.Errorf("path is not available: it is inside the harness data directory")
+	if isProtectedFor(realWorkspace, realTarget) || isProtectedFor(absWorkspace, absTarget) {
+		return "", ErrProtectedDir
 	}
 	return absTarget, nil
 }

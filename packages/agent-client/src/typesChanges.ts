@@ -27,7 +27,7 @@ export type FileChange = {
 
 /** One file's net change in a turn: first before to last after. A file created and deleted again is not listed. */
 export type FileChangeSummary = Omit<FileChange, "id" | "agent_id"> & { change_ids: number[]; agent_ids: string[] };
-export type TurnChanges = { turn_id: number; files: FileChangeSummary[]; added: number; removed: number };
+export type TurnChanges = { turn_id: number; session_id?: string; files: FileChangeSummary[]; added: number; removed: number };
 export type ChangeDetail = FileChange & { before: string | null; after: string | null; diff_available: boolean };
 /** The file after a revert; `deleted` is set when the revert removed a file the change had created. */
 export type RevertResult = FileStat & { deleted?: boolean };

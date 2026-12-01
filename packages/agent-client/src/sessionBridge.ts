@@ -3,9 +3,10 @@ import type { ContextBreakdown } from "./types";
 
 /**
  * Parallel sessions (spec section 9): the same `Bridge`, addressed to one main session. The project routes that act on the
- * default session (`sendOrQueueMessage`, cancel, queue, context, compact, rewind, plan, export, clear, the approval and form lists) go to
- * that session's own routes; everything else is the bridge as it is. A view of one session (a conversation tab) uses it
- * in place of the project's bridge, so its composer, queue, context ring and slash commands need no session argument.
+ * default session (`sendOrQueueMessage`, cancel, queue, context, compact, rewind, plan, export, clear, the changes, approval
+ * and form lists) go to that session's own routes; everything else is the bridge as it is. A view of one session (a
+ * conversation tab) uses it in place of the project's bridge, so its composer, queue, context ring and slash commands need
+ * no session argument.
  *
  * `sendMessage` (the plain send that refuses to queue) stays the project's: a session's view sends with `sendOrQueueMessage`.
  * `clearConversation` answers like the project route, with `session_id` = the session the clear made (the tab follows it)
@@ -22,13 +23,23 @@ const SCOPED = [
   ["getContextOverview", "getSessionContext"],
   ["compactNow", "compactSession"],
   ["rewind", "rewindSession"],
+  ["listPlans", "listSessionPlans"],
   ["getLatestPlan", "getSessionLatestPlan"],
   ["exportConversationUrl", "exportSessionUrl"],
   ["exportConversation", "exportSession"],
 ] as const satisfies readonly (readonly [keyof Bridge, keyof Bridge])[];
 
+const scopes = new WeakMap<Bridge, { base: Bridge; sessionId: string }>();
+
+/** If `bridge` was created by `sessionBridge`, returns its underlying bridge and main session id. */
+export function bridgeScope(bridge: Bridge): { base: Bridge; sessionId: string } | null {
+  return scopes.get(bridge) ?? null;
+}
+
 export function sessionBridge(bridge: Bridge, sid: string): Bridge {
-  const b = bridge;
+  // Always wrap the underlying bridge so re-scoping an already-scoped bridge targets `sid` cleanly without leaking the prior session.
+  const b = scopes.get(bridge)?.base ?? bridge;
+  const sessionOpts = { sessionId: sid } as const;
   const scoped: Bridge = {
     ...b,
     sendOrQueueMessage: (id, text, opts) => b.sendSessionMessage(id, sid, text, opts),
@@ -55,10 +66,12 @@ export function sessionBridge(bridge: Bridge, sid: string): Bridge {
   const get = b.getSessionContext;
   // The report of a sub-agent (`agentId`) is the project route's; the session's own is its route.
   if (get) scoped.getContext = (id, agentId) => (agentId === undefined ? (get(id, sid) as Promise<ContextBreakdown>) : b.getContext(id, agentId));
+  const changes = b.listChanges;
+  if (changes) scoped.listChanges = (id, turnId) => changes(id, turnId, sessionOpts);
   const approvals = b.listApprovals;
-  if (approvals) scoped.listApprovals = (id) => approvals(id, { sessionId: sid });
+  if (approvals) scoped.listApprovals = (id) => approvals(id, sessionOpts);
   const inputs = b.listInputs;
-  if (inputs) scoped.listInputs = (id) => inputs(id, { sessionId: sid });
+  if (inputs) scoped.listInputs = (id) => inputs(id, sessionOpts);
   const clear = b.clearSession;
   if (clear)
     scoped.clearConversation = async (id) => {
@@ -74,5 +87,6 @@ export function sessionBridge(bridge: Bridge, sid: string): Bridge {
         previous_session_id: sid,
       };
     };
+  scopes.set(scoped, { base: b, sessionId: sid });
   return scoped;
 }

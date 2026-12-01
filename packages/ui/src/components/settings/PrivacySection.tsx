@@ -49,9 +49,6 @@ export function PrivacySection() {
   const [diag, retry] = useDiagnostics();
   return (
     <>
-      <SettingsGroup label="Memory" footer="Applies to every project right away.">
-        <FeatureFlagRow />
-      </SettingsGroup>
       <SettingsGroup label="Report a problem">
         <ReportRow diag={diag} retry={retry} />
         <TraceRow />
@@ -65,35 +62,6 @@ export function PrivacySection() {
         <DeleteAllSessionsRow />
       </SettingsGroup>
     </>
-  );
-}
-
-function FeatureFlagRow() {
-  const harness = useHarnessSettings();
-  const [saved, run] = useSave();
-  const id = useId();
-  const s = harness.get(SETTING_IDS.featureAutoMemory);
-  if (harness.load.status === "loading") return <SkeletonList count={1} size="lg" twoLine />;
-  return (
-    <SettingsRow
-      rowId="feature-auto-memory"
-      title="Auto-memory prompt & digest"
-      htmlFor={s ? id : undefined}
-      help={s?.hint}
-      description={s ? "Allow agents to prompt before saving memories and update end-of-turn digests when allowed." : "Not available on this connection."}
-      status={<SaveStatus state={saved} />}
-      control={
-        s ? (
-          <Switch
-            id={id}
-            label="Auto-memory prompt & digest"
-            disabled={!s.editable}
-            checked={s.value === true}
-            onChange={(on) => void run(() => harness.save({ set: { [s.id]: on } }))}
-          />
-        ) : undefined
-      }
-    />
   );
 }
 

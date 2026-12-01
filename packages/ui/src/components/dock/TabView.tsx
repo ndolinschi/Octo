@@ -1,5 +1,5 @@
 import { sessionRoot } from "@octo/agent-client";
-import { lazy, memo, Suspense, useCallback, useState, type ComponentType } from "react";
+import { lazy, memo, Suspense, useCallback, useState, type ComponentType, type ReactNode } from "react";
 import { readyLazy } from "../../lib/readyLazy";
 import { registerWarm } from "../../lib/warm";
 import { resolveSessionRoute } from "../../lib/route";
@@ -33,19 +33,23 @@ function warmedTool<P extends object>(key: string, load: () => Promise<Component
 const FileView = warmedTool("tool:files", () => import("../files/FileView").then((m) => m.FileView));
 const FloatingComposer = warmedTool("tool:files", () => import("../chat/FloatingComposer").then((m) => m.FloatingComposer));
 
+/** Decision 96: scopes a workspace tool pane or floating composer to the conversation focused last (Chat's, else a session tab's). */
+function FocusedSessionScope({ children }: { children: ReactNode }) {
+  const ws = useOptionalWorkspace();
+  const { state } = useProject();
+  return <SessionScope sessionId={ws?.focusedSessionId ?? state.sessions.defaultId}>{children}</SessionScope>;
+}
+
 /** What a file view renders as its floating composer: the dock, not the file feature, knows about chat. */
 const renderFloatingComposer: FloatingSlot = (onHeight, rest) => <ScopedFloatingComposer onHeight={onHeight} rest={rest} />;
 
-/** Decision 96: the floating composer sends to the session of the conversation focused last (Chat's, else a session tab's). */
 function ScopedFloatingComposer(props: { onHeight(px: number): void; rest?: boolean }) {
-  const ws = useOptionalWorkspace();
-  const { state } = useProject();
   return (
-    <SessionScope sessionId={ws?.focusedSessionId ?? state.sessions.defaultId}>
+    <FocusedSessionScope>
       <Suspense fallback={null}>
         <FloatingComposer onHeight={props.onHeight} rest={props.rest ?? false} />
       </Suspense>
-    </SessionScope>
+    </FocusedSessionScope>
   );
 }
 
@@ -106,6 +110,8 @@ const SidePanel = lazy(() => import("../side/SidePanel").then((m) => ({ default:
 const UsagePanel = lazy(() => import("../usage/UsagePanel").then((m) => ({ default: m.UsagePanel })));
 /** Plan reading tab opened from a PlanCard ("Open in tab"). */
 const PlanTab = lazy(() => import("../chat/PlanTab").then((m) => ({ default: m.PlanTab })));
+/** Per-chat Plans tool tab (`tool:plans`): all plans created in the focused chat session. */
+const PlansPane = warmedTool("tool:plans", () => import("../chat/PlansPane").then((m) => m.PlansPane));
 /** Multi-instance Bot dock tab (`bot:<botId>` and its section tabs): its own lazy chunk. */
 const LazyBotDockTab = lazy(() => import("./BotDockTab").then((m) => ({ default: m.BotDockTab })));
 
@@ -114,16 +120,6 @@ function BotDockTab(props: { botId: string; section?: "config" | "routines" | "l
     <Suspense fallback={null}>
       <LazyBotDockTab {...props} />
     </Suspense>
-  );
-}
-
-function ScopedDetailsPanel() {
-  const ws = useOptionalWorkspace();
-  const { state } = useProject();
-  return (
-    <SessionScope sessionId={ws?.focusedSessionId ?? state.sessions.defaultId}>
-      <DetailsPanel />
-    </SessionScope>
   );
 }
 
@@ -212,9 +208,21 @@ export const TabView = memo(function TabView({ tab }: { tab: TabId }) {
       if (ref.tool === "changes")
         return (
           <ToolView tab={tab}>
-            <Suspense fallback={null}>
-              <ChangesPane />
-            </Suspense>
+            <FocusedSessionScope>
+              <Suspense fallback={null}>
+                <ChangesPane />
+              </Suspense>
+            </FocusedSessionScope>
+          </ToolView>
+        );
+      if (ref.tool === "plans")
+        return (
+          <ToolView tab={tab}>
+            <FocusedSessionScope>
+              <Suspense fallback={null}>
+                <PlansPane />
+              </Suspense>
+            </FocusedSessionScope>
           </ToolView>
         );
       // Its own inputs and keys: no floating composer over it.
@@ -237,7 +245,17 @@ export const TabView = memo(function TabView({ tab }: { tab: TabId }) {
       return (
         <ToolView tab={tab}>
           <Suspense fallback={null}>
-            {ref.tool === "agents" ? <AgentsPanel /> : ref.tool === "notes" ? <NotesPanel /> : ref.tool === "usage" ? <UsagePanel /> : <ScopedDetailsPanel />}
+            {ref.tool === "agents" ? (
+              <AgentsPanel />
+            ) : ref.tool === "notes" ? (
+              <NotesPanel />
+            ) : ref.tool === "usage" ? (
+              <UsagePanel />
+            ) : (
+              <FocusedSessionScope>
+                <DetailsPanel />
+              </FocusedSessionScope>
+            )}
           </Suspense>
         </ToolView>
       );

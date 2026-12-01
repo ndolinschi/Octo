@@ -16,12 +16,20 @@ export type UsageTableRow = UsageRow & {
   expandable?: boolean;
   open?: boolean;
   nestedNote?: string;
+  /** Optional inline status badge shown beside the label (for example, a project's budget "$1.20 / $5.00"). */
+  badge?: ReactNode;
 };
 
-/** Narrow containers (decision 86, below the list floor) fold the token columns under the name. */
+/**
+ * Two-step responsive collapse using standard container breakpoints:
+ * - Wide (`>= @xl/utable`): all 8 columns (Name, Input, Cached, Output, Total, Requests, Cost, Share).
+ * - Medium (`@md/utable` .. `< @xl/utable`): Name, Total, Cost, Share (Cost stays a first-class column).
+ * - Narrow (`< @md/utable`): Name + compact `in · out · reqs` subline, right-aligned Cost (primary) over Total (dim).
+ */
 const WIDE = "@max-xl/utable:hidden";
-const TH = "h-row px-2 text-right text-xs font-normal text-fg-3 whitespace-nowrap";
-const TD = "px-2 @max-xl/utable:py-1.5 text-right tabular-nums whitespace-nowrap";
+const MED = "@max-md/utable:hidden";
+const TH = "h-ctl-sm px-2 text-right text-xs font-normal text-fg-3 whitespace-nowrap";
+const TD = "px-2 @max-md/utable:py-1.5 text-right tabular-nums whitespace-nowrap";
 
 function pct(share: number): string {
   return `${(share * 100).toFixed(share > 0 && share < 0.01 ? 1 : 0)}%`;
@@ -42,23 +50,13 @@ function CostText({ r }: { r: UsageRow }) {
   );
 }
 
-function detail(r: UsageRow) {
-  return (
-    <>
-      {`${formatTokens(r.input)} in`}
-      <span className="@max-[440px]/utable:hidden">{` · ${formatTokens(r.cached)} cached`}</span>
-      {` · ${formatTokens(r.output)} out`}
-      <span className="@max-[440px]/utable:hidden">{` · ${r.requests.toLocaleString()} ${r.requests === 1 ? "req" : "reqs"}`}</span>
-      {" · "}
-      <span className="whitespace-nowrap">
-        <CostText r={r} />
-      </span>
-    </>
-  );
+function narrowSubline(r: UsageRow): string {
+  return `${formatTokens(r.input)} in · ${formatTokens(r.output)} out · ${r.requests.toLocaleString()} ${r.requests === 1 ? "req" : "reqs"}`;
 }
 
 function Cells({ r, dim }: { r: UsageRow; dim?: boolean }) {
   const est = r.tokensEstimated ? " (some counts are estimated)" : "";
+  const mutedCost = dim || r.cost.spent === null || (r.cost.equivalent > 0 && !r.cost.spent);
   return (
     <>
       <td className={cn(TD, WIDE)} title={tokenTitle(r.input, "input tokens")}>
@@ -70,18 +68,21 @@ function Cells({ r, dim }: { r: UsageRow; dim?: boolean }) {
       <td className={cn(TD, WIDE)} title={tokenTitle(r.output, "output tokens")}>
         {formatTokens(r.output)}
       </td>
-      <td className={cn(TD, !dim && "text-fg")} title={`${tokenTitle(r.total, "tokens")}${est}`}>
+      <td className={cn(TD, MED, !dim && "text-fg")} title={`${tokenTitle(r.total, "tokens")}${est}`}>
         {r.tokensEstimated && <span className="text-fg-3">~</span>}
         {formatTokens(r.total)}
       </td>
       <td className={cn(TD, WIDE)} title={tokenTitle(r.requests, r.requests === 1 ? "request" : "requests")}>
         {r.requests.toLocaleString()}
       </td>
-      <td
-        className={cn(TD, WIDE, (r.cost.spent === null || (r.cost.equivalent > 0 && !r.cost.spent)) && "text-fg-3")}
-        title={r.cost.spent === null ? undefined : costTitle(r)}
-      >
-        <CostText r={r} />
+      <td className={cn(TD, mutedCost ? "text-fg-3" : "text-fg")} title={r.cost.spent === null ? undefined : costTitle(r)}>
+        <span className="block">
+          <CostText r={r} />
+        </span>
+        <span className="hidden pt-0.5 text-xs font-normal text-fg-3 tabular-nums @max-md/utable:block" title={`${tokenTitle(r.total, "tokens")}${est}`}>
+          {r.tokensEstimated && <span>~</span>}
+          {formatTokens(r.total)}
+        </span>
       </td>
     </>
   );
@@ -99,7 +100,7 @@ function costTitle(r: UsageRow): string {
 
 function Bar({ share }: { share: number }) {
   return (
-    <td className={cn("w-16 px-2", WIDE)} title={`${pct(share)} of the tokens`}>
+    <td className={cn("w-16 px-2", MED)} title={`${pct(share)} of the tokens`}>
       {/* 4px tall; the track is the `active` fill and the bar `fg-2`, so both read in dark and light; 2px at least. */}
       <span aria-hidden className="block h-1 w-12 rounded-full bg-active">
         <span className="block h-full min-w-0.5 rounded-full bg-fg-2" style={{ width: `${share * 100}%` }} />
@@ -110,26 +111,38 @@ function Bar({ share }: { share: number }) {
 
 function Body({ r, nested, onToggle }: { r: UsageTableRow; nested: boolean; onToggle?: ((key: string) => void) | undefined }) {
   const dim = nested;
+  const clickable = Boolean(r.expandable && onToggle);
   return (
-    <tr className={cn("h-ctl-sm border-t border-line first:border-t-0", dim && "text-fg-3")}>
+    <tr
+      onClick={clickable ? () => onToggle?.(r.key) : undefined}
+      className={cn(
+        "h-ctl-md border-t border-line transition-colors duration-fast first:border-t-0 hover:bg-hover",
+        dim && "text-fg-3",
+        clickable && "cursor-pointer",
+      )}
+    >
       {/* 6h: the model (or project) names the row's numbers for a screen reader's table navigation. */}
-      <th scope="row" className={cn("w-full max-w-0 px-2 text-left font-normal @max-xl/utable:py-1.5", nested && "pl-6")}>
-        <div className="flex min-w-0 items-center gap-1">
+      <th scope="row" className={cn("w-full max-w-0 px-2 text-left font-normal @max-md/utable:py-1.5", nested && "pl-6")}>
+        <div className="flex min-w-0 items-center gap-1.5">
           {r.expandable && (
             <IconButton
               icon={r.open ? ChevronDown : ChevronRight}
-              label={`${r.open ? "Show fewer" : "Show all"} ${r.label}`}
+              label={`${r.open ? "Collapse" : "Expand"} models for ${r.label}`}
               size="xs"
               aria-expanded={r.open === true}
-              className="-ml-1"
-              onClick={() => onToggle?.(r.key)}
+              className="-ml-1 shrink-0"
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggle?.(r.key);
+              }}
             />
           )}
           <span className={cn("min-w-0 truncate", !dim && "text-fg")} title={r.key === r.label ? r.label : `${r.label} (${r.key})`}>
             {r.label}
           </span>
+          {r.badge}
         </div>
-        <span className="hidden pt-0.5 text-xs text-fg-3 tabular-nums @max-xl/utable:block">{detail(r)}</span>
+        <span className="hidden pt-0.5 text-xs text-fg-3 tabular-nums @max-md/utable:block">{narrowSubline(r)}</span>
       </th>
       <Cells r={r} dim={dim} />
       <Bar share={r.share} />
@@ -153,16 +166,16 @@ function Head({ first }: { first: string }) {
         <th scope="col" className={cn(TH, WIDE)}>
           Output
         </th>
-        <th scope="col" className={TH}>
+        <th scope="col" className={cn(TH, MED)}>
           Total
         </th>
         <th scope="col" className={cn(TH, WIDE)}>
           Requests
         </th>
-        <th scope="col" className={cn(TH, WIDE)}>
+        <th scope="col" className={TH}>
           Cost
         </th>
-        <th scope="col" aria-label="Share" className={cn("w-16", WIDE)} />
+        <th scope="col" aria-label="Share" className={cn("w-16", MED)} />
       </tr>
     </thead>
   );
@@ -181,22 +194,25 @@ export function UsageTableSkeleton({ first = "", rows }: { first?: string; rows:
         <Head first={first} />
         <tbody>
           {Array.from({ length: rows + 1 }, (_, i) => (
-            <tr key={i} className="h-ctl-sm border-t border-line first:border-t-0">
-              <td className="w-full max-w-0 px-2 text-left @max-xl/utable:py-1.5">
+            <tr key={i} className="h-ctl-md border-t border-line first:border-t-0">
+              <td className="w-full max-w-0 px-2 text-left @max-md/utable:py-1.5">
                 <span className="flex h-5 items-center">
                   <Skeleton width={i === rows ? "24%" : (BAR_W[i % BAR_W.length] ?? "50%")} />
                 </span>
-                <span className="invisible hidden pt-0.5 text-xs @max-xl/utable:block">0</span>
+                <span className="invisible hidden pt-0.5 text-xs @max-md/utable:block">0</span>
               </td>
               <td className={cn(TD, WIDE)} />
               <td className={cn(TD, WIDE)} />
               <td className={cn(TD, WIDE)} />
-              <td className={TD}>
+              <td className={cn(TD, MED)}>
                 <Skeleton width={32} className="ml-auto" />
               </td>
               <td className={cn(TD, WIDE)} />
-              <td className={cn(TD, WIDE)} />
-              <td className={cn("w-16 px-2", WIDE)} />
+              <td className={TD}>
+                <Skeleton width={40} className="ml-auto" />
+                <span className="invisible hidden pt-0.5 text-xs @max-md/utable:block">0</span>
+              </td>
+              <td className={cn("w-16 px-2", MED)} />
             </tr>
           ))}
         </tbody>
@@ -209,8 +225,7 @@ export function UsageTableSkeleton({ first = "", rows }: { first?: string; rows:
 /**
  * Decision 86 a: one table, a row per model / agent / day / project — Input · Cached · Output · Total · Requests · Cost
  * and a share bar, a totals row that is the sum of the rows shown, compact numbers with the full value in the tooltip,
- * and "Copy as CSV" (e). Below the list floor (container 36rem) only Total stays a column; the three token numbers and the
- * cost go under the name.
+ * and "Copy as CSV" (e). Collapses progressively across `@xl/utable` and `@md/utable` so Cost always remains visible.
  */
 export function UsageTable({
   first,
@@ -254,12 +269,12 @@ export function UsageTable({
           </tbody>
         ))}
         <tfoot>
-          <tr className="h-ctl-sm border-t border-line font-medium">
-            <th scope="row" className="px-2 text-left font-medium text-fg">
+          <tr className="h-ctl-md border-t border-line-strong font-medium">
+            <th scope="row" className="px-2 text-left font-medium text-fg @max-md/utable:py-1.5">
               Total
             </th>
             <Cells r={{ ...totals, key: "total", label: "Total", share: 1 }} />
-            <td className={WIDE} />
+            <td className={MED} />
           </tr>
         </tfoot>
       </table>
@@ -269,6 +284,7 @@ export function UsageTable({
           {copied ? "Copied" : "Copy as CSV"}
         </Button>
       </div>
+      {totals.unpriced && <p className="px-2 pb-1 text-xs text-fg-3">Total spend excludes models without a configured price in prices.toml.</p>}
       {footer}
     </div>
   );

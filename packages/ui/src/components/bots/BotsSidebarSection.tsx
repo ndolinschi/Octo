@@ -18,6 +18,7 @@ import { ListRow } from "../primitives/ListRow";
 import { Menu, type MenuItem } from "../primitives/Menu";
 import { Notice } from "../primitives/Notice";
 import { Presence } from "../primitives/Presence";
+import { SectionHeader } from "../primitives/SectionHeader";
 import { SkeletonList } from "../primitives/Skeleton";
 import { BotAvatar } from "../shared/BotAvatar";
 import { BOT_SECTION_TABS } from "../shared/botSectionMeta";
@@ -38,8 +39,8 @@ export type BotsSidebarSectionProps = {
 
 /**
  * Sidebar Bots section matching `SessionTree.tsx` row geometry:
- * `data-side-caption` header with a quiet `+` button opening `BotEditorSheet` directly,
- * `ListRow size="sm"` rows with playful Grok-style `BotAvatar`, and hover/context/keyboard `⋯` menu.
+ * `SectionHeader` with a quiet `+` button opening `BotEditorSheet` directly,
+ * `ListRow size="sm"` rows with `BotAvatar`, and `ListRow` `trailing` `⋯` / context / keyboard menu.
  */
 export const BotsSidebarSection = memo(function BotsSidebarSection(props: BotsSidebarSectionProps) {
   const { health } = useApp();
@@ -48,10 +49,16 @@ export const BotsSidebarSection = memo(function BotsSidebarSection(props: BotsSi
   const phone = usePhone();
   const [expanded, setExpanded] = useState(false);
   const [editorOpen, setEditorOpen] = useState(false);
+  const [editorMounted, setEditorMounted] = useState(false);
   const [deletingBot, setDeletingBot] = useState<Bot | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [menu, setMenu] = useState<{ bot: Bot; x: number; y: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const openEditor = () => {
+    setEditorMounted(true);
+    setEditorOpen(true);
+  };
 
   const bots = ctx?.state.bots;
   const visibleBots = useMemo(() => (bots ? sortBots(bots.filter((b) => b.enabled && !b.hidden)) : []), [bots]);
@@ -143,10 +150,14 @@ export const BotsSidebarSection = memo(function BotsSidebarSection(props: BotsSi
 
   return (
     <section data-sidebar-bots aria-label="Bots" className="flex shrink-0 flex-col">
-      <div data-side-caption className="mt-4 mb-1 flex h-5 shrink-0 items-center pr-0.5 pl-2">
-        <h2 className="text-xs text-fg-3">Bots</h2>
-        <IconButton icon={Plus} size="sm" label="New bot" disabled={offline} className="-my-1 ml-auto" onClick={() => setEditorOpen(true)} />
-      </div>
+      <SectionHeader
+        inset
+        line="tight"
+        className="mt-4 mb-1 shrink-0"
+        aside={<IconButton icon={Plus} size="xs" label="New bot" disabled={offline} onClick={openEditor} />}
+      >
+        Bots
+      </SectionHeader>
       {error && (
         <Notice tone="error" className="px-2 pb-1">
           {error}
@@ -159,7 +170,7 @@ export const BotsSidebarSection = memo(function BotsSidebarSection(props: BotsSi
           disabled={offline}
           leading={<Glyph icon={Plus} size={14} className="text-fg-3" />}
           title="New bot"
-          onClick={() => setEditorOpen(true)}
+          onClick={openEditor}
         />
       ) : (
         <ul className="flex flex-col">
@@ -168,8 +179,6 @@ export const BotsSidebarSection = memo(function BotsSidebarSection(props: BotsSi
             return (
               <li
                 key={bot.id}
-                data-tree-row
-                className="group/r relative"
                 onContextMenu={(e) => openMenu(bot, e)}
                 onKeyDown={(e) => {
                   if (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) {
@@ -189,6 +198,17 @@ export const BotsSidebarSection = memo(function BotsSidebarSection(props: BotsSi
                   }
                   title={bot.name}
                   tip={bot.charter ? `${bot.name} — ${bot.charter}` : bot.name}
+                  trailing={
+                    <IconButton
+                      icon={Ellipsis}
+                      size={phone ? "lg" : "xs"}
+                      tabIndex={-1}
+                      aria-hidden="true"
+                      label={`Actions for ${bot.name}`}
+                      aria-haspopup="menu"
+                      onClick={(e) => openMenu(bot, e)}
+                    />
+                  }
                   onClick={(e) => {
                     if ((e.metaKey || e.ctrlKey) && nav.workspace()?.openBot) {
                       e.preventDefault();
@@ -199,17 +219,6 @@ export const BotsSidebarSection = memo(function BotsSidebarSection(props: BotsSi
                     props.onPick();
                   }}
                 />
-                <span data-tree-actions role="none" className="absolute top-0.5 right-1 touch:top-2">
-                  <IconButton
-                    icon={Ellipsis}
-                    size={phone ? "lg" : "xs"}
-                    tabIndex={-1}
-                    aria-hidden="true"
-                    label={`Actions for ${bot.name}`}
-                    aria-haspopup="menu"
-                    onClick={(e) => openMenu(bot, e)}
-                  />
-                </span>
               </li>
             );
           })}
@@ -232,7 +241,7 @@ export const BotsSidebarSection = memo(function BotsSidebarSection(props: BotsSi
         {menu && <Menu label={`Actions for ${menu.bot.name}`} x={menu.x} y={menu.y} items={menuItems(menu.bot)} onClose={() => setMenu(null)} />}
       </Presence>
 
-      {editorOpen && (
+      {editorMounted && (
         <Suspense fallback={null}>
           <BotEditorSheet
             open={editorOpen}
@@ -255,10 +264,10 @@ export const BotsSidebarSection = memo(function BotsSidebarSection(props: BotsSi
             onClose={() => setDeletingBot(null)}
             footer={
               <>
-                <Button variant="quiet" size="sm" onClick={() => setDeletingBot(null)}>
+                <Button variant="quiet" onClick={() => setDeletingBot(null)}>
                   Cancel
                 </Button>
-                <Button variant="danger" size="sm" loading={deleting} onClick={() => void handleConfirmDelete()}>
+                <Button variant="danger" autoFocus loading={deleting} onClick={() => void handleConfirmDelete()}>
                   Delete bot
                 </Button>
               </>
@@ -284,6 +293,12 @@ export function BotRouteWorkspace(props: {
 }) {
   const bots = useOptionalBots();
   const [creating, setCreating] = useState(false);
+  const [creatingMounted, setCreatingMounted] = useState(false);
+
+  const openCreate = () => {
+    setCreatingMounted(true);
+    setCreating(true);
+  };
 
   const list = bots?.state.bots;
   const requested = props.botId && list ? list.find((b) => b.id === props.botId || b.slug === props.botId) : undefined;
@@ -366,7 +381,7 @@ export function BotRouteWorkspace(props: {
             title="No bots yet"
             actions={
               <>
-                <Button variant="primary" size="sm" icon={Plus} onClick={() => setCreating(true)}>
+                <Button variant="primary" size="sm" icon={Plus} onClick={openCreate}>
                   New bot
                 </Button>
                 <Button variant="quiet" size="sm" onClick={props.onOpenSettings}>
@@ -378,7 +393,7 @@ export function BotRouteWorkspace(props: {
             Create a persistent teammate with its own conversation thread, routines, and library.
           </EmptyState>,
         )}
-        {creating && (
+        {creatingMounted && (
           <Suspense fallback={null}>
             <BotEditorSheet
               open={creating}

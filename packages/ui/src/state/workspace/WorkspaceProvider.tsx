@@ -11,8 +11,10 @@ import { useNav, type WorkspaceApi } from "../nav";
 import { useProject } from "../project";
 import { useTabFlags } from "../tabFlags";
 import { sessionRoot } from "@octo/agent-client";
+import { planTitle } from "../../lib/planTitle";
 import { findBotTabBySession, getBotTabState, hasBotTabs, useBotTabsStructureRevision } from "../botTabs";
 import { updateBrowserTabState } from "../browserTabs";
+import { dropPlansFromTurn, planBelongsToSession, setPlanTabState } from "../planTabs";
 import { closeTerminalTab, getTerminalTabState, terminalTabName, updateTerminalTabState } from "../terminalTabs";
 import { hasQueuedSession } from "./sessionsStart";
 import * as L from "./layout";
@@ -126,7 +128,9 @@ export type WorkspaceValue = {
   /** Opens (or focuses) a Browser tab beside the conversation, optionally navigating to `url` or opening a fresh instance. */
   openBrowser(options?: { url?: string; newTab?: boolean; group?: string; browserId?: string }): TabId;
   /** Opens (or focuses) a Terminal tab beside the conversation, optionally targeting `folder` or opening a fresh instance. */
-  openTerminal(options?: { folder?: string; newTab?: boolean; group?: string; terminalId?: string }): TabId;
+  openTerminal(options?: { folder?: string; newTab?: boolean; group?: string; terminalId?: string; sessionId?: string | null }): TabId;
+  /** The session a terminal tab was opened from (null when unscoped or restored without one). */
+  terminalSessionId(terminalId: string): string | null;
   /** Opens (or focuses) the "Run: name" tab of a project command beside the conversation (decision 68). */
   openRun(name: string): void;
   /** One session in a tab of its own, beside the tab it was opened from (two sessions side by side). */
@@ -266,7 +270,7 @@ export function WorkspaceProvider({
 }) {
   const nav = useNav();
   const tabFlags = useTabFlags();
-  const { projectId, project, state, clearSide, synced } = useProject();
+  const { projectId, project, state, clearSide, synced, parallel, onEvent } = useProject();
   const botsHost = projectId === "__bots__";
   const botTabsRev = useBotTabsStructureRevision();
   // Decision 96: `#/p/<pid>/s/<sid>` shows that session; `#/p/<pid>` the one shown last here, else the default.
@@ -309,6 +313,7 @@ export function WorkspaceProvider({
   const [maxGroup, setMaxGroup] = useState<string | null>(null);
   const maxRef = useRef<string | null>(null);
   const [runStatuses, setRunStatuses] = useState<WorkspaceValue["runStatuses"]>({});
+  const [terminalSessions, setTerminalSessions] = useState<ReadonlyMap<string, string>>(() => new Map());
 
   useEffect(() => () => closeTabPicker(projectId), [projectId]);
 
@@ -448,11 +453,25 @@ export function WorkspaceProvider({
         }
         return L.closable(t) ? [{ tab: t, group: g.id, index: g.tabs.indexOf(t) }] : [];
       });
+      const closedTerminals: string[] = [];
       for (const t of tabs) {
         const ref = L.parseTab(t);
         if (ref?.kind === "file") code.current?.close(ref.key);
-        else if (ref?.kind === "terminal") closeTerminalTab(projectId, ref.terminalId);
-        else if (t === L.toolTab("terminal")) closeTerminalTab(projectId, "default");
+        else if (ref?.kind === "terminal") {
+          closeTerminalTab(projectId, ref.terminalId);
+          closedTerminals.push(ref.terminalId);
+        } else if (t === L.toolTab("terminal")) {
+          closeTerminalTab(projectId, "default");
+          closedTerminals.push("default");
+        }
+      }
+      if (closedTerminals.length > 0) {
+        setTerminalSessions((prev) => {
+          if (!closedTerminals.some((id) => prev.has(id))) return prev;
+          const next = new Map(prev);
+          for (const id of closedTerminals) next.delete(id);
+          return next;
+        });
       }
       setClosedTabs((stack) => pushClosed(stack, entries));
       // Decision 40: closing the side question clears it unless it was pinned ("Keep").
@@ -510,10 +529,12 @@ export function WorkspaceProvider({
   // Changes beside the conversation (`firstLayout`). Once, then the saved layout decides.
   const { bridge } = useApp();
   const [firstChanges, setFirstChanges] = useState<number | null>(null);
+  const firstDone = useRef(false);
+  const firstChangesSession = parallel ? effectiveChatId : null;
   useEffect(() => {
-    if (!firstOpen || !tabFlags.changes || !bridge.listChanges) return;
+    if (firstDone.current || !firstOpen || !tabFlags.changes || !bridge.listChanges) return;
     let live = true;
-    bridge.listChanges(projectId).then(
+    bridge.listChanges(projectId, undefined, firstChangesSession ? { sessionId: firstChangesSession } : undefined).then(
       (turns) => live && setFirstChanges(changedFileCount(turns)),
       // No readable changes: the project opens without the panel, as it always did; the Changes tab says why when opened.
       () => live && setFirstChanges(0),
@@ -521,8 +542,7 @@ export function WorkspaceProvider({
     return () => {
       live = false;
     };
-  }, [firstOpen, tabFlags.changes, bridge, projectId]);
-  const firstDone = useRef(false);
+  }, [firstOpen, tabFlags.changes, bridge, projectId, firstChangesSession]);
   useEffect(() => {
     if (firstDone.current || firstChanges === null || dockWidth <= 0) return;
     firstDone.current = true;
@@ -532,6 +552,39 @@ export function WorkspaceProvider({
       : null;
     if (next) commit(next, { route: false });
   }, [firstChanges, dockWidth, docked, tabFlags.changes, commit, layoutRef]);
+
+  const focusedSessionRef = useLatest(sessionOf(lastConversation, chatSession, botsHost) ?? effectiveChatId);
+  const plansEnabled = isTabEnabled(tabFlags, "plans");
+  // When a plan is created in the focused chat, surface the Plans tab for this chat (without stealing focus from Chat).
+  useEffect(() => {
+    return onEvent((e) => {
+      if (e.type === "plan.approved") {
+        setPlanTabState(projectId, e.plan, planTitle(e.plan.text).title);
+        return;
+      }
+      if (e.type === "conversation.rewound") {
+        dropPlansFromTurn(projectId, e.message_id, e.session_id);
+        return;
+      }
+      if (e.type !== "plan.created") return;
+      setPlanTabState(projectId, e.plan, planTitle(e.plan.text).title);
+      if (!plansEnabled || botsHost || narrowRef.current) return;
+      if (!planBelongsToSession(e.plan, focusedSessionRef.current)) return;
+      const current = layoutRef.current;
+      const tab = L.toolTab("plans");
+      if (L.groupOf(current, tab)) return;
+      const home = L.chatGroupOf(current);
+      const side = L.sideGroup(current);
+      const target: L.Target =
+        loadPref(PREFS.newTabTarget, newTabTargetCodec) === "same"
+          ? { group: home.id }
+          : side
+            ? { group: side.id }
+            : { newAfter: home.id, size: fileFraction() ?? home.size / 2 };
+      const next = L.openBackground(current, tab, target);
+      if (next !== current) commit(next, { route: false });
+    });
+  }, [onEvent, projectId, plansEnabled, botsHost, narrowRef, focusedSessionRef, fileFraction, commit]);
 
   const value = useMemo<WorkspaceValue>(() => {
     const memoryBlocked = project?.memory?.auto_memory === "blocked";
@@ -647,12 +700,23 @@ export function WorkspaceProvider({
       openTool: (tool) => {
         if (!toolEnabled(tool)) return;
         const tab = L.toolTab(tool);
+        if (tool === "terminal" && !L.groupOf(layoutRef.current, tab)) {
+          const sid = focusedSessionRef.current;
+          if (sid) {
+            setTerminalSessions((prev) => {
+              if (prev.get("default") === sid) return prev;
+              const next = new Map(prev);
+              next.set("default", sid);
+              return next;
+            });
+          }
+        }
         // Decision 35: the opened tool takes focus (the header button that opened it may re-mount in another strip).
         // The side question's input takes the caret (Ctrl/Cmd+; means "ask now"); Files, its tree's filter (a focus request).
         if (tool === "side") focusSoon(() => document.getElementById("octo-side-input"), { timeout: 3000 });
         else if (tool === "files") focusTree();
         else focusSurfaceSoon(() => document.getElementById(`${domId(tab)}-panel`));
-        const roomy = tool === "files" || tool === "changes" || tool === "browser" || tool === "terminal" || tool === "processes";
+        const roomy = tool === "files" || tool === "changes" || tool === "plans" || tool === "browser" || tool === "terminal" || tool === "processes";
         openSide(tab, roomy ? fileFraction() : toolFraction());
         if (roomy) ensureRoomy(tab);
       },
@@ -685,6 +749,7 @@ export function WorkspaceProvider({
       },
       openTerminal: (o) => {
         const folder = o?.folder;
+        const sid = o?.sessionId !== undefined ? o.sessionId : focusedSessionRef.current;
         return openMulti(
           "terminal",
           "t",
@@ -693,9 +758,21 @@ export function WorkspaceProvider({
           o?.group,
           L.terminalTab,
           (r) => (r?.kind === "terminal" ? r.terminalId : undefined),
-          folder !== undefined ? (tid) => updateTerminalTabState(projectId, tid, { folder }) : undefined,
+          (tid) => {
+            if (folder !== undefined) updateTerminalTabState(projectId, tid, { folder });
+            if (sid) {
+              setTerminalSessions((prev) => {
+                if (!o?.newTab && o?.sessionId === undefined && prev.has(tid)) return prev;
+                if (prev.get(tid) === sid) return prev;
+                const next = new Map(prev);
+                next.set(tid, sid);
+                return next;
+              });
+            }
+          },
         );
       },
+      terminalSessionId: (terminalId) => terminalSessions.get(terminalId) ?? null,
       openRun: (name) => openSide(L.runTab(name), fileFraction()),
       openSession: (sessionId) => {
         const current = layoutRef.current;
@@ -966,6 +1043,8 @@ export function WorkspaceProvider({
     focusRequest,
     maximised,
     runStatuses,
+    terminalSessions,
+    focusedSessionRef,
     memory,
     closing,
     closedTabs,
@@ -1150,11 +1229,16 @@ export function WorkspaceProvider({
       openFile: (folder, path, line) => code.current?.openFile?.(folder, path, line),
       openBot: (id, section) => valueRef.current.openBot(id, section),
       closeBotTabs: (id) => valueRef.current.closeBotTabs(id),
+      workspaceId: () => {
+        const sid = focusedSessionRef.current;
+        const ws = sid ? sessionsRef.current.find((s) => s.id === sid)?.workspace?.id : undefined;
+        return ws && ws !== "shared" ? ws : undefined;
+      },
       current: () => valueRef.current,
     };
     nav.setWorkspace(api);
     return () => nav.setWorkspace(null);
-  }, [nav, valueRef]);
+  }, [nav, valueRef, focusedSessionRef, sessionsRef]);
 
   return <WorkspaceContextProvider value={value}>{children}</WorkspaceContextProvider>;
 }

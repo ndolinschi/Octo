@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -66,34 +67,41 @@ func (f *Files) rootForWorkspace(ctx context.Context, pid, folder, workspaceID s
 		}
 		return "", false, notFound("folder")
 	}
-	if workspaceID != "" && workspaceID != projectstore.SharedWorkspace {
-		p, ok, err := db.WorkspaceFolderPath(ctx, workspaceID, folder)
-		if err != nil {
-			return "", false, storeErr(err)
-		}
-		if ok {
-			return p, false, nil
-		}
-		if _, err := db.GetWorkspace(ctx, workspaceID); errors.Is(err, projectstore.ErrNotFound) {
-			return "", false, notFound("workspace")
-		} else if err != nil {
-			return "", false, storeErr(err)
-		}
-		return "", false, notFound("folder")
+	root, err = resolveWorkspaceFolder(ctx, db, folder, workspaceID, true)
+	return root, false, err
+}
+
+// ResolveWorkspaceFolder resolves folder label inside workspaceID ("": shared project folders).
+// An unmapped folder on a valid worktree workspace falls back to the project's base folder;
+// an unknown workspace returns workspace_not_found and a removed, unready, or missing worktree
+// returns workspace_missing. When checkMissing is true, a missing shared/base folder returns
+// folder_missing.
+func ResolveWorkspaceFolder(ctx context.Context, db *projectstore.DB, folder, workspaceID string, checkMissing bool) (string, error) {
+	rfs, err := db.ResolveWorkspaceFolders(ctx, workspaceID)
+	if errors.Is(err, projectstore.ErrNotFound) {
+		return "", of(KindNotFound, usererr.WorkspaceNotFound(workspaceID))
 	}
-	folders, err := db.Folders(ctx)
+	if u := usererr.As(err); u != nil {
+		return "", of(KindConflict, u)
+	}
 	if err != nil {
-		return "", false, err
+		return "", storeErr(err)
 	}
-	for _, fo := range folders {
-		if fo.Label == folder {
-			if u := fo.Missing(); u != nil {
-				return "", false, folderMissing(u)
+	for _, rf := range rfs {
+		if rf.Label == folder || rf.ID == folder {
+			if checkMissing {
+				if u := rf.Missing(); u != nil {
+					return "", of(KindConflict, u)
+				}
 			}
-			return fo.Path, false, nil
+			return rf.Path, nil
 		}
 	}
-	return "", false, notFound("folder")
+	return "", notFound("folder")
+}
+
+func resolveWorkspaceFolder(ctx context.Context, db *projectstore.DB, folder, workspaceID string, checkMissing bool) (string, error) {
+	return ResolveWorkspaceFolder(ctx, db, folder, workspaceID, checkMissing)
 }
 
 func (f *Files) List(ctx context.Context, pid, folder, path string) ([]files.Entry, error) {
@@ -180,11 +188,7 @@ func (f *Files) WriteInWorkspace(ctx context.Context, pid, folder, path, content
 	if err != nil {
 		return FileStat{}, fileErr(err)
 	}
-	fields := map[string]any{"folder": folder, "path": info.Path, "source": events.SourceUser}
-	if workspaceID != "" && workspaceID != projectstore.SharedWorkspace {
-		fields["workspace_id"] = workspaceID
-	}
-	f.hub.Publish(pid, events.FileChanged, fields)
+	f.publishFileChanged(pid, folder, info.Path, workspaceID)
 	if instructions.IsInstructionFile(info.Path) {
 		f.hub.Publish(pid, events.ContextUpdated, map[string]any{"project_id": pid})
 	}
@@ -209,9 +213,15 @@ func (f *Files) SearchInWorkspace(ctx context.Context, pid, query, mode, workspa
 	if err != nil {
 		return nil, storeErr(err)
 	}
-	folders, err := db.Folders(ctx)
+	folders, err := db.ResolveWorkspaceFolders(ctx, workspaceID)
+	if errors.Is(err, projectstore.ErrNotFound) {
+		return nil, of(KindNotFound, usererr.WorkspaceNotFound(workspaceID))
+	}
+	if u := usererr.As(err); u != nil {
+		return nil, of(KindConflict, u)
+	}
 	if err != nil {
-		return nil, err
+		return nil, storeErr(err)
 	}
 	if limit <= 0 {
 		limit = 50
@@ -224,16 +234,10 @@ func (f *Files) SearchInWorkspace(ctx context.Context, pid, query, mode, workspa
 		if len(out) >= limit {
 			break
 		}
-		root := fo.Path
-		if workspaceID != "" && workspaceID != projectstore.SharedWorkspace {
-			if p, ok, err := db.WorkspaceFolderPath(ctx, workspaceID, fo.Label); err == nil && ok {
-				root = p
-			}
-		}
-		if fi, err := os.Stat(root); err != nil || !fi.IsDir() {
+		if fi, err := os.Stat(fo.Path); err != nil || !fi.IsDir() {
 			continue
 		}
-		hits, err := files.Search(root, query, mode, limit-len(out))
+		hits, err := files.Search(fo.Path, query, mode, limit-len(out))
 		if err != nil {
 			return nil, fileErr(err)
 		}
@@ -304,12 +308,16 @@ func (f *Files) DeleteInWorkspace(ctx context.Context, pid, folder, path, worksp
 	return nil
 }
 
-func (f *Files) publishFileChanged(pid, folder, rel, workspaceID string) {
+func fileChangedFields(folder, rel, workspaceID string) map[string]any {
 	fields := map[string]any{"folder": folder, "path": rel, "source": events.SourceUser}
 	if workspaceID != "" && workspaceID != projectstore.SharedWorkspace {
 		fields["workspace_id"] = workspaceID
 	}
-	f.hub.Publish(pid, events.FileChanged, fields)
+	return fields
+}
+
+func (f *Files) publishFileChanged(pid, folder, rel, workspaceID string) {
+	f.hub.Publish(pid, events.FileChanged, fileChangedFields(folder, rel, workspaceID))
 }
 
 func stat(folder string, info files.Info) FileStat {
@@ -334,6 +342,8 @@ func fileErr(err error) error {
 		return binaryFile()
 	case errors.Is(err, files.ErrChanged):
 		return fileChanged()
+	case errors.Is(err, fs.ErrPermission):
+		return of(KindForbidden, usererr.FilePermissionDenied(err.Error()))
 	}
 	slog.Error("file operation failed", "err", err)
 	return err

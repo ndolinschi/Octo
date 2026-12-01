@@ -14,4 +14,11 @@ func TestLatestPlanIsNullWithoutOne(t *testing.T) {
 	if v, ok := out["plan"]; !ok || v != nil {
 		t.Fatalf("body = %v, want {\"plan\": null}", out)
 	}
+	var list struct {
+		Plans []any `json:"plans"`
+	}
+	e.into(t, "GET", "/v1/projects/"+pid+"/plans", nil, http.StatusOK, &list)
+	if list.Plans == nil || len(list.Plans) != 0 {
+		t.Fatalf("plans = %#v, want empty slice", list.Plans)
+	}
 }

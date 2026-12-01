@@ -1067,13 +1067,12 @@ export const GROUPS = {
       run: async (page, env) => {
         await boot(page, env);
         await project(page, env, "Atlas API");
+        await page.locator("[data-tab-plus]:visible").last().click();
+        const option = page.locator('[role=option][data-picker-row="tool:review"]').first();
+        await option.waitFor({ state: "visible", timeout: 8000 });
         await page.clock.install();
         await page.clock.pauseAt(new Date(Date.now() + 1000));
-        await page
-          .getByRole("button", { name: /^Review/ })
-          .filter({ visible: true })
-          .first()
-          .click();
+        await option.click();
         await page.waitForTimeout(600);
         const skeleton = await page.locator("[aria-hidden] span.h-2.rounded-full.bg-hover").filter({ visible: true }).count();
         if (skeleton === 0) throw new Error("no skeleton showed while loading");
@@ -2261,7 +2260,10 @@ export const GROUPS = {
         const plus = page.locator("[data-tab-plus]:visible").first();
         if (await plus.count()) {
           await plus.click({ timeout: 8000 });
-          await page.getByRole("option", { name: /^Config$/i }).first().click({ timeout: 8000 });
+          await page
+            .getByRole("option", { name: /^Config$/i })
+            .first()
+            .click({ timeout: 8000 });
         } else {
           await page.locator("[data-phone-header] button[aria-label='More']").first().click({ timeout: 8000 });
           await page.locator("[data-phone-more]").getByText("Config", { exact: true }).first().click({ timeout: 8000 });
@@ -2322,7 +2324,10 @@ export const GROUPS = {
         const plus = page.locator("[data-tab-plus]:visible").first();
         if (await plus.count()) {
           await plus.click({ timeout: 8000 });
-          await page.getByRole("option", { name: /^Library$/i }).first().click({ timeout: 8000 });
+          await page
+            .getByRole("option", { name: /^Library$/i })
+            .first()
+            .click({ timeout: 8000 });
         } else {
           await page.locator("[data-phone-header] button[aria-label='More']").first().click({ timeout: 8000 });
           await page.locator("[data-phone-more]").getByText("Library", { exact: true }).first().click({ timeout: 8000 });

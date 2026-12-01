@@ -39,6 +39,10 @@ func writeCommandErr(w http.ResponseWriter, err error) {
 			commands.KindNotFound: http.StatusNotFound,
 			commands.KindConflict: http.StatusConflict,
 		}[ce.Kind]
+		if ce.User != nil {
+			writeProblem(w, status, ce.User)
+			return
+		}
 		writeError(w, status, ce.Code, ce.Message)
 		return
 	}
@@ -46,7 +50,7 @@ func writeCommandErr(w http.ResponseWriter, err error) {
 }
 
 func (s *Server) commandSuggestions(w http.ResponseWriter, r *http.Request) {
-	list, err := s.commands.Suggestions(r.Context(), r.PathValue("pid"))
+	list, err := s.commands.Suggestions(r.Context(), r.PathValue("pid"), r.URL.Query().Get("workspace"))
 	if err != nil {
 		writeCommandErr(w, err)
 		return
@@ -56,13 +60,14 @@ func (s *Server) commandSuggestions(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) runCommand(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		ReviewID string `json:"review_id"`
+		ReviewID    string `json:"review_id"`
+		WorkspaceID string `json:"workspace_id"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody)).Decode(&in); err != nil && !errors.Is(err, io.EOF) {
 		writeError(w, http.StatusBadRequest, "invalid_request", "invalid JSON body: "+err.Error())
 		return
 	}
-	run, err := s.commands.Start(r.Context(), r.PathValue("pid"), r.PathValue("name"), in.ReviewID)
+	run, err := s.commands.Start(r.Context(), r.PathValue("pid"), r.PathValue("name"), in.ReviewID, in.WorkspaceID)
 	if err != nil {
 		writeCommandErr(w, err)
 		return
@@ -72,9 +77,10 @@ func (s *Server) runCommand(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) startAdhocRun(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Name    string `json:"name"`
-		Command string `json:"command"`
-		Cwd     string `json:"cwd"`
+		Name        string `json:"name"`
+		Command     string `json:"command"`
+		Cwd         string `json:"cwd"`
+		WorkspaceID string `json:"workspace_id"`
 	}
 	if !decode(w, r, &in) {
 		return
@@ -83,7 +89,7 @@ func (s *Server) startAdhocRun(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusBadRequest, usererr.Generic("invalid_request", "command is required"))
 		return
 	}
-	run, err := s.commands.StartAdhoc(r.Context(), r.PathValue("pid"), in.Name, in.Command, in.Cwd)
+	run, err := s.commands.StartAdhoc(r.Context(), r.PathValue("pid"), in.Name, in.Command, in.Cwd, in.WorkspaceID)
 	if err != nil {
 		writeCommandErr(w, err)
 		return
@@ -101,7 +107,8 @@ func (s *Server) listRuns(w http.ResponseWriter, r *http.Request) {
 		}
 		limit = n
 	}
-	list, err := s.commands.Runs(r.Context(), r.PathValue("pid"), r.URL.Query().Get("review_id"), limit)
+	q := r.URL.Query()
+	list, err := s.commands.Runs(r.Context(), r.PathValue("pid"), q.Get("review_id"), limit, q.Get("workspace"))
 	if err != nil {
 		writeCommandErr(w, err)
 		return

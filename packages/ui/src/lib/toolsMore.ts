@@ -4,10 +4,18 @@ const str = (v: unknown) => (typeof v === "string" ? v : "");
 
 /** What the tool details, delegation cards and written-files list need beyond the live line; kept out of `tools.ts` so the first paint does not carry it. */
 
+/** A project-relative file location (folder label + path inside that folder). */
+export type ProjectFile = { folder: string; path: string };
+
+/** Whether `path` is a POSIX (`/…`) or Windows drive (`C:\…` / `C:/…`) absolute path. */
+export function isAbsolutePath(path: string): boolean {
+  return path.startsWith("/") || /^[A-Za-z]:[\\/]/.test(path);
+}
+
 /** The project folder (label) and folder-relative path for an absolute or relative path an ACP agent reported. */
-export function locateInProject(folders: { label: string; path: string }[], raw: string): { folder: string; path: string } | null {
+export function locateInProject(folders: { label: string; path: string }[], raw: string): ProjectFile | null {
   const p = raw.replace(/\\/g, "/");
-  if (!p.startsWith("/") && !/^[A-Za-z]:\//.test(p)) return folders[0] ? { folder: folders[0].label, path: p.replace(/^\.\//, "") } : null;
+  if (!isAbsolutePath(p)) return folders[0] ? { folder: folders[0].label, path: p.replace(/^\.\//, "") } : null;
   let best: { folder: string; path: string; len: number } | null = null;
   for (const f of folders) {
     const root = f.path.replace(/\\/g, "/").replace(/\/$/, "");
@@ -15,6 +23,65 @@ export function locateInProject(folders: { label: string; path: string }[], raw:
       best = { folder: f.label, path: p.slice(root.length + 1), len: root.length };
   }
   return best?.path ? { folder: best.folder, path: best.path } : null;
+}
+
+/**
+ * Resolves a tool call's file path (folder-relative with optional folder label, or absolute from an ACP agent)
+ * to `{ folder, path }` inside the project, or `null` when outside or unresolvable.
+ */
+export function resolveToolFile(
+  path: string,
+  folder: string | undefined,
+  project: { folders: readonly { label: string }[]; locate(raw: string): ProjectFile | null } | null | undefined,
+): ProjectFile | null {
+  if (!path) return null;
+  if (isAbsolutePath(path)) return project ? project.locate(path) : null;
+  const rel = path.replace(/^\.\//, "");
+  if (!rel) return null;
+  const target = project ? (folder ? (project.folders.some((f) => f.label === folder) ? folder : null) : (project.folders[0]?.label ?? null)) : folder || null;
+  return target ? { folder: target, path: rel } : null;
+}
+
+type WsFolderLike = { folder_id: string; folder_label?: string; path: string };
+
+/** Replaces each project folder's path with its checkout path in `workspace` (when present). */
+export function resolveWorkspaceFolders<T extends { id?: string; label: string; path: string }>(
+  folders: readonly T[],
+  workspace: { folders: readonly WsFolderLike[] } | undefined,
+): T[] {
+  if (!workspace?.folders.length) return [...folders];
+  return folders.map((f) => {
+    const match = workspace.folders.find((wf) => (f.id && wf.folder_id === f.id) || wf.folder_label === f.label);
+    return match?.path ? { ...f, path: match.path } : f;
+  });
+}
+
+/** Collects every `{ label, path }` mapping across active worktree folders, all project workspaces, and base folders. */
+export function collectLocateFolders(
+  active: readonly { label: string; path: string }[],
+  workspaces: readonly { folders: readonly WsFolderLike[] }[],
+  base: readonly { id?: string; label: string; path: string }[],
+): { label: string; path: string }[] {
+  const seen = new Set<string>();
+  const out: { label: string; path: string }[] = [];
+  const baseLabels = new Map<string, string>();
+  for (const b of base) if (b.id) baseLabels.set(b.id, b.label);
+  const add = (label: string, path: string) => {
+    if (!label || !path) return;
+    const k = `${label}\n${path}`;
+    if (seen.has(k)) return;
+    seen.add(k);
+    out.push({ label, path });
+  };
+  for (const f of active) add(f.label, f.path);
+  for (const ws of workspaces) {
+    for (const wf of ws.folders) {
+      const label = wf.folder_label || baseLabels.get(wf.folder_id) || "";
+      add(label, wf.path);
+    }
+  }
+  for (const f of base) add(f.label, f.path);
+  return out;
 }
 
 export type WrittenFile = { folder: string; path: string; at: string; agentId: string };

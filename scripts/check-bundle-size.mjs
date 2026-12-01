@@ -103,8 +103,14 @@ import { gzipSync } from "node:zlib";
  * Lazy project workspace (#68, 2026-12-01): the workspace and its panels left the entry (166.67 -> 122.67 kB gzip,
  * -44 kB). Budget lowered to measured + ~1.8 = 124.5 so the room is not spent unnoticed; raise it only with a
  * measurement written here.
+ *
+ * Worktree terminal/commands/LSP, Plans tab, Mermaid lazy chunks, and Session tab tints (2026-12-01): MermaidBlock
+ * (5.32 kB), mermaid.core + diagram chunks, PlansPane, LimitsList, and sessionTints all load in lazy chunks; entry
+ * carries only `@octo/agent-client` workspace_id / listPlans / queryString wiring, `PREFS.tabSessionTint`, `plans`
+ * tab flag, and Rolldown's chunk table for the lazy Mermaid diagram chunks (122.67 -> 124.67 kB gzip).
+ * Budget = measured + ~0.8 = 125.5.
  */
-const BUDGET_KB = 124.5;
+const BUDGET_KB = 125.5;
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const dist = path.resolve(process.argv[2] ?? path.join(root, "apps/desktop/dist"));

@@ -12,7 +12,7 @@ import { projectRowLines } from "../../lib/orchestratorMore";
 import { hrefFor, navigate } from "../../lib/route";
 import { useRovingRows } from "../../lib/rovingRows";
 import { createAndOpenSession } from "../../lib/sessions/createSession";
-import { deleteSessionCleanly } from "../../lib/sessions/deleteSession";
+import { archiveSessionCleanly, canArchiveSession, deleteSessionCleanly } from "../../lib/sessions/deleteSession";
 import { canMoveToWorktree, deleteCopy, failureText, sessionWorkspaceLabel } from "../../lib/sessions/model";
 import { isLive, mainSessions, sessionGlyph, sessionMeta, sessionTitle } from "../../lib/sessions/tree";
 import { isOpen, parseOpen, projectSummary, treeKey, TREE_ALL, type KeyRow } from "../../lib/sessions/treeRows";
@@ -72,7 +72,7 @@ type MenuAt = ({ session: GlobalSession } | { project: ProjectSummary; open: boo
  * The sidebar's main navigation (UI decision 96): "Projects and sessions" — a `role="tree"` of project rows (32px, the
  * decision-29 glyph summing up their sessions) and, under an open project, its sessions one step in — or "Sessions", a flat
  * list across projects, newest activity first. One Tab stop (roving), ↑/↓/←/→/Home/End/Enter and a letter to jump; a row's
- * "⋯" (and its context menu) renames, makes default, opens in a new tab, stops, archives and deletes; "+" creates a new
+ * "⋯" (and its context menu) renames, opens in a new tab, stops, archives and deletes; "+" creates a new
  * session directly without a modal. Open projects are remembered (`PREFS.sidebarOpen`).
  */
 export function SessionTree(props: SessionTreeProps) {
@@ -145,19 +145,29 @@ export function SessionTree(props: SessionTreeProps) {
     }
   };
   const menuItems = (s: GlobalSession): MenuItem[] => {
-    const isDefault = s.default ?? s.current;
     const project = props.mode === "sessions" && !device ? ordered?.find((p) => p.id === s.project_id) : undefined;
+    const projectSessions = index.byProject.get(s.project_id) ?? [];
     const items: MenuItem[] = [{ id: "rename", label: "Rename", run: () => setRenaming(s.id) }];
-    if (!isDefault) items.push({ id: "default", label: "Make default", run: () => void act(() => bridge.setDefaultSession(s.project_id, s.id)) });
     if (s.project_id === props.activeProjectId) items.push({ id: "tab", label: "Open in new tab", run: () => nav.workspace()?.openSession(s.id) });
     if (bridge.moveSessionToWorktree && canMoveToWorktree(s)) {
       items.push({ id: "worktree", label: "Move to worktree…", run: () => setMoving(s) });
     }
     if (s.state === "working" || s.state === "waiting")
       items.push({ id: "stop", label: "Stop", run: () => void act(() => bridge.stopSession(s.project_id, s.id)) });
-    if (bridge.patchSession && !isDefault) {
-      const patch = bridge.patchSession;
-      items.push({ id: "archive", label: "Archive", run: () => void act(() => patch(s.project_id, s.id, { archived: true })) });
+    if (bridge.patchSession && canArchiveSession(s, projectSessions)) {
+      items.push({
+        id: "archive",
+        label: "Archive",
+        run: () =>
+          void act(async () => {
+            const res = await archiveSessionCleanly(bridge, s.project_id, s, projectSessions);
+            if (s.project_id === props.activeProjectId && s.id === currentSession && res.replacementId) {
+              const ws = nav.workspace();
+              if (ws?.showSession) ws.showSession(res.replacementId);
+              else navigate(s.project_id, null, res.replacementId);
+            }
+          }),
+      });
     }
     if (bridge.deleteSession || project) items.push({ id: "sep", separator: true });
     if (bridge.deleteSession) items.push({ id: "delete", label: project ? "Delete session…" : "Delete…", run: () => setDeleting(s) });

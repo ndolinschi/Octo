@@ -1,8 +1,9 @@
-import { useEffect, useRef, useSyncExternalStore } from "react";
-import { changesFocus, clearChangesFocus, subscribeChangesFocus } from "../../lib/changesFocus";
+import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import { changesFocus, changesFocusForSession, clearChangesFocus, subscribeChangesFocus } from "../../lib/changesFocus";
 import { useLatest } from "../../lib/hooks";
 import { useOptionalComments } from "../../state/comments";
 import { useOptionalCode } from "../../state/code";
+import { useSessionScope } from "../../state/session";
 import { Panel } from "../primitives/Panel";
 import { PanelPurpose } from "../shared/PanelPurpose";
 import { ChangesTab } from "../v7/ChangesTab";
@@ -13,9 +14,11 @@ const loadMonaco = () => import("../files/monaco");
 export function ChangesPane() {
   const code = useOptionalCode();
   const comments = useOptionalComments();
-  const focus = useSyncExternalStore(subscribeChangesFocus, changesFocus);
+  const scope = useSessionScope();
+  const rawFocus = useSyncExternalStore(subscribeChangesFocus, changesFocus);
+  const focus = changesFocusForSession(rawFocus, scope?.sessionId);
   const mark = useRef<HTMLSpanElement>(null);
-  const latest = useLatest(focus);
+  const latest = useLatest(rawFocus);
   // Tabs stay mounted while hidden. The chat sets a focus and then opens the tab, so the pane shows with a newer focus;
   // any other way of showing it (palette, status bar) finds the one it left behind and drops it.
   useEffect(() => {
@@ -31,23 +34,23 @@ export function ChangesPane() {
     io.observe(el);
     return () => io.disconnect();
   }, [latest]);
+  const dockProps = useMemo(
+    () => ({
+      ...(focus?.folder !== undefined && focus.path !== undefined ? { focusFile: { folder: focus.folder, path: focus.path, seq: focus.seq } } : {}),
+      ...(code ? { onOpenFile: (folder: string, path: string, line?: number) => code.openFile(folder, path, line ? { line } : undefined) } : {}),
+      ...(comments
+        ? {
+            onAddComment: (c: { folder: string; path: string; start: number; end: number; text: string }) => void comments.add(c),
+            commentsFor: (folder: string, path: string) => comments.forFile(folder, path),
+          }
+        : {}),
+    }),
+    [focus, code, comments],
+  );
   return (
     <Panel name="changes" title="Changes" lead={<PanelPurpose tool="changes" />}>
       <span ref={mark} aria-hidden className="block h-0 w-0" />
-      <ChangesTab
-        loadMonaco={loadMonaco}
-        focusTurn={focus ? focus.turnId : null}
-        focusSeq={focus?.seq ?? 0}
-        onShowAll={clearChangesFocus}
-        {...(focus?.folder !== undefined && focus.path !== undefined ? { focusFile: { folder: focus.folder, path: focus.path, seq: focus.seq } } : {})}
-        {...(code ? { onOpenFile: (folder: string, path: string, line?: number) => code.openFile(folder, path, line ? { line } : undefined) } : {})}
-        {...(comments
-          ? {
-              onAddComment: (c: { folder: string; path: string; start: number; end: number; text: string }) => void comments.add(c),
-              commentsFor: (folder: string, path: string) => comments.forFile(folder, path),
-            }
-          : {})}
-      />
+      <ChangesTab loadMonaco={loadMonaco} focusTurn={focus ? focus.turnId : null} focusSeq={focus?.seq ?? 0} onShowAll={clearChangesFocus} {...dockProps} />
     </Panel>
   );
 }

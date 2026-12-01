@@ -340,6 +340,7 @@ func serve(ctx context.Context, cfg config.Config, addr string) error {
 		BuiltinUnavailable:   builtinReason,
 		OllamaBaseURL:        cfg.OllamaBaseURL,
 		SmallCompletionModel: cfg.Models.Small,
+		CompletionMode:       cfg.CompletionMode,
 		DefaultOrchestrator:  cfg.Models.Orchestrator,
 	})
 	orchRef.Store(orch)
@@ -354,6 +355,7 @@ func serve(ctx context.Context, cfg config.Config, addr string) error {
 	})
 	svc := project.NewService(store, hub, orch, project.Defaults{Models: cfg.Models, MaxDepth: config.DefaultMaxDepth, Access: access},
 		project.WithPrices(priceTable), project.WithRouter(octo), project.WithACPAgents(provSvc), project.WithProviders(provSvc))
+	svc.SetDefaultCompletion(cfg.CompletionMode)
 	svcRef.Store(svc)
 	// A model setting that names an ACP agent must name a loaded, available one.
 	// A settings file written earlier can name an agent that has since gone
@@ -430,7 +432,11 @@ func serve(ctx context.Context, cfg config.Config, addr string) error {
 				svc.SetDefaultTiers(o, f, b, d)
 				orch.SetDefaultOrchestrator(o)
 			},
-			Ollama:        orch.SetOllama,
+			Ollama: orch.SetOllama,
+			CompletionMode: func(mode string) {
+				svc.SetDefaultCompletion(mode)
+				orch.SetCompletionMode(mode)
+			},
 			ChildEnvAllow: childenv.SetAllow,
 			ACPTrace:      acptrace.SetEnabled,
 			Features:      featureStore.Set,

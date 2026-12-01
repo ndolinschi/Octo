@@ -53,6 +53,7 @@ func samples() map[string]*Error {
 		"FolderMissing":        FolderMissing("app", "/home/me/app", "no such file or directory"),
 		"FolderMissing.plain":  FolderMissing("", "/home/me/app", "no such file or directory"),
 		"DataDirUnwritable":    DataDirUnwritable("/d", "permission denied"),
+		"FilePermissionDenied": FilePermissionDenied("/repo/secret.txt: permission denied"),
 		"Unexpected":           Unexpected(errors.New(long)),
 		"NoProvider":           NoProvider(),
 		"ProviderNotConnected": ProviderNotConnected("Anthropic API", "", "no key"),

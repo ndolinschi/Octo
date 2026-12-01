@@ -28,6 +28,7 @@ import (
 	"github.com/ndolinschi/Octo/apps/harness/internal/proctree"
 	"github.com/ndolinschi/Octo/apps/harness/internal/projcfg"
 	"github.com/ndolinschi/Octo/apps/harness/internal/projectstore"
+	"github.com/ndolinschi/Octo/apps/harness/internal/usererr"
 )
 
 // Project events.
@@ -36,7 +37,7 @@ const (
 	EventStarted = "command.started"
 	// EventOutput carries { run_id, stream: "stdout"|"stderr", text }: a chunk of output (at most 16 KiB, whole UTF-8 characters).
 	EventOutput = "command.output"
-	// EventFinished carries { run_id, exit_code, duration_ms, status, name, review_id? }.
+	// EventFinished carries { run_id, exit_code, duration_ms, status, name, review_id?, workspace_id? }.
 	EventFinished = "command.finished"
 )
 
@@ -71,9 +72,15 @@ type Error struct {
 	Kind    Kind
 	Code    string
 	Message string
+	User    *usererr.Error
 }
 
 func (e *Error) Error() string { return e.Code + ": " + e.Message }
+func (e *Error) Unwrap() error { return e.User }
+
+func errOf(kind Kind, u *usererr.Error) *Error {
+	return &Error{Kind: kind, Code: u.Code, Message: u.Message, User: u}
+}
 
 func invalid(code, format string, args ...any) *Error {
 	return &Error{Kind: KindInvalid, Code: code, Message: fmt.Sprintf(format, args...)}
@@ -83,6 +90,24 @@ func notFound(code, what string) *Error {
 }
 func conflict(code, format string, args ...any) *Error {
 	return &Error{Kind: KindConflict, Code: code, Message: fmt.Sprintf(format, args...)}
+}
+
+func firstWorkspace(ws []string) string {
+	if len(ws) == 0 {
+		return ""
+	}
+	return strings.TrimSpace(ws[0])
+}
+
+func resolveWorkspaceFolders(ctx context.Context, db *projectstore.DB, workspaceID string) ([]projectstore.ResolvedFolder, error) {
+	rfs, err := db.ResolveWorkspaceFolders(ctx, workspaceID)
+	if errors.Is(err, projectstore.ErrNotFound) {
+		return nil, errOf(KindNotFound, usererr.WorkspaceNotFound(workspaceID))
+	}
+	if u := usererr.As(err); u != nil {
+		return nil, errOf(KindConflict, u)
+	}
+	return rfs, err
 }
 
 // Options configure New.
@@ -163,10 +188,10 @@ func (s *Service) Recover(ctx context.Context) {
 }
 
 // resolveDir picks the directory a command runs in. Without a review: the
-// project's first folder, a folder named by the label in cwd, or a path
-// relative to the first folder. With a review: the review's worktree, or a
-// path relative to it.
-func resolveDir(ctx context.Context, db *projectstore.DB, cmd projcfg.Command, reviewID string) (dir string, err error) {
+// workspace's first folder (shared or worktree), a folder named by the label in
+// cwd, or a path relative to the first folder. With a review: the review's
+// worktree, or a path relative to it.
+func resolveDir(ctx context.Context, db *projectstore.DB, cmd projcfg.Command, reviewID, workspaceID string) (dir string, err error) {
 	var base string
 	label := ""
 	if reviewID != "" {
@@ -188,7 +213,7 @@ func resolveDir(ctx context.Context, db *projectstore.DB, cmd projcfg.Command, r
 			return base, nil
 		}
 	} else {
-		folders, err := db.Folders(ctx)
+		folders, err := resolveWorkspaceFolders(ctx, db, workspaceID)
 		if err != nil {
 			return "", err
 		}
@@ -204,7 +229,7 @@ func resolveDir(ctx context.Context, db *projectstore.DB, cmd projcfg.Command, r
 		}
 		// A folder moved away: say which, not "fork/exec /usr/bin/bash: no such file or directory".
 		if u := chosen.Missing(); u != nil {
-			return "", u
+			return "", errOf(KindConflict, u)
 		}
 		if cmd.Cwd == "" || chosen.Label == cmd.Cwd {
 			return chosen.Path, nil
@@ -251,9 +276,10 @@ const (
 var streamNames = [2]string{"stdout", "stderr"}
 
 // Start runs the project's command `name` (case-insensitive) in the project's
-// folder, or in the worktree of review reviewID. It returns at once with the
-// run; the output follows as events. Nothing but the user's HTTP call gets here.
-func (s *Service) Start(ctx context.Context, pid, name, reviewID string) (projectstore.CommandRun, error) {
+// folder (or the given workspace's worktree), or in the worktree of review
+// reviewID. It returns at once with the run; the output follows as events.
+// Nothing but the user's HTTP call gets here.
+func (s *Service) Start(ctx context.Context, pid, name, reviewID string, workspaceID ...string) (projectstore.CommandRun, error) {
 	db, err := s.db(ctx, pid)
 	if err != nil {
 		return projectstore.CommandRun{}, err
@@ -266,14 +292,15 @@ func (s *Service) Start(ctx context.Context, pid, name, reviewID string) (projec
 	if !ok {
 		return projectstore.CommandRun{}, notFound("command_not_found", fmt.Sprintf("command %q", name))
 	}
-	dir, err := resolveDir(ctx, db, cmdDef, reviewID)
+	wsID := firstWorkspace(workspaceID)
+	dir, err := resolveDir(ctx, db, cmdDef, reviewID, wsID)
 	if err != nil {
 		return projectstore.CommandRun{}, err
 	}
-	return s.spawn(ctx, db, pid, cmdDef, dir, reviewID)
+	return s.spawn(ctx, db, pid, cmdDef, dir, reviewID, wsID)
 }
 
-func (s *Service) spawn(ctx context.Context, db *projectstore.DB, pid string, cmdDef projcfg.Command, dir, reviewID string) (projectstore.CommandRun, error) {
+func (s *Service) spawn(ctx context.Context, db *projectstore.DB, pid string, cmdDef projcfg.Command, dir, reviewID, workspaceID string) (projectstore.CommandRun, error) {
 	s.mu.Lock()
 	running := 0
 	for _, r := range s.active {
@@ -305,10 +332,14 @@ func (s *Service) spawn(ctx context.Context, db *projectstore.DB, pid string, cm
 		osPID = cmd.Process.Pid
 	}
 	s.ledger.Add(osPID, "process", cmdDef.Name)
+	wsID := strings.TrimSpace(workspaceID)
+	if reviewID != "" || wsID == "" {
+		wsID = projectstore.SharedWorkspace
+	}
 	id := projectstore.NewID("run")
 	r := &run{svc: s, pid: pid, id: id, cmd: cmd, done: make(chan struct{})}
 	r.row = projectstore.CommandRun{ID: id, Name: cmdDef.Name, Command: cmdDef.Command, PID: osPID, Cwd: dir,
-		ReviewID: reviewID, Status: projectstore.RunRunning, StartedAt: projectstore.Stamp(s.now())}
+		ReviewID: reviewID, WorkspaceID: wsID, Status: projectstore.RunRunning, StartedAt: projectstore.Stamp(s.now())}
 	s.active[r.row.ID] = r
 	s.mu.Unlock()
 
@@ -496,6 +527,9 @@ func (r *run) finish(db *projectstore.DB, waitErr error) {
 	if row.ReviewID != "" {
 		fields["review_id"] = row.ReviewID
 	}
+	if row.WorkspaceID != "" && row.WorkspaceID != projectstore.SharedWorkspace {
+		fields["workspace_id"] = row.WorkspaceID
+	}
 	r.svc.hub.Publish(r.pid, EventFinished, fields)
 }
 
@@ -542,13 +576,14 @@ func (s *Service) markInterrupted(ctx context.Context, db *projectstore.DB, pid 
 	}
 }
 
-// Runs lists the project's runs, newest first, without output; reviewID narrows to one review's.
-func (s *Service) Runs(ctx context.Context, pid, reviewID string, limit int) ([]projectstore.CommandRun, error) {
+// Runs lists the project's runs, newest first, without output; reviewID narrows
+// to one review's and an optional workspaceID narrows to one workspace's.
+func (s *Service) Runs(ctx context.Context, pid, reviewID string, limit int, workspaceID ...string) ([]projectstore.CommandRun, error) {
 	db, err := s.db(ctx, pid)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := db.Runs(ctx, reviewID, limit)
+	rows, err := db.Runs(ctx, reviewID, limit, workspaceID...)
 	if err != nil {
 		return nil, err
 	}

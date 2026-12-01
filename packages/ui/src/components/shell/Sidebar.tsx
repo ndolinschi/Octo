@@ -1,4 +1,4 @@
-import { GitPullRequest, House, Plus, Search, Settings, type LucideIcon } from "lucide-react";
+import { House, Plus, Search, Settings, type LucideIcon } from "lucide-react";
 import { navigate } from "../../lib/route";
 import { Glyph } from "../primitives/Glyph";
 import { lazy, Suspense, useRef, type ReactNode } from "react";
@@ -53,9 +53,6 @@ export function Sidebar(props: {
   unseen: Set<string>;
   onNewProject(): void;
   onSearch(): void;
-  /** Opens the Review tab of the open project. */
-  onReview(): void;
-  showReview?: boolean;
   onSettings(): void;
   /** A project row was picked (closes the drawer). */
   onPick(): void;
@@ -92,23 +89,6 @@ export function Sidebar(props: {
             onClick={props.onSearch}
             {...(phone ? {} : { shortcut: { hint: `${MOD}K`, keys: "Control+K Meta+K" } })}
           />
-          {props.showReview !== false &&
-            (props.activeProjectId === null ? (
-              // Unavailable on Home: a focusable wrapper carries the reason (a disabled button gets no focus or tooltip).
-              <span
-                role="button"
-                aria-disabled="true"
-                tabIndex={0}
-                aria-label="Review, unavailable: open a project first"
-                title="Open a project first"
-                className="block rounded-sm focus-inset"
-              >
-                {/* 11c: the look of the row, not a second control inside the wrapper (no nested disabled button). */}
-                <ListRow size="md" leading={<Glyph icon={GitPullRequest} size={16} className="text-fg-2" />} title="Review" disabled />
-              </span>
-            ) : (
-              <NavRow icon={GitPullRequest} label="Review" warm="tool:review" onClick={props.onReview} />
-            ))}
           {!device && <NavRow icon={Plus} label="New project" warm="project-dialog" onClick={props.onNewProject} disabled={!canCreate} />}
         </div>
 

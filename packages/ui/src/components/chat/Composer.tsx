@@ -458,7 +458,19 @@ const ComposerView = forwardRef<ComposerHandle, ComposerProps>(function Composer
         }
       }
     }
-    if (e.key === "Escape" && props.running && !menu) {
+    if (
+      e.key === "Escape" &&
+      props.running &&
+      !overlay &&
+      !e.defaultPrevented &&
+      !e.repeat &&
+      !e.nativeEvent.isComposing &&
+      !e.metaKey &&
+      !e.ctrlKey &&
+      !e.altKey &&
+      !e.shiftKey &&
+      (typeof document === "undefined" || document.hasFocus())
+    ) {
       e.preventDefault();
       stop();
     }
@@ -474,10 +486,11 @@ const ComposerView = forwardRef<ComposerHandle, ComposerProps>(function Composer
     });
   };
   const inlineOpen = menu?.mode === "inline";
-  const pickImage = () => {
-    if (host.pickImages) void host.pickImages().then(attach.add, () => undefined);
+  const pickHostImages = host.pickImages;
+  const pickImage = useCallback(() => {
+    if (pickHostImages) void pickHostImages().then(addAttachedFiles, () => undefined);
     else picker.current?.open();
-  };
+  }, [pickHostImages, addAttachedFiles]);
   const agentName = useAgentName(model?.value);
   const folders = props.folders;
   const sessionProp = props.session;

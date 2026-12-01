@@ -32,9 +32,10 @@ export default function InlineCompletion({
   folder: string;
   path: string;
 }) {
-  const { bridge } = useApp();
+  const { bridge, config } = useApp();
   const { projectId, project } = useProject();
-  const model = project?.models.completion;
+  const projectModel = project?.models.completion;
+  const model = projectModel === "off" ? "off" : projectModel || config?.default_models.completion;
 
   useEffect(() => {
     const set = (s: CompletionState | null) => completionStatus.set(fileKey, s);

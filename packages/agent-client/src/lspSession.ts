@@ -42,8 +42,8 @@ async function deleteSession(t: LspTransport, path: string): Promise<void> {
   }
 }
 
-export async function openLspSession(t: LspTransport, projectPath: string, serverId: string, opts?: { workspace?: "review" }): Promise<LanguageServerSession> {
-  const q = opts?.workspace === "review" ? "?workspace=review" : "";
+export async function openLspSession(t: LspTransport, projectPath: string, serverId: string, opts?: { workspace?: string }): Promise<LanguageServerSession> {
+  const q = opts?.workspace ? `?workspace=${encodeURIComponent(opts.workspace)}` : "";
   const created = parseCreated(await t.request("POST", `${projectPath}/lsp/${encodeURIComponent(serverId)}/sessions${q}`));
   const sessionPath = `${projectPath}/lsp/sessions/${encodeURIComponent(created.sessionId)}`;
   const channel = createLspChannel();

@@ -2,6 +2,7 @@ import type { AccessMode, Bot, BotAvatarColor, BotAvatarIcon, BotRole, BotUnatte
 import { ChevronDown, ChevronRight, X } from "lucide-react";
 import { useId, useMemo, useState, type JSX, type SyntheticEvent } from "react";
 import { ACCESS_DETAIL, ACCESS_LABEL, ACCESS_MODES } from "../../lib/access";
+import { isUnattendedPolicy, UNATTENDED_POLICY_LABEL, UNATTENDED_POLICY_OPTIONS } from "../../lib/bots";
 import { errorMessage } from "../../lib/format";
 import { useApp } from "../../state/app";
 import { useBots } from "../../state/bots";
@@ -26,16 +27,6 @@ export type BotEditorSheetProps = {
 };
 
 const BLANK_TEMPLATE = "__blank__";
-
-const UNATTENDED_OPTIONS: readonly SelectOption[] = [
-  { value: "draft_only", label: "Draft & ask first", description: "Draft changes and ask before writing." },
-  { value: "supervised", label: "Ask before writes", description: "Pause with an approval card for edits or side effects." },
-  { value: "autopilot", label: "Autopilot judge", description: "Let the Autopilot judge evaluate routine steps." },
-];
-
-function isUnattendedPolicy(value: string): value is BotUnattendedPolicy {
-  return value === "draft_only" || value === "supervised" || value === "autopilot";
-}
 
 /** Shared create/edit Bot dialog used by Settings → Bots and the sidebar Bots section. */
 export function BotEditorSheet(props: BotEditorSheetProps): JSX.Element | null {
@@ -184,7 +175,7 @@ function BotEditorDialog(props: { bot: Bot | null; onClose(): void; onSaved?: ((
 
   const moreSummary = [
     linkedProjects.length > 0 ? `${linkedProjects.length} linked ${linkedProjects.length === 1 ? "project" : "projects"}` : null,
-    unattendedPolicy !== defaultPolicy ? UNATTENDED_OPTIONS.find((o) => o.value === unattendedPolicy)?.label : null,
+    unattendedPolicy !== defaultPolicy ? UNATTENDED_POLICY_LABEL[unattendedPolicy] : null,
     canDelegate ? "Coordinator" : null,
   ]
     .filter(Boolean)
@@ -211,7 +202,7 @@ function BotEditorDialog(props: { bot: Bot | null; onClose(): void; onSaved?: ((
         ) : (
           <>
             {editing && (
-              <Button variant="danger" disabled={busy} className="min-[421px]:mr-auto min-[421px]:-ml-3" onClick={() => setConfirmDelete(true)}>
+              <Button variant="quiet" disabled={busy} className="min-[421px]:mr-auto min-[421px]:-ml-3" onClick={() => setConfirmDelete(true)}>
                 Delete bot
               </Button>
             )}
@@ -327,7 +318,7 @@ function BotEditorDialog(props: { bot: Bot | null; onClose(): void; onSaved?: ((
                   id={`${id}-policy`}
                   label="Unattended routines"
                   value={unattendedPolicy}
-                  options={UNATTENDED_OPTIONS}
+                  options={UNATTENDED_POLICY_OPTIONS}
                   onChange={(v) => {
                     if (isUnattendedPolicy(v)) setUnattendedPolicy(v);
                   }}

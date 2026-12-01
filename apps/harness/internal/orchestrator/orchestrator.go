@@ -79,6 +79,8 @@ type Options struct {
 	OllamaBaseURL string
 	// SmallCompletionModel is the initial Ollama small-tier model tag (default config.DefaultOllamaSmallModel).
 	SmallCompletionModel string
+	// CompletionMode is the global inline-completion mode ("off" or "small", default "off").
+	CompletionMode string
 	// DefaultOrchestrator is the server's default orchestrator model. While
 	// the built-in loop is unavailable, a project whose orchestrator equals it
 	// runs on the first available, logged-in ACP agent instead (see
@@ -166,10 +168,11 @@ type Orchestrator struct {
 	inputs    *inputs.Manager
 	secrets   *secrets.Manager
 
-	defaultOrch   atomic.Pointer[string] // the server default orchestrator (SetDefaultOrchestrator)
-	builtinReason atomic.Pointer[string] // overrides Options.BuiltinUnavailable (SetBuiltinUnavailable)
-	ollamaURL     atomic.Pointer[string] // overrides Options.OllamaBaseURL (SetOllama)
-	smallModel    atomic.Pointer[string] // overrides Options.SmallCompletionModel (SetOllama)
+	defaultOrch       atomic.Pointer[string] // the server default orchestrator (SetDefaultOrchestrator)
+	builtinReason     atomic.Pointer[string] // overrides Options.BuiltinUnavailable (SetBuiltinUnavailable)
+	ollamaURL         atomic.Pointer[string] // overrides Options.OllamaBaseURL (SetOllama)
+	smallModel        atomic.Pointer[string] // overrides Options.SmallCompletionModel (SetOllama)
+	completionModeVal atomic.Pointer[string] // overrides Options.CompletionMode (SetCompletionMode)
 
 	// autopilotMu guards autopilotSteps and cancel epochs (reset/bumped on cancel/clear/rewind).
 	autopilotMu        sync.Mutex
@@ -226,6 +229,9 @@ func New(store *projectstore.Store, hub *events.Hub, notes NoteBook, opts Option
 	if opts.SmallCompletionModel != "" {
 		m := opts.SmallCompletionModel
 		o.smallModel.Store(&m)
+	}
+	if opts.CompletionMode != "" {
+		o.SetCompletionMode(opts.CompletionMode)
 	}
 	o.wg.Add(1)
 	go func() {
@@ -313,6 +319,9 @@ func (o *Orchestrator) Cancel(projectID string) {
 		}
 	}
 	o.mu.Unlock()
+	if len(cancels) > 0 {
+		slog.Info("turn cancel requested", "project", projectID, "count", len(cancels))
+	}
 	for _, c := range cancels {
 		c()
 	}
@@ -329,6 +338,7 @@ func (o *Orchestrator) CancelSession(ctx context.Context, projectID, sessionID s
 	t := o.turns[skey(projectID, sid)]
 	o.mu.Unlock()
 	if t != nil {
+		slog.Info("session turn cancel requested", "project", projectID, "session", sid)
 		t.cancel()
 	}
 	return nil
@@ -650,12 +660,16 @@ func (o *Orchestrator) begin(ctx context.Context, db *projectstore.DB, sid, text
 }
 
 func (o *Orchestrator) runTurn(ctx context.Context, rt *runtime, orch projectstore.Agent) (projectstore.AgentStatus, map[string]any, string) {
+	rt.turnStartedAt = time.Now()
 	res, err := rt.runOrchestrator(ctx, orch)
 	status := projectstore.StatusCompleted
 	var problem, notice *usererr.Error
 	switch {
 	case err == nil:
 	case ctx.Err() != nil, errors.Is(err, errAgentCancelled):
+		if ctx.Err() == nil && errors.Is(err, errAgentCancelled) {
+			slog.Warn("acp agent cancelled turn without cancel request", "project", rt.pid(), "session", rt.sessionID, "agent", orch.ID)
+		}
 		status = projectstore.StatusCancelled
 	default:
 		status, problem = projectstore.StatusFailed, o.describeTurn(err)
@@ -677,8 +691,8 @@ func (o *Orchestrator) runTurn(ctx context.Context, rt *runtime, orch projectsto
 		notice = o.acp.warning(rt.key())
 	}
 	o.approvals.EndTurn(rt.pid(), rt.turnID)
-	if status == projectstore.StatusCompleted && rt.mode == projectstore.ModePlan && !rt.modeAborted.Load() {
-		if o.savePlan(rt, res.Text) {
+	if status == projectstore.StatusCompleted && !rt.modeAborted.Load() {
+		if planText := rt.resolveTurnPlan(res.Text); planText != "" && o.savePlan(rt, planText) {
 			rt.turnPlan.Store(true)
 		}
 	}

@@ -40,10 +40,15 @@ export type MenuPick = { insert: string } | { run(): void };
 type Entry = { id: string; group: string; label: string; detail?: string; hint: string; icon: LucideIcon; match: string; pick: MenuPick };
 
 const FILES_SHOWN = 8;
+const SEARCH_DEBOUNCE_MS = 120;
 /** Above the composer box when typed; 4px above the "+" chip when opened by it (decision 56). */
 const GAP = 6;
 const CHIP_GAP = 4;
 
+type FileHit = { folder: string; path: string };
+type ScopedHits = { projectId: string; workspaceId: string | undefined; items: readonly FileHit[] };
+
+const NO_HITS: readonly FileHit[] = [];
 const NO_PROBLEMS: readonly KeyedProblem[] = [];
 const NO_SUB = () => () => undefined;
 
@@ -108,7 +113,7 @@ export const ComposerMenu = forwardRef<
   const [ownQuery, setOwnQuery] = useState("");
   const query = (props.query ?? ownQuery).trim().toLowerCase();
   const [agents, setAgents] = useState<PluginAgent[]>([]);
-  const [remoteHits, setRemoteHits] = useState<{ folder: string; path: string }[]>([]);
+  const [remoteHits, setRemoteHits] = useState<ScopedHits | null>(null);
   // The pick belongs to the query it was made under: typing starts again from the first row.
   const [pick, setPick] = useState<{ query: string; id: string | null }>({ query: "", id: null });
   const selected = pick.query === query ? pick.id : null;
@@ -148,27 +153,30 @@ export const ComposerMenu = forwardRef<
   const indexFiles = code?.indexFiles;
   useEffect(() => indexFiles?.(), [indexFiles]);
 
+  const workspaceId = code?.workspaceId;
   // Server-side file search fallback so `@` finds deep/unwalked files instantaneously in large repositories.
   useEffect(() => {
-    if (!projectId || !bridge.searchProjectFiles || query.length < 2) return;
+    const searchFiles = bridge.searchProjectFiles;
+    if (!projectId || !searchFiles || query.length < 2) return;
     let alive = true;
     const timer = window.setTimeout(() => {
-      void bridge.searchProjectFiles?.(projectId, { q: query, mode: "name", limit: 8 }).then(
+      void searchFiles.call(bridge, projectId, { q: query, mode: "name", limit: FILES_SHOWN, ...(workspaceId ? { workspaceId } : {}) }).then(
         (matches) => {
-          if (alive) setRemoteHits(matches.map((m) => ({ folder: m.folder, path: m.path })));
+          if (alive) setRemoteHits({ projectId, workspaceId, items: matches.map((m) => ({ folder: m.folder, path: m.path })) });
         },
         () => {
-          if (alive) setRemoteHits([]);
+          if (alive) setRemoteHits({ projectId, workspaceId, items: NO_HITS });
         },
       );
-    }, 120);
+    }, SEARCH_DEBOUNCE_MS);
     return () => {
       alive = false;
       window.clearTimeout(timer);
     };
-  }, [bridge, projectId, query]);
+  }, [bridge, projectId, workspaceId, query]);
 
-  const activeRemoteHits = query.length >= 2 ? remoteHits : [];
+  const activeRemoteHits =
+    projectId && query.length >= 2 && remoteHits?.projectId === projectId && remoteHits.workspaceId === workspaceId ? remoteHits.items : NO_HITS;
 
   const entries = useMemo(() => {
     const out: Entry[] = [
@@ -334,7 +342,7 @@ export const ComposerMenu = forwardRef<
   const current = entries.find((e) => e.id === selected) ?? entries[0] ?? null;
   const currentId = current?.id ?? null;
   const optionId = (id: string) => popupOptionId(props.listId, id);
-  useEffect(() => onActive(currentId === null ? null : optionId(currentId)));
+  useEffect(() => onActive(currentId === null ? null : popupOptionId(props.listId, currentId)), [onActive, props.listId, currentId]);
   useEffect(() => () => onActive(null), [onActive]);
 
   // Above its anchor, on the anchor's left edge, as wide as the composer box (as the / menu) and never past the window. A window
@@ -385,7 +393,8 @@ export const ComposerMenu = forwardRef<
     return () => document.removeEventListener("pointerdown", outside, true);
   }, [onClose, props.anchor, props.box, sheet]);
 
-  const choose = (e: Entry | undefined) => e && props.onPick(e.pick);
+  const onPick = useLatest(props.onPick);
+  const choose = (e: Entry | undefined) => e && onPick.current(e.pick);
 
   const keys = (e: KeyboardEvent): boolean => {
     const to = popupMove(
@@ -413,28 +422,33 @@ export const ComposerMenu = forwardRef<
   };
   useImperativeHandle(handle, () => ({ onKeyDown: keys }));
 
+  const sections = useMemo<PickerSection[]>(() => {
+    const byGroup = new Map<string, PickerSection>();
+    for (const e of entries) {
+      let section = byGroup.get(e.group);
+      if (!section) {
+        section = { title: e.group, rows: [] };
+        byGroup.set(e.group, section);
+      }
+      const Icon = e.icon;
+      section.rows.push({
+        id: e.id,
+        label: e.label,
+        hint: e.hint,
+        lead: <Glyph icon={Icon} size={14} />,
+        run: () => onPick.current(e.pick),
+        ...(e.detail ? { title: e.detail } : {}),
+        ...(e.detail && e.group === "Files"
+          ? { detail: e.detail.slice(0, e.detail.lastIndexOf("/")), pathDetail: true }
+          : e.detail && e.group === "Context"
+            ? { detail: e.detail }
+            : {}),
+      });
+    }
+    return [...byGroup.values()];
+  }, [entries, onPick]);
+
   if (!pos) return null;
-  const sections: PickerSection[] = [...new Set(entries.map((e) => e.group))].map((g) => ({
-    title: g,
-    rows: entries
-      .filter((e) => e.group === g)
-      .map((e) => {
-        const Icon = e.icon;
-        return {
-          id: e.id,
-          label: e.label,
-          hint: e.hint,
-          lead: <Glyph icon={Icon} size={14} />,
-          run: () => choose(e),
-          ...(e.detail ? { title: e.detail } : {}),
-          ...(e.detail && e.group === "Files"
-            ? { detail: e.detail.slice(0, e.detail.lastIndexOf("/")), pathDetail: true }
-            : e.detail && e.group === "Context"
-              ? { detail: e.detail }
-              : {}),
-        };
-      }),
-  }));
   if (sheet)
     return (
       <PhoneComposerSheet

@@ -1,3 +1,4 @@
+import { eventInSession } from "@octo/agent-client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { budgetState } from "../../lib/modelsMore";
@@ -36,22 +37,34 @@ export function ProjectStatus() {
 
 function useChangedFiles(): number {
   const { bridge } = useApp();
-  const { projectId, onEvent } = useProject();
-  const [count, setCount] = useState(0);
+  const { projectId, state, parallel, onEvent } = useProject();
+  const ws = useOptionalWorkspace();
+  const sessionId = parallel ? (ws?.focusedSessionId ?? state.sessions.defaultId) : null;
+  const [result, setResult] = useState<{ projectId: string; sessionId: string | null; count: number } | null>(null);
   const [recorded, setRecorded] = useState(0);
-  useEffect(() => onEvent((e) => (e.type === "change.recorded" ? setRecorded((n) => n + 1) : undefined)), [onEvent]);
+  useEffect(
+    () =>
+      onEvent((e) => {
+        if (e.type !== "change.recorded") return;
+        if (sessionId && !eventInSession(e, sessionId)) return;
+        setRecorded((n) => n + 1);
+      }),
+    [onEvent, sessionId],
+  );
   useEffect(() => {
+    const listChanges = bridge.listChanges;
+    if (!listChanges) return;
     let alive = true;
     // A harness without recorded changes (or a failed read) shows no count: the Changes tab itself says why.
-    bridge.listChanges?.(projectId).then(
-      (turns) => alive && setCount(changedFileCount(turns)),
-      () => alive && setCount(0),
+    listChanges.call(bridge, projectId, undefined, sessionId ? { sessionId } : undefined).then(
+      (turns) => alive && setResult({ projectId, sessionId, count: changedFileCount(turns) }),
+      () => alive && setResult({ projectId, sessionId, count: 0 }),
     );
     return () => {
       alive = false;
     };
-  }, [bridge, projectId, recorded]);
-  return count;
+  }, [bridge, projectId, sessionId, recorded]);
+  return result && result.projectId === projectId && result.sessionId === sessionId ? result.count : 0;
 }
 
 function Start() {
@@ -110,18 +123,22 @@ function Budget({ budget, spent }: { budget: NonNullable<ReturnType<typeof budge
   const { bridge } = useApp();
   const { projectId } = useProject();
   // Decision 86 d: the tooltip adds the project's top models by tokens, read on the first hover or focus (and again once the spend changed).
-  const [lines, setLines] = useState<string[]>([]);
+  const [usage, setUsage] = useState<{ projectId: string; lines: string[] } | null>(null);
   const readAt = useRef<{ projectId: string; spent: number | null } | null>(null);
   const read = useCallback(() => {
     if (readAt.current?.projectId === projectId && readAt.current.spent === spent) return;
     readAt.current = { projectId, spent };
     bridge.getUsage({ group: "model", project: projectId }).then(
-      (report) => setLines(topModelLines(report.buckets, (id) => modelName(id))),
+      (report) => {
+        if (readAt.current?.projectId !== projectId || readAt.current.spent !== spent) return;
+        setUsage({ projectId, lines: topModelLines(report.buckets, (id) => modelName(id)) });
+      },
       () => {
-        readAt.current = null;
+        if (readAt.current?.projectId === projectId && readAt.current.spent === spent) readAt.current = null;
       },
     );
   }, [bridge, projectId, spent]);
+  const lines = usage?.projectId === projectId ? usage.lines : [];
   const usageEnabled = Boolean(ws?.toolEnabled("usage"));
   const actionText = usageEnabled ? "Open Usage." : "Open Usage settings.";
   const base = `${budget.reached ? "Project budget reached. Raise it in project settings to continue. " : ""}Spent ${budget.text} of the project's budget. ${actionText}`;
@@ -136,11 +153,18 @@ function Budget({ budget, spent }: { budget: NonNullable<ReturnType<typeof budge
       onFocus={read}
       onClick={() => {
         if (usageEnabled) ws?.openTool("usage");
-        else window.location.hash = settingsHref("usage");
+        else {
+          try {
+            window.sessionStorage.setItem("octo:settings-focus", "budget");
+          } catch {
+            // Storage may be unavailable; hash navigation still opens Usage settings.
+          }
+          window.location.hash = settingsHref("usage");
+        }
       }}
     >
       <span className="sr-only">Budget: </span>
-      {budget.reached ? "Budget reached" : budget.text}
+      {budget.reached ? `Budget reached · ${budget.text}` : budget.text}
     </StatusButton>
   );
 }

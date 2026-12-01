@@ -20,6 +20,8 @@ const (
 	KindUpstream
 	// KindUnprocessable: well-formed but cannot be done (422).
 	KindUnprocessable
+	// KindForbidden: the OS or policy refused access (403).
+	KindForbidden
 )
 
 // Error is a caller-visible failure with a stable machine code.

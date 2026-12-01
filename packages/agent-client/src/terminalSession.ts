@@ -57,6 +57,7 @@ function parseCreated(body: unknown): {
   cwd: string;
   shell: string;
   pid: number;
+  workspace_id?: string;
 } {
   const r = typeof body === "object" && body !== null ? (body as Record<string, unknown>) : {};
   if (
@@ -68,7 +69,14 @@ function parseCreated(body: unknown): {
   ) {
     throw new BridgeError(0, "invalid_response", "malformed terminal session response");
   }
-  return { sessionId: r.session_id, folder: r.folder, cwd: r.cwd, shell: r.shell, pid: r.pid };
+  return {
+    sessionId: r.session_id,
+    folder: r.folder,
+    cwd: r.cwd,
+    shell: r.shell,
+    pid: r.pid,
+    ...(typeof r.workspace_id === "string" && r.workspace_id ? { workspace_id: r.workspace_id } : {}),
+  };
 }
 
 async function deleteSession(t: LspTransport, path: string): Promise<void> {
@@ -210,8 +218,20 @@ async function openPtySession<C extends PtyCreated>(
 }
 
 export async function openTerminalSession(t: LspTransport, projectPath: string, options?: TerminalOpenOptions): Promise<TerminalSession> {
-  const { created, session } = await openPtySession(t, `${projectPath}/terminals`, options ?? {}, parseCreated);
-  return { ...session, folder: created.folder, cwd: created.cwd, shell: created.shell };
+  const body: Record<string, unknown> = {
+    ...(options?.folder !== undefined ? { folder: options.folder } : {}),
+    ...(options?.cols !== undefined ? { cols: options.cols } : {}),
+    ...(options?.rows !== undefined ? { rows: options.rows } : {}),
+    ...(options?.workspaceId ? { workspace_id: options.workspaceId } : {}),
+  };
+  const { created, session } = await openPtySession(t, `${projectPath}/terminals`, body, parseCreated);
+  return {
+    ...session,
+    folder: created.folder,
+    cwd: created.cwd,
+    shell: created.shell,
+    ...(created.workspace_id ? { workspace_id: created.workspace_id } : {}),
+  };
 }
 
 /** `POST /v1/providers/{id}/login`: a PTY that logs an agent account in; `login` frames carry the recheck's result. */

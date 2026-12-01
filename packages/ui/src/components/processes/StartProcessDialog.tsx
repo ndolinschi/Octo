@@ -21,11 +21,13 @@ import { TextField } from "../primitives/TextField";
 export function StartProcessDialog(props: {
   commands: readonly ProjectCommand[];
   defaultCwd: string;
+  workspaceId?: string | undefined;
   onStart(input: AdhocCommandInput): Promise<void>;
   onClose(): void;
 }) {
   const { bridge } = useApp();
   const { projectId } = useProject();
+  const workspaceId = props.workspaceId && props.workspaceId !== "shared" ? props.workspaceId : undefined;
   const [name, setName] = useState("");
   const [command, setCommand] = useState("");
   const [cwd, setCwd] = useState("");
@@ -37,14 +39,14 @@ export function StartProcessDialog(props: {
   useEffect(() => {
     if (!bridge.listCommandSuggestions) return;
     let alive = true;
-    bridge.listCommandSuggestions(projectId).then(
+    bridge.listCommandSuggestions(projectId, workspaceId ? { workspaceId } : undefined).then(
       (list) => alive && setSuggestions(list.filter((s) => !s.configured).slice(0, 4)),
       () => undefined,
     );
     return () => {
       alive = false;
     };
-  }, [bridge, projectId]);
+  }, [bridge, projectId, workspaceId]);
 
   const valid = command.trim() !== "";
 
@@ -57,6 +59,7 @@ export function StartProcessDialog(props: {
         command: input.command.trim(),
         ...(input.name?.trim() ? { name: input.name.trim() } : {}),
         ...(input.cwd?.trim() ? { cwd: input.cwd.trim() } : {}),
+        ...(workspaceId ? { workspace_id: workspaceId } : {}),
       });
       props.onClose();
     } catch (e) {

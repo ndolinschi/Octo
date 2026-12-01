@@ -857,6 +857,7 @@ func argsMatch(raw, args json.RawMessage) bool {
 // touchLocationsLocked remembers the files an ACP tool call that reads or
 // changes files names.
 func (s *acpSession) touchLocationsLocked(call acp.ToolCall) {
+	s.rt.noteAgentPlanToolCall(call)
 	switch call.Kind {
 	case "read", "edit", "delete", "move":
 		for _, l := range call.Locations {

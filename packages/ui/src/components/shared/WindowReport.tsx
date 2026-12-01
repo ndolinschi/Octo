@@ -109,7 +109,7 @@ export function WindowReport(props: {
       {load.status === "loading" && <SkeletonText lines={5} />}
       {load.status === "error" && <Notice tone="error">{load.message} Close this and open it again to retry.</Notice>}
       {view?.source === "agent" && <p className="text-sm text-fg-2">This agent keeps its own context; the numbers come from it.</p>}
-      {report && report.sections.length > 0 && view?.source !== "agent" && (
+      {report && report.sections.length > 0 && (
         <div
           role="meter"
           aria-label="Context used"

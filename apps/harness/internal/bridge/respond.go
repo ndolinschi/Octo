@@ -52,6 +52,7 @@ func writeErr(w http.ResponseWriter, err error) {
 			project.KindUnsupported:   http.StatusUnsupportedMediaType,
 			project.KindUpstream:      http.StatusBadGateway,
 			project.KindUnprocessable: http.StatusUnprocessableEntity,
+			project.KindForbidden:     http.StatusForbidden,
 		}[pe.Kind]
 		if status == 0 {
 			status = http.StatusInternalServerError

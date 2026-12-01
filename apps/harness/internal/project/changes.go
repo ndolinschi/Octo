@@ -74,18 +74,9 @@ func (s *Service) RevertChange(ctx context.Context, pid string, id int64) (Rever
 	if err != nil {
 		return RevertResult{}, err
 	}
-	folders, err := db.Folders(ctx)
+	root, err := resolveWorkspaceFolder(ctx, db, c.Folder, c.WorkspaceID, false)
 	if err != nil {
 		return RevertResult{}, err
-	}
-	root := ""
-	for _, f := range folders {
-		if f.Label == c.Folder {
-			root = f.Path
-		}
-	}
-	if root == "" {
-		return RevertResult{}, notFound("folder")
 	}
 	abs, err := local.ResolveWritable(root, c.Path)
 	if errors.Is(err, local.ErrGitPath) {
@@ -110,7 +101,7 @@ func (s *Service) RevertChange(ctx context.Context, pid string, id int64) (Rever
 			return RevertResult{}, err
 		}
 		s.recordRevert(ctx, db, pid, c)
-		s.hub.Publish(pid, events.FileChanged, map[string]any{"folder": c.Folder, "path": c.Path, "source": events.SourceUser})
+		s.hub.Publish(pid, events.FileChanged, fileChangedFields(c.Folder, c.Path, c.WorkspaceID))
 		return RevertResult{FileStat: FileStat{Folder: c.Folder, Path: c.Path, MTime: files.FormatTime(time.Now())}, Deleted: true}, nil
 	}
 	if c.BeforeHash == nil {
@@ -131,7 +122,7 @@ func (s *Service) RevertChange(ctx context.Context, pid string, id int64) (Rever
 		return RevertResult{}, fileErr(err)
 	}
 	s.recordRevert(ctx, db, pid, c)
-	s.hub.Publish(pid, events.FileChanged, map[string]any{"folder": c.Folder, "path": info.Path, "source": events.SourceUser})
+	s.hub.Publish(pid, events.FileChanged, fileChangedFields(c.Folder, info.Path, c.WorkspaceID))
 	return RevertResult{FileStat: stat(c.Folder, info)}, nil
 }
 
@@ -175,5 +166,9 @@ func (s *Service) recordRevert(ctx context.Context, db *projectstore.DB, pid str
 		slog.Error("record revert", "project", pid, "change", c.ID, "err", err)
 		return
 	}
-	s.hub.Publish(pid, events.ChangeRecorded, map[string]any{"turn_id": rec.TurnID, "change": changes.ToFileChange(rec)})
+	fields := map[string]any{"turn_id": rec.TurnID, "change": changes.ToFileChange(rec)}
+	if rec.SessionID != "" {
+		fields["session_id"] = rec.SessionID
+	}
+	s.hub.Publish(pid, events.ChangeRecorded, fields)
 }

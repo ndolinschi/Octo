@@ -1,9 +1,50 @@
-import { BridgeError, type Bridge, type FileChangedEvent, type FileEntry } from "@octo/agent-client";
+import type { Bridge, ErrorAction, FileChangedEvent, FileEntry } from "@octo/agent-client";
 import type { EditorBuffers } from "../lib/buffers";
 import { fileKey, normalizePath, type FileKey } from "../lib/files";
-import { errorMessage } from "../lib/format";
-import { isDirExpanded, nearestListedAncestor, normalizeWorkspaceId, planFileChanged, type DirState, type FileStatus, type OpenFile } from "./dirCache";
+import { errorCode, errorMessage, structuredError } from "../lib/format";
+import {
+  isDirExpanded,
+  nearestListedAncestor,
+  normalizeWorkspaceId,
+  planFileChanged,
+  type DirState as BaseDirState,
+  type FileStatus,
+  type OpenFile as BaseOpenFile,
+} from "./dirCache";
 import { walkFolders } from "./fileWalk";
+
+/** Structured error details preserved for file/directory operations so recovery UI can show hints, commands, and details. */
+export type FileErrorDetail = {
+  code: string | null;
+  message: string;
+  hint?: string;
+  command?: string;
+  action?: ErrorAction;
+  details?: string;
+};
+
+export type FileNotice =
+  | { kind: "conflict" }
+  | { kind: "save_error"; message: string; errorDetail?: FileErrorDetail | null }
+  | { kind: "reload_error"; message: string; errorDetail?: FileErrorDetail | null }
+  | { kind: "changed" };
+
+export type OpenFile = Omit<BaseOpenFile, "notice"> & {
+  errorDetail?: FileErrorDetail | null;
+  notice: FileNotice | null;
+};
+
+export type DirState = BaseDirState & {
+  errorDetail?: FileErrorDetail | null;
+};
+
+/** Extracts structured bridge error fields (code, message, hint, command, action, details) from any thrown value. */
+export function toFileError(e: unknown): FileErrorDetail {
+  const s = structuredError(e);
+  const code = errorCode(e);
+  if (s) return { ...s, code };
+  return { code, message: errorMessage(e) };
+}
 
 /** Loads a file's contents into the open-file state and editor buffer. */
 export async function loadOpenFile(params: {
@@ -22,14 +63,15 @@ export async function loadOpenFile(params: {
   try {
     const fc = await params.bridge.readFile(params.projectId, params.folder, params.path, params.opts);
     if (!params.isCurrent()) return;
-    params.patch(params.key, { status: "ready", content: fc.content, mtime: fc.mtime, error: null, notice: null });
+    params.patch(params.key, { status: "ready", content: fc.content, mtime: fc.mtime, error: null, errorDetail: null, notice: null });
     params.buffers.replace(params.key, fc.content);
   } catch (e) {
     if (!params.isCurrent()) return;
-    const code = e instanceof BridgeError ? e.code : "";
+    const detail = toFileError(e);
+    const code = detail.code ?? "";
     if (params.restored && code === "not_found") return params.onGone(params.key);
     const status: FileStatus = code === "file_too_large" ? "too_large" : code === "binary_file" ? "binary" : "error";
-    params.patch(params.key, { status, error: errorMessage(e) });
+    params.patch(params.key, { status, error: detail.message, errorDetail: detail });
   }
 }
 
@@ -47,11 +89,12 @@ export async function reloadOpenFile(params: {
   try {
     const fc = await params.bridge.readFile(params.projectId, f.folder, f.path, params.opts);
     if (!params.isCurrent()) return;
-    params.patch(f.key, { status: "ready", content: fc.content, mtime: fc.mtime, notice: null, error: null });
+    params.patch(f.key, { status: "ready", content: fc.content, mtime: fc.mtime, notice: null, error: null, errorDetail: null });
     params.buffers.replace(f.key, fc.content);
   } catch (e) {
     if (!params.isCurrent()) return;
-    params.patch(f.key, { notice: { kind: "save_error", message: `Couldn't reload: ${errorMessage(e)}` } });
+    const detail = toFileError(e);
+    params.patch(f.key, { notice: { kind: "reload_error", message: detail.message, errorDetail: detail } });
   }
 }
 
@@ -70,13 +113,14 @@ export async function loadDirectory(params: {
   try {
     const entries = await params.bridge.listFiles(params.projectId, params.folder, params.path, params.opts);
     if (!params.isCurrent()) return null;
-    params.write({ status: "ready", entries, error: null });
+    params.write({ status: "ready", entries, error: null, errorDetail: null });
     return entries;
   } catch (e) {
     if (!params.isCurrent()) return null;
     const prev = params.prev();
     if (params.quiet && prev?.status === "ready") return prev.entries;
-    params.write({ status: "error", entries: [], error: errorMessage(e) });
+    const detail = toFileError(e);
+    params.write({ status: "error", entries: [], error: detail.message, errorDetail: detail });
     return null;
   }
 }
@@ -118,7 +162,7 @@ export async function runFileIndex(params: {
       try {
         const entries: FileEntry[] = await params.bridge.listFiles(params.projectId, folder, path, params.opts);
         if (!params.isCurrent() || (params.dirGen.get(key) ?? 0) !== gen) return null;
-        batchPatch[key] = { state: { status: "ready", entries, error: null }, gen };
+        batchPatch[key] = { state: { status: "ready", entries, error: null, errorDetail: null }, gen };
         return entries;
       } catch {
         return null;
@@ -158,8 +202,12 @@ export async function saveOpenFile(params: {
     patch(key, { saving: false, content, mtime: stat.mtime });
     if (version !== null) buffers.markSaved(key, version);
   } catch (e) {
-    const conflict = e instanceof BridgeError && e.code === "file_changed";
-    patch(key, { saving: false, notice: conflict ? { kind: "conflict" } : { kind: "save_error", message: errorMessage(e) } });
+    const detail = toFileError(e);
+    const conflict = detail.code === "file_changed";
+    patch(key, {
+      saving: false,
+      notice: conflict ? { kind: "conflict" } : { kind: "save_error", message: detail.message, errorDetail: detail },
+    });
   } finally {
     saving.delete(key);
   }

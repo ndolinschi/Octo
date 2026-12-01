@@ -103,6 +103,7 @@ func (s *Service) load(ctx context.Context, db *projectstore.DB) (Project, error
 		return Project{}, err
 	}
 	models := s.Defaults().Models
+	models.Completion = ""
 	if err := json.Unmarshal([]byte(info.ModelsJSON), &models); err != nil {
 		return Project{}, err
 	}

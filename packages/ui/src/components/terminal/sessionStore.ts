@@ -7,6 +7,8 @@ const MAX_HISTORY_BYTES = 128 * 1024;
 
 export type TerminalStatus = "connecting" | "running" | "exited" | "error";
 
+const normWorkspaceId = (id?: string | null): string | undefined => (id && id !== "shared" ? id : undefined);
+
 export type TerminalSnapshot = {
   status: TerminalStatus;
   shell: string;
@@ -15,6 +17,7 @@ export type TerminalSnapshot = {
   pid: number;
   exitCode: number | null;
   error: string | null;
+  workspaceId?: string;
 };
 
 export type ManagedTerminal = {
@@ -22,7 +25,7 @@ export type ManagedTerminal = {
   history(): readonly Uint8Array[];
   subscribe(listener: () => void): () => void;
   onOutput(listener: (chunk: Uint8Array) => void): () => void;
-  start(bridge: Bridge, cols: number, rows: number, nextFolder?: string): void;
+  start(bridge: Bridge, cols: number, rows: number, nextFolder?: string, nextWorkspaceId?: string | null): void;
   write(data: string): void;
   resize(cols: number, rows: number): void;
   clearHistory(): void;
@@ -77,13 +80,21 @@ onTerminalTabClosed((projectId, terminalId) => {
   renumber(projectId);
 });
 
-export function getManagedTerminal(projectId: string, terminalId: string, defaultFolder: string): ManagedTerminal {
+export function getManagedTerminal(projectId: string, terminalId: string, defaultFolder: string, defaultWorkspaceId?: string): ManagedTerminal {
   const key = `${projectId}:${terminalId}`;
   const existing = entries.get(key);
-  if (existing) return existing.api;
+  if (existing) {
+    // Pin an initial worktree workspace if the terminal has not started yet and has no workspace pinned.
+    const nextWs = normWorkspaceId(defaultWorkspaceId);
+    if (existing.gen === 0 && !existing.snap.workspaceId && nextWs) {
+      existing.snap = { ...existing.snap, workspaceId: nextWs };
+    }
+    return existing.api;
+  }
 
   const meta = getTerminalTabState(projectId, terminalId);
   const initialFolder = meta.folder || defaultFolder;
+  const initialWorkspaceId = normWorkspaceId(meta.workspaceId ?? defaultWorkspaceId);
 
   const entry: InternalEntry = {
     projectId,
@@ -100,6 +111,7 @@ export function getManagedTerminal(projectId: string, terminalId: string, defaul
       pid: 0,
       exitCode: null,
       error: null,
+      ...(initialWorkspaceId ? { workspaceId: initialWorkspaceId } : {}),
     },
     chunks: [],
     bytes: 0,
@@ -138,39 +150,50 @@ export function getManagedTerminal(projectId: string, terminalId: string, defaul
         entry.outputListeners.delete(listener);
       };
     },
-    start: (bridge, cols, rows, nextFolder) => {
+    start: (bridge, cols, rows, nextFolder, nextWorkspaceId) => {
       if (!bridge.openTerminal) {
         entry.snap = { ...entry.snap, status: "error", error: "Octo's local service does not support terminals." };
         notify();
         return;
       }
-      if (nextFolder === undefined && (entry.session !== null || (entry.gen > 0 && entry.snap.status === "connecting"))) {
+      const explicitRestart = nextFolder !== undefined || nextWorkspaceId !== undefined;
+      if (!explicitRestart && (entry.session !== null || (entry.gen > 0 && entry.snap.status === "connecting"))) {
         return;
       }
       disposeSession(entry);
       const folder = nextFolder ?? (entry.snap.folder || defaultFolder);
+      const wsId = nextWorkspaceId !== undefined ? normWorkspaceId(nextWorkspaceId) : normWorkspaceId(entry.snap.workspaceId ?? defaultWorkspaceId);
       const myGen = entry.gen;
+      const { workspaceId: _prevWs, ...restSnap } = entry.snap;
+      void _prevWs;
       entry.snap = {
-        ...entry.snap,
+        ...restSnap,
         status: "connecting",
         folder,
         pid: 0,
         exitCode: null,
         error: null,
+        ...(wsId ? { workspaceId: wsId } : {}),
       };
-      updateTerminalTabState(projectId, terminalId, { folder });
+      updateTerminalTabState(projectId, terminalId, { folder, workspaceId: wsId });
       renumber(projectId);
       notify();
       entry.size = { cols, rows };
 
       bridge
-        .openTerminal(projectId, { folder, cols: Math.max(20, cols), rows: Math.max(5, rows) })
+        .openTerminal(projectId, {
+          folder,
+          cols: Math.max(20, cols),
+          rows: Math.max(5, rows),
+          ...(wsId ? { workspaceId: wsId } : {}),
+        })
         .then((session) => {
           if (entry.gen !== myGen) {
             void session.close().catch(() => undefined);
             return;
           }
           entry.session = session;
+          const resolvedWs = normWorkspaceId(session.workspace_id ?? wsId);
           entry.snap = {
             status: "running",
             shell: session.shell,
@@ -179,10 +202,12 @@ export function getManagedTerminal(projectId: string, terminalId: string, defaul
             pid: session.pid,
             exitCode: null,
             error: null,
+            ...(resolvedWs ? { workspaceId: resolvedWs } : {}),
           };
           updateTerminalTabState(projectId, terminalId, {
             shell: session.shell,
             folder: session.folder || folder,
+            workspaceId: resolvedWs,
           });
           renumber(projectId);
           const { size } = entry;

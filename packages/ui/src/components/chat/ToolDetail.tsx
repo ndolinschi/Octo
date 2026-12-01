@@ -3,7 +3,7 @@ import { Button } from "../primitives/Button";
 import { cn } from "../../lib/cn";
 import { structured } from "../../lib/table";
 import { acpCall } from "../../lib/tools";
-import { locateInProject, looksLikeDiff } from "../../lib/toolsMore";
+import { isAbsolutePath, looksLikeDiff } from "../../lib/toolsMore";
 import { useOptionalCode } from "../../state/code";
 import {
   callSummary,
@@ -132,7 +132,7 @@ function SkillBody({ use, output, failed, raw }: { use: ToolUse; output: string 
 function OtherBody({ use, kind, output, failed, raw }: { use: ToolUse; kind: ToolKind; output: string | null; failed: string | null; raw: RawCall }) {
   const code = useOptionalCode();
   const shorten = (path: string) => {
-    const hit = code && path.startsWith("/") ? locateInProject(code.folders, path) : null;
+    const hit = code && isAbsolutePath(path) ? code.locate(path) : null;
     return hit ? `${hit.folder}/${hit.path}` : path;
   };
   // The row already says what was looked for: the action line keeps only how many results came back.

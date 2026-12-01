@@ -1,22 +1,27 @@
-import type { FileEntry, Folder } from "@octo/agent-client";
+import type { FileEntry, Folder, Workspace } from "@octo/agent-client";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { EditorBuffers } from "../lib/buffers";
 import { ancestors, fileKey, fileName, normalizePath, splitKey, type FilePosition, type FileKey, keyInFolder, isRootKey } from "../lib/files";
+import { collectLocateFolders, locateInProject, resolveWorkspaceFolders } from "../lib/toolsMore";
 import { EditorIntel, type IntelClient } from "../lsp/hub";
 import type { TabId } from "./workspace/layout";
 import type { LspManagerOptions } from "../lsp/manager";
 import { useApp } from "./app";
 import { useOptionalNav } from "./nav";
 import { useProject } from "./project";
+import { keptWorkspaceKey, resetKeptFiles } from "./projectCache";
 import { createRequiredContext } from "../lib/context";
 import { useLatest } from "../lib/hooks";
-import type { DirState, FileIndex, FileNotice, FileStatus, OpenFile } from "./dirCache";
+import type { DirState, FileErrorDetail, FileNotice, OpenFile } from "./codeOps";
+import type { FileIndex, FileStatus } from "./dirCache";
 
-export type { DirState, FileIndex, FileNotice, FileStatus, OpenFile };
+export type { DirState, FileErrorDetail, FileIndex, FileNotice, FileStatus, OpenFile };
 
 type CodeValue = {
-  /** The project's folders (label + absolute path), one tree root each. */
+  /** The project's folders (label + active checkout/worktree path), one tree root each. */
   folders: { label: string; path: string }[];
+  /** Maps an absolute or relative path (from the active worktree, any project worktree, or the main checkout) to `{ folder, path }`. */
+  locate(raw: string): { folder: string; path: string } | null;
   /** Non-shared worktree workspace id of the focused session, or `undefined` for the shared checkout. */
   workspaceId: string | undefined;
   files: OpenFile[];
@@ -64,6 +69,21 @@ const NO_FOLDERS_FULL: Folder[] = [];
 const normWs = (id?: string | null) => (id && id !== "shared" ? id : undefined);
 const loadOps = () => import("./codeOps");
 
+function sameWorkspacePaths(a: readonly Workspace[], b: readonly Workspace[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    const wa = a[i];
+    const wb = b[i];
+    if (!wa || !wb || wa.id !== wb.id || wa.folders.length !== wb.folders.length) return false;
+    for (let j = 0; j < wa.folders.length; j++) {
+      const fa = wa.folders[j];
+      const fb = wb.folders[j];
+      if (!fa || !fb || fa.folder_id !== fb.folder_id || fa.folder_label !== fb.folder_label || fa.path !== fb.path) return false;
+    }
+  }
+  return true;
+}
+
 export const { Provider: CodeContextProvider, useRequired: useCode, useOptional: useOptionalCode } = createRequiredContext<CodeValue>("useCode");
 
 /** A group to open a file tab in, optionally replacing one of its tabs (the empty file view). */
@@ -89,7 +109,58 @@ export function CodeProvider({ children, workspaceId: rawWorkspaceId, ...callbac
   const { bridge } = useApp();
   const { projectId, project, onEvent, kept } = useProject();
   const workspaceId = normWs(rawWorkspaceId);
-  const folders = project?.folders;
+  const baseFolders = project?.folders;
+  const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
+  const workspacesRef = useLatest(workspaces);
+  const workspacesInFlight = useRef(0);
+  const refreshWorkspaces = useCallback(
+    (isAlive: () => boolean) => {
+      const list = bridge.listWorkspaces;
+      if (!list) return;
+      workspacesInFlight.current++;
+      void list
+        .call(bridge, projectId)
+        .then(
+          (ws) => {
+            if (isAlive()) setWorkspaces((prev) => (sameWorkspacePaths(prev, ws) ? prev : ws));
+          },
+          () => undefined,
+        )
+        .finally(() => {
+          workspacesInFlight.current--;
+        });
+    },
+    [bridge, projectId],
+  );
+  useEffect(() => {
+    let alive = true;
+    const isAlive = () => alive;
+    refreshWorkspaces(isAlive);
+    const off = onEvent((e) => {
+      if (e.type === "workspace.updated") refreshWorkspaces(isAlive);
+    });
+    return () => {
+      alive = false;
+      off();
+    };
+  }, [refreshWorkspaces, onEvent]);
+  useEffect(() => {
+    if (!workspaceId || workspacesInFlight.current > 0 || workspacesRef.current.some((w) => w.id === workspaceId)) return;
+    let alive = true;
+    refreshWorkspaces(() => alive);
+    return () => {
+      alive = false;
+    };
+  }, [workspaceId, refreshWorkspaces, workspacesRef]);
+
+  const activeWorkspace = useMemo(() => (workspaceId ? workspaces.find((w) => w.id === workspaceId) : undefined), [workspaces, workspaceId]);
+  const folders = useMemo(() => (baseFolders ? resolveWorkspaceFolders(baseFolders, activeWorkspace) : undefined), [baseFolders, activeWorkspace]);
+  const locateFolders = useMemo(
+    () => collectLocateFolders(folders ?? NO_FOLDERS, workspaces, baseFolders ?? NO_FOLDERS_FULL),
+    [folders, workspaces, baseFolders],
+  );
+  const locate = useCallback((raw: string) => locateInProject(locateFolders, raw), [locateFolders]);
+
   const [files, setFiles] = useState<OpenFile[]>([]);
   const [dirs, setDirs] = useState<Record<string, DirState>>({});
   const [expanded, setExpandedState] = useState<Record<string, boolean>>({});
@@ -115,9 +186,11 @@ export function CodeProvider({ children, workspaceId: rawWorkspaceId, ...callbac
 
   const [buffers] = useState(() => new EditorBuffers(projectId, (key, modified) => patch(key, { modified })));
   const [intel] = useState(() => new EditorIntel());
+  const intelClientRef = useRef<(IntelClient & { resetWorkspace?(): void }) | null>(null);
   useEffect(
     () => () => {
       // Language servers stop before their models go away (project switch, unmount).
+      intelClientRef.current = null;
       intel.dispose();
       buffers.disposeAll();
     },
@@ -171,7 +244,7 @@ export function CodeProvider({ children, workspaceId: rawWorkspaceId, ...callbac
       const gen = (dirGen.current.get(key) ?? 0) + 1;
       dirGen.current.set(key, gen);
       const write = (state: DirState) => mergeDirs({ [key]: state });
-      if (!quiet) write({ status: "loading", entries: dirsRef.current[key]?.entries ?? [], error: null });
+      if (!quiet) write({ status: "loading", entries: dirsRef.current[key]?.entries ?? [], error: null, errorDetail: null });
       return (await loadOps()).loadDirectory({
         bridge,
         projectId,
@@ -253,10 +326,12 @@ export function CodeProvider({ children, workspaceId: rawWorkspaceId, ...callbac
     return out.sort((a, b) => (a.folder !== b.folder ? 0 : a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   }, [dirs, folders]);
 
+  const prevWorkspace = useRef(workspaceId);
+
   // Persist the walked file list onto `project.kept.files` once per completed walk (O(F)) instead of inside every InlineCode mount.
   useEffect(() => {
-    if (fileIndex.status !== "done") return;
-    kept.files.clear();
+    if (fileIndex.status !== "done" || prevWorkspace.current !== workspaceId) return;
+    resetKeptFiles(kept, keptWorkspaceKey(workspaceId));
     const byFolder = new Map<string, string[]>();
     for (const f of loadedFiles) {
       let arr = byFolder.get(f.folder);
@@ -264,7 +339,7 @@ export function CodeProvider({ children, workspaceId: rawWorkspaceId, ...callbac
       arr.push(f.path);
     }
     for (const [folder, paths] of byFolder) kept.files.set(folder, paths);
-  }, [fileIndex.status, kept, loadedFiles]);
+  }, [fileIndex.status, kept, loadedFiles, workspaceId]);
 
   const isExpanded = useCallback((key: FileKey) => expanded[key] ?? isRootKey(key), [expanded]);
 
@@ -323,6 +398,7 @@ export function CodeProvider({ children, workspaceId: rawWorkspaceId, ...callbac
         name: fileName(path),
         status: "loading",
         error: null,
+        errorDetail: null,
         content: "",
         mtime: "",
         modified: false,
@@ -427,7 +503,7 @@ export function CodeProvider({ children, workspaceId: rawWorkspaceId, ...callbac
     (key: FileKey) => {
       const f = find(key);
       if (!f) return;
-      patch(key, { status: "loading", error: null });
+      patch(key, { status: "loading", error: null, errorDetail: null });
       void load(key, f.folder, f.path);
     },
     [load, patch, find],
@@ -435,19 +511,31 @@ export function CodeProvider({ children, workspaceId: rawWorkspaceId, ...callbac
 
   /* ---------- workspace switch ---------- */
 
-  const prevWorkspace = useRef(workspaceId);
   useEffect(() => {
     if (prevWorkspace.current === workspaceId) return;
     prevWorkspace.current = workspaceId;
     workspaceGen.current++;
     invalidateIndex();
     reindexWanted.current = false;
+    resetKeptFiles(kept);
     for (const k of dirGen.current.keys()) dirGen.current.set(k, (dirGen.current.get(k) ?? 0) + 1);
     dirsRef.current = {};
     setDirs({});
     setFileIndex({ status: "idle", partial: false });
-    for (const f of filesRef.current) if (!f.modified) void load(f.key, f.folder, f.path);
-  }, [workspaceId, dirsRef, filesRef, load, invalidateIndex]);
+    for (const f of filesRef.current) {
+      if (f.modified) continue;
+      if (f.status === "error") patch(f.key, { status: "loading", error: null, errorDetail: null });
+      void load(f.key, f.folder, f.path);
+    }
+  }, [workspaceId, dirsRef, filesRef, load, invalidateIndex, kept, patch]);
+
+  // Re-initialize LSP sessions whenever the active workspace or its resolved worktree folder paths change.
+  const prevLspKey = useRef(foldersKey);
+  useEffect(() => {
+    if (prevLspKey.current === foldersKey) return;
+    prevLspKey.current = foldersKey;
+    intelClientRef.current?.resetWorkspace?.();
+  }, [foldersKey]);
 
   /* ---------- live refresh ---------- */
 
@@ -502,22 +590,26 @@ export function CodeProvider({ children, workspaceId: rawWorkspaceId, ...callbac
   const value = useMemo<CodeValue>(
     () => ({
       folders: folders ?? NO_FOLDERS,
+      locate,
       workspaceId,
       files,
       file: (key) => files.find((f) => f.key === key),
       buffers,
       intel,
       startIntel: (create) =>
-        intel.start(() =>
-          create({
+        intel.start(() => {
+          const client: IntelClient & { resetWorkspace?(): void } = create({
             bridge,
             projectId,
             folders: () => foldersRef.current ?? NO_FOLDERS_FULL,
+            workspaceId: () => workspaceIdRef.current,
             buffers,
             intel,
             open: (folder, path, at) => openFile(folder, path, at),
-          }),
-        ),
+          });
+          intelClientRef.current = client;
+          return client;
+        }),
       dirs,
       indexFiles,
       fileIndex,
@@ -551,6 +643,7 @@ export function CodeProvider({ children, workspaceId: rawWorkspaceId, ...callbac
     }),
     [
       folders,
+      locate,
       workspaceId,
       files,
       buffers,
@@ -576,6 +669,7 @@ export function CodeProvider({ children, workspaceId: rawWorkspaceId, ...callbac
       retryOpen,
       patch,
       foldersRef,
+      workspaceIdRef,
       selectedRef,
     ],
   );

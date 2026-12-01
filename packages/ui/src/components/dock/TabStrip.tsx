@@ -7,12 +7,14 @@ import { flushSync } from "react-dom";
 import { useOptionalComments } from "../../state/comments";
 import { getBrowserTabPins, getBrowserTabState, useBrowserTabsRevision } from "../../state/browserTabs";
 import { getTerminalTabState, useTerminalTabsRevision } from "../../state/terminalTabs";
-import { getPlanTabState, usePlanTabsRevision } from "../../state/planTabs";
+import { getPlanTabState, hasPendingPlanForSession, usePlanTabsRevision } from "../../state/planTabs";
 import { getBotTabState, useBotTabsRevision } from "../../state/botTabs";
 import { useLatest, useScrollFade } from "../../lib/hooks";
 import { useCode } from "../../state/code";
 import { useProject } from "../../state/project";
-import { toolTab, type TabId } from "../../state/workspace/layout";
+import { parseTab, toolTab, type TabId } from "../../state/workspace/layout";
+import { tabTintIndex, type TabSessionContext } from "../../lib/sessionTints";
+import { useTabSessionTint } from "../../lib/tabSessionTintPref";
 import { SIDE_PAD, useChrome } from "../../state/chrome";
 import { ProjectActions, ProjectTeamLine } from "../shell/ProjectBar";
 import { endPlan, fitStrip, slotShift, TAB_MIN, tabFloor } from "../../state/workspace/tabStrip";
@@ -135,6 +137,26 @@ export function TabStrip(props: {
   const [menu, setMenu] = useState<{ tab: TabId; x: number; y: number } | null>(null);
   const drag = useDrag();
   const counts = useOptionalComments()?.counts;
+  const showTints = useTabSessionTint();
+  const tintCtx: TabSessionContext | null = showTints
+    ? {
+        chatSessionId: ws.chatSessionId ?? state.sessions.defaultId,
+        focusedSessionId: ws.focusedSessionId ?? state.sessions.defaultId,
+        planSessionId: (planId) => getPlanTabState(projectId, planId)?.plan.session_id ?? null,
+        agentSessionId: (agentId) => {
+          const seen = new Set<string>();
+          let cur = state.agents[agentId];
+          while (cur && !seen.has(cur.id)) {
+            if (cur.session_id) return cur.session_id;
+            seen.add(cur.id);
+            cur = cur.parent_id ? state.agents[cur.parent_id] : undefined;
+          }
+          return null;
+        },
+        terminalSessionId: (ref) => ws.terminalSessionId(ref.kind === "terminal" ? ref.terminalId : "default"),
+      }
+    : null;
+  const tintOf = (tab: TabId): number | undefined => (tintCtx ? tabTintIndex(parseTab(tab), tintCtx) : undefined);
   const ctx = {
     state,
     projectName: project?.name,
@@ -149,6 +171,7 @@ export function TabStrip(props: {
     },
     terminal: (id: string) => getTerminalTabState(projectId, id),
     plan: (id: string) => getPlanTabState(projectId, id),
+    hasPendingPlan: props.tabs.includes(toolTab("plans")) && hasPendingPlanForSession(projectId, ws.focusedSessionId ?? state.sessions.defaultId),
     bot: (id: string) => getBotTabState(id),
   };
 
@@ -307,6 +330,7 @@ export function TabStrip(props: {
                 overlayClose={fit.overlay}
                 minWidth={natural === undefined ? TAB_MIN : tabFloor(natural, keepsClose(tab))}
                 canClose={closableTab(tab)}
+                tint={tintOf(tab)}
                 dragging={!drag ? null : drag.tab === tab ? (drag.attached ? "self-attached" : "self-detached") : "other"}
                 onPress={(e) => {
                   if (e.button !== 0) return;
@@ -392,6 +416,7 @@ export function TabStrip(props: {
                   label: info.name ?? info.label,
                   title: info.title,
                   checked: t === props.active,
+                  tint: tintOf(t),
                   lead: info.glyph ? <StateGlyph state={info.glyph} size={12} box={16} /> : <Glyph icon={info.icon} size={14} />,
                   run: () => {
                     ws.activate(t);

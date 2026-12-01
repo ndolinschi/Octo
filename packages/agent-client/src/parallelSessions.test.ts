@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { BridgeError, createHttpBridge, type Bridge, type FetchLike, type TimersLike } from "./client";
-import { sessionBridge } from "./sessionBridge";
+import { bridgeScope, sessionBridge } from "./sessionBridge";
 import {
   applyEvent,
   emptyProjectState,
@@ -16,7 +16,7 @@ import {
   withTurnCleared,
   type ProjectState,
 } from "./state";
-import type { Agent, Approval, BridgeEvent, Message, ProjectSession } from "./types";
+import type { Agent, Approval, BridgeEvent, FileChange, Message, ProjectSession } from "./types";
 
 function session(over: Partial<ProjectSession> & { id: string }): ProjectSession {
   return {
@@ -237,6 +237,16 @@ test("http: the session routes", async () => {
   r = http(() => ({ status: 200, body: JSON.stringify({ approvals: [] }) }));
   await r.bridge.listApprovals?.("p", { sessionId: "B" });
   assert.equal(r.calls[0]?.url, "http://h:1/v1/projects/p/approvals?session=B");
+  r = http(() => ({ status: 200, body: JSON.stringify({ turns: [] }) }));
+  await r.bridge.listChanges?.("p", undefined, { sessionId: "B" });
+  await r.bridge.listChanges?.("p", 7, { sessionId: "B" });
+  assert.deepEqual(
+    r.calls.map((c) => c.url),
+    ["http://h:1/v1/projects/p/changes?session=B", "http://h:1/v1/projects/p/changes?turn=7&session=B"],
+  );
+  const changeEv: BridgeEvent = { type: "change.recorded", seq: 1, turn_id: 7, change: { id: 1 } as FileChange, session_id: "B" };
+  assert.equal(eventInSession(changeEv, "B"), true);
+  assert.equal(eventInSession(changeEv, "A"), false);
   r = http(() => ({ status: 201, body: "{}" }));
   await assert.rejects(r.bridge.createSession("p"), (e: unknown) => e instanceof BridgeError && e.code === "invalid_response");
 });
@@ -247,12 +257,16 @@ test("sessionBridge: the project's session routes go to the session; the rest is
       ? { status: 201, body: JSON.stringify({ session: session({ id: "C", started_at: "2026-11-14T11:00:00.000Z" }) }) }
       : url.endsWith("/stop")
         ? { status: 409, body: JSON.stringify({ error: { code: "not_running", message: "idle" } }) }
-        : { status: 200, body: JSON.stringify({ paused: false, messages: [], plan: null, approvals: [], message: { id: 1 } }) },
+        : { status: 200, body: JSON.stringify({ paused: false, messages: [], plan: null, plans: [], approvals: [], turns: [], message: { id: 1 } }) },
   );
   const b: Bridge = sessionBridge(r.bridge, "B");
+  assert.equal(bridgeScope(r.bridge), null);
+  assert.deepEqual(bridgeScope(b), { base: r.bridge, sessionId: "B" });
   await b.getQueue?.("p");
   await b.resumeQueue?.("p");
+  await b.listPlans?.("p");
   await b.getLatestPlan?.("p");
+  await b.listChanges?.("p");
   await b.listApprovals?.("p");
   await b.compactNow?.("p");
   await b.cancelTurn("p"); // not_running is not an error, as for the project route
@@ -267,7 +281,9 @@ test("sessionBridge: the project's session routes go to the session; the rest is
     [
       "GET /sessions/B/queue",
       "POST /sessions/B/queue/resume",
+      "GET /sessions/B/plans",
       "GET /sessions/B/plans/latest",
+      "GET /changes?session=B",
       "GET /approvals?session=B",
       "POST /sessions/B/compact",
       "POST /sessions/B/stop",
@@ -275,6 +291,22 @@ test("sessionBridge: the project's session routes go to the session; the rest is
       "POST /sessions/B/messages",
       "GET /agents/rb/messages",
     ],
+  );
+});
+
+test("sessionBridge: re-scoping an already-scoped bridge targets the new session without leaking the prior one", async () => {
+  const r = http(() => ({ status: 200, body: JSON.stringify({ plans: [], turns: [], approvals: [], inputs: [] }) }));
+  const scopedA = sessionBridge(r.bridge, "A");
+  const scopedB = sessionBridge(scopedA, "B");
+  assert.deepEqual(bridgeScope(scopedB), { base: r.bridge, sessionId: "B" });
+  await scopedB.listChanges?.("p");
+  await scopedB.listChanges?.("p", 0);
+  await scopedB.listApprovals?.("p");
+  await scopedB.listInputs?.("p");
+  await scopedB.listPlans?.("p");
+  assert.deepEqual(
+    r.calls.map((c) => `${c.method} ${c.url.replace("http://h:1/v1/projects/p", "")}`),
+    ["GET /changes?session=B", "GET /changes?turn=0&session=B", "GET /approvals?session=B", "GET /inputs?session=B", "GET /sessions/B/plans"],
   );
 });
 

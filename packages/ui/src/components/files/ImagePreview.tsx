@@ -1,16 +1,21 @@
 import { fileBytesReader } from "@octo/agent-client";
 import { useEffect, useState, type ReactNode } from "react";
 import { cn } from "../../lib/cn";
-import { errorCode, errorMessage } from "../../lib/format";
+import { errorCode, errorMessage, structuredError } from "../../lib/format";
 import { useDelayedLoading } from "../../lib/hooksMore";
 import { fileSizeLabel, imageDataUrl, pixelSizeLabel } from "../../lib/imagePreview";
 import { useApp } from "../../state/app";
 import { Button } from "../primitives/Button";
+import { CommandLine } from "../primitives/CommandLine";
 import { EmptyState } from "../primitives/EmptyState";
 import { Segmented } from "../primitives/Segmented";
 import { Spinner } from "../primitives/Status";
 
-type Load = { status: "loading" } | { status: "ready"; url: string; size: number } | { status: "too_large" } | { status: "error"; message: string };
+type Load =
+  | { status: "loading" }
+  | { status: "ready"; url: string; size: number }
+  | { status: "too_large" }
+  | { status: "error"; message: string; hint?: string; command?: string; details?: string };
 type Zoom = "fit" | "actual";
 
 /**
@@ -40,6 +45,7 @@ export function ImagePreview(props: {
   const fromText = svgText !== undefined;
   const load: Load = svgText === undefined ? fetched : { status: "ready", url: svgTextUrl(svgText), size: new TextEncoder().encode(svgText).length };
   const [attempt, setAttempt] = useState(0);
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const [zoom, setZoom] = useState<Zoom>("fit");
   const [natural, setNatural] = useState({ w: 0, h: 0 });
   const slow = useDelayedLoading(load.status === "loading");
@@ -51,7 +57,21 @@ export function ImagePreview(props: {
     let live = true;
     read(projectId, folder, path, workspaceId ? { workspaceId } : undefined).then(
       (b) => live && setLoad({ status: "ready", url: imageDataUrl(path, b.content), size: b.size }),
-      (e: unknown) => live && setLoad(errorCode(e) === "file_too_large" ? { status: "too_large" } : { status: "error", message: errorMessage(e) }),
+      (e: unknown) => {
+        if (!live) return;
+        if (errorCode(e) === "file_too_large") {
+          setLoad({ status: "too_large" });
+          return;
+        }
+        const s = structuredError(e);
+        setLoad({
+          status: "error",
+          message: s?.message ?? errorMessage(e),
+          ...(s?.hint ? { hint: s.hint } : {}),
+          ...(s?.command ? { command: s.command } : {}),
+          ...(s?.details ? { details: s.details } : {}),
+        });
+      },
     );
     return () => {
       live = false;
@@ -86,6 +106,7 @@ export function ImagePreview(props: {
     );
   }
   if (load.status === "error") {
+    const hasDetails = Boolean(load.details || load.command);
     return (
       <Frame>
         <EmptyState
@@ -97,6 +118,7 @@ export function ImagePreview(props: {
                 size="sm"
                 variant="secondary"
                 onClick={() => {
+                  setDetailsOpen(false);
                   setLoad({ status: "loading" });
                   setAttempt((n) => n + 1);
                 }}
@@ -104,10 +126,21 @@ export function ImagePreview(props: {
                 Retry
               </Button>
               {props.actions}
+              {hasDetails && (
+                <Button size="sm" variant="quiet" aria-expanded={detailsOpen} onClick={() => setDetailsOpen((o) => !o)}>
+                  {detailsOpen ? "Hide details" : "Details"}
+                </Button>
+              )}
             </span>
           }
         >
-          {load.message.replace(/\.$/, "")}.
+          {load.message.replace(/\.$/, "")}.{load.hint && <span className="mt-1 block text-xs text-fg-3">{load.hint.replace(/`/g, "")}</span>}
+          {detailsOpen && hasDetails && (
+            <div className="mt-2 flex flex-col gap-1.5 text-left">
+              {load.command && <CommandLine command={load.command} />}
+              {load.details && <p className="font-mono text-xs break-words whitespace-pre-wrap text-fg-3">{load.details}</p>}
+            </div>
+          )}
         </EmptyState>
       </Frame>
     );

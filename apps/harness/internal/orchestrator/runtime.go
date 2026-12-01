@@ -4,13 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/ndolinschi/Octo/apps/harness/internal/activity"
+	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/anthropics/anthropic-sdk-go/v2"
 
+	"github.com/ndolinschi/Octo/apps/harness/internal/activity"
 	"github.com/ndolinschi/Octo/apps/harness/internal/agent"
 	"github.com/ndolinschi/Octo/apps/harness/internal/config"
 	"github.com/ndolinschi/Octo/apps/harness/internal/events"
@@ -76,6 +78,27 @@ type runtime struct {
 	// instr caches the instruction files read for each agent this turn.
 	instrMu sync.Mutex
 	instr   map[string]instrEntry
+	// turnStartedAt is when runTurn began; agentPlanPath is a private ACP agent plan file
+	// (e.g. ~/.copilot/session-state/<id>/plan.md) written during this turn.
+	turnStartedAt time.Time
+	agentPlanMu   sync.Mutex
+	agentPlanPath string
+}
+
+func (rt *runtime) noteAgentPlanFile(path string) {
+	p := strings.TrimSpace(path)
+	if p == "" {
+		return
+	}
+	rt.agentPlanMu.Lock()
+	rt.agentPlanPath = filepath.Clean(p)
+	rt.agentPlanMu.Unlock()
+}
+
+func (rt *runtime) agentPlanFile() string {
+	rt.agentPlanMu.Lock()
+	defer rt.agentPlanMu.Unlock()
+	return rt.agentPlanPath
 }
 
 func (rt *runtime) currentTask() string {
@@ -101,6 +124,9 @@ func (o *Orchestrator) newRuntime(ctx context.Context, db *projectstore.DB) (*ru
 	}
 	if err := json.Unmarshal([]byte(info.ModelsJSON), &models); err != nil {
 		return nil, fmt.Errorf("project models: %w", err)
+	}
+	if models.Completion == "" && o.completionMode() == config.CompletionSmall {
+		models.Completion = config.CompletionSmall
 	}
 	// Chosen per turn, never stored.
 	models.Orchestrator = o.EffectiveOrchestrator(models.Orchestrator)
