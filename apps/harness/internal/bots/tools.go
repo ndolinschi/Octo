@@ -321,16 +321,22 @@ func (s *Service) ExtraTools(projectID, sessionID string) []tools.Def {
 				if err := json.Unmarshal(raw, &in); err != nil {
 					return nil, fmt.Errorf("%w: %v", ErrInvalid, err)
 				}
-				h, err := s.CompleteHandoff(ctx, self.ID, in.HandoffID, in.Summary, in.ArtifactPaths)
+				h, notified, err := s.completeHandoff(ctx, self.ID, in.HandoffID, in.Summary, in.ArtifactPaths)
 				if err != nil {
 					return nil, err
 				}
-				return map[string]any{
+				out := map[string]any{
 					"handoff_id":      h.ID,
 					"status":          h.Status,
-					"notified_bot_id": h.FromBotID,
+					"sender_notified": notified,
 					"memory_path":     handoffMemoryPath(h.ID),
-				}, nil
+				}
+				if notified {
+					out["notified_bot_id"] = h.FromBotID
+				} else {
+					out["note"] = fmt.Sprintf("The handoff is completed, but the sending bot was not started again (bot-to-bot chain limit of %d hops or peer rate limit). Report the result to the owner in your reply.", MaxPeerHops)
+				}
+				return out, nil
 			}),
 		},
 		{
@@ -464,6 +470,7 @@ func (s *Service) ExtraPrompt(ctx context.Context, projectID, sessionID string) 
 		b.WriteString("- Spoke role: execute delegated tasks carefully, publish deliverables with `publish_library_item`, and close received handoffs with `bot_handoff_complete`.\n")
 	}
 	b.WriteString("- Self-configuration: use `get_bot_config` to inspect your instructions, model, linked projects, routines, and skills, and `update_bot_config` to update your own name, charter, model, unattended policy, or linked projects when asked (`access_mode` and `role` remain owner-only). Manage your routines and skills with `create_routine`, `delete_routine`, and `save_skill`.\n")
+	fmt.Fprintf(&b, "- Enforced limits: your permissions follow your access mode (`%s`); in Ask or Plan turns only `list_bots` and `get_bot_config` run (in a draft-only routine run also `publish_library_item`); bot-to-bot chains stop after %d hops.\n", bot.AccessMode, MaxPeerHops)
 
 	if skills, err := s.store.ListSkills(ctx); err == nil {
 		var matched []BotSkill

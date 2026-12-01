@@ -113,6 +113,9 @@ type Service struct {
 	activeMu       sync.Mutex
 	activeReleases map[string][]func()
 
+	peerMu    sync.Mutex
+	peerSends map[string][]time.Time
+
 	watchMu      sync.Mutex
 	watchRunning bool
 	watchStopped bool
@@ -1699,6 +1702,9 @@ func (e *schedulerExecutor) ExecuteRoutine(ctx context.Context, routine schedule
 	if routine.SkillID != "" {
 		if sk, err := e.svc.store.GetSkill(ctx, routine.SkillID); err == nil {
 			skillText = fmt.Sprintf("Skill playbook (%s): %s\n%s", sk.Name, sk.Description, strings.TrimSpace(sk.InstructionsMD))
+			if sk.RequiresApproval && policy == UnattendedAutopilot {
+				policy = UnattendedSupervised // a skill that requires approval never runs on autopilot
+			}
 		}
 	}
 
@@ -1729,17 +1735,20 @@ func buildRoutinePrompt(routine scheduler.RoutineRecord, run scheduler.RunRecord
 	var b strings.Builder
 	switch policy {
 	case UnattendedDraftOnly:
-		mode = projectstore.ModeAgent
-		b.WriteString("[UNATTENDED POLICY: DRAFT ONLY]\n")
-		b.WriteString("You are running an unattended routine under DRAFT ONLY policy. Prepare drafts, notes, and Library reports only. ")
-		b.WriteString("Ask for explicit user approval before sending external messages, merging PRs, pushing commits, or mutating external state.\n\n")
+		// Draft only runs read-only (Ask mode, enforced in the tool gate): no file writes, no writing
+		// commands, no delegation; the draft is the reply, memory under the bot's folder, or a Library item.
+		mode = projectstore.ModeAsk
+		b.WriteString(draftPolicyHeader + "\n")
+		b.WriteString("You are running an unattended routine under DRAFT ONLY policy, in read-only mode: you cannot write files, run commands that change anything, or message or delegate to other bots. ")
+		b.WriteString("Investigate with read-only tools and write your draft as your reply; you may publish it with publish_library_item.\n\n")
 	case UnattendedSupervised:
+		// Supervised runs in Agent mode with approvals forced on (Ask first), whatever the bot's access mode.
 		mode = projectstore.ModeAgent
-		b.WriteString("[UNATTENDED POLICY: SUPERVISED]\n")
-		b.WriteString("You are running an unattended routine under SUPERVISED policy. Pause for user approval cards before writes or external side effects.\n\n")
+		b.WriteString(supervisedPolicyHeader + "\n")
+		b.WriteString("You are running an unattended routine under SUPERVISED policy. Every write and command waits for the owner's approval card.\n\n")
 	case UnattendedAutopilot:
 		mode = projectstore.ModeAutopilot
-		b.WriteString("[UNATTENDED POLICY: AUTOPILOT]\n")
+		b.WriteString(autopilotPolicyHeader + "\n")
 		b.WriteString("You are running an unattended routine under AUTOPILOT policy. Carry out the routine instruction thoroughly and publish any outputs to your Library.\n\n")
 	default:
 		mode = projectstore.ModeAgent
