@@ -267,7 +267,9 @@ function BotConfigForm(props: { bot: Bot; onDeleted?: (() => void) | undefined }
           {notice && <Notice tone="success">{notice}</Notice>}
 
           <section className="flex flex-col gap-1">
-            <SectionHeader level="caption" line="tight">Identity</SectionHeader>
+            <SectionHeader level="caption" line="tight">
+              Identity
+            </SectionHeader>
             <div className="flex flex-col gap-4 border-t border-line pt-3">
               <Field label="Avatar" hint="Choose a shape and color shown in the sidebar and tabs.">
                 <BotAvatarPicker icon={avatarIcon} color={avatarColor} onChangeIcon={setAvatarIcon} onChangeColor={setAvatarColor} />
@@ -288,7 +290,9 @@ function BotConfigForm(props: { bot: Bot; onDeleted?: (() => void) | undefined }
           </section>
 
           <section className="flex flex-col gap-1">
-            <SectionHeader level="caption" line="tight">Execution</SectionHeader>
+            <SectionHeader level="caption" line="tight">
+              Execution
+            </SectionHeader>
             <div className="flex flex-col gap-4 border-t border-line pt-3">
               <Field label="Model" hint="Leave empty to inherit Octo's default orchestrator model.">
                 <div className="flex items-center gap-2">
@@ -313,21 +317,14 @@ function BotConfigForm(props: { bot: Bot; onDeleted?: (() => void) | undefined }
                     id: "bot-permissions",
                     label: "Permissions",
                     hint: `${ACCESS_DETAIL[accessMode]}.`,
-                    control: (
-                      <Segmented<AccessMode> label="Permissions" options={ACCESS_SEGMENTS} value={accessMode} onChange={setAccessMode} />
-                    ),
+                    control: <Segmented<AccessMode> label="Permissions" options={ACCESS_SEGMENTS} value={accessMode} onChange={setAccessMode} />,
                   },
                   {
                     id: "bot-unattended",
                     label: "Unattended routines",
                     hint: "Applies when routines run on a schedule, webhook, or workspace event.",
                     control: (
-                      <Segmented<BotUnattendedPolicy>
-                        label="Unattended routines"
-                        options={UNATTENDED_SEGMENTS}
-                        value={unattended}
-                        onChange={setUnattended}
-                      />
+                      <Segmented<BotUnattendedPolicy> label="Unattended routines" options={UNATTENDED_SEGMENTS} value={unattended} onChange={setUnattended} />
                     ),
                   },
                 ]}
@@ -336,7 +333,9 @@ function BotConfigForm(props: { bot: Bot; onDeleted?: (() => void) | undefined }
           </section>
 
           <section className="flex flex-col gap-1">
-            <SectionHeader level="caption" line="tight">Sidebar</SectionHeader>
+            <SectionHeader level="caption" line="tight">
+              Sidebar
+            </SectionHeader>
             <div className="flex items-center justify-between gap-4 border-t border-line pt-3">
               <label htmlFor={pinId} className="min-w-0 text-sm leading-5 text-fg-2">
                 Pin in sidebar
@@ -347,7 +346,9 @@ function BotConfigForm(props: { bot: Bot; onDeleted?: (() => void) | undefined }
           </section>
 
           <section className="flex flex-col gap-1">
-            <SectionHeader level="caption" line="tight">Linked projects</SectionHeader>
+            <SectionHeader level="caption" line="tight">
+              Linked projects
+            </SectionHeader>
             {availableProjects.length === 0 ? (
               <p className="border-t border-line pt-3 text-xs text-fg-3">No projects available to link yet.</p>
             ) : (
@@ -360,7 +361,9 @@ function BotConfigForm(props: { bot: Bot; onDeleted?: (() => void) | undefined }
           </section>
 
           <section className="flex flex-col gap-1">
-            <SectionHeader level="caption" line="tight">Workspace</SectionHeader>
+            <SectionHeader level="caption" line="tight">
+              Workspace
+            </SectionHeader>
             <div className="flex flex-col divide-y divide-line border-t border-line">
               {computer && (
                 <div className="flex flex-wrap items-center justify-between gap-3 py-3">

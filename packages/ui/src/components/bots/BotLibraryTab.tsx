@@ -22,7 +22,15 @@ import { PanelBody, PanelEmpty, PanelFilters } from "../primitives/Panel";
 import { Presence } from "../primitives/Presence";
 import { SectionHeader } from "../primitives/SectionHeader";
 import { Markdown } from "../shared/Markdown";
-import { countLibraryFilters, formatByteSize, groupLibraryItems, isHtmlLibraryItem, LIBRARY_GROUP_PAGE_SIZE, type LibraryFilter, type LibraryGroupKey } from "./libraryGroups";
+import {
+  countLibraryFilters,
+  formatByteSize,
+  groupLibraryItems,
+  isHtmlLibraryItem,
+  LIBRARY_GROUP_PAGE_SIZE,
+  type LibraryFilter,
+  type LibraryGroupKey,
+} from "./libraryGroups";
 
 export type BotLibraryTabProps = {
   bot: Bot;

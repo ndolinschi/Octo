@@ -11,10 +11,7 @@ test("promptSource recognises handoff, routine, and autopilot commands", () => {
 });
 
 test("promptSourceCopy labels a handoff as from the sending bot, not the owner", () => {
-  const copy = promptSourceCopy(
-    "handoff",
-    "Handoff from Chief of Staff — Run QA pass 6 on PR #61: capture screenshots.",
-  );
+  const copy = promptSourceCopy("handoff", "Handoff from Chief of Staff — Run QA pass 6 on PR #61: capture screenshots.");
   assert.equal(copy.label, "From Chief of Staff");
   assert.equal(copy.text, "Run QA pass 6 on PR #61: capture screenshots.");
 });

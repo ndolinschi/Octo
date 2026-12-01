@@ -117,4 +117,3 @@ export function isHtmlLibraryItem(item: Pick<BotLibraryItem, "mime_type" | "prev
   const trimmed = item.preview_text?.trim().toLowerCase() ?? "";
   return trimmed.startsWith("<!doctype") || trimmed.startsWith("<html");
 }
-
