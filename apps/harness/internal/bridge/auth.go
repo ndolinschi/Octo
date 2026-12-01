@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/ndolinschi/Octo/apps/harness/internal/apitoken"
+	"github.com/ndolinschi/Octo/apps/harness/internal/usererr"
 )
 
 // WithAPIToken makes every /v1 route require "Authorization: Bearer <token>".
@@ -24,6 +25,9 @@ const unauthorizedMessage = "missing or invalid API token: send Authorization: B
 
 func (s *Server) requireToken(next http.Handler) http.Handler {
 	if s.apiToken == "" {
+		if s.settingsLoopback {
+			return rebindGuard(next)
+		}
 		return next
 	}
 	m, err := apitoken.NewMatcher(s.apiToken)
@@ -60,4 +64,21 @@ func presentedToken(r *http.Request) string {
 		return r.URL.Query().Get("token")
 	}
 	return ""
+}
+
+// rebindGuard stands in for the token when there is none (--no-api-token, which
+// serve allows only on a loopback bind): a request from this machine must name
+// a loopback host. A web page that
+// rebinds its own domain to 127.0.0.1 (DNS rebinding) reaches the bridge from
+// a loopback peer but with its domain in Host, and without a token it would
+// get every /v1 route, terminals included (S-6). A client on another machine
+// (a non-loopback peer) is not this guard's concern.
+func rebindGuard(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if loopbackPeer(r.RemoteAddr) && !loopbackHost(r.Host) {
+			writeProblem(w, http.StatusForbidden, usererr.Generic("forbidden", "host not allowed: without an API token the bridge answers only a loopback host name"))
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
