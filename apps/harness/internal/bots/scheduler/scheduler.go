@@ -333,7 +333,10 @@ func (s *Scheduler) TriggerWebhook(ctx context.Context, routineID, bearerToken s
 	}
 	r, err := s.store.GetRoutine(ctx, routineID)
 	if err != nil {
-		return RunRecord{}, fmt.Errorf("load webhook routine: %w", err)
+		// An unknown routine answers exactly like a wrong secret, so routine ids
+		// cannot be probed through the unauthenticated webhook endpoint (F11).
+		s.logger.Debug("webhook for unknown routine", "routine_id", routineID, "error", err)
+		return RunRecord{}, ErrUnauthorizedWebhook
 	}
 	if !VerifyWebhookSecret(stripBearerPrefix(bearerToken), r.WebhookSecretSHA) {
 		return RunRecord{}, ErrUnauthorizedWebhook
@@ -390,6 +393,10 @@ func (s *Scheduler) TestRoutine(ctx context.Context, routineID string) (RunRecor
 	return run, nil
 }
 
+// EventAttrSourceBotID is the event attribute naming the bot that caused an
+// event; routines of that bot are not matched.
+const EventAttrSourceBotID = "source_bot_id"
+
 // MatchEvent dispatches every enabled event routine whose event_filter matches all specified key-value pairs.
 func (s *Scheduler) MatchEvent(ctx context.Context, eventType string, attrs map[string]string) ([]RunRecord, error) {
 	if s.isStopped() {
@@ -422,6 +429,9 @@ func (s *Scheduler) MatchEvent(ctx context.Context, eventType string, attrs map[
 	for _, r := range routines {
 		if !r.Enabled || r.TriggerKind != TriggerEvent {
 			continue
+		}
+		if src := attrs[EventAttrSourceBotID]; src != "" && src == r.BotID {
+			continue // a bot's own event never starts its own routine (no self-trigger loop)
 		}
 		if !matchesEventFilter(r.EventFilter, eventType, attrs) {
 			continue

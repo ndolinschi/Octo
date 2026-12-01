@@ -384,6 +384,9 @@ func (o *Orchestrator) StartWith(ctx context.Context, projectID, text string, op
 			return projectstore.Message{}, err
 		}
 	}
+	if err := o.checkSubmit(ctx, projectID, sid); err != nil {
+		return projectstore.Message{}, err
+	}
 	key := skey(projectID, sid)
 	turnCtx, cancel := context.WithCancel(o.baseCtx)
 	if err := o.claimTurn(key, cancel, o.projectCap(ctx, db)); err != nil {

@@ -101,7 +101,7 @@ the module map of [`docs/ARCHITECTURE.md`](../../../docs/ARCHITECTURE.md#module-
 | `internal/proctree` | Stops a child with everything it started; `children.json` ledger for leftovers |
 | `internal/projcfg` | Shapes of per-project settings kept outside the project row (commands, review config) |
 | `internal/project` | Service layer between bridge and orchestrator/store: validation, defaults, files, notes, sessions, branches, workspaces, usage, imports |
-| `internal/projectstore` | SQLite: `registry.sqlite` and one `project.sqlite` per project, migrations (schema 15), backups |
+| `internal/projectstore` | SQLite: `registry.sqlite` and one `project.sqlite` per project, migrations (schema 16), backups |
 | `internal/providers` | "What can run a model now": built-in loop, router, every ACP agent, with states and models; Ollama and loopback probes |
 | `internal/remoteaccess` | Remote access: `cloudflared` quick tunnel, second listener, pairing, device tokens, allow-list, long-poll |
 | `internal/review` | Pull-request review (RV1): sources, worktrees, viewed marks, findings, comments, submit |
@@ -206,7 +206,7 @@ Messages are stored as SDK-shaped content arrays exactly like the built-in loop'
   projects/{project_id}/project.sqlite
 ```
 
-`project.sqlite` has 39 tables at schema 15 (`projectstore.SchemaVersion`); the list with the purpose of each, the
+`project.sqlite` has 39 tables at schema 16 (`projectstore.SchemaVersion`); the list with the purpose of each, the
 migrations and the `.pre-*` backups are in [`docs/SYSTEM.md`](../../../docs/SYSTEM.md#data-model). The block above is the
 original layout; `{data-dir}` also holds `harness.env`, `harness.lock`, `api-token`, `children.json`, `traces/`, `remote/`
 and per project `shadow/` and `secrets.json`. Each database is opened with WAL, `busy_timeout`, and a single pooled connection, so parallel sub-agents serialize their writes inside the process. Deleting a project removes its directory.

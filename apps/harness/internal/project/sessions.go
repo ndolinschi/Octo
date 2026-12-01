@@ -132,8 +132,10 @@ func (s *Service) GetSessionView(ctx context.Context, pid, sid string) (orchestr
 	return s.turns.SessionView(ctx, db, info), nil
 }
 
-// GetSession is GET /sessions/{sid}.
-func (s *Service) GetSession(ctx context.Context, pid, sid string) (SessionDetail, error) {
+// GetSession is GET /sessions/{sid}. includeChildren fills the child session list (the route's default);
+// false is `?children=0`, for clients that only need exchanges. GetSessionView is the cheaper path when
+// neither exchanges nor children are needed.
+func (s *Service) GetSession(ctx context.Context, pid, sid string, includeChildren bool) (SessionDetail, error) {
 	db, err := s.db(ctx, pid)
 	if err != nil {
 		return SessionDetail{}, err
@@ -148,6 +150,9 @@ func (s *Service) GetSession(ctx context.Context, pid, sid string) (SessionDetai
 			d.Exchanges = ex
 		} else {
 			return d, storeErr(err)
+		}
+		if !includeChildren {
+			return d, nil
 		}
 		kids, err := db.ChildSessions(ctx, sid)
 		if err != nil {

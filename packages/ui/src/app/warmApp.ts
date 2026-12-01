@@ -9,23 +9,11 @@ import { browserIdle, installIntentWarming, warmOnIdle } from "../lib/warmSchedu
 registerWarm("monaco", () => import("../components/files/monaco"));
 
 /**
- * Idle warm-up order (`lib/warm`), most likely first: the palette, the model list, Settings, coding tools (files, changes,
- * terminal), then the remaining tools and Monaco at the tail. Each key's chunk is registered next to its lazy component.
+ * Idle warm-up order (`lib/warm`), most likely first: the palette, the model list, Settings, and the coding tools that
+ * open with a project (files, changes). Monaco, the terminal, and the other tool tabs load on intent (`data-warm` hover /
+ * pointerdown / focus) so an idle start does not fetch several megabytes the person has not opened.
  */
-const IDLE_WARM = [
-  "palette",
-  "model",
-  "settings",
-  "tool:files",
-  "tool:changes",
-  "tool:terminal",
-  "tab-picker",
-  "project-dialog",
-  "tool:review",
-  "tool:browser",
-  "tool:processes",
-  "monaco",
-];
+const IDLE_WARM = ["palette", "model", "settings", "tool:files", "tool:changes", "tab-picker", "project-dialog"];
 /** Idle warming starts this long after the shell mounts (the project's first load has the main thread before that). */
 const SHELL_SETTLES_MS = 1200;
 

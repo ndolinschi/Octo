@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 )
@@ -675,3 +676,65 @@ func TestRoutineRunPruningPreservesHourlyRateLimitWindow(t *testing.T) {
 }
 
 func ptr[T any](v T) *T { return &v }
+
+func TestFreshBotsDatabaseHasSchema2RoutineIndexes(t *testing.T) {
+	st := openTestStore(t)
+	assertRoutineIndexSQL(t, st.db, "idx_bot_routines_bot", "bot_id, enabled, created_at")
+	assertRoutineIndexSQL(t, st.db, "idx_bot_routines_enabled", "enabled, trigger_kind, next_run_at")
+	var ver int
+	if err := st.db.QueryRowContext(context.Background(), `PRAGMA user_version`).Scan(&ver); err != nil || ver != SchemaVersion {
+		t.Fatalf("user_version = %d %v, want %d", ver, err, SchemaVersion)
+	}
+}
+
+func TestMigrateV2RebuildsRenamedRoutineIndexes(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "bots.sqlite")
+	raw, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A schema-1 database as an older binary left it: the two indexes keep their original columns.
+	if _, err := raw.Exec(`
+CREATE TABLE bot_routines (
+	id TEXT PRIMARY KEY,
+	bot_id TEXT NOT NULL,
+	enabled INTEGER NOT NULL DEFAULT 1,
+	trigger_kind TEXT NOT NULL DEFAULT '',
+	next_run_at TEXT,
+	created_at TEXT NOT NULL,
+	updated_at TEXT NOT NULL
+);
+CREATE INDEX idx_bot_routines_bot ON bot_routines(bot_id, created_at);
+CREATE INDEX idx_bot_routines_enabled ON bot_routines(enabled, trigger_kind);
+PRAGMA user_version = 1;
+`); err != nil {
+		t.Fatalf("seed v1: %v", err)
+	}
+	if err := raw.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	st, err := OpenStore(dir)
+	if err != nil {
+		t.Fatalf("OpenStore upgrades schema 1: %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	var ver int
+	if err := st.db.QueryRowContext(context.Background(), `PRAGMA user_version`).Scan(&ver); err != nil || ver != SchemaVersion {
+		t.Fatalf("user_version = %d %v, want %d", ver, err, SchemaVersion)
+	}
+	assertRoutineIndexSQL(t, st.db, "idx_bot_routines_bot", "bot_id, enabled, created_at")
+	assertRoutineIndexSQL(t, st.db, "idx_bot_routines_enabled", "enabled, trigger_kind, next_run_at")
+}
+
+func assertRoutineIndexSQL(t *testing.T, db *sql.DB, name, cols string) {
+	t.Helper()
+	var sqlText string
+	if err := db.QueryRowContext(context.Background(), `SELECT sql FROM sqlite_master WHERE type = 'index' AND name = ?`, name).Scan(&sqlText); err != nil {
+		t.Fatalf("index %s: %v", name, err)
+	}
+	if !strings.Contains(sqlText, cols) {
+		t.Fatalf("index %s = %q, want columns %s", name, sqlText, cols)
+	}
+}

@@ -13,6 +13,7 @@ import (
 	"sync"
 
 	"github.com/ndolinschi/Octo/apps/harness/internal/attachments"
+	"github.com/ndolinschi/Octo/apps/harness/internal/bridge"
 	"github.com/ndolinschi/Octo/apps/harness/internal/usererr"
 )
 
@@ -127,6 +128,10 @@ func (m *Manager) apiGate() http.Handler {
 			writeProblem(w, http.StatusForbidden, usererr.Remote("remote_forbidden"))
 			return
 		}
+		if readsSecretFile(r) {
+			writeProblem(w, http.StatusForbidden, usererr.Remote("remote_forbidden"))
+			return
+		}
 		if class == ClassAnswer && isApprovalAnswer(r) && !onceOnly(w, r) {
 			return
 		}
@@ -134,7 +139,8 @@ func (m *Manager) apiGate() http.Handler {
 		m.mu.Lock()
 		m.activity = m.o.Now()
 		m.mu.Unlock()
-		ctx, done := m.track.add(d.ID, context.WithValue(r.Context(), ctxKey{}, d))
+		// The bridge must treat this as a device's request whatever Host the tunnel forwarded (S-4).
+		ctx, done := m.track.add(d.ID, bridge.WithRemoteDevice(context.WithValue(r.Context(), ctxKey{}, d)))
 		defer done()
 		r = r.WithContext(ctx)
 		r.Header.Del("Authorization")

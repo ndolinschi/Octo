@@ -87,6 +87,14 @@ func TestAgentSessionsAreCreatedAndContinued(t *testing.T) {
 	if kids := e.sessionDetail(t, pid, main.ID).Children; len(kids) != len(agents) {
 		t.Fatalf("children of the main session = %+v", kids)
 	}
+	var slim project.SessionDetail
+	e.into(t, "GET", "/v1/projects/"+pid+"/sessions/"+main.ID+"?children=0", nil, http.StatusOK, &slim)
+	if len(slim.Children) != 0 {
+		t.Fatalf("children=0 returned %d children", len(slim.Children))
+	}
+	if slim.Session.ID != main.ID || slim.Exchanges == nil {
+		t.Fatalf("children=0 dropped the session or exchanges: %+v", slim)
+	}
 
 	// Continue the finished agent.
 	var out sessionOne

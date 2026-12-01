@@ -76,6 +76,11 @@ func notFound(what string) *Error {
 
 func turnInProgress() *Error { return of(KindConflict, usererr.TurnInProgress()) }
 
+// sessionRefused: a session extension refused the turn (a disabled bot, or Bots turned off).
+func sessionRefused(reason string) *Error {
+	return of(KindConflict, &usererr.Error{Code: "session_refused", Message: reason, Hint: "Turn it on in Settings, then send the message again."})
+}
+
 func sideInProgress() *Error { return of(KindConflict, usererr.SideInProgress()) }
 
 func fileChanged() *Error { return of(KindConflict, usererr.FileChanged()) }

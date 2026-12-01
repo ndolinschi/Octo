@@ -19,7 +19,8 @@ func (s *Server) listSessions(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) getSession(w http.ResponseWriter, r *http.Request) {
-	d, err := s.svc.GetSession(r.Context(), r.PathValue("pid"), r.PathValue("sid"))
+	children := r.URL.Query().Get("children")
+	d, err := s.svc.GetSession(r.Context(), r.PathValue("pid"), r.PathValue("sid"), children != "0" && children != "false")
 	if err != nil {
 		writeErr(w, err)
 		return

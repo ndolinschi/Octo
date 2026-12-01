@@ -26,7 +26,6 @@ import { Sidebar } from "../components/shell/Sidebar";
 import { TitleBar } from "../components/shell/TitleBar";
 import { StatusBar } from "../components/status/StatusBar";
 import { StatusSlotsContext } from "../state/statusSlots";
-import { ProjectWorkspace } from "./ProjectWorkspace";
 import { ActivityProvider } from "../state/activity";
 import { readyLazy } from "../lib/readyLazy";
 import { registerWarm } from "../lib/warm";
@@ -79,6 +78,13 @@ const SidebarDrawer = lazy(() => import("../components/shell/SidebarDrawer").the
 const loadTree = () => import("../components/sessions/SessionTree");
 const treeChunk = loadTree().catch(() => undefined);
 const SessionTree = lazy(() => treeChunk.then((m) => m ?? loadTree()).then((m) => ({ default: m.SessionTree })));
+/**
+ * The project dock (tabs, conversation) is its own chunk, asked for as soon as this module runs so it is in before the
+ * project list arrives — same idea as SessionTree. Keeping it out of the entry frees the initial-JS budget.
+ */
+const loadWorkspace = () => import("./ProjectWorkspace");
+const workspaceChunk = loadWorkspace().catch(() => undefined);
+const ProjectWorkspace = lazy(() => workspaceChunk.then((m) => m ?? loadWorkspace()).then((m) => ({ default: m.ProjectWorkspace })));
 /** Bots provider, sidebar section and route resolver: lazy chunk so Bots state and UI stay out of the initial entry bundle. */
 const loadBotsHost = () => import("../components/bots/BotsSidebarSection");
 const botsHostChunk = loadBotsHost().catch(() => undefined);
@@ -449,7 +455,15 @@ function Shell() {
                       <MemoryRoute />
                     </Suspense>
                   ) : (
-                    <ProjectWorkspace agentId={shown.agentId} sessionId={shown.sessionId} onLost={onProjectLost} />
+                    <Suspense
+                      fallback={
+                        <Panel className="flex-1">
+                          <MainSkeleton />
+                        </Panel>
+                      }
+                    >
+                      <ProjectWorkspace agentId={shown.agentId} sessionId={shown.sessionId} onLost={onProjectLost} />
+                    </Suspense>
                   )}
                 </ProjectProvider>
               ) : (

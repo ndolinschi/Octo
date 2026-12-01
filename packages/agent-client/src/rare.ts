@@ -517,7 +517,7 @@ export function createRareMethods({
     forgetExchange: async (id, eid) => {
       await request("DELETE", `${p(id)}/memory/exchanges/${encodeURIComponent(eid)}`);
     },
-    getSession: (id, sid) => request("GET", `${p(id)}/sessions/${encodeURIComponent(sid)}`) as Promise<ProjectSessionDetail>,
+    getSession: (id, sid) => request("GET", `${p(id)}/sessions/${encodeURIComponent(sid)}?children=0`) as Promise<ProjectSessionDetail>,
     createSession: async (id, input) => created(await request("POST", `${p(id)}/sessions`, input ?? {})),
     setDefaultSession: (id, sid) => unwrap<ProjectSession>(request("POST", `${s(id, sid)}/default`), "session"),
     resumeSession: (id, sid) => unwrap<ProjectSession>(request("POST", `${s(id, sid)}/resume`), "session"),

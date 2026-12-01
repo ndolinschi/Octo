@@ -288,8 +288,8 @@ func TestHiddenHostProjectExcludedFromListings(t *testing.T) {
 		t.Fatalf("host project access = %q, want supervised", info.Access)
 	}
 	ss := db.SessionsSettings(ctx)
-	if ss.MaxRunning != 8 {
-		t.Fatalf("host project max_running = %d, want 8", ss.MaxRunning)
+	if ss.MaxRunning != DefaultSettings().MaxConcurrent {
+		t.Fatalf("host project max_running = %d, want the Bots max_concurrent %d", ss.MaxRunning, DefaultSettings().MaxConcurrent)
 	}
 	folders, err := db.Folders(ctx)
 	if err != nil || len(folders) != 1 || folders[0].Path != rig.comp.WorkspaceRoot() {
@@ -1220,7 +1220,7 @@ func TestBotSelfConfigTools(t *testing.T) {
 		t.Fatalf("create other bot: %v", err)
 	}
 
-	initSess, err := rig.projSvc.GetSession(ctx, HostProjectID, spoke.SessionID)
+	initSess, err := rig.projSvc.GetSession(ctx, HostProjectID, spoke.SessionID, true)
 	if err != nil {
 		t.Fatalf("get initial bot session: %v", err)
 	}
@@ -1344,7 +1344,7 @@ func TestBotSelfConfigTools(t *testing.T) {
 		t.Fatalf("unexpected persisted bot after update_bot_config: %+v", persisted)
 	}
 
-	syncedSess, err := rig.projSvc.GetSession(ctx, HostProjectID, spoke.SessionID)
+	syncedSess, err := rig.projSvc.GetSession(ctx, HostProjectID, spoke.SessionID, true)
 	if err != nil {
 		t.Fatalf("GetSession after update_bot_config: %v", err)
 	}

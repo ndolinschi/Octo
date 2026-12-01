@@ -274,7 +274,7 @@ func DefaultSettings() BotsSettings {
 		Enabled:                 true,
 		DelegationEnabled:       true,
 		MaxConcurrent:           4,
-		Timezone:                "UTC",
+		Timezone:                LocalTimezone(),
 		DefaultUnattendedPolicy: UnattendedDraftOnly,
 		HourlyRoutineLimit:      200,
 		PerRoutineHourlyLimit:   60,

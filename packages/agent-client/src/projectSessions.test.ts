@@ -48,7 +48,7 @@ test("sessions: list and detail requests build the query and unwrap", async () =
   const detail = { session: s, exchanges: [], children: [] };
   r = bridgeWith(200, JSON.stringify(detail));
   assert.deepEqual(await r.bridge.getSession?.("p", "ses/1"), detail);
-  assert.equal(r.calls[0]?.url, "http://h:1/v1/projects/p/sessions/ses%2F1");
+  assert.equal(r.calls[0]?.url, "http://h:1/v1/projects/p/sessions/ses%2F1?children=0");
 });
 
 test("sessions: transcripts, with and without a session filter", async () => {

@@ -264,7 +264,7 @@ func (rt *runtime) baseRegistry(a projectstore.Agent) (*tools.Registry, error) {
 		if ext := rt.o.sessionExtension(); ext != nil {
 			for _, d := range ext.ExtraTools(rt.pid(), rt.sessionID) {
 				if _, taken := reg.Get(d.Name); !taken {
-					if err := reg.Register(d); err != nil {
+					if err := reg.Register(rt.extTool(ext, d)); err != nil {
 						return nil, err
 					}
 				}

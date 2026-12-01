@@ -171,7 +171,7 @@ The router's own routes (`apps/router/src/proxy/routes.rs`): `GET /health`; prov
 | `attachments` | Images attached to messages | 11 |
 | `reviews`, `review_viewed`, `review_findings`, `review_comments`, `review_threads`, `command_runs` | Pull-request reviews; Processes runs | 6, 8 |
 
-**Versions and migrations.** `PRAGMA user_version` is stamped with `projectstore.SchemaVersion` (**15**). An older database
+**Versions and migrations.** `PRAGMA user_version` is stamped with `projectstore.SchemaVersion` (**16**). An older database
 is migrated when it opens; most steps are additive (`CREATE TABLE IF NOT EXISTS`, `ADD COLUMN` when missing). Two
 migrations rewrite data and first copy the file with `VACUUM INTO`: schema 14 (memory M6) leaves `project.sqlite.pre-m6`,
 schema 15 (parallel sessions) leaves `project.sqlite.pre-v15` (numbered names when one exists). **Nothing deletes them.** A

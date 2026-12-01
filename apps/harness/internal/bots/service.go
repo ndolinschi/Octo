@@ -113,6 +113,9 @@ type Service struct {
 	activeMu       sync.Mutex
 	activeReleases map[string][]func()
 
+	peerMu    sync.Mutex
+	peerSends map[string][]time.Time
+
 	watchMu      sync.Mutex
 	watchRunning bool
 	watchStopped bool
@@ -183,6 +186,9 @@ func (s *Service) Start(ctx context.Context) error {
 	}
 	if exists, err := s.projectStore.Has(ctx, HostProjectID); err == nil && exists {
 		s.hostReady.Store(true)
+		if err := s.syncHostConcurrency(ctx); err != nil {
+			s.logger.Warn("apply bots max_concurrent failed", "err", err)
+		}
 		s.ensureHostWatcher()
 	}
 	return nil
@@ -284,7 +290,7 @@ func (s *Service) EnsureHostProject(ctx context.Context) error {
 	}
 
 	ss := projectstore.DefaultSessionsSettings()
-	ss.MaxRunning = projectstore.MaxRunningLimit
+	ss.MaxRunning = s.maxRunning(ctx)
 	if err := db.SetSessionsSettings(ctx, ss); err != nil {
 		return fmt.Errorf("configure host project session settings: %w", err)
 	}
@@ -292,6 +298,35 @@ func (s *Service) EnsureHostProject(ctx context.Context) error {
 	s.hostReady.Store(true)
 	s.ensureHostWatcher()
 	return nil
+}
+
+// maxRunning is the Bots "Max concurrent bots" setting as the host project's
+// running-sessions cap (F6): bots past it wait in their session queue for a slot.
+func (s *Service) maxRunning(ctx context.Context) int {
+	n := DefaultSettings().MaxConcurrent
+	if st, err := s.store.GetSettings(ctx); err == nil && st.MaxConcurrent > 0 {
+		n = st.MaxConcurrent
+	}
+	return min(max(n, 1), projectstore.MaxRunningLimit)
+}
+
+// syncHostConcurrency applies MaxConcurrent to an existing host project.
+func (s *Service) syncHostConcurrency(ctx context.Context) error {
+	exists, err := s.projectStore.Has(ctx, HostProjectID)
+	if err != nil || !exists {
+		return err
+	}
+	db, err := s.projectStore.Get(ctx, HostProjectID)
+	if err != nil {
+		return err
+	}
+	ss := db.SessionsSettings(ctx)
+	want := s.maxRunning(ctx)
+	if ss.MaxRunning == want {
+		return nil
+	}
+	ss.MaxRunning = want
+	return db.SetSessionsSettings(ctx, ss)
 }
 
 // Overview returns all enriched bots, global settings, computer status, starter templates,
@@ -571,8 +606,8 @@ func (s *Service) DeleteBot(ctx context.Context, id string) error {
 	wasHub := raw.Role == RoleHub
 	if raw.SessionID != "" {
 		if exists, _ := s.projectStore.Has(ctx, HostProjectID); exists {
-			if detail, serr := s.projects.GetSession(ctx, HostProjectID, raw.SessionID); serr == nil {
-				if detail.Session.State == projectstore.SessionWorking || detail.Session.State == projectstore.SessionWaiting {
+			if view, serr := s.projects.GetSessionView(ctx, HostProjectID, raw.SessionID); serr == nil {
+				if view.State == projectstore.SessionWorking || view.State == projectstore.SessionWaiting {
 					return ErrBotRunning
 				}
 			}
@@ -655,6 +690,11 @@ func (s *Service) SendMessage(ctx context.Context, botID, text, mode string, att
 	if !bot.Enabled {
 		return SendBotMessageResult{}, ErrBotDisabled
 	}
+	if settings, serr := s.store.GetSettings(ctx); serr != nil {
+		return SendBotMessageResult{}, serr
+	} else if !settings.Enabled {
+		return SendBotMessageResult{}, ErrBotsDisabled
+	}
 	if strings.TrimSpace(text) == "" && len(attachments) == 0 {
 		return SendBotMessageResult{}, fmt.Errorf("%w: message text is required", ErrInvalid)
 	}
@@ -734,6 +774,11 @@ func (s *Service) UpdateSettings(ctx context.Context, in UpdateSettingsInput) (B
 	if err != nil {
 		return BotsSettings{}, err
 	}
+	if in.MaxConcurrent != nil {
+		if err := s.syncHostConcurrency(ctx); err != nil {
+			return BotsSettings{}, fmt.Errorf("apply max_concurrent: %w", err)
+		}
+	}
 	s.events.PublishSettingsUpdated(settings)
 	return settings, nil
 }
@@ -806,8 +851,11 @@ func (s *Service) CreateRoutine(ctx context.Context, botID string, in CreateRout
 			in.ScheduleSummary = "Webhook trigger"
 		}
 	case TriggerEvent:
+		if err := validateEventFilter(in.EventFilter); err != nil {
+			return RoutineWithSecret{}, err
+		}
 		if strings.TrimSpace(in.ScheduleSummary) == "" {
-			in.ScheduleSummary = "Event trigger"
+			in.ScheduleSummary = "Event: " + strings.TrimSpace(in.EventFilter["event_type"])
 		}
 	}
 
@@ -850,6 +898,15 @@ func (s *Service) UpdateRoutine(ctx context.Context, botID, routineID string, in
 		cronExpr = strings.TrimSpace(*in.CronExpr)
 	}
 
+	if kind == TriggerEvent && (in.TriggerKind != nil || in.EventFilter != nil) {
+		filter := cur.EventFilter
+		if in.EventFilter != nil {
+			filter = *in.EventFilter
+		}
+		if err := validateEventFilter(filter); err != nil {
+			return BotRoutine{}, err
+		}
+	}
 	if kind == TriggerCron && (in.CronExpr != nil || in.Timezone != nil || in.TriggerKind != nil || in.Enabled != nil) {
 		if cronExpr == "" {
 			return BotRoutine{}, fmt.Errorf("%w: cron_expr is required for cron routines", ErrInvalid)
@@ -1208,7 +1265,7 @@ func (s *Service) ensureBotSession(ctx context.Context, bot Bot) (Bot, error) {
 		return Bot{}, err
 	}
 	if bot.SessionID != "" {
-		if _, err := s.projects.GetSession(ctx, HostProjectID, bot.SessionID); err == nil {
+		if _, err := s.projects.GetSessionView(ctx, HostProjectID, bot.SessionID); err == nil {
 			return bot, nil
 		}
 	}
@@ -1525,6 +1582,7 @@ func (s *Service) drainHostEvent(ctx context.Context, ev events.Event, markDirty
 	if ev.Type == events.TurnFinished {
 		if bot, err := s.store.GetBotBySession(ctx, sid); err == nil {
 			s.releaseBotActive(bot.ID)
+			s.raiseEvent(ctx, EventBotTurnFinished, bot.ID, map[string]string{"bot": bot.Slug, "bot_id": bot.ID})
 		}
 	}
 	markDirty(sid)
@@ -1578,6 +1636,9 @@ func (a *schedulerStoreAdapter) GetLimits(ctx context.Context) (scheduler.Limits
 }
 
 func (a *schedulerStoreAdapter) ListEnabledRoutines(ctx context.Context, kind scheduler.TriggerKind) ([]scheduler.RoutineRecord, error) {
+	if !a.botsEnabled(ctx) {
+		return nil, nil // Bots turned off: no routine fires (F6)
+	}
 	all, err := a.svc.store.ListAllEnabledRoutines(ctx)
 	if err != nil {
 		return nil, err
@@ -1598,7 +1659,16 @@ func (a *schedulerStoreAdapter) GetRoutine(ctx context.Context, routineID string
 	if err != nil {
 		return scheduler.RoutineRecord{}, err
 	}
-	return toSchedulerRoutine(r), nil
+	rec := toSchedulerRoutine(r)
+	if !a.botsEnabled(ctx) {
+		rec.Enabled = false // webhooks of a turned-off Bots answer "routine disabled"
+	}
+	return rec, nil
+}
+
+func (a *schedulerStoreAdapter) botsEnabled(ctx context.Context) bool {
+	st, err := a.svc.store.GetSettings(ctx)
+	return err == nil && st.Enabled
 }
 
 func (a *schedulerStoreAdapter) CountRunsSince(ctx context.Context, routineID string, since time.Time) (int, error) {
@@ -1687,6 +1757,9 @@ func (e *schedulerExecutor) ExecuteRoutine(ctx context.Context, routine schedule
 	if err != nil {
 		return scheduler.ExecutionResult{}, err
 	}
+	if !settings.Enabled {
+		return scheduler.ExecutionResult{}, ErrBotsDisabled
+	}
 	policy := bot.UnattendedPolicy
 	if !policy.Valid() {
 		policy = settings.DefaultUnattendedPolicy
@@ -1699,6 +1772,9 @@ func (e *schedulerExecutor) ExecuteRoutine(ctx context.Context, routine schedule
 	if routine.SkillID != "" {
 		if sk, err := e.svc.store.GetSkill(ctx, routine.SkillID); err == nil {
 			skillText = fmt.Sprintf("Skill playbook (%s): %s\n%s", sk.Name, sk.Description, strings.TrimSpace(sk.InstructionsMD))
+			if sk.RequiresApproval && policy == UnattendedAutopilot {
+				policy = UnattendedSupervised // a skill that requires approval never runs on autopilot
+			}
 		}
 	}
 
@@ -1729,17 +1805,20 @@ func buildRoutinePrompt(routine scheduler.RoutineRecord, run scheduler.RunRecord
 	var b strings.Builder
 	switch policy {
 	case UnattendedDraftOnly:
-		mode = projectstore.ModeAgent
-		b.WriteString("[UNATTENDED POLICY: DRAFT ONLY]\n")
-		b.WriteString("You are running an unattended routine under DRAFT ONLY policy. Prepare drafts, notes, and Library reports only. ")
-		b.WriteString("Ask for explicit user approval before sending external messages, merging PRs, pushing commits, or mutating external state.\n\n")
+		// Draft only runs read-only (Ask mode, enforced in the tool gate): no file writes, no writing
+		// commands, no delegation; the draft is the reply, memory under the bot's folder, or a Library item.
+		mode = projectstore.ModeAsk
+		b.WriteString(draftPolicyHeader + "\n")
+		b.WriteString("You are running an unattended routine under DRAFT ONLY policy, in read-only mode: you cannot write files, run commands that change anything, or message or delegate to other bots. ")
+		b.WriteString("Investigate with read-only tools and write your draft as your reply; you may publish it with publish_library_item.\n\n")
 	case UnattendedSupervised:
+		// Supervised runs in Agent mode with approvals forced on (Ask first), whatever the bot's access mode.
 		mode = projectstore.ModeAgent
-		b.WriteString("[UNATTENDED POLICY: SUPERVISED]\n")
-		b.WriteString("You are running an unattended routine under SUPERVISED policy. Pause for user approval cards before writes or external side effects.\n\n")
+		b.WriteString(supervisedPolicyHeader + "\n")
+		b.WriteString("You are running an unattended routine under SUPERVISED policy. Every write and command waits for the owner's approval card.\n\n")
 	case UnattendedAutopilot:
 		mode = projectstore.ModeAutopilot
-		b.WriteString("[UNATTENDED POLICY: AUTOPILOT]\n")
+		b.WriteString(autopilotPolicyHeader + "\n")
 		b.WriteString("You are running an unattended routine under AUTOPILOT policy. Carry out the routine instruction thoroughly and publish any outputs to your Library.\n\n")
 	default:
 		mode = projectstore.ModeAgent

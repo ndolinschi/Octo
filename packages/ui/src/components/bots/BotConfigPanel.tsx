@@ -29,6 +29,7 @@ import { Panel, PanelBody, PanelEmpty } from "../primitives/Panel";
 import { Presence } from "../primitives/Presence";
 import { SectionHeader } from "../primitives/SectionHeader";
 import { Segmented, type Segment } from "../primitives/Segmented";
+import { Select, type SelectOption } from "../primitives/Select";
 import { SkeletonList } from "../primitives/Skeleton";
 import { Switch } from "../primitives/Switch";
 import { TextArea, TextField } from "../primitives/TextField";
@@ -37,6 +38,7 @@ import { BotAvatarPicker } from "../shared/BotAvatar";
 import { ModelPicker } from "../shared/ModelPicker";
 import { formatByteSize } from "./libraryGroups";
 import type { LightboxMedia } from "./MediaLightbox";
+import { ROUTINE_EVENT_TYPES, isRoutineEventType, routineEventFilter, routineEventSummary, type BotRoutineEventType } from "./routineEvents";
 
 const BotLibraryTab = lazy(() => import("./BotLibraryTab").then((m) => ({ default: m.BotLibraryTab })));
 const MediaLightbox = lazy(() => import("./MediaLightbox").then((m) => ({ default: m.MediaLightbox })));
@@ -437,12 +439,23 @@ function BotRoutinesView(props: { bot: Bot; onEditInChat?: ((prompt: string) => 
   const [cronExpr, setCronExpr] = useState("0 9 * * 1-5");
   const [notifyOn, setNotifyOn] = useState<BotRoutineNotifyOn>("changes_only");
   const [instruction, setInstruction] = useState("");
+  const [eventType, setEventType] = useState<BotRoutineEventType>("bot.turn_finished");
+  const [eventBot, setEventBot] = useState("");
   const [saving, setSaving] = useState(false);
   const [listError, setListError] = useState<string | null>(null);
   const [createError, setCreateError] = useState<string | null>(null);
   const routineNameId = useId();
   const routineCronId = useId();
   const routineInstructionId = useId();
+  const routineEventId = useId();
+  const routineEventBotId = useId();
+  const eventTypeOptions = useMemo<SelectOption[]>(() => ROUTINE_EVENT_TYPES.map((e) => ({ value: e.id, label: e.label })), []);
+  // A bot's own events never start its own routines (harness rule), so it is not offered as a filter.
+  const eventBotOptions = useMemo<SelectOption[]>(
+    () => [{ value: "", label: "Any other bot" }, ...bots.state.bots.filter((b) => b.id !== bot.id).map((b) => ({ value: b.slug, label: b.name }))],
+    [bots.state.bots, bot.id],
+  );
+  const eventBotLabel = ROUTINE_EVENT_TYPES.find((e) => e.id === eventType)?.botLabel ?? "Bot";
 
   const selectedRoutine: BotRoutine | undefined = selectedId ? routines.find((r) => r.id === selectedId) : undefined;
 
@@ -471,6 +484,7 @@ function BotRoutinesView(props: { bot: Bot; onEditInChat?: ((prompt: string) => 
         instruction: cleanInstruction,
         trigger_kind: trigger,
         ...(trigger === "cron" ? { cron_expr: cronExpr.trim() || "0 9 * * 1-5" } : {}),
+        ...(trigger === "event" ? { event_filter: routineEventFilter(eventType, eventBot) } : {}),
         notify_on: notifyOn,
         enabled: true,
       });
@@ -521,7 +535,8 @@ function BotRoutinesView(props: { bot: Bot; onEditInChat?: ((prompt: string) => 
             <ul className="flex flex-col gap-0.5">
               {routines.map((r) => {
                 const statusLabel = r.last_status ? ROUTINE_STATUS_LABEL[r.last_status] : null;
-                const meta = [r.schedule_summary || r.cron_expr, statusLabel].filter(Boolean).join(" · ");
+                const when = r.trigger_kind === "event" ? routineEventSummary(r.event_filter) : r.schedule_summary || r.cron_expr;
+                const meta = [when, statusLabel].filter(Boolean).join(" · ");
                 return (
                   <li key={r.id} data-routine-row={r.id}>
                     <ListRow
@@ -607,6 +622,25 @@ function BotRoutinesView(props: { bot: Bot; onEditInChat?: ((prompt: string) => 
                 <Field label="Cron schedule" htmlFor={routineCronId} hint="5-field cron expression (minute hour day month weekday).">
                   <TextField id={routineCronId} value={cronExpr} onChange={(e) => setCronExpr(e.target.value)} placeholder="0 9 * * 1-5" />
                 </Field>
+              )}
+              {trigger === "event" && (
+                <>
+                  <Field label="When" htmlFor={routineEventId}>
+                    <Select
+                      id={routineEventId}
+                      size="sm"
+                      label="Event"
+                      value={eventType}
+                      options={eventTypeOptions}
+                      onChange={(v) => {
+                        if (isRoutineEventType(v)) setEventType(v);
+                      }}
+                    />
+                  </Field>
+                  <Field label={eventBotLabel} htmlFor={routineEventBotId} hint="This bot's own events never start its routines.">
+                    <Select id={routineEventBotId} size="sm" label={eventBotLabel} value={eventBot} options={eventBotOptions} onChange={setEventBot} />
+                  </Field>
+                </>
               )}
               <Field label="Notify">
                 <Segmented<BotRoutineNotifyOn> label="Notify on" options={NOTIFY_SEGMENTS} value={notifyOn} onChange={setNotifyOn} />

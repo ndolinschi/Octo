@@ -411,6 +411,10 @@ func serve(ctx context.Context, cfg config.Config, addr string) error {
 	if err != nil {
 		return err
 	}
+	if err := checkNoTokenBind(cfg.NoAPIToken, ln.Addr()); err != nil {
+		_ = ln.Close()
+		return err
+	}
 	if !isLoopbackAddr(ln.Addr()) {
 		// Other computers can reach this address; every /v1 route still needs the API token.
 		slog.Warn("listening on a non-loopback address: other computers on the network can reach the harness; "+
@@ -569,6 +573,17 @@ func proxyBlockedPorts(bridgePort int, baseURL string) []int {
 
 // isLoopbackAddr is true for a listener bound to a loopback IP; 0.0.0.0 and
 // :: (every interface) are not.
+// checkNoTokenBind refuses --no-api-token on an address other computers can
+// reach: without the token, anyone on the network could drive the harness
+// (terminals included).
+func checkNoTokenBind(noToken bool, a net.Addr) error {
+	if noToken && !isLoopbackAddr(a) {
+		return fmt.Errorf("--no-api-token (HARNESS_NO_API_TOKEN) is allowed only on a loopback address, not %s: "+
+			"other computers could call every /v1 route", a)
+	}
+	return nil
+}
+
 func isLoopbackAddr(a net.Addr) bool {
 	t, ok := a.(*net.TCPAddr)
 	return ok && t.IP != nil && t.IP.IsLoopback()

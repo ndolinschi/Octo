@@ -94,7 +94,11 @@ func (s *Service) load(ctx context.Context, db *projectstore.DB) (Project, error
 	if err != nil {
 		return Project{}, err
 	}
-	agents, err := db.Agents(ctx)
+	nAgents, err := db.AgentCount(ctx)
+	if err != nil {
+		return Project{}, err
+	}
+	roots, err := db.Roots(ctx)
 	if err != nil {
 		return Project{}, err
 	}
@@ -105,7 +109,7 @@ func (s *Service) load(ctx context.Context, db *projectstore.DB) (Project, error
 	p := Project{
 		Summary: Summary{
 			ID: info.ID, Name: info.Name, Description: info.Description, Status: "idle",
-			FolderCount: len(folders), AgentCount: len(agents),
+			FolderCount: len(folders), AgentCount: nAgents,
 			CreatedAt: info.CreatedAt, UpdatedAt: info.UpdatedAt,
 		},
 		Instructions: info.Instructions, Folders: folders, Models: models, MaxDepth: info.MaxDepth,
@@ -141,16 +145,14 @@ func (s *Service) load(ctx context.Context, db *projectstore.DB) (Project, error
 	if root, err := db.RootAgent(ctx, ""); err == nil {
 		p.OrchestratorAgentID = root.ID
 	}
-	for _, a := range agents {
-		if a.ParentID == nil {
-			if a.Status == projectstore.StatusRunning {
-				p.Status = "running"
-			}
-			// A root is idle after a failed turn; its error (not a warning) says it failed, until its
-			// session's next request resets it.
-			failed = failed || a.Status == projectstore.StatusFailed ||
-				(a.Error != nil && *a.Error != "" && !strings.HasPrefix(*a.Error, "warning:"))
+	for _, a := range roots {
+		if a.Status == projectstore.StatusRunning {
+			p.Status = "running"
 		}
+		// A root is idle after a failed turn; its error (not a warning) says it failed, until its
+		// session's next request resets it.
+		failed = failed || a.Status == projectstore.StatusFailed ||
+			(a.Error != nil && *a.Error != "" && !strings.HasPrefix(*a.Error, "warning:"))
 	}
 	p.SessionSettings = db.SessionsSettings(ctx)
 	// Read last: a project whose orchestrator row says idle is still running until

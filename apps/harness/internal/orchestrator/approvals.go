@@ -143,15 +143,24 @@ func rootFailed(a projectstore.Agent) bool {
 }
 
 // accessMode reads the project's access mode now (a change applies to the
-// next request, also within a running turn).
+// next request, also within a running turn). It fails closed: when the
+// project cannot be read (a busy database) or holds an unknown value, the
+// request is supervised, never full access. A known mode is then passed
+// through sessionAccess so a SessionAccessPolicy can replace it for this turn.
 func (rt *runtime) accessMode(ctx context.Context) string {
 	c, cancel := dbCtx(ctx)
 	defer cancel()
 	info, err := rt.db.Info(c)
 	if err != nil {
-		return projectstore.AccessFull
+		slog.Warn("approvals: cannot read the project's access mode; asking as supervised", "project", rt.pid(), "err", err)
+		return projectstore.AccessSupervised
 	}
-	return info.Access
+	switch info.Access {
+	case projectstore.AccessSupervised, projectstore.AccessAcceptEdits, projectstore.AccessFull:
+		return rt.sessionAccess(ctx, info.Access)
+	}
+	slog.Warn("approvals: unknown access mode; asking as supervised", "project", rt.pid(), "access", info.Access)
+	return projectstore.AccessSupervised
 }
 
 // memoryMode reads the project's live auto_memory setting ("off", "allow", "review", or "blocked").
@@ -241,15 +250,19 @@ func isEditACP(call acp.ToolCall) bool {
 	return false
 }
 
+// asksACP reports whether an ACP permission request needs a card. A read or
+// search inside the project never does; one that names a path outside it (or
+// in a credential directory) asks unless access is full. accept_edits approves
+// an edit only when every path it names is writable inside the project.
 func (rt *runtime) asksACP(ctx context.Context, call acp.ToolCall) bool {
-	if call.Kind == "read" || call.Kind == "search" {
+	if (call.Kind == "read" || call.Kind == "search") && rt.acpPathsReadable(call) {
 		return false
 	}
 	switch rt.accessMode(ctx) {
 	case projectstore.AccessSupervised:
 		return true
 	case projectstore.AccessAcceptEdits:
-		return !isEditACP(call)
+		return !isEditACP(call) || !rt.editInsideProject(call)
 	default:
 		return false
 	}
@@ -373,12 +386,23 @@ func (p approvalPolicy) Decide(ctx context.Context, req permission.Request) perm
 		if p.rt.acpModeAllows(req.ACP.ToolCall) {
 			return permission.AutoApprove{}.Decide(ctx, req)
 		}
+		// A fetch changes nothing here but can carry what was read out (S-2): it is not approved on its own in a
+		// read-only mode, it asks like in Agent mode (a card unless access is full). So does a read outside the
+		// project.
+		if k := req.ACP.ToolCall.Kind; k == "fetch" || k == "read" || k == "search" {
+			return p.decideAsking(ctx, req)
+		}
 		slog.Warn("acp: read-only mode denied permission request",
 			"project", p.rt.pid(), "mode", p.rt.mode,
 			"kind", req.ACP.ToolCall.Kind, "title", req.ACP.ToolCall.Title,
 			"action", describeToolCall(req.ACP.ToolCall))
 		return p.pick(req, approval.Deny, "", p.rt.modeRefusal("this action"))
 	}
+	return p.decideAsking(ctx, req)
+}
+
+// decideAsking is Decide outside the read-only modes: automatic when the access mode does not ask, else a card.
+func (p approvalPolicy) decideAsking(ctx context.Context, req permission.Request) permission.Decision {
 	call := req.ACP.ToolCall
 	if !p.rt.asksACP(ctx, call) {
 		return permission.AutoApprove{}.Decide(ctx, req)

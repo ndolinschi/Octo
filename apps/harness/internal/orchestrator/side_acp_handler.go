@@ -159,11 +159,19 @@ func (h *sideHandler) record(r projectstore.UsageRecord) {
 	}
 }
 
-// RequestPermission lets the agent read and search; everything else (edits,
-// commands, deletes, moves, unknown kinds) is rejected.
+// RequestPermission lets the agent think, and read and search inside the
+// project; everything else (fetches, which could carry what was read out,
+// reads outside the project, edits, commands, deletes, moves, unknown kinds)
+// is rejected.
 func (h *sideHandler) RequestPermission(_ context.Context, req acp.PermissionRequest) string {
+	allow := false
 	switch req.ToolCall.Kind {
-	case "read", "search", "think", "fetch":
+	case "think":
+		allow = true
+	case "read", "search":
+		allow = h.rt.acpPathsReadable(req.ToolCall)
+	}
+	if allow {
 		if o, ok := req.FirstOption(acp.AllowOnce); ok {
 			return o.ID
 		}

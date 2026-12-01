@@ -84,6 +84,7 @@ CREATE TABLE IF NOT EXISTS usage (
 	flat_rate INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS usage_created ON usage (created_at);
+CREATE INDEX IF NOT EXISTS usage_agent ON usage (agent_id, id);
 CREATE TABLE IF NOT EXISTS compactions (
 	id INTEGER PRIMARY KEY AUTOINCREMENT,
 	agent_id TEXT NOT NULL,
