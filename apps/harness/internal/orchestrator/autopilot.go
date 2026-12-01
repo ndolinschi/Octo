@@ -341,8 +341,8 @@ func (rt *runtime) runJudgeACP(ctx context.Context, t acpTarget, system, userPro
 	if err != nil {
 		return "", acpFailure(ag, false, err)
 	}
-	if target := pickJudgeACPMode(sess.Modes, sess.Mode); target != "" && target != sess.Mode {
-		_ = client.SetMode(ctx, sess.ID, target)
+	if err := secureJudgeMode(ctx, client.SetMode, sess.ID, sess.Modes, sess.Mode); err != nil {
+		return "", err
 	}
 	prompt := system + "\n\n" + rt.redact(userPrompt) +
 		"\n\nDo NOT call any tools, do NOT read or edit files, and do NOT run commands. Reply with ONLY the JSON object."
@@ -371,6 +371,30 @@ func pickJudgeACPMode(modes []acp.SessionMode, current string) string {
 		return askingMode(modes)
 	}
 	return ""
+}
+
+// secureJudgeMode moves the judge's ephemeral session to the mode
+// pickJudgeACPMode chose. It fails closed: a judge that would stay in a
+// self-approving mode (bypassPermissions, yolo, auto...) is not run, because
+// there the agent may use tools without asking and only the prompt would hold
+// it back. A judge already in an asking mode keeps running when the switch
+// fails: it must ask before any tool, and judgeACPHandler refuses every request.
+func secureJudgeMode(ctx context.Context, setMode func(ctx context.Context, sessionID, modeID string) error, sessionID string, modes []acp.SessionMode, current string) error {
+	target := pickJudgeACPMode(modes, current)
+	if target == "" || target == current {
+		if selfApproving(current) {
+			return fmt.Errorf("autopilot judge: the agent started in the self-approving mode %q and offers no mode that asks first; not running it", current)
+		}
+		return nil
+	}
+	if err := setMode(ctx, sessionID, target); err != nil {
+		if selfApproving(current) {
+			return fmt.Errorf("autopilot judge: could not leave the self-approving mode %q for %q: %w", current, target, err)
+		}
+		slog.Warn("autopilot judge: could not switch the session mode; continuing in an asking mode with every request refused",
+			"mode", current, "target", target, "err", err)
+	}
+	return nil
 }
 
 type judgeACPHandler struct {
