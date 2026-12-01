@@ -865,6 +865,7 @@ function createDemoBotsRuntime(firstProjectId?: string): DemoBotsRuntime {
           agent_id: "agt_bot_hub",
           session_id: "ses_bot_hub",
           role: "user",
+          command: "routine",
           content: [{ type: "text", text: "Run scheduled routine: Morning workspace brief" }],
           created_at: iso(-3 * HOUR),
         },
@@ -929,6 +930,7 @@ function createDemoBotsRuntime(firstProjectId?: string): DemoBotsRuntime {
           agent_id: "agt_bot_octo",
           session_id: "ses_bot_octo",
           role: "user",
+          command: "routine",
           content: [{ type: "text", text: "Run scheduled routine: Nightly PR #61 QA sweep" }],
           created_at: iso(-2 * DAY + 2 * HOUR),
         },
@@ -971,6 +973,7 @@ function createDemoBotsRuntime(firstProjectId?: string): DemoBotsRuntime {
           agent_id: "agt_bot_octo",
           session_id: "ses_bot_octo",
           role: "user",
+          command: "handoff",
           content: [
             {
               type: "text",
@@ -1015,6 +1018,7 @@ function createDemoBotsRuntime(firstProjectId?: string): DemoBotsRuntime {
           agent_id: "agt_bot_admin",
           session_id: "ses_bot_admin",
           role: "user",
+          command: "routine",
           content: [{ type: "text", text: "Run scheduled routine: Local workspace health & dependency check" }],
           created_at: iso(-5 * HOUR),
         },
@@ -1041,6 +1045,7 @@ function createDemoBotsRuntime(firstProjectId?: string): DemoBotsRuntime {
           agent_id: "agt_bot_release",
           session_id: "ses_bot_release",
           role: "user",
+          command: "routine",
           content: [{ type: "text", text: "Run scheduled routine: Weekday release watch" }],
           created_at: iso(-2 * HOUR),
         },
@@ -1651,6 +1656,7 @@ function createDemoBotsRuntime(firstProjectId?: string): DemoBotsRuntime {
           agent_id: agentId,
           session_id: bot.session_id,
           role: "user",
+          command: "routine",
           content: [{ type: "text", text: `Manual test run: ${routine.name}` }],
           created_at: startedAt,
         };

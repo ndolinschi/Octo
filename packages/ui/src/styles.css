@@ -2758,6 +2758,10 @@ article:not(:has(> [data-turn-changes])):is(:hover, :focus-within) [data-restore
   flex-direction: column;
   align-items: flex-end;
 }
+/* Handoff and routine prompts are authored by a bot, not the owner: sit them on the left with the same quiet meta. */
+[data-prompt][data-source] {
+  align-items: flex-start;
+}
 [data-prompt] > [data-bubble] {
   max-width: 80%;
   border-radius: 18px;
