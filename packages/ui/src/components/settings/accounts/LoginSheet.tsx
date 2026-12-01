@@ -26,7 +26,8 @@ const LINE_HEIGHT = 1.35;
 /** How much of the output is kept to look for a link (a login prints a few lines). */
 const KEEP_CHARS = 20_000;
 
-type Phase = { kind: "starting" } | { kind: "running" } | { kind: "exited" } | { kind: "failed"; error: unknown };
+/** `lost`: typing into the terminal failed (the login session is gone), so input would vanish silently. */
+type Phase = { kind: "starting" } | { kind: "running" } | { kind: "exited" } | { kind: "lost" } | { kind: "failed"; error: unknown };
 
 /**
  * The login sheet (design 2026-11-26 section 6): the agent's own login command runs in a terminal of this sheet
@@ -117,7 +118,15 @@ export function LoginSheet(props: { provider: Provider; method?: string | undefi
           setLink((prev) => (prev === newest ? prev : newest));
         }),
       );
-      const typed = t.onData((data) => void s.write(data).catch(() => undefined));
+      const typed = t.onData(
+        (data) =>
+          void s.write(data).catch(() => {
+            if (!alive) return;
+            // The session closed under us (the harness restarted, the login timed out): stop taking input and say so.
+            t.options.disableStdin = true;
+            setPhase((p) => (p.kind === "running" ? { kind: "lost" } : p));
+          }),
+      );
       cleanups.push(() => typed.dispose());
       let raf = 0;
       const ro = new ResizeObserver(() => {
@@ -250,6 +259,9 @@ export function LoginSheet(props: { provider: Provider; method?: string | undefi
           <Notice tone="info">Octo cannot check this login. If you finished the steps, close this and send a request to try it.</Notice>
         )}
         {phase.kind === "exited" && state === null && <Notice tone="info">The login command ended. Octo is checking the result…</Notice>}
+        {phase.kind === "lost" && state !== "ok" && (
+          <Notice tone="warn">The login session has closed, so what you type no longer reaches it. Start again.</Notice>
+        )}
         {command && (
           <div className="flex min-w-0 flex-col gap-1">
             <p className="text-xs text-fg-3">Or run this in a terminal yourself, then press Check again:</p>
