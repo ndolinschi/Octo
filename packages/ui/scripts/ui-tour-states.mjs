@@ -2154,7 +2154,7 @@ export const GROUPS = {
         await project(page, env, "Atlas API");
         const line = page.locator("[data-turn-changes]").first();
         await line.scrollIntoViewIfNeeded();
-        await line.getByRole("button").nth(1).click({ timeout: 8000 });
+        await line.getByRole("button", { name: "Expand all" }).click({ timeout: 8000 });
         await page.waitForTimeout(800);
       },
     },

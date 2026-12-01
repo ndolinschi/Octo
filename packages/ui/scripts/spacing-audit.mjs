@@ -1025,7 +1025,7 @@ const STATES = [
       const line = page.locator("[data-turn-changes]").first();
       if (!(await line.count())) skip("no per-turn changes line");
       await line.scrollIntoViewIfNeeded();
-      await line.getByRole("button").nth(1).click({ timeout: T });
+      await line.getByRole("button", { name: "Expand all" }).click({ timeout: T });
       await settle(page, 700);
     },
   },
