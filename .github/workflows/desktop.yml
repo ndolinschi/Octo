@@ -86,3 +86,42 @@ jobs:
       # two-sidecar start order with fake binaries (router off / on / failing, shutdown order, restart) - no WebKit needed.
       - working-directory: apps/desktop/src-tauri
         run: cargo test -p octo-sidecar
+
+  # The desktop app ships for macOS, but every other job runs on Linux. This one builds the frontend (case-sensitive
+  # imports and file names), runs the harness unit tests and checks the Tauri shell where it really runs. The repository
+  # is public, so macOS minutes cost nothing; `go test -race` and the e2e scripts stay on Linux.
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 10.33.4
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+          cache: pnpm
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: apps/harness/go.mod
+          cache-dependency-path: apps/harness/go.sum
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @octo/desktop build
+      - run: pnpm --filter @octo/desktop test
+      - working-directory: apps/harness
+        run: go vet ./... && go test -timeout 30m ./...
+      - uses: dtolnay/rust-toolchain@547f64eaa184fd62768e02b77019e5408713ca53 # 1.90.0 (branch)
+        with:
+          toolchain: 1.90.0 # pinned by SHA, the action no longer reads the version from its ref
+      - name: Placeholder sidecars for cargo check
+        run: |
+          triple="$(rustc -vV | sed -n 's/^host: //p')"
+          mkdir -p apps/desktop/src-tauri/binaries
+          touch "apps/desktop/src-tauri/binaries/harness-$triple"
+          touch "apps/desktop/src-tauri/binaries/octo-$triple"
+          mkdir -p apps/web/dist
+      - working-directory: apps/desktop/src-tauri
+        run: cargo check
+      - working-directory: apps/desktop/src-tauri
+        run: cargo test -p octo-sidecar
