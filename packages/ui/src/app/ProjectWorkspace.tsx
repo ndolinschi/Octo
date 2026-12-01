@@ -6,7 +6,7 @@ import { CodeProvider, useCode } from "../state/code";
 import { CommentsProvider } from "../state/comments";
 import { FileViewProvider } from "../state/fileView";
 import { useShowFiles } from "../components/files/useShowFiles";
-import { findBotTabBySession, useBotTabsRevision } from "../state/botTabs";
+import { useBotTabBySession } from "../state/botTabs";
 import { useProject } from "../state/project";
 import { allTabs, fileTab, focusedGroup, parseTab } from "../state/workspace/layout";
 import { useWorkspace, WorkspaceProvider } from "../state/workspace/WorkspaceProvider";
@@ -108,10 +108,9 @@ export function ProjectWorkspace(props: { agentId: string | null; sessionId?: st
 function WorkspaceTitle({ phone }: { phone: boolean }) {
   const ws = useWorkspace();
   const { projectId, project, state } = useProject();
-  useBotTabsRevision();
   const sid = ws.focusedSessionId ?? state.sessions.defaultId ?? null;
   const session = sid !== null ? state.sessions.list.find((x) => x.id === sid) : undefined;
-  const bot = projectId === "__bots__" && sid ? findBotTabBySession(sid) : undefined;
+  const bot = useBotTabBySession(projectId === "__bots__" ? sid : null);
   const title = bot ? bot.name : project ? (session ? `${project.name} — ${sessionTitle(session)}` : project.name) : "";
   const needsYou = bot ? bot.glyph === "needs" : state.attention.needs_you;
   useEffect(() => {

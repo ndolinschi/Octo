@@ -1,5 +1,6 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { cn } from "../lib/cn";
+const NOOP_LOST = () => undefined;
 import { loadPref, PREFS, sidebarViewCodec } from "../lib/storage";
 import { useEscape, useMediaQuery } from "../lib/hooks";
 import { palette as paletteGate } from "../lib/typeahead";
@@ -13,7 +14,7 @@ import { useApp } from "../state/app";
 import { useHost } from "../state/host";
 import { NavProvider, useNav } from "../state/nav";
 import { ProjectProvider } from "../state/project";
-import { hasBotTabs, useBotTabsRevision } from "../state/botTabs";
+import { useHasBotTabs } from "../state/botTabs";
 import { ShellContext } from "../state/shell";
 import { useTabFlags } from "../state/tabFlags";
 import { Presence } from "../components/primitives/Presence";
@@ -116,7 +117,7 @@ function Shell() {
   // Decision 59: Settings is a page at `#/settings/<section>`; "Back" returns to the hash it was opened from.
   const settings = useSettingsSection();
   const botRoute = useBotRoute();
-  const botTabsRev = useBotTabsRevision();
+  const hasBots = useHasBotTabs(botRoute !== null);
   const botRouteKey = botRoute === null ? null : (botRoute.botId ?? "");
   // Decision 96: what the sidebar lists (Settings → General); read again whenever the settings page opens or closes (the
   // sidebar is hidden while it is open).
@@ -389,7 +390,17 @@ function Shell() {
   );
   const shellValue = useMemo(() => ({ sidebarOpen, toggleSidebar, openConnect }), [sidebarOpen, drawerMode, drawerOpen]);
   const statusSlotsValue = useMemo(() => ({ start: statusStart, end: statusEnd }), [statusStart, statusEnd]);
-  const botShown = botRoute !== null && !offlineFull && botTabsRev >= 0 && hasBotTabs();
+  const botShown = botRoute !== null && !offlineFull && hasBots;
+  const openBotsSettings = useCallback(() => openSettings("bots"), []);
+  const renderBotCard = useCallback((children: ReactNode) => <Panel className="flex-1">{children}</Panel>, []);
+  const renderBotWorkspace = useCallback(
+    (hostProjectId: string, sessionId: string) => (
+      <ProjectProvider key={hostProjectId} projectId={hostProjectId}>
+        <ProjectWorkspace agentId={null} sessionId={sessionId} onLost={NOOP_LOST} />
+      </ProjectProvider>
+    ),
+    [],
+  );
 
   return (
     <ShellContext.Provider value={shellValue}>
@@ -429,16 +440,7 @@ function Shell() {
                     </Panel>
                   }
                 >
-                  <BotRouteWorkspace
-                    botId={botRoute.botId}
-                    onOpenSettings={() => openSettings("bots")}
-                    renderCard={(children) => <Panel className="flex-1">{children}</Panel>}
-                    renderWorkspace={(hostProjectId, sessionId) => (
-                      <ProjectProvider key={hostProjectId} projectId={hostProjectId}>
-                        <ProjectWorkspace agentId={null} sessionId={sessionId} onLost={() => undefined} />
-                      </ProjectProvider>
-                    )}
-                  />
+                  <BotRouteWorkspace botId={botRoute.botId} onOpenSettings={openBotsSettings} renderCard={renderBotCard} renderWorkspace={renderBotWorkspace} />
                 </Suspense>
               ) : workspace && shown.projectId ? (
                 <ProjectProvider key={shown.projectId} projectId={shown.projectId}>

@@ -11,7 +11,7 @@ import { useNav, type WorkspaceApi } from "../nav";
 import { useProject } from "../project";
 import { useTabFlags } from "../tabFlags";
 import { sessionRoot } from "@octo/agent-client";
-import { findBotTabBySession, getBotTabState, hasBotTabs, useBotTabsRevision } from "../botTabs";
+import { findBotTabBySession, getBotTabState, hasBotTabs, useBotTabsStructureRevision } from "../botTabs";
 import { updateBrowserTabState } from "../browserTabs";
 import { closeTerminalTab, getTerminalTabState, terminalTabName, updateTerminalTabState } from "../terminalTabs";
 import { hasQueuedSession } from "./sessionsStart";
@@ -266,7 +266,7 @@ export function WorkspaceProvider({
   const tabFlags = useTabFlags();
   const { projectId, project, state, clearSide, synced } = useProject();
   const botsHost = projectId === "__bots__";
-  const botTabsRev = useBotTabsRevision();
+  const botTabsRev = useBotTabsStructureRevision();
   // Decision 96: `#/p/<pid>/s/<sid>` shows that session; `#/p/<pid>` the one shown last here, else the default.
   const [picked, setChatSessionState] = useState<{ id: string | null; stored: boolean }>(() =>
     routeSessionId !== null ? { id: routeSessionId, stored: false } : { id: loadPref(PREFS.lastSession(projectId), lastSessionCodec), stored: true },

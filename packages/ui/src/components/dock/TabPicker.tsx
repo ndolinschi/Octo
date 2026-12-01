@@ -13,7 +13,7 @@ import { sessionGlyph, sessionTitle } from "../../lib/sessions/tree";
 import { agentGlyph } from "../../lib/stateGlyph";
 import { useApp } from "../../state/app";
 import { botGlyphState, sortBots, useOptionalBots } from "../../state/bots";
-import { getBotTabState, useBotTabsRevision } from "../../state/botTabs";
+import { getBotTabState } from "../../state/botTabs";
 import { useCode } from "../../state/code";
 import { useHost } from "../../state/host";
 import { useProject } from "../../state/project";
@@ -31,7 +31,9 @@ import { Picker } from "../primitives/Picker";
 import { StateGlyph } from "../primitives/StateGlyph";
 import { useShowFiles } from "../files/useShowFiles";
 import { useCreateProjectSession, useSyncProjectSessions } from "../shell/sessionSwitcher";
-import { BOT_SECTION_TABS, tabInfo, TOOL_TABS } from "./tabInfo";
+import { BOT_SECTION_TABS } from "../shared/botSectionMeta";
+import { BotAvatar } from "../shared/BotAvatar";
+import { tabInfo, TOOL_TABS } from "./tabInfo";
 
 const BOT_SECTIONS: readonly BotTabSection[] = ["config", "routines", "library"];
 
@@ -84,7 +86,6 @@ export function TabPicker({ anchor, onClose }: { anchor: RefObject<HTMLElement |
   const browserRev = useBrowserTabsRevision(projectId);
   const terminalRev = useTerminalTabsRevision(projectId);
   const planRev = usePlanTabsRevision(projectId);
-  const botRev = useBotTabsRevision();
   const commentCounts = useOptionalComments()?.counts;
   const { openProjectInEditor } = useHost();
   const createSession = useCreateProjectSession();
@@ -149,11 +150,14 @@ export function TabPicker({ anchor, onClose }: { anchor: RefObject<HTMLElement |
   const commands = useMemo(() => new Set((project?.commands ?? []).map((c) => c.name.toLowerCase())), [project?.commands]);
   const knownSessions = useMemo(() => (state.sessions.list.length > 0 ? new Set(state.sessions.list.map((s) => s.id)) : null), [state.sessions.list]);
 
+  const botsList = botsCtx?.state.bots;
+  const botsEnabled = Boolean(botsCtx?.available) && botsCtx?.state.settings?.enabled !== false;
+
   const recentRows = useMemo<PickerRow[]>(() => {
     void browserRev;
     void terminalRev;
     void planRev;
-    void botRev;
+    void botsList;
     const infoCtx = {
       state,
       projectName: project?.name,
@@ -198,7 +202,13 @@ export function TabPicker({ anchor, onClose }: { anchor: RefObject<HTMLElement |
           id: `recent:${tab}`,
           label: info.label,
           ...(info.detail ? { detail: info.detail } : {}),
-          lead: info.glyph ? <StateGlyph state={info.glyph} size={12} box={16} /> : <Glyph icon={info.icon} size={14} />,
+          lead: info.avatar ? (
+            <BotAvatar icon={info.avatar.icon} color={info.avatar.color} size={15} glyph={info.avatar.glyph} />
+          ) : info.glyph ? (
+            <StateGlyph state={info.glyph} size={12} box={16} />
+          ) : (
+            <Glyph icon={info.icon} size={14} />
+          ),
           title: info.title,
           run: () => ws.reopenTab(tab),
         };
@@ -207,7 +217,7 @@ export function TabPicker({ anchor, onClose }: { anchor: RefObject<HTMLElement |
     browserRev,
     terminalRev,
     planRev,
-    botRev,
+    botsList,
     state,
     project?.name,
     project?.orchestrator_agent_id,
@@ -221,10 +231,12 @@ export function TabPicker({ anchor, onClose }: { anchor: RefObject<HTMLElement |
 
   const isBotsHost = projectId === "__bots__";
   const activeChatSid = ws.chatSessionId ?? state.sessions.defaultId;
+  const activeBotId = ws.activeBotId;
+  const openBot = ws.openBot;
   const activeBot = useMemo(() => {
-    if (!ws.activeBotId || !botsCtx?.available || botsCtx.state.settings?.enabled === false) return null;
-    return botsCtx.state.bots.find((b) => b.id === ws.activeBotId && b.enabled && !b.hidden) ?? null;
-  }, [ws.activeBotId, botsCtx]);
+    if (!activeBotId || !botsEnabled || !botsList) return null;
+    return botsList.find((b) => b.id === activeBotId && b.enabled && !b.hidden) ?? null;
+  }, [activeBotId, botsEnabled, botsList]);
 
   const botSectionRows = useMemo<PickerRow[]>(() => {
     if (!activeBot) return [];
@@ -237,10 +249,10 @@ export function TabPicker({ anchor, onClose }: { anchor: RefObject<HTMLElement |
         ...(open.has(tabId) ? { detail: "open" } : {}),
         lead: <Glyph icon={meta.icon} size={14} />,
         title: `${activeBot.name} — ${meta.label}: ${meta.purpose}`,
-        run: () => ws.openBot(activeBot.id, sec),
+        run: () => openBot(activeBot.id, sec),
       };
     });
-  }, [activeBot, open, ws]);
+  }, [activeBot, open, openBot]);
 
   const toolRows = useMemo<PickerRow[]>(() => {
     const tools: PickerRow[] = (Object.entries(TOOL_TABS) as [ToolTab, (typeof TOOL_TABS)[ToolTab]][])
@@ -280,19 +292,20 @@ export function TabPicker({ anchor, onClose }: { anchor: RefObject<HTMLElement |
   }, [ws, open, files]);
 
   const botRows = useMemo<PickerRow[]>(() => {
-    if (!botsCtx?.available || botsCtx.state.settings?.enabled === false) return [];
-    return sortBots(botsCtx.state.bots.filter((b) => b.enabled && !b.hidden)).map((b) => {
+    if (!botsEnabled || !botsList) return [];
+    return sortBots(botsList.filter((b) => b.enabled && !b.hidden)).map((b) => {
       const isOpen = open.has(botTab(b.id)) || (isBotsHost && activeChatSid === b.session_id);
+      const g = botGlyphState(b);
       return {
         id: `bot:${b.id}`,
         label: b.name,
         ...(isOpen ? { detail: "open" } : {}),
-        lead: <StateGlyph state={botGlyphState(b)} size={12} box={16} />,
+        lead: <BotAvatar icon={b.avatar_icon} color={b.avatar_color} size={16} glyph={g === "idle" ? null : g} />,
         title: b.charter ? `${b.name} — ${b.charter}` : b.name,
-        run: () => ws.openBot(b.id),
+        run: () => openBot(b.id),
       };
     });
-  }, [activeChatSid, botsCtx, isBotsHost, open, ws]);
+  }, [activeChatSid, botsEnabled, botsList, isBotsHost, open, openBot]);
 
   const allMains = useMemo(() => sessionChoices(state.sessions.list), [state.sessions.list]);
   const otherProjects = useMemo(() => (projects ?? []).filter((p) => p.id !== projectId), [projects, projectId]);

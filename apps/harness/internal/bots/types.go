@@ -29,6 +29,15 @@ func (r BotRole) Valid() bool {
 type AvatarIcon string
 
 const (
+	IconOrb     AvatarIcon = "orb"
+	IconBlob    AvatarIcon = "blob"
+	IconSplat   AvatarIcon = "splat"
+	IconRect    AvatarIcon = "rect"
+	IconPebble  AvatarIcon = "pebble"
+	IconDiamond AvatarIcon = "diamond"
+	IconClover  AvatarIcon = "clover"
+	IconHex     AvatarIcon = "hex"
+	// Legacy icon names remain valid for backward compatibility with existing stores.
 	IconBot      AvatarIcon = "bot"
 	IconSparkles AvatarIcon = "sparkles"
 	IconTerminal AvatarIcon = "terminal"
@@ -43,7 +52,8 @@ const (
 
 func (i AvatarIcon) Valid() bool {
 	switch i {
-	case IconBot, IconSparkles, IconTerminal, IconGlobe, IconShield,
+	case IconOrb, IconBlob, IconSplat, IconRect, IconPebble, IconDiamond, IconClover, IconHex,
+		IconBot, IconSparkles, IconTerminal, IconGlobe, IconShield,
 		IconMail, IconRadar, IconCPU, IconCode, IconBook:
 		return true
 	default:
@@ -54,6 +64,7 @@ func (i AvatarIcon) Valid() bool {
 type AvatarColor string
 
 const (
+	ColorIvory   AvatarColor = "ivory"
 	ColorAccent  AvatarColor = "accent"
 	ColorViolet  AvatarColor = "violet"
 	ColorEmerald AvatarColor = "emerald"
@@ -65,7 +76,7 @@ const (
 
 func (c AvatarColor) Valid() bool {
 	switch c {
-	case ColorAccent, ColorViolet, ColorEmerald, ColorAmber, ColorRose, ColorCyan, ColorSlate:
+	case ColorIvory, ColorAccent, ColorViolet, ColorEmerald, ColorAmber, ColorRose, ColorCyan, ColorSlate:
 		return true
 	default:
 		return false

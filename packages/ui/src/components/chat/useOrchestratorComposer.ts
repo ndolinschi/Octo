@@ -6,7 +6,7 @@ import { promptText } from "../../lib/transcript";
 import { modelsPatchForSessionChoice, servedModel } from "../../lib/models";
 import { canMoveToWorktree, isDefaultSession, sessionWorkspaceLabel } from "../../lib/sessions/current";
 import { useApp } from "../../state/app";
-import { findBotTabBySession, updateBotFromTab, useBotTabsRevision } from "../../state/botTabs";
+import { updateBotFromTab, useBotTabBySession } from "../../state/botTabs";
 import { useOptionalComments } from "../../state/comments";
 import { useProject } from "../../state/project";
 import { useOptionalWorkspace } from "../../state/workspace/WorkspaceProvider";
@@ -96,8 +96,7 @@ export function useOrchestratorComposer(tab: TabId): Omit<ComposerProps, "commen
   const key = scope?.memoryKey ?? tab;
   const activeSessionId = scope?.sessionId ?? ws?.chatSessionId ?? state.sessions.defaultId ?? null;
   const activeSession = scope?.session ?? (activeSessionId ? state.sessions.list.find((s) => s.id === activeSessionId) : undefined);
-  useBotTabsRevision();
-  const botEntry = isBotsHost && activeSessionId ? findBotTabBySession(activeSessionId) : undefined;
+  const botEntry = useBotTabBySession(isBotsHost ? activeSessionId : null);
   const [pending, setPending] = useState<string | null>(null);
   const [pendingTier, setPendingTier] = useState<TierPolicy | null>(null);
   const [pendingAccess, setPendingAccess] = useState<AccessMode | null>(null);

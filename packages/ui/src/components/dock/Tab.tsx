@@ -9,6 +9,7 @@ import { IconButton } from "../primitives/IconButton";
 import { StateGlyph } from "../primitives/StateGlyph";
 import { CommentCount, commentsDescription } from "../files/CommentCount";
 import { TAB_MAX, TAB_MIN } from "../../state/workspace/tabStrip";
+import { renderBotAvatar } from "../../state/botTabs";
 import type { TabInfo } from "./tabInfo";
 
 /**
@@ -104,7 +105,8 @@ export const Tab = memo(function Tab(props: {
         )}
       >
         <span aria-hidden className="grid size-4 shrink-0 place-items-center">
-          {info.glyph ? <StateGlyph state={info.glyph} /> : <Glyph icon={info.icon} size={14} />}
+          {(info.avatar && renderBotAvatar({ ...info.avatar, size: 15 })) ||
+            (info.glyph ? <StateGlyph state={info.glyph} /> : <Glyph icon={info.icon} size={14} />)}
         </span>
         {/* Polish step 2 (F3): the active tab's title is medium weight. The `::after` holds the same text in that weight, invisible
             and 0px tall, so every tab is always as wide as its medium-weight title: selecting a tab never changes a width (83). */}

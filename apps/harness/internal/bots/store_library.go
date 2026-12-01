@@ -136,11 +136,18 @@ func (s *Store) ListLibraryItems(ctx context.Context, botID string, filter Libra
 		args = append(args, pattern, pattern)
 	}
 
-	query := librarySelectSQL + ` WHERE ` + strings.Join(clauses, ` AND `) + ` ORDER BY pinned DESC, created_at DESC, rowid DESC`
-	if filter.Limit > 0 {
-		query += ` LIMIT ?`
-		args = append(args, filter.Limit)
+	const (
+		defaultLibraryLimit = 100
+		maxLibraryLimit     = 500
+	)
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = defaultLibraryLimit
+	} else if limit > maxLibraryLimit {
+		limit = maxLibraryLimit
 	}
+	query := librarySelectSQL + ` WHERE ` + strings.Join(clauses, ` AND `) + ` ORDER BY pinned DESC, created_at DESC, rowid DESC LIMIT ?`
+	args = append(args, limit)
 
 	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {

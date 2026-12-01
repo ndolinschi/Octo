@@ -31,7 +31,8 @@ import { Spinner } from "../../primitives/Status";
 import { StateGlyph } from "../../primitives/StateGlyph";
 import { ProjectStatus } from "../../status/ProjectStatus";
 import { RemoteIndicator } from "../../status/RemoteIndicator";
-import { BOT_SECTION_TABS, tabInfo, TOOL_TABS } from "../tabInfo";
+import { BOT_SECTION_TABS } from "../../shared/botSectionMeta";
+import { tabInfo, TOOL_TABS } from "../tabInfo";
 import { runPhoneMoreCommand, runPhoneMoreCreateSession, type PhoneMoreAsyncHooks } from "./phoneMoreActions";
 
 /** The panels the phone reaches from "⋯", in this order (direction 7). */

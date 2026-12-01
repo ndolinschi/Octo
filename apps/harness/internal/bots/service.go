@@ -9,6 +9,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/ndolinschi/Octo/apps/harness/internal/approval"
@@ -105,6 +106,7 @@ type Service struct {
 	logger       *slog.Logger
 	now          func() time.Time
 
+	hostReady   atomic.Bool
 	hostMu      sync.Mutex
 	bootstrapMu sync.Mutex
 
@@ -180,6 +182,7 @@ func (s *Service) Start(ctx context.Context) error {
 		return err
 	}
 	if exists, err := s.projectStore.Has(ctx, HostProjectID); err == nil && exists {
+		s.hostReady.Store(true)
 		s.ensureHostWatcher()
 	}
 	return nil
@@ -219,14 +222,23 @@ func (s *Service) Subscribe() (<-chan BotEvent, func()) { return s.events.Subscr
 // EnsureHostProject lazily and idempotently creates the hidden __bots__ host project
 // in registry.sqlite pointing at the computer backend's workspace root.
 func (s *Service) EnsureHostProject(ctx context.Context) error {
+	if s.hostReady.Load() {
+		s.ensureHostWatcher()
+		return nil
+	}
 	s.hostMu.Lock()
 	defer s.hostMu.Unlock()
+	if s.hostReady.Load() {
+		s.ensureHostWatcher()
+		return nil
+	}
 
 	exists, err := s.projectStore.Has(ctx, HostProjectID)
 	if err != nil {
 		return fmt.Errorf("check host project: %w", err)
 	}
 	if exists {
+		s.hostReady.Store(true)
 		s.ensureHostWatcher()
 		return nil
 	}
@@ -277,6 +289,7 @@ func (s *Service) EnsureHostProject(ctx context.Context) error {
 		return fmt.Errorf("configure host project session settings: %w", err)
 	}
 
+	s.hostReady.Store(true)
 	s.ensureHostWatcher()
 	return nil
 }
@@ -288,9 +301,17 @@ func (s *Service) Overview(ctx context.Context) (BotsOverview, error) {
 	if err != nil {
 		return BotsOverview{}, err
 	}
+	var hostDB *projectstore.DB
+	if len(bots) > 0 {
+		if exists, _ := s.projectStore.Has(ctx, HostProjectID); exists {
+			if db, err := s.projectStore.Get(ctx, HostProjectID); err == nil {
+				hostDB = db
+			}
+		}
+	}
 	enriched := make([]Bot, len(bots))
 	for i, b := range bots {
-		enriched[i] = s.enrichBot(ctx, b)
+		enriched[i] = s.enrichBotWithDB(ctx, b, hostDB)
 	}
 	settings, err := s.store.GetSettings(ctx)
 	if err != nil {
@@ -313,12 +334,13 @@ func (s *Service) Overview(ctx context.Context) (BotsOverview, error) {
 // default "Chief of Staff" coordinator bot from the octo-hub template if no bots exist yet.
 func (s *Service) Bootstrap(ctx context.Context) (BotsOverview, error) {
 	s.bootstrapMu.Lock()
-	defer s.bootstrapMu.Unlock()
 	if err := s.EnsureHostProject(ctx); err != nil {
+		s.bootstrapMu.Unlock()
 		return BotsOverview{}, err
 	}
 	existing, err := s.store.ListBots(ctx)
 	if err != nil {
+		s.bootstrapMu.Unlock()
 		return BotsOverview{}, err
 	}
 	if len(existing) == 0 {
@@ -329,9 +351,11 @@ func (s *Service) Bootstrap(ctx context.Context) (BotsOverview, error) {
 			Role:       RoleHub,
 			Pinned:     &pinned,
 		}); err != nil {
+			s.bootstrapMu.Unlock()
 			return BotsOverview{}, err
 		}
 	}
+	s.bootstrapMu.Unlock()
 	return s.Overview(ctx)
 }
 
@@ -1058,6 +1082,9 @@ func (s *Service) CreateLibraryItem(ctx context.Context, botID string, in Create
 		if hasControlChar(preview) {
 			return BotLibraryItem{}, fmt.Errorf("%w: preview_url contains invalid characters", ErrInvalid)
 		}
+		if len(preview) > 128*1024 {
+			return BotLibraryItem{}, fmt.Errorf("%w: preview_url exceeds 128 KiB limit", ErrInvalid)
+		}
 		if !isHTTPURL(preview) && !isSafeRasterDataURL(preview) {
 			if hasURIScheme(preview) {
 				return BotLibraryItem{}, fmt.Errorf("%w: preview_url must be http(s), a raster image data URL, or a workspace-relative path", ErrInvalid)
@@ -1066,6 +1093,9 @@ func (s *Service) CreateLibraryItem(ctx context.Context, botID string, in Create
 				return BotLibraryItem{}, fmt.Errorf("%w: preview_url must be http(s), a raster image data URL, or a workspace-relative path", ErrInvalid)
 			}
 		}
+	}
+	if len(in.PreviewText) > 4096 {
+		in.PreviewText = in.PreviewText[:4096]
 	}
 	item, err := s.store.CreateLibraryItem(ctx, botID, in)
 	if err != nil {
@@ -1199,27 +1229,35 @@ func (s *Service) ensureBotSession(ctx context.Context, bot Bot) (Bot, error) {
 }
 
 func (s *Service) enrichBot(ctx context.Context, bot Bot) Bot {
+	var hostDB *projectstore.DB
+	if bot.SessionID != "" {
+		if exists, _ := s.projectStore.Has(ctx, HostProjectID); exists {
+			if db, err := s.projectStore.Get(ctx, HostProjectID); err == nil {
+				hostDB = db
+			}
+		}
+	}
+	return s.enrichBotWithDB(ctx, bot, hostDB)
+}
+
+func (s *Service) enrichBotWithDB(ctx context.Context, bot Bot, hostDB *projectstore.DB) Bot {
 	bot.HostProjectID = HostProjectID
 	bot.State = StateIdle
 	bot.SuggestedActions = DefaultSuggestedActions(bot.Role)
 
-	if bot.SessionID != "" {
-		if exists, _ := s.projectStore.Has(ctx, HostProjectID); exists {
-			if detail, err := s.projects.GetSession(ctx, HostProjectID, bot.SessionID); err == nil {
-				bot.State = mapSessionState(detail.Session.State)
-				bot.PendingApprovals = detail.Session.PendingApprovals
-				bot.PendingInputs = detail.Session.PendingInputs
-				bot.NeedsYou = detail.Session.NeedsYou
-				if detail.Session.LastActivityAt != "" {
-					bot.LastActivityAt = detail.Session.LastActivityAt
-				}
+	if bot.SessionID != "" && hostDB != nil {
+		if view, err := s.projects.GetSessionView(ctx, HostProjectID, bot.SessionID); err == nil {
+			bot.State = mapSessionState(view.State)
+			bot.PendingApprovals = view.PendingApprovals
+			bot.PendingInputs = view.PendingInputs
+			bot.NeedsYou = view.NeedsYou
+			if view.LastActivityAt != "" {
+				bot.LastActivityAt = view.LastActivityAt
 			}
-			if db, err := s.projectStore.Get(ctx, HostProjectID); err == nil {
-				if msgs, err := db.LastSessionMessages(ctx, bot.SessionID, 8); err == nil {
-					if snippet := lastMessageSnippet(msgs); snippet != "" {
-						bot.LastMessage = snippet
-					}
-				}
+		}
+		if msgs, err := hostDB.LastSessionMessages(ctx, bot.SessionID, 8); err == nil {
+			if snippet := lastMessageSnippet(msgs); snippet != "" {
+				bot.LastMessage = snippet
 			}
 		}
 	}
@@ -1247,8 +1285,10 @@ func (s *Service) releaseBotActive(botID string) {
 	list := s.activeReleases[botID]
 	var release func()
 	if len(list) > 0 {
-		release = list[len(list)-1]
-		list = list[:len(list)-1]
+		last := len(list) - 1
+		release = list[last]
+		list[last] = nil
+		list = list[:last]
 		if len(list) == 0 {
 			delete(s.activeReleases, botID)
 		} else {
@@ -1293,16 +1333,76 @@ func (s *Service) ensureHostWatcher() {
 		s.watchMu.Unlock()
 		return
 	}
-	ch, unsub, err := s.projects.Subscribe(context.Background(), HostProjectID)
-	if err != nil {
-		s.watchMu.Unlock()
-		return
-	}
-	watchCtx, cancel := context.WithCancel(context.Background())
 	s.watchRunning = true
+	watchCtx, cancel := context.WithCancel(context.Background())
 	s.watchCancel = cancel
-	s.watchWG.Add(1)
+	s.watchWG.Add(2)
 	s.watchMu.Unlock()
+
+	var (
+		dirtyMu       sync.Mutex
+		dirtySessions = make(map[string]struct{})
+		dirtySig      = make(chan struct{}, 1)
+	)
+	markDirty := func(sid string) {
+		if sid == "" {
+			return
+		}
+		dirtyMu.Lock()
+		dirtySessions[sid] = struct{}{}
+		dirtyMu.Unlock()
+		select {
+		case dirtySig <- struct{}{}:
+		default:
+		}
+	}
+
+	// Dedicated coalescing worker: keeps the event hub drain loop non-blocking so token
+	// deltas never back up behind SQLite enrichment.
+	go func() {
+		defer s.watchWG.Done()
+		for {
+			select {
+			case <-watchCtx.Done():
+				return
+			case <-dirtySig:
+			}
+			// Brief coalesce window to fold TurnFinished + immediate SessionUpdated into one refresh.
+			timer := time.NewTimer(40 * time.Millisecond)
+			select {
+			case <-watchCtx.Done():
+				timer.Stop()
+				return
+			case <-timer.C:
+			}
+			dirtyMu.Lock()
+			batch := make([]string, 0, len(dirtySessions))
+			for sid := range dirtySessions {
+				batch = append(batch, sid)
+				delete(dirtySessions, sid)
+			}
+			dirtyMu.Unlock()
+			if len(batch) == 0 {
+				continue
+			}
+			var hostDB *projectstore.DB
+			if exists, _ := s.projectStore.Has(watchCtx, HostProjectID); exists {
+				if db, err := s.projectStore.Get(watchCtx, HostProjectID); err == nil {
+					hostDB = db
+				}
+			}
+			for _, sid := range batch {
+				if watchCtx.Err() != nil {
+					return
+				}
+				bot, err := s.store.GetBotBySession(watchCtx, sid)
+				if err != nil {
+					continue
+				}
+				s.events.PublishBotUpdated(s.enrichBotWithDB(watchCtx, bot, hostDB))
+			}
+		}
+	}()
 
 	go func() {
 		defer s.watchWG.Done()
@@ -1313,26 +1413,25 @@ func (s *Service) ensureHostWatcher() {
 			s.watchMu.Unlock()
 		}()
 		backoff := 200 * time.Millisecond
+		reconnected := false
 		for {
-			curCh, curUnsub := ch, unsub
-			ch, unsub = nil, nil
-			if curCh == nil {
-				var serr error
-				curCh, curUnsub, serr = s.projects.Subscribe(watchCtx, HostProjectID)
-				if serr != nil {
-					if watchCtx.Err() != nil {
-						return
-					}
-					select {
-					case <-watchCtx.Done():
-						return
-					case <-time.After(backoff):
-					}
-					if backoff < 2*time.Second {
-						backoff *= 2
-					}
-					continue
+			curCh, curUnsub, serr := s.projects.Subscribe(watchCtx, HostProjectID)
+			if serr != nil {
+				if watchCtx.Err() != nil {
+					return
 				}
+				select {
+				case <-watchCtx.Done():
+					return
+				case <-time.After(backoff):
+				}
+				if backoff < 2*time.Second {
+					backoff *= 2
+				}
+				continue
+			}
+			if reconnected {
+				s.reconcileActiveReleases(watchCtx)
 			}
 			backoff = 200 * time.Millisecond
 			closed := false
@@ -1347,12 +1446,13 @@ func (s *Service) ensureHostWatcher() {
 						closed = true
 						break
 					}
-					s.handleHostEvent(watchCtx, ev)
+					s.drainHostEvent(watchCtx, ev, markDirty)
 				}
 			}
 			if watchCtx.Err() != nil {
 				return
 			}
+			reconnected = true
 			s.logger.Warn("bots host event subscriber dropped; re-subscribing")
 			select {
 			case <-watchCtx.Done():
@@ -1363,7 +1463,29 @@ func (s *Service) ensureHostWatcher() {
 	}()
 }
 
-func (s *Service) handleHostEvent(ctx context.Context, ev events.Event) {
+// reconcileActiveReleases releases any computer active marks for bots whose sessions
+// finished while the host watcher was reconnecting.
+func (s *Service) reconcileActiveReleases(ctx context.Context) {
+	s.activeMu.Lock()
+	botIDs := make([]string, 0, len(s.activeReleases))
+	for id := range s.activeReleases {
+		botIDs = append(botIDs, id)
+	}
+	s.activeMu.Unlock()
+	for _, id := range botIDs {
+		bot, err := s.store.GetBot(ctx, id)
+		if err != nil {
+			s.releaseAllBotActive(id)
+			continue
+		}
+		view, err := s.projects.GetSessionView(ctx, HostProjectID, bot.SessionID)
+		if err != nil || (mapSessionState(view.State) != StateWorking && mapSessionState(view.State) != StateWaiting) {
+			s.releaseAllBotActive(id)
+		}
+	}
+}
+
+func (s *Service) drainHostEvent(ctx context.Context, ev events.Event, markDirty func(string)) {
 	switch ev.Type {
 	case events.TurnFinished, events.SessionUpdated, events.ProjectAttention:
 	default:
@@ -1372,10 +1494,25 @@ func (s *Service) handleHostEvent(ctx context.Context, ev events.Event) {
 	var payload struct {
 		SessionID string `json:"session_id"`
 		Session   *struct {
-			ID string `json:"id"`
+			ID   string `json:"id"`
+			Kind string `json:"kind"`
 		} `json:"session"`
+		Sessions []struct {
+			SessionID string `json:"session_id"`
+		} `json:"sessions"`
 	}
 	if err := json.Unmarshal(ev.Data, &payload); err != nil {
+		return
+	}
+	if ev.Type == events.ProjectAttention {
+		if len(payload.Sessions) > 0 {
+			for _, item := range payload.Sessions {
+				markDirty(item.SessionID)
+			}
+			return
+		}
+	}
+	if ev.Type == events.SessionUpdated && payload.Session != nil && payload.Session.Kind != "" && payload.Session.Kind != string(projectstore.KindMain) {
 		return
 	}
 	sid := payload.SessionID
@@ -1385,14 +1522,12 @@ func (s *Service) handleHostEvent(ctx context.Context, ev events.Event) {
 	if sid == "" {
 		return
 	}
-	bot, err := s.store.GetBotBySession(ctx, sid)
-	if err != nil {
-		return
-	}
 	if ev.Type == events.TurnFinished {
-		s.releaseBotActive(bot.ID)
+		if bot, err := s.store.GetBotBySession(ctx, sid); err == nil {
+			s.releaseBotActive(bot.ID)
+		}
 	}
-	s.events.PublishBotUpdated(s.enrichBot(ctx, bot))
+	markDirty(sid)
 }
 
 func (s *Service) loadOrConvertRun(ctx context.Context, rec scheduler.RunRecord) BotRoutineRun {

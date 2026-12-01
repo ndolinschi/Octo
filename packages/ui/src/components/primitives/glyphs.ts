@@ -3,20 +3,17 @@ import {
   Bot,
   Brain,
   ClipboardList,
-  Clock,
   FileDiff,
   GitPullRequest,
   ChartNoAxesColumn,
   Folder,
   Gauge,
   Globe,
-  Library,
   ListTree,
   MessageCircleQuestionMark,
   MessagesSquare,
   Notebook,
   Settings,
-  SlidersHorizontal,
   SquareTerminal,
   Terminal,
   Workflow,
@@ -64,10 +61,4 @@ export const GLYPH = {
   plan: ClipboardList,
   /** Settings, app-wide and per project: one gear (the tooltip says which). */
   settings: Settings,
-  /** Bot configuration dock tab (`bot:<id>:config`). */
-  botConfig: SlidersHorizontal,
-  /** Bot routines dock tab (`bot:<id>:routines`). */
-  botRoutines: Clock,
-  /** Bot library dock tab (`bot:<id>:library`). */
-  botLibrary: Library,
 } satisfies Record<string, LucideIcon>;

@@ -74,6 +74,7 @@ type LocalWorkspaceBackend struct {
 	activeRefs    map[string]int
 	diskUsedBytes int64
 	diskUsedAt    time.Time
+	diskWalkBusy  bool
 	lastActiveAt  time.Time
 	lastErr       string
 	onStatus      func(Status)
@@ -133,18 +134,43 @@ func (b *LocalWorkspaceBackend) Status(ctx context.Context) (Status, error) {
 	}
 	now := b.now()
 	b.mu.Lock()
-	cached := !b.diskUsedAt.IsZero() && now.Sub(b.diskUsedAt) < diskUsageCacheTTL
+	hasValue := !b.diskUsedAt.IsZero()
+	fresh := hasValue && now.Sub(b.diskUsedAt) < diskUsageCacheTTL
+	shouldWalk := !fresh && !b.diskWalkBusy
+	if shouldWalk {
+		b.diskWalkBusy = true
+	}
 	b.mu.Unlock()
 
-	if !cached {
-		used, err := b.diskUsage(ctx)
-		if err != nil {
-			return Status{}, err
+	if shouldWalk {
+		if hasValue {
+			// Serve stale disk usage immediately and refresh in the background so hot
+			// GET /v1/bots requests never stall behind a 50k-entry directory walk.
+			go func() {
+				bgCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+				defer cancel()
+				used, err := b.diskUsage(bgCtx)
+				b.mu.Lock()
+				b.diskWalkBusy = false
+				if err == nil {
+					b.diskUsedBytes = used
+					b.diskUsedAt = b.now()
+				}
+				b.mu.Unlock()
+			}()
+		} else {
+			used, err := b.diskUsage(ctx)
+			b.mu.Lock()
+			b.diskWalkBusy = false
+			if err == nil {
+				b.diskUsedBytes = used
+				b.diskUsedAt = b.now()
+			}
+			b.mu.Unlock()
+			if err != nil {
+				return Status{}, err
+			}
 		}
-		b.mu.Lock()
-		b.diskUsedBytes = used
-		b.diskUsedAt = b.now()
-		b.mu.Unlock()
 	}
 	procs := b.readActiveProcs()
 	b.mu.Lock()
@@ -388,7 +414,10 @@ func ensureDir(dir string) error {
 		if !fi.IsDir() {
 			return fmt.Errorf("path %q is not a directory", dir)
 		}
-		return os.Chmod(dir, dirMode)
+		if fi.Mode().Perm() != dirMode {
+			return os.Chmod(dir, dirMode)
+		}
+		return nil
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}

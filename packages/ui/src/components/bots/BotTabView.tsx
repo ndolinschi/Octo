@@ -1,11 +1,12 @@
-import type { ReactNode } from "react";
+import { lazy, memo, Suspense, type ReactNode } from "react";
 import { focusSoon } from "../../lib/focus";
 import { useOptionalBots } from "../../state/bots";
 import type { BotTabSection, TabId } from "../../state/workspace/layout";
 import { Button } from "../primitives/Button";
 import { EmptyState } from "../primitives/EmptyState";
 import { SkeletonList } from "../primitives/Skeleton";
-import { BotConfigPanel } from "./BotConfigPanel";
+
+const BotConfigPanel = lazy(() => import("./BotConfigPanel").then((m) => ({ default: m.BotConfigPanel })));
 
 export type BotChatSlot = (props: { hostProjectId: string; sessionId: string; tab: TabId }) => ReactNode;
 
@@ -26,7 +27,7 @@ export type BotTabViewProps = {
  * - `bot:<botId>:config | routines | library` renders that bot-specific section as its own dock tab
  *   so Config, Routines, and Library can live in split dock tab groups beside the bot's chat.
  */
-export function BotTabView(props: BotTabViewProps) {
+export const BotTabView = memo(function BotTabView(props: BotTabViewProps) {
   const { botId, section, tab, renderChat, onOpenSection, onFocusChat, onPrefillChat, onClose } = props;
   const bots = useOptionalBots();
 
@@ -61,21 +62,31 @@ export function BotTabView(props: BotTabViewProps) {
   if (section) {
     return (
       <section data-bot-tab={bot.id} data-bot-section={section} aria-label={`${bot.name} ${section}`} className="flex h-full min-h-0 flex-1 flex-col">
-        <BotConfigPanel
-          bot={bot}
-          view={section}
-          onViewChange={(next) => onOpenSection?.(next)}
-          hideTabs
-          onDeleted={onClose}
-          onEditRoutineInChat={(prompt) => {
-            onPrefillChat?.(bot.session_id, prompt);
-            onFocusChat?.();
-            focusSoon(
-              () =>
-                document.querySelector<HTMLElement>(`[data-bot-tab="${bot.id}"]:not([data-bot-section]) textarea`) ?? document.getElementById("octo-composer"),
-            );
-          }}
-        />
+        <Suspense
+          fallback={
+            <div className="p-4">
+              <SkeletonList count={4} size="md" />
+            </div>
+          }
+        >
+          <BotConfigPanel
+            bot={bot}
+            view={section}
+            tab={tab}
+            onViewChange={(next) => onOpenSection?.(next)}
+            hideTabs
+            onDeleted={onClose}
+            onEditRoutineInChat={(prompt) => {
+              onPrefillChat?.(bot.session_id, prompt);
+              onFocusChat?.();
+              focusSoon(
+                () =>
+                  document.querySelector<HTMLElement>(`[data-bot-tab="${bot.id}"]:not([data-bot-section]) textarea`) ??
+                  document.getElementById("octo-composer"),
+              );
+            }}
+          />
+        </Suspense>
       </section>
     );
   }
@@ -87,4 +98,4 @@ export function BotTabView(props: BotTabViewProps) {
       {renderChat({ hostProjectId, sessionId: bot.session_id, tab })}
     </section>
   );
-}
+});

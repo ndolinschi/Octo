@@ -118,6 +118,20 @@ func (s *Service) ListSessions(ctx context.Context, pid string, q SessionQuery) 
 	return out, nil
 }
 
+// GetSessionView returns a session's live summary view without loading its exchange
+// history or child sub-agent sessions (used by lightweight status/enrichment callers).
+func (s *Service) GetSessionView(ctx context.Context, pid, sid string) (orchestrator.SessionView, error) {
+	db, err := s.db(ctx, pid)
+	if err != nil {
+		return orchestrator.SessionView{}, err
+	}
+	info, err := db.SessionInfoOf(ctx, sid)
+	if err != nil {
+		return orchestrator.SessionView{}, sessionErr(err)
+	}
+	return s.turns.SessionView(ctx, db, info), nil
+}
+
 // GetSession is GET /sessions/{sid}.
 func (s *Service) GetSession(ctx context.Context, pid, sid string) (SessionDetail, error) {
 	db, err := s.db(ctx, pid)

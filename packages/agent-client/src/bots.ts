@@ -7,9 +7,27 @@ import type { AccessMode, Approval, ConversationMarker, InputRequest, Message, P
 
 export type BotRole = "hub" | "spoke";
 
-export type BotAvatarIcon = "bot" | "sparkles" | "terminal" | "globe" | "shield" | "mail" | "radar" | "cpu" | "code" | "book";
+export type BotAvatarIcon =
+  | "orb"
+  | "blob"
+  | "splat"
+  | "rect"
+  | "pebble"
+  | "diamond"
+  | "clover"
+  | "hex"
+  | "bot"
+  | "sparkles"
+  | "terminal"
+  | "globe"
+  | "shield"
+  | "mail"
+  | "radar"
+  | "cpu"
+  | "code"
+  | "book";
 
-export type BotAvatarColor = "accent" | "violet" | "emerald" | "amber" | "rose" | "cyan" | "slate";
+export type BotAvatarColor = "ivory" | "accent" | "violet" | "emerald" | "amber" | "rose" | "cyan" | "slate";
 
 export type BotUnattendedPolicy = "draft_only" | "supervised" | "autopilot";
 
@@ -352,20 +370,29 @@ export function applyBotEvent(state: BotsState, event: BotEvent): BotsState {
     }
     case "bot.deleted": {
       const bots = state.bots.filter((b) => b.id !== event.bot_id);
+      const removedRoutines = state.routinesByBot[event.bot_id] ?? [];
       const { [event.bot_id]: _r, ...routinesByBot } = state.routinesByBot;
       const { [event.bot_id]: _h, ...handoffsByBot } = state.handoffsByBot;
       const { [event.bot_id]: _l, ...libraryByBot } = state.libraryByBot;
+      let runsByRoutine = state.runsByRoutine;
+      if (removedRoutines.length > 0) {
+        const drop = new Set(removedRoutines.map((r) => r.id));
+        runsByRoutine = Object.fromEntries(Object.entries(state.runsByRoutine).filter(([id]) => !drop.has(id)));
+      }
       void _r;
       void _h;
       void _l;
-      return { ...state, bots, routinesByBot, handoffsByBot, libraryByBot };
+      return { ...state, bots, routinesByBot, runsByRoutine, handoffsByBot, libraryByBot };
     }
     case "routine.updated": {
       if (event.deleted) {
         const cur = state.routinesByBot[event.bot_id] ?? [];
+        const { [event.routine_id]: _runs, ...runsByRoutine } = state.runsByRoutine;
+        void _runs;
         return {
           ...state,
           routinesByBot: { ...state.routinesByBot, [event.bot_id]: cur.filter((r) => r.id !== event.routine_id) },
+          runsByRoutine,
         };
       }
       const bid = event.routine.bot_id;
@@ -382,9 +409,9 @@ export function applyBotEvent(state: BotsState, event: BotEvent): BotsState {
     case "handoff.updated": {
       const h = event.handoff;
       const next = { ...state.handoffsByBot };
-      next[h.from_bot_id] = upsertById(next[h.from_bot_id], h, true);
+      next[h.from_bot_id] = upsertById(next[h.from_bot_id], h, true).slice(0, 50);
       if (h.to_bot_id !== h.from_bot_id) {
-        next[h.to_bot_id] = upsertById(next[h.to_bot_id], h, true);
+        next[h.to_bot_id] = upsertById(next[h.to_bot_id], h, true).slice(0, 50);
       }
       return { ...state, handoffsByBot: next };
     }
@@ -399,7 +426,7 @@ export function applyBotEvent(state: BotsState, event: BotEvent): BotsState {
       const bid = event.item.bot_id;
       return {
         ...state,
-        libraryByBot: { ...state.libraryByBot, [bid]: upsertById(state.libraryByBot[bid], event.item, true) },
+        libraryByBot: { ...state.libraryByBot, [bid]: upsertById(state.libraryByBot[bid], event.item, true).slice(0, 200) },
       };
     }
     case "computer.status":

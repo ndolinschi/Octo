@@ -75,6 +75,17 @@ func (d *DB) AppendMessageCommand(ctx context.Context, agentID, role string, con
 	return m, nil
 }
 
+// HasMessages reports whether an agent has at least one non-rewound stored message,
+// without loading or deserializing message transcripts.
+func (d *DB) HasMessages(ctx context.Context, agentID string) (bool, error) {
+	var exists int
+	err := d.sql.QueryRowContext(ctx,
+		`SELECT EXISTS(SELECT 1 FROM messages WHERE agent_id = ? AND rewound_at IS NULL)`,
+		agentID,
+	).Scan(&exists)
+	return exists == 1, err
+}
+
 // LiveMessages is Messages without what a clear left behind: the messages of
 // the agent's current conversation, the ones requests are built from.
 func (d *DB) LiveMessages(ctx context.Context, agentID string) ([]Message, error) {

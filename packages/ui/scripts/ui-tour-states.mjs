@@ -2267,9 +2267,12 @@ export const GROUPS = {
       sizes: "one",
       run: async (page, env) => {
         await boot(page, env, "demo=1", "#/bots/bot_release");
-        await need(page, page.locator("[data-tab-id='chat']"), "release watch workspace");
+        await need(page, page.locator("[data-tab-id='chat']").filter({ hasText: "Release Watch" }), "release watch workspace");
         await page.locator("[data-tab-plus]:visible").first().click({ timeout: 8000 });
-        await page.getByRole("option", { name: /^Routines$/i }).first().click({ timeout: 8000 });
+        const routinesOpt = page.getByRole("option", { name: /^Routines$/i }).first();
+        await need(page, routinesOpt, "Routines option in TabPicker");
+        await routinesOpt.click({ timeout: 8000 });
+        await need(page, page.locator("[data-tab-id='bot:bot_release:routines']"), "routines dock tab");
         const row = page.locator("[data-bot-section='routines'] [data-routine-row='rtn_release_hook']").first();
         await need(page, row, "webhook routine row");
         await row.getByText("Release webhook listener").click({ timeout: 8000 });

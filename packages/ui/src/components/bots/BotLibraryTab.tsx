@@ -1,12 +1,14 @@
 import type { Bot, BotLibraryItem, BotLibraryKind } from "@octo/agent-client";
 import { Check, Copy, ExternalLink, FileText, Image as ImageIcon, LayoutDashboard, Link2, Pin, PinOff, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { CLOCK_MINUTE_MS } from "../../lib/constants";
 import { errorMessage, formatRelative } from "../../lib/format";
 import { useNow } from "../../lib/hooks";
 import { useCopy } from "../../lib/hooksMore";
 import { PANEL_COLUMN } from "../../lib/panelColumn";
 import { useBots } from "../../state/bots";
+import type { TabId } from "../../state/workspace/layout";
+import { useOptionalWorkspace } from "../../state/workspace/WorkspaceProvider";
 import { Button } from "../primitives/Button";
 import { Dialog } from "../primitives/Dialog";
 import { FilterTabs, type Filter } from "../primitives/FilterTabs";
@@ -26,6 +28,7 @@ import { countLibraryFilters, formatByteSize, groupLibraryItems, LIBRARY_GROUP_P
 export type BotLibraryTabProps = {
   bot: Bot;
   library: BotLibraryItem[];
+  tab?: TabId | undefined;
   onOpenMedia(item: { src: string; title: string; subtitle?: string }): void;
 };
 
@@ -129,9 +132,11 @@ function LibraryPreviewDialog(props: { item: BotLibraryItem; busy: boolean; onCl
 
 /** Library tab of a Bot: non-scrolling `PanelFilters` bar over recency-grouped artifacts with media lightbox and Markdown preview. */
 export function BotLibraryTab(props: BotLibraryTabProps) {
-  const { bot, library, onOpenMedia } = props;
+  const { bot, library, tab, onOpenMedia } = props;
   const bots = useBots();
-  const now = useNow(true, CLOCK_MINUTE_MS);
+  const ws = useOptionalWorkspace();
+  const paused = Boolean(tab && ws && !ws.isVisible(tab));
+  const now = useNow(true, CLOCK_MINUTE_MS, paused);
 
   const [filter, setFilter] = useState<LibraryFilter>("all");
   const [expanded, setExpanded] = useState<Partial<Record<LibraryGroupKey, boolean>>>({});
@@ -139,8 +144,8 @@ export function BotLibraryTab(props: BotLibraryTabProps) {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const counts = countLibraryFilters(library);
-  const groups = groupLibraryItems(library, filter, now);
+  const counts = useMemo(() => countLibraryFilters(library), [library]);
+  const groups = useMemo(() => groupLibraryItems(library, filter, now), [library, filter, now]);
   const previewItem = previewId ? (library.find((item) => item.id === previewId) ?? null) : null;
 
   const filterOptions: readonly Filter<LibraryFilter>[] = [

@@ -54,6 +54,9 @@ func (h *EventHub) Publish(typ string, fields map[string]any) BotEvent {
 		return BotEvent{}
 	}
 	h.seq++
+	if len(h.subs) == 0 {
+		return BotEvent{Seq: h.seq, Type: typ}
+	}
 	payload := make(map[string]any, len(fields)+2)
 	for k, v := range fields {
 		payload[k] = v

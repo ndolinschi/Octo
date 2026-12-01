@@ -1,11 +1,23 @@
-import type { AccessMode, Bot, BotRoutine, BotRoutineNotifyOn, BotRoutineRunStatus, BotRoutineTriggerKind, BotUnattendedPolicy } from "@octo/agent-client";
+import type {
+  AccessMode,
+  Bot,
+  BotAvatarColor,
+  BotAvatarIcon,
+  BotLibraryItem,
+  BotRoutine,
+  BotRoutineNotifyOn,
+  BotRoutineRunStatus,
+  BotRoutineTriggerKind,
+  BotUnattendedPolicy,
+} from "@octo/agent-client";
 import { Clock, Plus, Square, Trash2, Webhook, X, Zap } from "lucide-react";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from "react";
 import { ACCESS_DETAIL, ACCESS_LABEL, ACCESS_MODES } from "../../lib/access";
 import { errorMessage } from "../../lib/format";
 import { PANEL_COLUMN } from "../../lib/panelColumn";
 import { useApp } from "../../state/app";
 import { useBots } from "../../state/bots";
+import type { TabId } from "../../state/workspace/layout";
 import { Button } from "../primitives/Button";
 import { Checkbox } from "../primitives/Checkbox";
 import { Dialog } from "../primitives/Dialog";
@@ -18,14 +30,21 @@ import { Panel, PanelBody, PanelEmpty } from "../primitives/Panel";
 import { Presence } from "../primitives/Presence";
 import { SectionHeader } from "../primitives/SectionHeader";
 import { Segmented, type Segment } from "../primitives/Segmented";
+import { SkeletonList } from "../primitives/Skeleton";
 import { Switch } from "../primitives/Switch";
 import { TextArea, TextField } from "../primitives/TextField";
 import { ViewTabs, type ViewTab } from "../primitives/ViewTabs";
+import { BotAvatarPicker } from "../shared/BotAvatar";
 import { ModelPicker } from "../shared/ModelPicker";
-import { BotLibraryTab } from "./BotLibraryTab";
 import { formatByteSize } from "./libraryGroups";
-import { MediaLightbox, type LightboxMedia } from "./MediaLightbox";
-import { RoutineDetailSheet } from "./RoutineDetailSheet";
+import type { LightboxMedia } from "./MediaLightbox";
+
+const BotLibraryTab = lazy(() => import("./BotLibraryTab").then((m) => ({ default: m.BotLibraryTab })));
+const MediaLightbox = lazy(() => import("./MediaLightbox").then((m) => ({ default: m.MediaLightbox })));
+const RoutineDetailSheet = lazy(() => import("./RoutineDetailSheet").then((m) => ({ default: m.RoutineDetailSheet })));
+
+const EMPTY_LIBRARY: BotLibraryItem[] = [];
+const ACCESS_SEGMENTS: readonly Segment<AccessMode>[] = ACCESS_MODES.map((m) => ({ id: m, label: ACCESS_LABEL[m], title: ACCESS_DETAIL[m] }));
 
 export type BotConfigTab = "config" | "routines" | "library";
 
@@ -69,8 +88,9 @@ const NOTIFY_SEGMENTS: readonly Segment<BotRoutineNotifyOn>[] = [
 export type BotConfigPanelProps = {
   bot: Bot;
   view: BotConfigTab;
+  tab?: TabId | undefined;
   onViewChange(view: BotConfigTab): void;
-  /** When hosted inside `BotTabView`, the parent renders the unified `Chat | Config | Routines | Library` header. */
+  /** When hosted inside `BotTabView`, the parent renders each section as its own dock tab. */
   hideTabs?: boolean;
   onDeleted?: (() => void) | undefined;
   onEditRoutineInChat?: ((prompt: string) => void) | undefined;
@@ -94,6 +114,8 @@ function BotConfigForm(props: { bot: Bot; onDeleted?: (() => void) | undefined }
   const bots = useBots();
   const [name, setName] = useState(bot.name);
   const [charter, setCharter] = useState(bot.charter);
+  const [avatarIcon, setAvatarIcon] = useState<BotAvatarIcon>(bot.avatar_icon);
+  const [avatarColor, setAvatarColor] = useState<BotAvatarColor>(bot.avatar_color);
   const [model, setModel] = useState(bot.model);
   const [accessMode, setAccessMode] = useState<AccessMode>(bot.access_mode);
   const [unattended, setUnattended] = useState<BotUnattendedPolicy>(bot.unattended_policy);
@@ -115,6 +137,8 @@ function BotConfigForm(props: { bot: Bot; onDeleted?: (() => void) | undefined }
     prevBotRef.current = bot;
     setName((v) => (v === prev.name ? bot.name : v));
     setCharter((v) => (v === prev.charter ? bot.charter : v));
+    setAvatarIcon((v) => (v === prev.avatar_icon ? bot.avatar_icon : v));
+    setAvatarColor((v) => (v === prev.avatar_color ? bot.avatar_color : v));
     setModel((v) => (v === prev.model ? bot.model : v));
     setAccessMode((v) => (v === prev.access_mode ? bot.access_mode : v));
     setUnattended((v) => (v === prev.unattended_policy ? bot.unattended_policy : v));
@@ -126,6 +150,8 @@ function BotConfigForm(props: { bot: Bot; onDeleted?: (() => void) | undefined }
   const dirty =
     name.trim() !== bot.name ||
     charter !== bot.charter ||
+    avatarIcon !== bot.avatar_icon ||
+    avatarColor !== bot.avatar_color ||
     model !== bot.model ||
     accessMode !== bot.access_mode ||
     unattended !== bot.unattended_policy ||
@@ -138,6 +164,8 @@ function BotConfigForm(props: { bot: Bot; onDeleted?: (() => void) | undefined }
   const resetDraft = () => {
     setName(bot.name);
     setCharter(bot.charter);
+    setAvatarIcon(bot.avatar_icon);
+    setAvatarColor(bot.avatar_color);
     setModel(bot.model);
     setAccessMode(bot.access_mode);
     setUnattended(bot.unattended_policy);
@@ -159,6 +187,8 @@ function BotConfigForm(props: { bot: Bot; onDeleted?: (() => void) | undefined }
       await bots.updateBot(bot.id, {
         name: cleanName,
         charter,
+        avatar_icon: avatarIcon,
+        avatar_color: avatarColor,
         model,
         access_mode: accessMode,
         unattended_policy: unattended,
@@ -233,8 +263,11 @@ function BotConfigForm(props: { bot: Bot; onDeleted?: (() => void) | undefined }
           <section className="flex flex-col gap-2">
             <SectionHeader level="caption">Identity</SectionHeader>
             <div className="flex flex-col gap-4 border-t border-line pt-3">
+              <Field label="Avatar" hint="Choose a shape and color shown in the sidebar and tabs.">
+                <BotAvatarPicker icon={avatarIcon} color={avatarColor} onChangeIcon={setAvatarIcon} onChangeColor={setAvatarColor} />
+              </Field>
               <Field label="Name" htmlFor={nameId}>
-                <TextField id={nameId} value={name} onChange={(e) => setName(e.target.value)} placeholder="Bot name" />
+                <TextField id={nameId} data-autofocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Bot name" />
               </Field>
               <Field label="Instructions" htmlFor={charterId} hint="Charter and standing guidance applied to this bot's thread and routines.">
                 <TextArea
@@ -269,12 +302,7 @@ function BotConfigForm(props: { bot: Bot; onDeleted?: (() => void) | undefined }
                 </div>
               </Field>
               <Field label="Permissions" hint={`${ACCESS_DETAIL[accessMode]}.`}>
-                <Segmented<AccessMode>
-                  label="Permissions"
-                  options={ACCESS_MODES.map((m) => ({ id: m, label: ACCESS_LABEL[m], title: ACCESS_DETAIL[m] }))}
-                  value={accessMode}
-                  onChange={setAccessMode}
-                />
+                <Segmented<AccessMode> label="Permissions" options={ACCESS_SEGMENTS} value={accessMode} onChange={setAccessMode} />
               </Field>
               <Field label="Unattended routines" hint="Applies when routines run on a schedule, webhook, or workspace event.">
                 <Segmented<BotUnattendedPolicy> label="Unattended routines" options={UNATTENDED_SEGMENTS} value={unattended} onChange={setUnattended} />
@@ -529,21 +557,23 @@ function BotRoutinesView(props: { bot: Bot; onEditInChat?: ((prompt: string) => 
 
       <Presence show={selectedRoutine !== undefined}>
         {selectedRoutine && (
-          <RoutineDetailSheet
-            key={selectedRoutine.id}
-            bot={bot}
-            routine={selectedRoutine}
-            initialSecret={initialSecret}
-            onClose={() => {
-              setSelectedId(null);
-              setInitialSecret(null);
-            }}
-            onEditInChat={(prompt) => {
-              setSelectedId(null);
-              setInitialSecret(null);
-              onEditInChat?.(prompt);
-            }}
-          />
+          <Suspense fallback={null}>
+            <RoutineDetailSheet
+              key={selectedRoutine.id}
+              bot={bot}
+              routine={selectedRoutine}
+              initialSecret={initialSecret}
+              onClose={() => {
+                setSelectedId(null);
+                setInitialSecret(null);
+              }}
+              onEditInChat={(prompt) => {
+                setSelectedId(null);
+                setInitialSecret(null);
+                onEditInChat?.(prompt);
+              }}
+            />
+          </Suspense>
         )}
       </Presence>
 
@@ -599,20 +629,25 @@ function BotRoutinesView(props: { bot: Bot; onEditInChat?: ((prompt: string) => 
 
 /**
  * Native Octo panel for a single Bot's configuration, routines, and library.
- * Composes strictly monochrome Octo primitives (`Panel`, `ViewTabs`, `Field`, `Segmented`, `ModelPicker`, `Switch`, `ListRow`).
+ * Loads strictly the active section's data and code chunk (keeping Config and Routines free of Library/Markdown overhead).
  */
 export function BotConfigPanel(props: BotConfigPanelProps) {
-  const { bot, view, onViewChange, hideTabs, onDeleted, onEditRoutineInChat } = props;
+  const { bot, view, tab, onViewChange, hideTabs, onDeleted, onEditRoutineInChat } = props;
   const bots = useBots();
   const [lightbox, setLightbox] = useState<LightboxMedia | null>(null);
-  const { loadBotDetail, loadLibrary } = bots;
+  const { loadRoutines, loadLibrary } = bots;
+  const hasRoutines = bot.id in bots.state.routinesByBot;
+  const hasLibrary = bot.id in bots.state.libraryByBot;
 
   useEffect(() => {
-    void loadBotDetail(bot.id).catch(() => undefined);
-    void loadLibrary(bot.id).catch(() => undefined);
-  }, [bot.id, loadBotDetail, loadLibrary]);
+    if (view === "routines" && !hasRoutines) {
+      void loadRoutines(bot.id).catch(() => undefined);
+    } else if (view === "library" && !hasLibrary) {
+      void loadLibrary(bot.id).catch(() => undefined);
+    }
+  }, [bot.id, view, hasRoutines, hasLibrary, loadRoutines, loadLibrary]);
 
-  const library = bots.state.libraryByBot[bot.id] ?? [];
+  const library = bots.state.libraryByBot[bot.id] ?? EMPTY_LIBRARY;
 
   const body = (
     <>
@@ -621,9 +656,21 @@ export function BotConfigPanel(props: BotConfigPanelProps) {
       ) : view === "routines" ? (
         <BotRoutinesView bot={bot} onEditInChat={onEditRoutineInChat} />
       ) : (
-        <BotLibraryTab bot={bot} library={library} onOpenMedia={setLightbox} />
+        <Suspense
+          fallback={
+            <div className="p-4">
+              <SkeletonList count={4} size="md" />
+            </div>
+          }
+        >
+          <BotLibraryTab bot={bot} library={library} tab={tab} onOpenMedia={setLightbox} />
+        </Suspense>
       )}
-      <MediaLightbox media={lightbox} onClose={() => setLightbox(null)} />
+      {lightbox && (
+        <Suspense fallback={null}>
+          <MediaLightbox media={lightbox} onClose={() => setLightbox(null)} />
+        </Suspense>
+      )}
     </>
   );
 

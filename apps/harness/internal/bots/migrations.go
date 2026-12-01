@@ -101,8 +101,8 @@ CREATE TABLE IF NOT EXISTS bot_routines (
 	created_at TEXT NOT NULL,
 	updated_at TEXT NOT NULL
 );
-CREATE INDEX IF NOT EXISTS idx_bot_routines_bot ON bot_routines(bot_id, created_at);
-CREATE INDEX IF NOT EXISTS idx_bot_routines_enabled ON bot_routines(enabled, trigger_kind);
+CREATE INDEX IF NOT EXISTS idx_bot_routines_bot ON bot_routines(bot_id, enabled, created_at);
+CREATE INDEX IF NOT EXISTS idx_bot_routines_enabled ON bot_routines(enabled, trigger_kind, next_run_at);
 
 CREATE TABLE IF NOT EXISTS bot_routine_runs (
 	id TEXT PRIMARY KEY,
@@ -120,6 +120,8 @@ CREATE TABLE IF NOT EXISTS bot_routine_runs (
 CREATE INDEX IF NOT EXISTS idx_bot_routine_runs_routine ON bot_routine_runs(routine_id, started_at DESC);
 CREATE INDEX IF NOT EXISTS idx_bot_routine_runs_started ON bot_routine_runs(started_at);
 CREATE INDEX IF NOT EXISTS idx_bot_routine_runs_bot ON bot_routine_runs(bot_id, started_at DESC);
+CREATE INDEX IF NOT EXISTS idx_bot_routine_runs_countable_started ON bot_routine_runs(started_at) WHERE status != 'skipped_rate_limit';
+CREATE INDEX IF NOT EXISTS idx_bot_routine_runs_countable_routine ON bot_routine_runs(routine_id, started_at) WHERE status != 'skipped_rate_limit';
 
 CREATE TABLE IF NOT EXISTS bot_handoffs (
 	id TEXT PRIMARY KEY,
@@ -154,6 +156,7 @@ CREATE TABLE IF NOT EXISTS bot_library_items (
 	created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_bot_library_bot ON bot_library_items(bot_id, pinned DESC, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_bot_library_bot_kind ON bot_library_items(bot_id, kind, pinned DESC, created_at DESC);
 `
 
 func openSQLite(ctx context.Context, path string) (*sql.DB, error) {
