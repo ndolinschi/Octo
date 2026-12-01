@@ -13,6 +13,8 @@ import (
 
 const droidLike = `[
  {"id":"device-pairing","name":"Device pairing","description":"Pair this device in the browser"},
+ {"id":"oauth-personal","name":"Log in with Google"},
+ {"id":"corp-sso","name":"Sign in with SSO"},
  {"id":"factory-api-key","name":"API key","description":"Use FACTORY_API_KEY"},
  {"id":"cached_token","name":"Cached token","description":"Use the cached token"},
  {"id":"cursor_login","name":"Cursor login"},

@@ -14,6 +14,19 @@
         "GEMINI_API_KEY": "${GEMINI_API_KEY}"
       },
       "auth": {
+        "methods": [
+          {
+            "id": "gemini-api-key",
+            "requiresEnv": "GEMINI_API_KEY"
+          }
+        ],
+        "skip": [
+          "oauth-personal",
+          "oauth-business",
+          "vertex-ai",
+          "agent-platform",
+          "terminal-login"
+        ],
         "hint": "Start gemini once in a terminal and sign in (see its docs), or start the harness with GEMINI_API_KEY set. Only GEMINI_API_KEY is forwarded from the harness environment."
       }
     }

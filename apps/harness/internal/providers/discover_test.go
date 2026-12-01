@@ -538,3 +538,27 @@ func TestLoginStates(t *testing.T) {
 		}
 	}
 }
+
+// Experimental agents (such as Gemini CLI) are manual-only: background
+// discovery on startup must never spawn them unprompted, while an explicit
+// RefreshModels request from the user still works.
+func TestDiscoverySkipsExperimentalAgentsOnStartup(t *testing.T) {
+	r := newDiscRig(t, &providers.Discovery{}, func(log string) []plugins.Agent {
+		a := fakeAgentFor("gemini", log, map[string]string{fakeacp.EnvModels: "gemini-2.5-pro"})
+		a.Experimental = true
+		return []plugins.Agent{a}
+	})
+	r.svc.Refresh()
+	r.svc.WaitIdle()
+	if got := r.count("session/new"); got != 0 {
+		t.Fatalf("experimental agent was auto-discovered on Refresh: requests=%q", r.lines())
+	}
+	// An explicit user-triggered refresh still discovers models.
+	p, err := r.svc.RefreshModels(context.Background(), "gemini")
+	if err != nil {
+		t.Fatalf("RefreshModels: %v", err)
+	}
+	if !slices.Equal(modelIDs(p, "advertised"), []string{"gemini-2.5-pro"}) {
+		t.Fatalf("models = %+v", p.Models)
+	}
+}

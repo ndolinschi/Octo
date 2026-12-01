@@ -50,7 +50,13 @@ func runProbe(ctx context.Context, a Agent) *bool {
 func probeOnce(ctx context.Context, a Agent) ProbeReport {
 	pctx, cancel := context.WithTimeout(ctx, probeTimeout)
 	defer cancel()
-	env := childenv.Build(os.Environ(), a.ResolvedEnv())
+	resolved := a.ResolvedEnv()
+	extra := make(map[string]string, len(resolved)+1)
+	extra["NO_BROWSER"] = "true"
+	for k, v := range resolved {
+		extra[k] = v
+	}
+	env := childenv.Build(os.Environ(), extra)
 	cmd := exec.CommandContext(pctx, a.ProbeCommand, a.ProbeArgs...)
 	cmd.Dir = probeDir(a)
 	cmd.Env = env

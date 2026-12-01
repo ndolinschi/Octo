@@ -57,7 +57,12 @@ type process struct {
 func startProcess(spec Spec) (*process, error) {
 	cmd := exec.Command(spec.Command, spec.Args...)
 	cmd.Dir = spec.Dir
-	cmd.Env = childenv.Build(os.Environ(), spec.Env)
+	extra := make(map[string]string, len(spec.Env)+1)
+	extra["NO_BROWSER"] = "true"
+	for k, v := range spec.Env {
+		extra[k] = v
+	}
+	cmd.Env = childenv.Build(os.Environ(), extra)
 	cmd.WaitDelay = waitDelay
 	setProcessGroup(cmd)
 	tr := acptrace.Begin(spec.Name, mapValues(spec.Env), spec.Redact)
