@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/ndolinschi/Octo/apps/harness/internal/projectstore"
 )
 
 // Store manages persistence in {dataDir}/bots.sqlite.
@@ -89,8 +91,8 @@ func (s *Store) UpdateSettings(ctx context.Context, in UpdateSettingsInput) (Bot
 		cur.DelegationEnabled = *in.DelegationEnabled
 	}
 	if in.MaxConcurrent != nil {
-		if *in.MaxConcurrent < 1 {
-			return BotsSettings{}, fmt.Errorf("%w: max_concurrent must be >= 1", ErrInvalid)
+		if *in.MaxConcurrent < 1 || *in.MaxConcurrent > projectstore.MaxRunningLimit {
+			return BotsSettings{}, fmt.Errorf("%w: max_concurrent must be from 1 to %d", ErrInvalid, projectstore.MaxRunningLimit)
 		}
 		cur.MaxConcurrent = *in.MaxConcurrent
 	}

@@ -14,9 +14,13 @@ import (
 var (
 	_ orchestrator.SessionToolPolicy   = (*Service)(nil)
 	_ orchestrator.SessionAccessPolicy = (*Service)(nil)
+	_ orchestrator.SessionSubmitPolicy = (*Service)(nil)
 )
 
 var (
+	// ErrBotsDisabled is returned when Bots are turned off globally in settings.
+	ErrBotsDisabled = fmt.Errorf("%w: bots are turned off in settings", ErrConflict)
+
 	// ErrPeerHopLimit is returned when a bot-to-bot chain (message_bot,
 	// delegate_to_bot, handoff completion) would exceed MaxPeerHops.
 	ErrPeerHopLimit = fmt.Errorf("%w: peer hop limit reached", ErrConflict)
@@ -82,6 +86,34 @@ func (s *Service) SessionAccess(ctx context.Context, turn orchestrator.TurnInfo,
 		return projectstore.AccessSupervised
 	}
 	return string(effectiveAccess(bot.AccessMode, turn.Request))
+}
+
+// CheckSubmit implements orchestrator.SessionSubmitPolicy: a disabled bot, or
+// any bot while Bots are turned off, gets no new turns, whichever API the
+// message came through (the bot chat posts to the plain session API).
+func (s *Service) CheckSubmit(ctx context.Context, projectID, sessionID string) error {
+	if projectID != HostProjectID || sessionID == "" {
+		return nil
+	}
+	bot, err := s.store.GetBotBySession(ctx, sessionID)
+	if err != nil {
+		return nil // not a bot session (or a removed one): nothing to enforce
+	}
+	return s.checkBotRunnable(ctx, bot)
+}
+
+func (s *Service) checkBotRunnable(ctx context.Context, bot Bot) error {
+	settings, err := s.store.GetSettings(ctx)
+	if err != nil {
+		return err
+	}
+	if !settings.Enabled {
+		return &orchestrator.SubmitRefusedError{Reason: "Bots are turned off in settings.", Err: ErrBotsDisabled}
+	}
+	if !bot.Enabled {
+		return &orchestrator.SubmitRefusedError{Reason: fmt.Sprintf("Bot %q is disabled.", bot.Name), Err: ErrBotDisabled}
+	}
+	return nil
 }
 
 func accessRank(m AccessMode) int {

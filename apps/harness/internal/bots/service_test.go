@@ -288,8 +288,8 @@ func TestHiddenHostProjectExcludedFromListings(t *testing.T) {
 		t.Fatalf("host project access = %q, want supervised", info.Access)
 	}
 	ss := db.SessionsSettings(ctx)
-	if ss.MaxRunning != 8 {
-		t.Fatalf("host project max_running = %d, want 8", ss.MaxRunning)
+	if ss.MaxRunning != DefaultSettings().MaxConcurrent {
+		t.Fatalf("host project max_running = %d, want the Bots max_concurrent %d", ss.MaxRunning, DefaultSettings().MaxConcurrent)
 	}
 	folders, err := db.Folders(ctx)
 	if err != nil || len(folders) != 1 || folders[0].Path != rig.comp.WorkspaceRoot() {

@@ -365,3 +365,63 @@ func TestPeerRateLimit(t *testing.T) {
 		t.Fatalf("after an hour: %v", err)
 	}
 }
+
+// F6: Max concurrent bots is the host project's running cap; Bots off stops messages and routines;
+// a disabled bot refuses messages on every API, including the plain session API the chat uses.
+func TestMaxConcurrentAndEnabledEnforced(t *testing.T) {
+	rig := newBotsTestRig(t, nil)
+	ctx := context.Background()
+	bot, err := rig.svc.CreateBot(ctx, CreateBotInput{Name: "Worker", Slug: "worker"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	two := 2
+	if _, err := rig.svc.UpdateSettings(ctx, UpdateSettingsInput{MaxConcurrent: &two}); err != nil {
+		t.Fatal(err)
+	}
+	db, _ := rig.projStore.Get(ctx, HostProjectID)
+	if got := db.SessionsSettings(ctx).MaxRunning; got != 2 {
+		t.Fatalf("host max_running = %d, want 2", got)
+	}
+	nine := 9
+	if _, err := rig.svc.UpdateSettings(ctx, UpdateSettingsInput{MaxConcurrent: &nine}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("max_concurrent 9 = %v, want ErrInvalid", err)
+	}
+
+	wh, err := rig.svc.CreateRoutine(ctx, bot.ID, CreateRoutineInput{Name: "hook", Instruction: "x", TriggerKind: TriggerWebhook})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	off := false
+	if _, err := rig.svc.UpdateSettings(ctx, UpdateSettingsInput{Enabled: &off}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rig.svc.SendMessage(ctx, bot.ID, "hi", "", nil); !errors.Is(err, ErrBotsDisabled) {
+		t.Fatalf("SendMessage with Bots off = %v, want ErrBotsDisabled", err)
+	}
+	if _, _, err := rig.projSvc.PostSessionMessage(ctx, HostProjectID, bot.SessionID, "hi", nil, nil); err == nil || !strings.Contains(err.Error(), "session_refused") {
+		t.Fatalf("session API with Bots off = %v, want session_refused", err)
+	}
+	adapter := &schedulerStoreAdapter{svc: rig.svc}
+	if rs, err := adapter.ListEnabledRoutines(ctx, scheduler.TriggerWebhook); err != nil || len(rs) != 0 {
+		t.Fatalf("enabled routines with Bots off = %v, %v", rs, err)
+	}
+	if _, err := rig.svc.TriggerWebhook(ctx, wh.Routine.ID, "Bearer "+wh.WebhookSecret, nil); !errors.Is(err, ErrRoutineDisabled) {
+		t.Fatalf("webhook with Bots off = %v, want ErrRoutineDisabled", err)
+	}
+
+	on := true
+	if _, err := rig.svc.UpdateSettings(ctx, UpdateSettingsInput{Enabled: &on}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rig.svc.UpdateBot(ctx, bot.ID, UpdateBotInput{Enabled: &off}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := rig.projSvc.PostSessionMessage(ctx, HostProjectID, bot.SessionID, "hi", nil, nil); err == nil || !strings.Contains(err.Error(), "session_refused") {
+		t.Fatalf("session API to a disabled bot = %v, want session_refused", err)
+	}
+	if _, err := rig.svc.SendMessage(ctx, bot.ID, "hi", "", nil); !errors.Is(err, ErrBotDisabled) {
+		t.Fatalf("SendMessage to a disabled bot = %v, want ErrBotDisabled", err)
+	}
+}

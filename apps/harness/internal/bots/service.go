@@ -186,6 +186,9 @@ func (s *Service) Start(ctx context.Context) error {
 	}
 	if exists, err := s.projectStore.Has(ctx, HostProjectID); err == nil && exists {
 		s.hostReady.Store(true)
+		if err := s.syncHostConcurrency(ctx); err != nil {
+			s.logger.Warn("apply bots max_concurrent failed", "err", err)
+		}
 		s.ensureHostWatcher()
 	}
 	return nil
@@ -287,7 +290,7 @@ func (s *Service) EnsureHostProject(ctx context.Context) error {
 	}
 
 	ss := projectstore.DefaultSessionsSettings()
-	ss.MaxRunning = projectstore.MaxRunningLimit
+	ss.MaxRunning = s.maxRunning(ctx)
 	if err := db.SetSessionsSettings(ctx, ss); err != nil {
 		return fmt.Errorf("configure host project session settings: %w", err)
 	}
@@ -295,6 +298,35 @@ func (s *Service) EnsureHostProject(ctx context.Context) error {
 	s.hostReady.Store(true)
 	s.ensureHostWatcher()
 	return nil
+}
+
+// maxRunning is the Bots "Max concurrent bots" setting as the host project's
+// running-sessions cap (F6): bots past it wait in their session queue for a slot.
+func (s *Service) maxRunning(ctx context.Context) int {
+	n := DefaultSettings().MaxConcurrent
+	if st, err := s.store.GetSettings(ctx); err == nil && st.MaxConcurrent > 0 {
+		n = st.MaxConcurrent
+	}
+	return min(max(n, 1), projectstore.MaxRunningLimit)
+}
+
+// syncHostConcurrency applies MaxConcurrent to an existing host project.
+func (s *Service) syncHostConcurrency(ctx context.Context) error {
+	exists, err := s.projectStore.Has(ctx, HostProjectID)
+	if err != nil || !exists {
+		return err
+	}
+	db, err := s.projectStore.Get(ctx, HostProjectID)
+	if err != nil {
+		return err
+	}
+	ss := db.SessionsSettings(ctx)
+	want := s.maxRunning(ctx)
+	if ss.MaxRunning == want {
+		return nil
+	}
+	ss.MaxRunning = want
+	return db.SetSessionsSettings(ctx, ss)
 }
 
 // Overview returns all enriched bots, global settings, computer status, starter templates,
@@ -658,6 +690,11 @@ func (s *Service) SendMessage(ctx context.Context, botID, text, mode string, att
 	if !bot.Enabled {
 		return SendBotMessageResult{}, ErrBotDisabled
 	}
+	if settings, serr := s.store.GetSettings(ctx); serr != nil {
+		return SendBotMessageResult{}, serr
+	} else if !settings.Enabled {
+		return SendBotMessageResult{}, ErrBotsDisabled
+	}
 	if strings.TrimSpace(text) == "" && len(attachments) == 0 {
 		return SendBotMessageResult{}, fmt.Errorf("%w: message text is required", ErrInvalid)
 	}
@@ -736,6 +773,11 @@ func (s *Service) UpdateSettings(ctx context.Context, in UpdateSettingsInput) (B
 	settings, err := s.store.UpdateSettings(ctx, in)
 	if err != nil {
 		return BotsSettings{}, err
+	}
+	if in.MaxConcurrent != nil {
+		if err := s.syncHostConcurrency(ctx); err != nil {
+			return BotsSettings{}, fmt.Errorf("apply max_concurrent: %w", err)
+		}
 	}
 	s.events.PublishSettingsUpdated(settings)
 	return settings, nil
@@ -1581,6 +1623,9 @@ func (a *schedulerStoreAdapter) GetLimits(ctx context.Context) (scheduler.Limits
 }
 
 func (a *schedulerStoreAdapter) ListEnabledRoutines(ctx context.Context, kind scheduler.TriggerKind) ([]scheduler.RoutineRecord, error) {
+	if !a.botsEnabled(ctx) {
+		return nil, nil // Bots turned off: no routine fires (F6)
+	}
 	all, err := a.svc.store.ListAllEnabledRoutines(ctx)
 	if err != nil {
 		return nil, err
@@ -1601,7 +1646,16 @@ func (a *schedulerStoreAdapter) GetRoutine(ctx context.Context, routineID string
 	if err != nil {
 		return scheduler.RoutineRecord{}, err
 	}
-	return toSchedulerRoutine(r), nil
+	rec := toSchedulerRoutine(r)
+	if !a.botsEnabled(ctx) {
+		rec.Enabled = false // webhooks of a turned-off Bots answer "routine disabled"
+	}
+	return rec, nil
+}
+
+func (a *schedulerStoreAdapter) botsEnabled(ctx context.Context) bool {
+	st, err := a.svc.store.GetSettings(ctx)
+	return err == nil && st.Enabled
 }
 
 func (a *schedulerStoreAdapter) CountRunsSince(ctx context.Context, routineID string, since time.Time) (int, error) {
@@ -1689,6 +1743,9 @@ func (e *schedulerExecutor) ExecuteRoutine(ctx context.Context, routine schedule
 	settings, err := e.svc.store.GetSettings(ctx)
 	if err != nil {
 		return scheduler.ExecutionResult{}, err
+	}
+	if !settings.Enabled {
+		return scheduler.ExecutionResult{}, ErrBotsDisabled
 	}
 	policy := bot.UnattendedPolicy
 	if !policy.Valid() {
