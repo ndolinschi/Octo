@@ -1,6 +1,7 @@
 package bridge
 
 import (
+	"context"
 	"net/http"
 	"slices"
 	"strings"
@@ -10,13 +11,34 @@ import (
 	"github.com/ndolinschi/Octo/apps/harness/internal/usererr"
 )
 
-// localRequest reports whether r comes from this machine's own UI: a loopback
-// peer, a loopback Host and no foreign Origin (the checks of loopbackGuard,
-// without the 403). A request that a paired device sends through the tunnel
-// arrives from loopback too, but with the tunnel's Host and Origin, so it is
-// not local. A bridge on a non-loopback address is not special here: a client
-// of another machine has a non-loopback peer.
+type remoteDeviceKey struct{}
+
+// WithRemoteDevice marks a request context as coming from a paired device
+// through the remote-access listener (internal/remoteaccess sets it after its
+// gate admitted the device). localRequest is false for such a request whatever
+// its Host and Origin say.
+func WithRemoteDevice(ctx context.Context) context.Context {
+	return context.WithValue(ctx, remoteDeviceKey{}, true)
+}
+
+// IsRemoteDevice reports a context marked by WithRemoteDevice.
+func IsRemoteDevice(ctx context.Context) bool {
+	v, _ := ctx.Value(remoteDeviceKey{}).(bool)
+	return v
+}
+
+// localRequest reports whether r comes from this machine's own UI: not a
+// paired device (WithRemoteDevice), a loopback peer, a loopback Host and no
+// foreign Origin (the checks of loopbackGuard, without the 403). A request that
+// a paired device sends through the tunnel arrives from loopback too, and its
+// Host is whatever the tunnel or a proxy in front of it forwards (cloudflared's
+// --http-host-header can make it 127.0.0.1), so the device mark, not the Host,
+// decides (S-4). A bridge on a non-loopback address is not special here: a
+// client of another machine has a non-loopback peer.
 func (s *Server) localRequest(r *http.Request) bool {
+	if IsRemoteDevice(r.Context()) {
+		return false
+	}
 	if !loopbackPeer(r.RemoteAddr) || !loopbackHost(r.Host) {
 		return false
 	}
