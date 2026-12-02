@@ -194,7 +194,11 @@ impl History {
         let retention = self.retention;
         let mut stats = PruneStats::default();
         if let Some(max_age) = retention.calls_max_age {
-            let cutoff = now_millis().saturating_sub(max_age.as_millis() as i64);
+            let now_ms = now_millis();
+            let cutoff =
+                now_ms.saturating_sub(i64::try_from(max_age.as_millis()).unwrap_or(i64::MAX));
+            let cutoff_secs = (now_ms / 1000)
+                .saturating_sub(i64::try_from(max_age.as_secs()).unwrap_or(i64::MAX));
             stats.calls_by_age = delete_batches(
                 pool,
                 "DELETE FROM autoroute_calls WHERE seq IN \
@@ -220,7 +224,7 @@ impl History {
                 pool,
                 "DELETE FROM session_outcomes WHERE session_id IN \
                  (SELECT session_id FROM session_outcomes WHERE updated_at < ?1 LIMIT ?2)",
-                cutoff,
+                cutoff_secs,
             )
             .await?;
             stats.delegations_by_age = delete_batches(
@@ -260,7 +264,8 @@ impl History {
             .await?;
         }
         if let Some(max_age) = retention.spend_max_age {
-            let cutoff = now_millis().saturating_sub(max_age.as_millis() as i64);
+            let cutoff =
+                now_millis().saturating_sub(i64::try_from(max_age.as_millis()).unwrap_or(i64::MAX));
             stats.spend_rows = delete_batches(
                 pool,
                 "DELETE FROM budget_spend WHERE budget_key IN \

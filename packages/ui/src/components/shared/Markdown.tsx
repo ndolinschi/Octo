@@ -94,7 +94,10 @@ function PlainMermaidFallback({ code, streaming }: { code: string; streaming?: b
   );
 }
 
+const HIGHLIGHT_MAX_CHARS = 50_000;
+
 function StandardCodeBlock({ code, lang }: { code: string; lang: string | undefined }) {
+  const streaming = useContext(StreamingContext);
   const [copied, copy] = useCopy();
   const [sent, setSent] = useState(false);
   const ws = useOptionalWorkspace();
@@ -107,11 +110,12 @@ function StandardCodeBlock({ code, lang }: { code: string; lang: string | undefi
     const id = window.setTimeout(() => setSent(false), 1500);
     return () => window.clearTimeout(id);
   }, [sent]);
+  const skipHighlight = streaming || code.length > HIGHLIGHT_MAX_CHARS;
   return (
     // Card inset 12 on all sides: a 20px caption row, 8 below it, then 20px code lines.
     <div className="octo-code-surface my-3 overflow-hidden p-card">
       <div className="mb-2 flex h-5 items-center gap-1">
-        <span className="font-mono text-xs text-fg-3">{lang ?? "text"}</span>
+        <span className="min-w-0 truncate font-mono text-xs text-fg-3">{lang ?? "text"}</span>
         <span className="-my-0.5 -mr-2 ml-auto flex items-center gap-0.5">
           {canRun && (
             <Button
@@ -143,9 +147,7 @@ function StandardCodeBlock({ code, lang }: { code: string; lang: string | undefi
         className="octo-code overflow-x-auto rounded-xs fade-x font-mono text-xs leading-5 focus-inset"
         {...(scrolls ? { tabIndex: 0, role: "region", "aria-label": `Code, ${lang ?? "text"}` } : {})}
       >
-        <code>
-          <HighlightedCode code={code} lang={lang} />
-        </code>
+        <code>{skipHighlight ? code : <HighlightedCode code={code} lang={lang} />}</code>
       </pre>
     </div>
   );

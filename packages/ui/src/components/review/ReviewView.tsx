@@ -177,7 +177,8 @@ function Ready(props: {
   const diff = diffState.state.status === "ready" && diffState.state.diff.path === path ? diffState.state.diff : null;
   const hunks = useMemo(() => diff?.hunks ?? [], [diff]);
   const blocks = useMemo<ChangeBlock[]>(() => changeBlocks(hunks), [hunks]);
-  const after = useMemo(() => hunksToTexts(hunks).after, [hunks]);
+  const texts = useMemo(() => hunksToTexts(hunks), [hunks]);
+  const after = texts.after;
   // After `j` / `k` ran off the end of a file, the next file opens on its first (or last) change: derived, no effect.
   const edgeIndex = edge && blocks.length ? (edge.at === "first" ? 0 : blocks.length - 1) : null;
   const edgeBlock = edgeIndex === null ? undefined : blocks[edgeIndex];
@@ -314,9 +315,17 @@ function Ready(props: {
       />
     ) : null;
 
-  const here = comments.filter((c) => c.path === path && c.line !== undefined);
-  const commented: Marked[] = here.map((c) => ({ side: c.side ?? "new", start: c.start_line ?? c.line ?? 1, end: c.line ?? 1 }));
-  const flagged: Marked[] = findings.filter((f) => f.path === path && f.status === "new").map((f) => ({ side: "new", start: f.start_line, end: f.end_line }));
+  const commented = useMemo<Marked[]>(
+    () =>
+      comments
+        .filter((c) => c.path === path && c.line !== undefined)
+        .map((c) => ({ side: c.side ?? "new", start: c.start_line ?? c.line ?? 1, end: c.line ?? 1 })),
+    [comments, path],
+  );
+  const flagged = useMemo<Marked[]>(
+    () => findings.filter((f) => f.path === path && f.status === "new").map((f) => ({ side: "new", start: f.start_line, end: f.end_line })),
+    [findings, path],
+  );
   const diffCol = useRef<HTMLDivElement>(null);
   const filesCol = useRef<HTMLDivElement>(null);
   const diffWidth = useWidth(diffCol);
@@ -471,6 +480,7 @@ function Ready(props: {
             <DiffPane
               file={file}
               diff={path === null ? { status: "idle" } : diffState.state}
+              {...(diff ? { texts } : {})}
               onRetry={diffState.retry}
               theme={props.theme}
               loadMonaco={props.loadMonaco}

@@ -21,43 +21,39 @@ import { ModelPicker } from "./ModelPicker";
 
 export type BotEditorSheetProps = {
   open: boolean;
-  bot?: Bot | null | undefined;
   onClose(): void;
   onSaved?: ((bot: Bot) => void) | undefined;
 };
 
 const BLANK_TEMPLATE = "__blank__";
 
-/** Shared create/edit Bot dialog used by Settings → Bots and the sidebar Bots section. */
+/** Shared create-bot dialog used by Settings → Bots and the sidebar Bots section. */
 export function BotEditorSheet(props: BotEditorSheetProps): JSX.Element | null {
   return (
     <Presence show={props.open}>
-      <BotEditorDialog key={props.bot?.id ?? "new"} bot={props.bot ?? null} onClose={props.onClose} onSaved={props.onSaved} />
+      <BotEditorDialog onClose={props.onClose} onSaved={props.onSaved} />
     </Presence>
   );
 }
 
-function BotEditorDialog(props: { bot: Bot | null; onClose(): void; onSaved?: ((bot: Bot) => void) | undefined }) {
+function BotEditorDialog(props: { onClose(): void; onSaved?: ((bot: Bot) => void) | undefined }) {
   const bots = useBots();
   const { projects } = useApp();
-  const initial = props.bot;
-  const editing = initial !== null;
   const defaultPolicy: BotUnattendedPolicy = bots.state.settings?.default_unattended_policy ?? "draft_only";
 
   const [templateId, setTemplateId] = useState<string | null>(null);
-  const [name, setName] = useState(initial?.name ?? "");
-  const [instructions, setInstructions] = useState(initial?.charter ?? "");
-  const [avatarIcon, setAvatarIcon] = useState<BotAvatarIcon>(initial?.avatar_icon ?? "blob");
-  const [avatarColor, setAvatarColor] = useState<BotAvatarColor>(initial?.avatar_color ?? "violet");
-  const [model, setModel] = useState(initial?.model ?? "");
-  const [accessMode, setAccessMode] = useState<AccessMode>(initial?.access_mode ?? "supervised");
-  const [unattendedPolicy, setUnattendedPolicy] = useState<BotUnattendedPolicy>(initial?.unattended_policy ?? defaultPolicy);
-  const [linkedProjects, setLinkedProjects] = useState<string[]>(initial?.linked_projects ?? []);
-  const [pinned, setPinned] = useState<boolean>(initial?.pinned ?? true);
-  const [canDelegate, setCanDelegate] = useState<boolean>(initial?.role === "hub");
+  const [name, setName] = useState("");
+  const [instructions, setInstructions] = useState("");
+  const [avatarIcon, setAvatarIcon] = useState<BotAvatarIcon>("blob");
+  const [avatarColor, setAvatarColor] = useState<BotAvatarColor>("violet");
+  const [model, setModel] = useState("");
+  const [accessMode, setAccessMode] = useState<AccessMode>("supervised");
+  const [unattendedPolicy, setUnattendedPolicy] = useState<BotUnattendedPolicy>(defaultPolicy);
+  const [linkedProjects, setLinkedProjects] = useState<string[]>([]);
+  const [pinned, setPinned] = useState<boolean>(true);
+  const [canDelegate, setCanDelegate] = useState<boolean>(false);
   const [moreOpen, setMoreOpen] = useState<boolean>(false);
   const [submitted, setSubmitted] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -125,51 +121,24 @@ function BotEditorDialog(props: { bot: Bot | null; onClose(): void; onSaved?: ((
     const role: BotRole = canDelegate ? "hub" : "spoke";
     const trimmedModel = model.trim();
     try {
-      const saved = editing
-        ? await bots.updateBot(initial.id, {
-            name: trimmedName,
-            role,
-            charter: instructions.trim(),
-            avatar_icon: avatarIcon,
-            avatar_color: avatarColor,
-            model: trimmedModel,
-            access_mode: accessMode,
-            unattended_policy: unattendedPolicy,
-            linked_projects: linkedProjects,
-            pinned,
-          })
-        : await bots.createBot({
-            name: trimmedName,
-            role,
-            charter: instructions.trim(),
-            avatar_icon: avatarIcon,
-            avatar_color: avatarColor,
-            ...(templateId ? { template_id: templateId } : {}),
-            ...(trimmedModel ? { model: trimmedModel } : {}),
-            access_mode: accessMode,
-            unattended_policy: unattendedPolicy,
-            linked_projects: linkedProjects,
-            pinned,
-          });
+      const saved = await bots.createBot({
+        name: trimmedName,
+        role,
+        charter: instructions.trim(),
+        avatar_icon: avatarIcon,
+        avatar_color: avatarColor,
+        ...(templateId ? { template_id: templateId } : {}),
+        ...(trimmedModel ? { model: trimmedModel } : {}),
+        access_mode: accessMode,
+        unattended_policy: unattendedPolicy,
+        linked_projects: linkedProjects,
+        pinned,
+      });
       props.onSaved?.(saved);
       props.onClose();
     } catch (err) {
       setError(`${errorMessage(err).replace(/\.$/, "")}. Nothing was changed; try again.`);
       setBusy(false);
-    }
-  };
-
-  const handleDelete = async () => {
-    if (!initial) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await bots.deleteBot(initial.id);
-      props.onClose();
-    } catch (err) {
-      setError(`${errorMessage(err).replace(/\.$/, "")}. Stop any active turn and try again.`);
-      setBusy(false);
-      setConfirmDelete(false);
     }
   };
 
@@ -183,42 +152,22 @@ function BotEditorDialog(props: { bot: Bot | null; onClose(): void; onSaved?: ((
 
   return (
     <Dialog
-      title={editing ? "Bot settings" : "New bot"}
-      {...(editing ? { description: "Changes apply from the next request." } : {})}
+      title="New bot"
       onClose={props.onClose}
       footer={
-        confirmDelete ? (
-          <>
-            <p className="basis-full text-sm text-fg-2 max-[420px]:order-last max-[420px]:basis-auto sm:flex-1 sm:basis-0">
-              Delete <span className="text-fg">{initial?.name}</span> and its routines? Shared workspace files stay on disk.
-            </p>
-            <Button variant="quiet" disabled={busy} onClick={() => setConfirmDelete(false)}>
-              Cancel
-            </Button>
-            <Button variant="danger" autoFocus loading={busy} disabled={busy} onClick={() => void handleDelete()}>
-              Delete bot
-            </Button>
-          </>
-        ) : (
-          <>
-            {editing && (
-              <Button variant="quiet" disabled={busy} className="min-[421px]:mr-auto min-[421px]:-ml-3" onClick={() => setConfirmDelete(true)}>
-                Delete bot
-              </Button>
-            )}
-            <Button variant="quiet" disabled={busy} onClick={props.onClose}>
-              Cancel
-            </Button>
-            <Button variant="primary" type="submit" form={id} loading={busy} disabled={busy}>
-              {editing ? "Save changes" : "Create bot"}
-            </Button>
-          </>
-        )
+        <>
+          <Button variant="quiet" disabled={busy} onClick={props.onClose}>
+            Cancel
+          </Button>
+          <Button variant="primary" type="submit" form={id} loading={busy} disabled={busy}>
+            Create bot
+          </Button>
+        </>
       }
     >
       <form id={id} onSubmit={(e) => void handleSubmit(e)} noValidate className="@container flex flex-col gap-6">
         <div className="grid gap-3">
-          {!editing && templates.length > 0 && (
+          {templates.length > 0 && (
             <Field label="Start from" htmlFor={`${id}-template`}>
               <Select id={`${id}-template`} label="Start from" value={templateId ?? BLANK_TEMPLATE} options={templateOptions} onChange={handleTemplateChange} />
             </Field>

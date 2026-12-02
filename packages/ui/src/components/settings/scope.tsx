@@ -1,14 +1,27 @@
 import type { Project } from "@octo/agent-client";
 import { Folder } from "lucide-react";
-import { useId, useState } from "react";
+import { createContext, useCallback, useContext, useId, useMemo, useState, type ReactNode } from "react";
 import { ListFrame } from "../primitives/Card";
 import { Glyph } from "../primitives/Glyph";
 import { SectionHeader } from "../primitives/SectionHeader";
 import { Select } from "../primitives/Select";
 import { SELECT_W, SettingsRow } from "./parts";
 
-/** The project chosen in any section's scope menu, kept while Settings is open, so every section opens on the same one. */
-let remembered: string | null = null;
+type ScopeContextValue = {
+  pick: string | null;
+  choose(id: string): void;
+};
+
+const ScopeContext = createContext<ScopeContextValue | null>(null);
+
+/** Keeps the chosen per-project scope across sections while Settings is open; resets on close or when `openProject` changes. */
+export function ProjectScopeProvider({ openProject, children }: { openProject: string | null; children: ReactNode }) {
+  const [state, setState] = useState<{ open: string | null; pick: string | null }>({ open: openProject, pick: null });
+  const pick = state.open === openProject ? state.pick : null;
+  const choose = useCallback((id: string) => setState({ open: openProject, pick: id }), [openProject]);
+  const value = useMemo<ScopeContextValue>(() => ({ pick, choose }), [pick, choose]);
+  return <ScopeContext.Provider value={value}>{children}</ScopeContext.Provider>;
+}
 
 /** Projects in a stable order (by name): a list must not reorder while a person edits one of them (B11). */
 export const byName = (a: Pick<Project, "name">, b: Pick<Project, "name">) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
@@ -18,13 +31,18 @@ export const byName = (a: Pick<Project, "name">, b: Pick<Project, "name">) => a.
  * Memory, Budget). It starts on the project chosen last in Settings, else the one open in the app, else the first by name.
  */
 export function useProjectScope(projects: readonly Project[], openProject: string | null) {
-  const [pick, setPick] = useState<string | null>(() => remembered ?? openProject);
-  const sorted = [...projects].sort(byName);
+  const ctx = useContext(ScopeContext);
+  const [local, setLocal] = useState<{ open: string | null; pick: string | null }>({ open: openProject, pick: null });
+  const pick = ctx ? ctx.pick : local.open === openProject ? local.pick : null;
+  const sorted = useMemo(() => [...projects].sort(byName), [projects]);
   const project = sorted.find((p) => p.id === pick) ?? sorted.find((p) => p.id === openProject) ?? sorted[0];
-  const choose = (id: string) => {
-    remembered = id;
-    setPick(id);
-  };
+  const choose = useCallback(
+    (id: string) => {
+      if (ctx) ctx.choose(id);
+      else setLocal({ open: openProject, pick: id });
+    },
+    [ctx, openProject],
+  );
   return { sorted, project, choose };
 }
 

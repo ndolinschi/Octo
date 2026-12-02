@@ -47,11 +47,14 @@ type Entry struct {
 // MaxChain bounds Entry.Chain.
 const MaxChain = 32
 
-// chain follows abs down while it holds exactly one entry (`.git` aside) and that entry is a real directory.
-func chain(abs string) []string {
+// chain follows abs down while it holds exactly one entry (`.git` and protected dirs aside) and that entry is a real directory.
+func chain(root, abs string) []string {
+	if local.IsProtectedFor(root, abs) {
+		return nil
+	}
 	var out []string
 	for len(out) < MaxChain {
-		name, ok := onlyChildDir(abs)
+		name, ok := onlyChildDir(root, abs)
 		if !ok {
 			break
 		}
@@ -61,22 +64,30 @@ func chain(abs string) []string {
 	return out
 }
 
-// onlyChildDir reads at most three entries: enough to tell "one besides .git" from "more".
-func onlyChildDir(abs string) (string, bool) {
+// onlyChildDir reads entries until it can tell "one visible child besides .git and protected dirs" from "more".
+func onlyChildDir(root, abs string) (string, bool) {
 	d, err := os.Open(abs)
 	if err != nil {
 		return "", false
 	}
 	defer d.Close()
-	ents, _ := d.ReadDir(3) // an unreadable directory ends the chain; listing it reports the error
 	var only os.DirEntry
 	n := 0
-	for _, e := range ents {
-		if e.Name() == ".git" {
-			continue
+	for {
+		ents, err := d.ReadDir(8)
+		for _, e := range ents {
+			if e.Name() == ".git" || local.IsProtectedFor(root, filepath.Join(abs, e.Name())) {
+				continue
+			}
+			n++
+			if n > 1 {
+				return "", false
+			}
+			only = e
 		}
-		n++
-		only = e
+		if err != nil {
+			break
+		}
 	}
 	if n != 1 || !only.Type().IsDir() {
 		return "", false
@@ -146,13 +157,17 @@ func List(root, rel string) ([]Entry, error) {
 		if d.Name() == ".git" {
 			continue
 		}
+		full := filepath.Join(abs, d.Name())
+		if local.IsProtectedFor(root, full) {
+			continue
+		}
 		typ := d.Type()
 		if typ&os.ModeSymlink != 0 {
 			entryPath := path.Join(clean, d.Name())
 			if _, _, err := resolve(root, entryPath); err != nil {
 				continue
 			}
-			fi, err := os.Stat(filepath.Join(abs, d.Name()))
+			fi, err := os.Stat(full)
 			if err != nil {
 				continue
 			}
@@ -166,7 +181,7 @@ func List(root, rel string) ([]Entry, error) {
 		e := Entry{Name: d.Name(), Path: path.Join(clean, d.Name()), Type: "file"}
 		if typ.IsDir() {
 			e.Type = "dir"
-			e.Chain = chain(filepath.Join(abs, d.Name()))
+			e.Chain = chain(root, full)
 		} else {
 			fi, err := d.Info()
 			if err != nil {

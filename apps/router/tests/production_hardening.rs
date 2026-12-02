@@ -242,7 +242,7 @@ async fn retention_prunes_all_history_tables_in_bounded_batches() {
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
-            .as_millis() as i64,
+            .as_secs() as i64,
     )
     .execute(pool)
     .await

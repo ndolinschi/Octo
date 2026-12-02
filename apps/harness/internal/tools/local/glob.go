@@ -49,6 +49,9 @@ func GlobFiles(ctx context.Context, root, dir, pattern string, max int) (files [
 	if relDir == "." {
 		relDir = ""
 	}
+	if IsProtectedFor(root, dir) {
+		return nil, false, nil
+	}
 	var all []string
 	if listed, ok := gitFiles(ctx, root, relDir); ok {
 		all = listed
@@ -62,12 +65,12 @@ func GlobFiles(ctx context.Context, root, dir, pattern string, max int) (files [
 				return nil
 			}
 			if d.IsDir() {
-				if p != dir && globSkipDirs[d.Name()] {
+				if IsProtectedFor(root, p) || (p != dir && globSkipDirs[d.Name()]) {
 					return filepath.SkipDir
 				}
 				return nil
 			}
-			if !d.Type().IsRegular() {
+			if !d.Type().IsRegular() || IsProtectedFor(root, p) {
 				return nil
 			}
 			if visited++; visited > globMaxVisited {
@@ -121,7 +124,11 @@ func gitFiles(ctx context.Context, root, relDir string) ([]string, bool) {
 		if p == "" || p == ".git" || strings.HasPrefix(p, ".git/") {
 			continue
 		}
-		fi, err := os.Lstat(filepath.Join(root, filepath.FromSlash(p)))
+		full := filepath.Join(root, filepath.FromSlash(p))
+		if IsProtectedFor(root, full) {
+			continue
+		}
+		fi, err := os.Lstat(full)
 		if err != nil || !fi.Mode().IsRegular() { // gone, a submodule or a symlink
 			continue
 		}

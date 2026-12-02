@@ -7,6 +7,7 @@ import { useApp } from "../../state/app";
 import { useHost } from "../../state/host";
 
 export type HarnessLoad = { status: "loading" } | { status: "unavailable" } | { status: "error"; message: string } | { status: "ready"; view: SettingsView };
+const OFFLINE_LOAD: HarnessLoad = { status: "error", message: "Octo's local service is offline" };
 
 type HarnessSettings = {
   load: HarnessLoad;
@@ -23,7 +24,7 @@ export const useHarnessSettings = useRequired;
 
 /** The harness's settings (`harness.env`, `GET/PUT /v1/settings`), loaded once for the whole settings page. */
 export function HarnessSettingsProvider({ children }: { children: ReactNode }) {
-  const { bridge, health, refreshConfig } = useApp();
+  const { bridge, health, refreshConfig, retry: appRetry } = useApp();
   // Remote access: the settings are local only (the tunnel refuses `/v1/settings`), so a paired device does not ask.
   const local = useHost().remoteDevice === undefined;
   const [load, setLoad] = useState<HarnessLoad>(() => (bridge.getSettings && local ? { status: "loading" } : { status: "unavailable" }));
@@ -54,20 +55,22 @@ export function HarnessSettingsProvider({ children }: { children: ReactNode }) {
   );
   const reload = useCallback(() => {
     setLoad({ status: "loading" });
-    setAttempt((n) => n + 1);
-  }, []);
+    if (health === "offline") appRetry();
+    else setAttempt((n) => n + 1);
+  }, [health, appRetry]);
 
   const value = useMemo<HarnessSettings>(() => {
-    const view = load.status === "ready" ? load.view : null;
+    const effectiveLoad = load.status === "loading" && health === "offline" ? OFFLINE_LOAD : load;
+    const view = effectiveLoad.status === "ready" ? effectiveLoad.view : null;
     const byId = view ? new Map(view.settings.map((s) => [s.id, s])) : null;
     const restartSet = view && view.restart_required.length > 0 ? new Set(view.restart_required) : null;
     return {
-      load,
+      load: effectiveLoad,
       get: (id) => byId?.get(id),
       needsRestart: (id) => restartSet?.has(id) ?? false,
       save,
       reload,
     };
-  }, [load, save, reload]);
+  }, [load, health, save, reload]);
   return <Provider value={value}>{children}</Provider>;
 }

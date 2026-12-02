@@ -1,6 +1,8 @@
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
 use octo::history::{
     parse_test_summary, parse_tool_results_outcome, CallKind, CallProvider, FinishedCall, History,
-    Millis, SessionOutcome,
+    Millis, Retention, SessionOutcome,
 };
 use serde_json::json;
 
@@ -96,6 +98,47 @@ async fn upsert_orders_latest_outcome_per_session() {
     assert_eq!(row.2, 0);
     assert_eq!(row.3, 0);
     assert_eq!(row.4, "pass");
+}
+
+#[tokio::test]
+async fn prune_keeps_recent_session_outcomes_and_deletes_expired_ones() {
+    let history = History::connect("sqlite::memory:", "test-token-key", 64 * 1024)
+        .await
+        .unwrap()
+        .with_retention(Retention {
+            calls_max_age: Some(Duration::from_secs(3600)),
+            calls_max_rows: None,
+            spend_max_age: None,
+        });
+    let pass = body_with_tool_result(
+        "test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out",
+    );
+    history.record(finished("sess-recent", &pass));
+    history.drain().await;
+
+    let pool = history.pool().unwrap();
+    let expired_secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64
+        - 7200;
+    sqlx::query(
+        "INSERT INTO session_outcomes (session_id, updated_at, last_status) VALUES ('sess-expired', ?, 'pass')",
+    )
+    .bind(expired_secs)
+    .execute(pool)
+    .await
+    .unwrap();
+
+    let stats = history.prune().await.unwrap();
+    assert_eq!(stats.session_outcomes_by_age, 1);
+
+    let remaining: Vec<String> =
+        sqlx::query_scalar("SELECT session_id FROM session_outcomes ORDER BY session_id")
+            .fetch_all(pool)
+            .await
+            .unwrap();
+    assert_eq!(remaining, vec!["sess-recent".to_string()]);
 }
 
 fn body_with_tool_result(summary: &str) -> String {

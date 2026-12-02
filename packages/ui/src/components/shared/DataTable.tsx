@@ -20,7 +20,8 @@ export function TableFrame({ children, tone = "panel", note }: { children: React
   const table = useRef<HTMLTableElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
-  useScrollFade(scroller, "x");
+  const [scrolls, setScrolls] = useState(false);
+  useScrollFade(scroller, "x", setScrolls);
   const [rows, setRows] = useState(0);
   const [all, setAll] = useState(false);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
@@ -42,7 +43,7 @@ export function TableFrame({ children, tone = "panel", note }: { children: React
   const folded = rows > FOLD_ROWS && !all;
   return (
     <div data-table className={cn("octo-table-frame group/table", tone === "code" && "octo-table-code")} data-folded={folded || undefined}>
-      <div ref={scroller} className="octo-table-scroll" tabIndex={-1}>
+      <div ref={scroller} className="octo-table-scroll" {...(scrolls ? { tabIndex: 0, role: "region", "aria-label": "Table" } : { tabIndex: -1 })}>
         <table ref={table} className="octo-table">
           {children}
         </table>
@@ -87,6 +88,7 @@ export function TableFrame({ children, tone = "panel", note }: { children: React
             x={menu.x}
             y={menu.y}
             alignEnd
+            ignoreRef={button}
             onClose={() => setMenu(null)}
             items={[
               { id: "md", label: "Copy as Markdown", run: () => copyAs("md") },

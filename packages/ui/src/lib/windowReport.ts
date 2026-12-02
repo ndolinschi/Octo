@@ -19,8 +19,8 @@ export type ReportItem = {
   open: OpenTarget | null;
 };
 
-/** A memory file (`/memories/a.md` is the memory file `a.md`) or a file of the project (`<folder label>:<path>`: the path). */
-export type OpenTarget = { to: "memory-file"; path: string } | { to: "file"; path: string };
+/** A memory file (`/memories/a.md` is the memory file `a.md`) or a file of the project (`<folder label>:<path>`: the path and optional folder label). */
+export type OpenTarget = { to: "memory-file"; path: string } | { to: "file"; path: string; folder?: string };
 
 export type ReportSection = ContextRowView & {
   items: ReportItem[];
@@ -46,8 +46,10 @@ export function openTarget(item: Pick<ContextItem, "path" | "actions">): OpenTar
   if (MEMORY_PREFIX.test(item.path)) return { to: "memory-file", path: item.path.replace(MEMORY_PREFIX, "") };
   const colon = item.path.indexOf(":");
   // Instruction files are `<folder label>:<path>`; a Windows drive letter is not a label.
+  const folder = colon > 1 ? item.path.slice(0, colon) : undefined;
   const path = colon > 1 ? item.path.slice(colon + 1) : item.path;
-  return path === "" ? null : { to: "file", path };
+  if (path === "") return null;
+  return folder ? { to: "file", path, folder } : { to: "file", path };
 }
 
 function reportItem(i: ContextItem): ReportItem {

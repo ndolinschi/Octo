@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/ndolinschi/Octo/apps/harness/internal/tools/local"
 )
 
 const (
@@ -184,12 +186,12 @@ func searchByName(absRoot, q string, limit int) ([]SearchMatch, error) {
 		}
 		name := d.Name()
 		if d.IsDir() {
-			if skipSearchDirs[name] {
+			if skipSearchDirs[name] || local.IsProtectedFor(absRoot, p) {
 				return filepath.SkipDir
 			}
 			return nil
 		}
-		if d.Type()&os.ModeSymlink != 0 {
+		if d.Type()&os.ModeSymlink != 0 || local.IsProtectedFor(absRoot, p) {
 			return nil
 		}
 		seen++
@@ -275,12 +277,12 @@ func searchByContent(absRoot, q string, limit int) ([]SearchMatch, error) {
 		}
 		name := d.Name()
 		if d.IsDir() {
-			if skipSearchDirs[name] {
+			if skipSearchDirs[name] || local.IsProtectedFor(absRoot, p) {
 				return filepath.SkipDir
 			}
 			return nil
 		}
-		if d.Type()&os.ModeSymlink != 0 {
+		if d.Type()&os.ModeSymlink != 0 || local.IsProtectedFor(absRoot, p) {
 			return nil
 		}
 		seen++

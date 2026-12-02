@@ -220,6 +220,46 @@ fn retry_after_parses_seconds_and_http_dates_with_bound() {
         retry_after_delay("Sun, 06 Nov 1994 09:49:37 GMT", now, max),
         Some(max)
     );
+    assert_eq!(
+        retry_after_delay("Sun, 06 Nov 999999999999999999 08:49:42 GMT", now, max),
+        None
+    );
+    assert_eq!(
+        retry_after_delay("Sun, 06 Nov 10000 08:49:42 GMT", now, max),
+        None
+    );
+    assert_eq!(
+        retry_after_delay("Wed, 31 Dec 1969 23:59:59 GMT", now, max),
+        None
+    );
+    assert_eq!(
+        retry_after_delay("Sun, 06 Nov 1994 -1:00:00 GMT", now, max),
+        None
+    );
+    assert_eq!(
+        retry_after_delay("Sun, 06 Nov 1994 24:00:00 GMT", now, max),
+        None
+    );
+    assert_eq!(
+        retry_after_delay("Sun, 06 Nov 1994 08:60:00 GMT", now, max),
+        None
+    );
+    assert_eq!(
+        retry_after_delay("Sun, 06 Nov 1994 08:49:61 GMT", now, max),
+        None
+    );
+    assert_eq!(
+        retry_after_delay("Sun, 00 Nov 1994 08:49:42 GMT", now, max),
+        None
+    );
+    assert_eq!(
+        retry_after_delay("Sun, 32 Nov 1994 08:49:42 GMT", now, max),
+        None
+    );
+    assert_eq!(
+        retry_after_delay("Fri, 31 Dec 9999 23:59:59 GMT", now, max),
+        Some(max)
+    );
 }
 
 #[test]

@@ -123,6 +123,7 @@ export function useInspectorBridge(opts: {
     post({ type: "setSelected", selectors: [...selectedSelectors] });
     post({ type: "setPins", pins: [...pins] });
   }, [post, designMode, interactivePick, selectedSelectors, pins]);
+  const syncStateRef = useLatest(syncState);
 
   useEffect(() => {
     syncState();
@@ -148,7 +149,7 @@ export function useInspectorBridge(opts: {
         }
         case "ready":
         case "nav": {
-          if (d.type === "ready") syncState();
+          if (d.type === "ready") syncStateRef.current();
           onEventRef.current({
             type: d.type,
             url: typeof d.url === "string" ? d.url : "",
@@ -221,7 +222,7 @@ export function useInspectorBridge(opts: {
       for (const resolve of pendingMap.values()) resolve(undefined);
       pendingMap.clear();
     };
-  }, [iframeRef, nonce, syncState, onEventRef]);
+  }, [iframeRef, nonce, syncStateRef, onEventRef]);
 
   const navigate = useCallback((action: "back" | "forward" | "reload") => post({ type: "nav", action }), [post]);
   const applyCss = useCallback((selector: string, property: string, value: string | null) => post({ type: "applyCss", selector, property, value }), [post]);

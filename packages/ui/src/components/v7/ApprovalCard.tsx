@@ -1,5 +1,5 @@
 import { Check, ChevronRight, Clock, MessageSquarePlus, X } from "lucide-react";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { Approval, ApprovalAnswer, ApprovalOption, AutoMemoryMode } from "@octo/agent-client";
 import { cn } from "../../lib/cn";
 import { errorMessage } from "../../lib/format";
@@ -14,6 +14,7 @@ import {
   approvalDeadline,
   formatCountdown,
   isAllowOption,
+  keyAction,
   resolutionLabel,
   turnScopeLabel,
   type ApprovalAction,
@@ -36,6 +37,8 @@ const PatchView = lazy(() => import("./ApprovalExtras").then((m) => ({ default: 
 
 export type ApprovalCardProps = {
   approval: Approval;
+  /** Display label for the asking agent (falls back to `approval.agent_label`). */
+  agentLabel?: string;
   /** Set once the request is answered (here, by the timer, a cancel or another window): the card is one line. */
   resolution: Resolution | null;
   /** `HARNESS_APPROVAL_TIMEOUT` when the host knows it; 0 = never. */
@@ -62,7 +65,7 @@ export type ApprovalCardProps = {
 /** The countdown text of a pending approval; null when it never times out. */
 export function useApprovalLeft(createdAt: string | null, timeoutMs: number | undefined, active: boolean): number | null {
   const deadline = createdAt === null ? null : approvalDeadline(createdAt, timeoutMs ?? APPROVAL_TIMEOUT_MS);
-  const now = useNow(active && deadline !== null);
+  const now = useNow(active && deadline !== null, undefined, !active || deadline === null);
   return deadline === null ? null : deadline - now;
 }
 
@@ -78,25 +81,26 @@ export function Countdown({ left }: { left: number }) {
 /** A pending approval in the conversation (v7 §3, decision 46): what will run, the answers, keys, the countdown. */
 export function ApprovalCard(props: ApprovalCardProps) {
   const { approval } = props;
-  const left = useApprovalLeft(approval.created_at, props.timeoutMs, props.resolution === null);
-  if (props.resolution) return <ResolvedApproval approval={approval} resolution={props.resolution} />;
-  if (left !== null && left <= 0) return <ResolvedApproval approval={approval} resolution={{ decision: "deny", by: "timeout" }} />;
+  const label = props.agentLabel ?? approval.agent_label;
+  const left = useApprovalLeft(approval.created_at, props.timeoutMs, props.resolution === null && !props.compact);
+  if (props.resolution) return <ResolvedApproval approval={approval} label={label} resolution={props.resolution} />;
+  if (left !== null && left <= 0) return <ResolvedApproval approval={approval} label={label} resolution={{ decision: "deny", by: "timeout" }} />;
   if (approval.kind === "memory" && !props.compact) return <MemoryApprovalCard {...props} left={left} />;
   return props.compact ? <CompactApproval {...props} /> : <PendingApproval {...props} left={left} />;
 }
 
 /** The agent's name, a link to its tab when the host can open it. */
-function Asks({ approval, onOpenAgent }: { approval: Approval; onOpenAgent: ((id: string) => void) | undefined }) {
-  if (!onOpenAgent) return <>{approval.agent_label}</>;
+function Asks({ approval, label, onOpenAgent }: { approval: Approval; label: string; onOpenAgent: ((id: string) => void) | undefined }) {
+  if (!onOpenAgent) return <>{label}</>;
   return (
     <Button variant="link" tone="quiet" size="xs" onClick={() => onOpenAgent(approval.agent_id)}>
-      {approval.agent_label}
+      {label}
     </Button>
   );
 }
 
 /** The three answers in the one order of decision 91c: primary, quiet alternatives, deny last. */
-function useAnswers(approval: Approval, c: ReturnType<typeof useApprovalCard>, compact = false) {
+function useAnswers(approval: Approval, label: string, c: ReturnType<typeof useApprovalCard>, compact = false) {
   // While the "Always allow" panel is open its "Save rule and allow" is the primary; the plain allow steps back.
   const quiet = compact || c.alwaysOpen;
   // A paired phone answers once (the harness refuses more): no "for this request", no agent "always" option.
@@ -126,7 +130,7 @@ function useAnswers(approval: Approval, c: ReturnType<typeof useApprovalCard>, c
         busy={c.busy}
         action="allow_for_turn"
         disabled={disabled}
-        hint={`Allows ${approval.agent_label}'s ${scope} until this request finishes; anything else still asks.`}
+        hint={`Allows ${label}'s ${scope} until this request finishes; anything else still asks.`}
         onClick={() => c.act("allow_for_turn")}
       >
         {`Allow ${scope} for this request`}
@@ -142,6 +146,7 @@ function useAnswers(approval: Approval, c: ReturnType<typeof useApprovalCard>, c
 
 function PendingApproval(props: ApprovalCardProps & { left: number | null }) {
   const { approval, left } = props;
+  const label = props.agentLabel ?? approval.agent_label;
   const card = useRef<HTMLElement>(null);
   const c = useApprovalCard({
     approval,
@@ -154,17 +159,17 @@ function PendingApproval(props: ApprovalCardProps & { left: number | null }) {
   const device = useHost().remoteDevice;
   const rule = canAlwaysAllow(approval) && mayGrantBeyondOnce(device) ? approval.suggested_rule : undefined;
   const noteId = `v7-note-${approval.id}`;
-  const answers = useAnswers(approval, c);
+  const answers = useAnswers(approval, label, c);
   return (
     <RequestCard
       ref={card}
       tabIndex={0}
-      aria-label={`${approval.agent_label} asks: ${approval.title}. A to allow, D to deny.`}
+      aria-label={`${label} asks: ${approval.title}. A to allow, D to deny.`}
       aria-keyshortcuts="A D Enter"
       onKeyDown={c.onKeyDown}
       data-v7-approval={approval.id}
       title={approvalCaption(approval)}
-      asks={<Asks approval={approval} onOpenAgent={props.onOpenAgent} />}
+      asks={<Asks approval={approval} label={label} onOpenAgent={props.onOpenAgent} />}
       meta={left !== null ? <Countdown left={left} /> : undefined}
       primary={answers.primary}
       alternatives={
@@ -236,7 +241,9 @@ function PendingApproval(props: ApprovalCardProps & { left: number | null }) {
 
 function MemoryApprovalCard(props: ApprovalCardProps & { left: number | null }) {
   const { approval, left } = props;
+  const label = props.agentLabel ?? approval.agent_label;
   const card = useRef<HTMLElement>(null);
+  const inFlightRef = useRef(false);
   const c = useApprovalCard({
     approval,
     card,
@@ -250,6 +257,8 @@ function MemoryApprovalCard(props: ApprovalCardProps & { left: number | null }) 
   const disabled = c.busy !== null || modeBusy !== null;
 
   const setAndResolve = async (mode: AutoMemoryMode, answer: ApprovalAnswer, resolution: Resolution) => {
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
     setModeError(null);
     setModeBusy(mode === "allow" ? "allow" : "blocked");
     try {
@@ -259,11 +268,14 @@ function MemoryApprovalCard(props: ApprovalCardProps & { left: number | null }) 
     } catch (e) {
       setModeError(errorMessage(e));
     } finally {
+      inFlightRef.current = false;
       setModeBusy(null);
     }
   };
 
   const enterReview = async () => {
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
     setModeError(null);
     setModeBusy("review");
     try {
@@ -272,7 +284,26 @@ function MemoryApprovalCard(props: ApprovalCardProps & { left: number | null }) 
     } catch (e) {
       setModeError(errorMessage(e));
     } finally {
+      inFlightRef.current = false;
       setModeBusy(null);
+    }
+  };
+
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (disabled || inFlightRef.current) return;
+    if (reviewing) {
+      c.onKeyDown(e);
+      return;
+    }
+    if (e.key === "Enter" && e.target !== card.current) return;
+    const inField = e.target instanceof HTMLElement && (e.target.isContentEditable || e.target.matches("input, textarea, select"));
+    const action = keyAction(e.key, { ctrl: e.ctrlKey, meta: e.metaKey, alt: e.altKey }, inField);
+    if (!action) return;
+    e.preventDefault();
+    if (action === "allow") {
+      void setAndResolve("allow", { decision: "allow" }, { decision: "allow", by: "you" });
+    } else if (action === "deny") {
+      void setAndResolve("blocked", { decision: "deny", note: "Memory is disabled for this project." }, { decision: "deny", by: "you" });
     }
   };
 
@@ -280,13 +311,13 @@ function MemoryApprovalCard(props: ApprovalCardProps & { left: number | null }) 
     <RequestCard
       ref={card}
       tabIndex={0}
-      aria-label={`${approval.agent_label} asks: ${reviewing ? "Review memory item" : "Enable auto memory?"}. A to allow, D to deny.`}
+      aria-label={`${label} asks: ${reviewing ? "Review memory item" : "Enable auto memory?"}. A to allow, D to deny.`}
       aria-keyshortcuts="A D Enter"
-      onKeyDown={c.onKeyDown}
+      onKeyDown={onKeyDown}
       data-v7-approval={approval.id}
       data-v7-memory-approval=""
       title={reviewing ? "Review memory item" : "Enable auto memory?"}
-      asks={<Asks approval={approval} onOpenAgent={props.onOpenAgent} />}
+      asks={<Asks approval={approval} label={label} onOpenAgent={props.onOpenAgent} />}
       meta={left !== null ? <Countdown left={left} /> : undefined}
       primary={
         reviewing ? (
@@ -383,6 +414,7 @@ export function subjectLine(a: Approval): string {
  */
 function CompactApproval(props: ApprovalCardProps) {
   const { approval } = props;
+  const label = props.agentLabel ?? approval.agent_label;
   const card = useRef<HTMLElement>(null);
   const c = useApprovalCard({
     approval,
@@ -391,7 +423,7 @@ function CompactApproval(props: ApprovalCardProps) {
     onResolve: props.onResolve,
     onResolved: (r) => props.onResolved(approval.id, r),
   });
-  const answers = useAnswers(approval, c, true);
+  const answers = useAnswers(approval, label, c, true);
   const device = useHost().remoteDevice;
   const rule = canAlwaysAllow(approval) && mayGrantBeyondOnce(device) ? approval.suggested_rule : undefined;
   const [open, setOpen] = useState(false);
@@ -407,7 +439,7 @@ function CompactApproval(props: ApprovalCardProps) {
     <section
       ref={card}
       tabIndex={0}
-      aria-label={`${approval.agent_label} asks: ${approval.title}. A to allow, D to deny.`}
+      aria-label={`${label} asks: ${approval.title}. A to allow, D to deny.`}
       aria-keyshortcuts="A D Enter"
       onKeyDown={c.onKeyDown}
       data-v7-approval={approval.id}
@@ -431,7 +463,7 @@ function CompactApproval(props: ApprovalCardProps) {
           {diff && <LineCounts added={diff.added} removed={diff.removed} />}
           <Glyph icon={ChevronRight} size={14} className={cn("shrink-0 text-fg-3 transition-transform duration-base", open && "rotate-90")} />
         </Button>
-        {props.showAgent && <span className="ml-auto shrink-0 text-xs text-fg-3">{approval.agent_label}</span>}
+        {props.showAgent && <span className="ml-auto shrink-0 text-xs text-fg-3">{label}</span>}
       </div>
       {open && (
         <div id={detailsId} className="flex flex-col gap-2 pb-1">
@@ -526,7 +558,7 @@ function OptionButton({ option, primary, busy, onClick }: { option: ApprovalOpti
 }
 
 /** One line once answered: what happened, to what, by whom; the note in the tooltip. */
-function ResolvedApproval({ approval, resolution }: { approval: Approval; resolution: Resolution }) {
+function ResolvedApproval({ approval, label, resolution }: { approval: Approval; label: string; resolution: Resolution }) {
   const allowed = resolution.decision !== "deny";
   const icon = resolution.by === "timeout" ? Clock : allowed ? Check : X;
   return (
@@ -547,7 +579,7 @@ function ResolvedApproval({ approval, resolution }: { approval: Approval; resolu
           >
             {subjectLine(approval)}
           </span>
-          <span className="ml-auto shrink-0 text-xs text-fg-3 @max-[360px]/v7:hidden">{approval.agent_label}</span>
+          <span className="ml-auto shrink-0 text-xs text-fg-3 @max-[360px]/v7:hidden">{label}</span>
         </div>
       </Card>
     </div>

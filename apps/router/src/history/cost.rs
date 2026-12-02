@@ -325,18 +325,23 @@ pub fn warn_estimate_ratio(model: &str, ratio: f64, source: Option<PriceSource>)
 }
 
 pub fn blended_cost_micros(price: &ModelPrice, input_tokens: u64, output_tokens: u64) -> u128 {
-    token_micros(input_tokens, price.input) + token_micros(output_tokens, price.output)
+    token_micros(input_tokens, price.input)
+        .saturating_add(token_micros(output_tokens, price.output))
 }
 
 fn token_micros(tokens: u64, rate_usd_per_mtok: f64) -> u128 {
-    if !rate_usd_per_mtok.is_finite() || tokens == 0 {
+    if !rate_usd_per_mtok.is_finite() || rate_usd_per_mtok <= 0.0 || tokens == 0 {
         return 0;
     }
-    let per_mtok_micros = (rate_usd_per_mtok * 1_000_000.0).round() as i128;
-    if per_mtok_micros <= 0 {
+    let scaled = rate_usd_per_mtok * 1_000_000.0;
+    if !scaled.is_finite() {
+        return u128::MAX;
+    }
+    let per_mtok_micros = scaled.round() as u128;
+    if per_mtok_micros == 0 {
         return 0;
     }
-    (tokens as i128 * per_mtok_micros / 1_000_000) as u128
+    (tokens as u128).saturating_mul(per_mtok_micros) / 1_000_000
 }
 
 fn estimate_cost(usage: &ParsedUsage, price: &ModelPrice) -> Option<CostMicros> {
@@ -353,9 +358,9 @@ fn estimate_cost(usage: &ParsedUsage, price: &ModelPrice) -> Option<CostMicros> 
         input
     };
     let micros = token_micros(uncached, price.input)
-        + token_micros(cache_read, price.cache_read)
-        + token_micros(cache_write, price.cache_write)
-        + token_micros(output, price.output);
+        .saturating_add(token_micros(cache_read, price.cache_read))
+        .saturating_add(token_micros(cache_write, price.cache_write))
+        .saturating_add(token_micros(output, price.output));
     if micros > u64::MAX as u128 {
         return None;
     }

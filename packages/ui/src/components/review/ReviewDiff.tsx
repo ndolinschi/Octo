@@ -272,6 +272,8 @@ export function ReviewDiff(props: {
   useEffect(() => {
     if (!mod || !editor || !reveal) return;
     const { block } = reveal;
+    let timer = 0;
+    let flash: Monaco.editor.IEditorDecorationsCollection | null = null;
     const go = () => {
       const side = block.side === "old" && props.split ? editor.getOriginalEditor() : editor.getModifiedEditor();
       const line = side === editor.getOriginalEditor() ? block.line : block.side === "new" ? block.line : block.at;
@@ -285,18 +287,25 @@ export function ReviewDiff(props: {
       side.revealLineInCenterIfOutsideViewport(line);
       side.setScrollLeft(0);
       if (block.side === "old" && !props.split) latest.current.onSelection({ side: "old", start: block.line, end: block.end });
-      const flash = side.createDecorationsCollection([
+      flash = side.createDecorationsCollection([
         {
           range: new mod.monaco.Range(line, 1, last, 1),
           options: { isWholeLine: true, className: block.side === "new" ? "octo-v7-flash-add" : "octo-v7-flash-del" },
         },
       ]);
-      window.setTimeout(() => flash.clear(), DIFF_FLASH_MS + 100);
+      timer = window.setTimeout(() => {
+        flash?.clear();
+        flash = null;
+      }, DIFF_FLASH_MS + 100);
       // Item 2 (polish pass F3): j / k pressed in the diff keep focus there, on the side that shows the change; moving to
       // another file rebuilt the editor and dropped focus to the page.
       if (reveal.focus) side.focus();
     };
     go();
+    return () => {
+      window.clearTimeout(timer);
+      flash?.clear();
+    };
   }, [mod, editor, reveal, props.split, latest]);
 
   const { scrollTo } = props;

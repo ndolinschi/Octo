@@ -1,6 +1,6 @@
 import type { ProjectSummary } from "@octo/agent-client";
 import { Ellipsis } from "lucide-react";
-import type { MouseEvent, ReactNode } from "react";
+import type { KeyboardEvent, MouseEvent } from "react";
 import { useReadable } from "../../lib/errors/useReadable";
 import type { OrchestratorState } from "../../lib/orchestrator";
 import { projectRowLines } from "../../lib/orchestratorMore";
@@ -29,8 +29,7 @@ export function ProjectItem(props: {
   state: OrchestratorState;
   now: number;
   onPick(): void;
-  onMenu?(e: MouseEvent<HTMLElement>): void;
-  /** Mounted under the row (the app passes the expandable sessions of the project). */ extra?: ReactNode;
+  onMenu?(e: MouseEvent<HTMLElement> | KeyboardEvent<HTMLElement>): void;
 }) {
   const { project, active, state } = props;
   const phone = usePhone();
@@ -39,10 +38,27 @@ export function ProjectItem(props: {
   const unseen = props.unseen && !active;
   const sentence = `${unseen && state.kind === "idle" ? "New activity" : full}${error ? `: ${error}` : ""}`;
   return (
-    <li data-project-row {...(props.onMenu ? { "data-tree-row": "" } : {})} className="group/p relative" onContextMenu={props.onMenu}>
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Shift+F10 / ContextMenu on the row's focusable link opens the project menu
+    <li
+      data-project-row
+      {...(props.onMenu ? { "data-tree-row": "" } : {})}
+      className="group/p relative"
+      onContextMenu={props.onMenu}
+      onKeyDown={
+        props.onMenu
+          ? (e) => {
+              if (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) {
+                e.stopPropagation();
+                props.onMenu?.(e);
+              }
+            }
+          : undefined
+      }
+    >
       <ListRow
         href={hrefFor(project.id)}
         selected={active}
+        {...(props.onMenu ? { "aria-haspopup": "menu" as const } : {})}
         // The tooltip is the name, and for a failed turn the name and why (as before): the spacing audit finds a project row by
         // this title, so the other states' sentence is in the accessible name only (see the hand-back of polish step 2).
         tip={error ? `${project.name}: ${error}` : project.name}
@@ -83,7 +99,6 @@ export function ProjectItem(props: {
           />
         </span>
       )}
-      {props.extra}
     </li>
   );
 }

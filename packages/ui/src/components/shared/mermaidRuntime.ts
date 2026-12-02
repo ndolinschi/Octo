@@ -269,24 +269,25 @@ function isExternalResourceUrl(normalized: string): boolean {
 }
 
 function isDangerousUri(normalized: string): boolean {
-  return /^(?:javascript|vbscript):/i.test(normalized) || /^data:text\/html/i.test(normalized);
+  return /^(?:javascript|vbscript):/i.test(normalized) || /^data:(?:text\/html|image\/svg\+xml)/i.test(normalized);
 }
+
+const DANGEROUS_PAIRED_TAGS = /<(script|iframe|object|foreignobject|animate|set)\b[^>]*>[\s\S]*?<\/\1\s*>/gi;
 
 /**
  * Pure defense-in-depth SVG sanitizer for Mermaid output.
- * Strips scripts, inline event handlers, javascript: URIs, external resource loads (`<image href="http...">`,
- * `<use href="http...">`), and external CSS `url(...)` / `@import` while preserving internal `#fragment` refs.
+ * Strips scripts, foreignObject, SMIL animate/set, inline event handlers, javascript:/data:image/svg+xml URIs,
+ * external resource loads (`<image href="http...">`, `<use href="http...">`), and external CSS `url(...)` / `@import`
+ * while preserving internal `#fragment` refs.
  */
 export function sanitizeMermaidSvg(svg: string): string {
-  let out = svg
-    .replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, "")
-    .replace(/<script\b[^>]*\/\s*>/gi, "")
-    .replace(/<iframe\b[^>]*>[\s\S]*?<\/iframe\s*>/gi, "")
-    .replace(/<iframe\b[^>]*\/\s*>/gi, "")
-    .replace(/<object\b[^>]*>[\s\S]*?<\/object\s*>/gi, "")
-    .replace(/<embed\b[^>]*\/?\s*>/gi, "")
-    .replace(/<link\b[^>]*\/?\s*>/gi, "")
-    .replace(/<base\b[^>]*\/?\s*>/gi, "");
+  let out = svg;
+  let prev = "";
+  while (out !== prev) {
+    prev = out;
+    out = out.replace(DANGEROUS_PAIRED_TAGS, "");
+  }
+  out = out.replace(/<\/?(?:script|iframe|object|embed|link|base|foreignobject|animate|set)\b[^>]*\/?\s*>/gi, "");
 
   out = out.replace(/(<style\b[^>]*>)([\s\S]*?)(<\/style\s*>)/gi, (_m, open: string, css: string, close: string) => {
     return `${open}${sanitizeCssBlock(css)}${close}`;
@@ -623,7 +624,8 @@ export function renderMermaid(code: string, themeKey: string): Promise<MermaidRe
     if (insideCached !== undefined) return insideCached;
 
     const mermaid = await loadMermaid();
-    if (lastInitThemeKey !== themeKey) {
+    const activeThemeKey = readDocumentThemeKey();
+    if (lastInitThemeKey !== activeThemeKey) {
       const config: MermaidConfig = {
         startOnLoad: false,
         securityLevel: "strict",
@@ -641,7 +643,7 @@ export function renderMermaid(code: string, themeKey: string): Promise<MermaidRe
         themeVariables: buildThemeVariables(),
       };
       mermaid.initialize(config);
-      lastInitThemeKey = themeKey;
+      lastInitThemeKey = activeThemeKey;
     }
 
     const id = `octo-mermaid-${++renderSeq}`;
@@ -651,13 +653,18 @@ export function renderMermaid(code: string, themeKey: string): Promise<MermaidRe
       const safeSvg = sanitizeMermaidSvg(svg);
       const { width, height } = extractSvgDimensions(safeSvg);
       const standaloneSvg = prepareStandaloneSvg(safeSvg, width, height);
+      const postThemeKey = readDocumentThemeKey();
+      const themeStable = postThemeKey === activeThemeKey;
+      // Only cache under the requested themeKey when the live document theme matched throughout;
+      // otherwise cache under activeThemeKey if stable (so the follow-up render hits cache without leaking a Blob URL).
+      const cacheTargetKey = themeStable ? (activeThemeKey === themeKey ? key : mermaidCacheKey(activeThemeKey, code)) : null;
       const result: MermaidRenderResult = {
         svg: standaloneSvg,
         width,
         height,
-        blobUrl: createSvgBlobUrl(standaloneSvg),
+        blobUrl: cacheTargetKey !== null ? createSvgBlobUrl(standaloneSvg) : null,
       };
-      renderCache.set(key, result);
+      if (cacheTargetKey !== null) renderCache.set(cacheTargetKey, result);
       return result;
     } finally {
       if (sandbox) sandbox.replaceChildren();

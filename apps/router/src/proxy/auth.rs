@@ -1,6 +1,6 @@
 use axum::{
     extract::{Request, State},
-    http::StatusCode,
+    http::{header, StatusCode},
     middleware::Next,
     response::{IntoResponse, Response},
 };
@@ -27,7 +27,12 @@ pub async fn require_client_auth(
         .and_then(|v| v.to_str().ok());
     let authorized = provided.is_some_and(|provided| client_key_matches(expected, provided));
     if !authorized {
-        return (StatusCode::UNAUTHORIZED, "missing or invalid x-octo-key").into_response();
+        return (
+            StatusCode::UNAUTHORIZED,
+            [(header::CONTENT_TYPE, "application/json")],
+            r#"{"error":"missing or invalid x-octo-key"}"#,
+        )
+            .into_response();
     }
     next.run(request).await
 }

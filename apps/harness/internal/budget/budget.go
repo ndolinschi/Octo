@@ -24,10 +24,6 @@ type Meter struct {
 // (x-octo-spent-usd) and never a sum of rows; until it has reported one, the
 // costs the router itself reported on the rows.
 func (m Meter) Spent(ctx context.Context, db *projectstore.DB) (usd float64, known bool, err error) {
-	rows, err := db.UsageRows(ctx, "0000", "9999", projectstore.GroupProject)
-	if err != nil {
-		return 0, false, err
-	}
 	// With a router that tracks budgets, its figure is the authority: the rows
 	// contribute only costs the router itself reported, never a price-table
 	// estimate (which would make the harness stop at a number the router
@@ -39,6 +35,10 @@ func (m Meter) Spent(ctx context.Context, db *projectstore.DB) (usd float64, kno
 		if v, ok := m.Router.Spent(db.ID()); ok {
 			return v, true, nil
 		}
+	}
+	rows, err := db.UsageRows(ctx, "0000", "9999", projectstore.GroupProject)
+	if err != nil {
+		return 0, false, err
 	}
 	for _, r := range rows {
 		switch {

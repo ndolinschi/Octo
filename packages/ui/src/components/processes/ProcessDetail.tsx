@@ -1,8 +1,7 @@
 import { Check, Copy, GitBranch, Globe, OctagonX, RotateCw, Square } from "lucide-react";
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useMemo, useRef } from "react";
 import { cn } from "../../lib/cn";
 import { durationText, stripAnsi } from "../../lib/commands/format";
-import { extractLocalUrls } from "../../lib/commands/urls";
 import { useNow } from "../../lib/hooks";
 import { useCopy } from "../../lib/hooksMore";
 import { DETAIL_COLUMN } from "../../lib/panelColumn";
@@ -34,6 +33,23 @@ const TONE_CLASS = {
 } as const;
 
 const FOLLOW_SLACK_PX = 24;
+const LOCAL_URL_RE = /https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]):\d{2,5}(?:\/[^\s"'<>)\]`]*)?/gi;
+
+function firstLocalUrl(cleanText: string): string | undefined {
+  if (!cleanText) return undefined;
+  LOCAL_URL_RE.lastIndex = 0;
+  for (const m of cleanText.matchAll(LOCAL_URL_RE)) {
+    const raw = m[0].replace(/[.,;:!?]+$/, "");
+    try {
+      const u = new URL(raw);
+      if (u.hostname === "0.0.0.0") u.hostname = "localhost";
+      return u.toString();
+    } catch {
+      // Ignore malformed match
+    }
+  }
+  return undefined;
+}
 
 /**
  * Detail view of a chosen command run or background worker: header with Open in Browser, Restart, Stop and Kill (`SIGKILL`),
@@ -44,6 +60,7 @@ export function ProcessDetail(props: {
   worktree?: string | null;
   busy: string | null;
   canManage: boolean;
+  canRestart?: boolean;
   onStop(): void;
   onKill(): void;
   onRestart(): void;
@@ -60,10 +77,10 @@ export function ProcessDetail(props: {
   const cwd = processCwd(item);
   const startedAt = processStartedAt(item);
   const active = isProcessActive(item);
-  const restartable = canRestartProcess(item);
+  const restartable = props.canRestart ?? canRestartProcess(item);
   const rawOutput = item.kind === "command" ? item.output : (item.worker.output ?? "");
-  const text = stripAnsi(rawOutput);
-  const localUrl = item.kind === "command" ? extractLocalUrls(rawOutput)[0] : undefined;
+  const text = useMemo(() => stripAnsi(rawOutput), [rawOutput]);
+  const localUrl = useMemo(() => (item.kind === "command" ? firstLocalUrl(text) : undefined), [item.kind, text]);
   const rawWs = item.kind === "command" ? item.run.workspace_id : item.worker.workspace_id;
   const worktree = props.worktree ?? (rawWs && rawWs !== "shared" ? "Worktree" : null);
 

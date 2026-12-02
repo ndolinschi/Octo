@@ -38,6 +38,7 @@ export const Tab = memo(function Tab(props: {
   tint?: number | undefined;
   dragging: "self-attached" | "self-detached" | "other" | null;
   onPress(e: PointerEvent): void;
+  onActivate(): void;
   onClose(): void;
   /** Double-click: maximise or restore the tab's group (decision 78). */
   onMaximise(): void;
@@ -58,6 +59,8 @@ export const Tab = memo(function Tab(props: {
       role="none"
       data-no-drag
       data-pinned={canClose ? undefined : ""}
+      data-focused-group={props.focusedGroup ? "" : undefined}
+      data-dragging-self={props.dragging === "self-attached" || props.dragging === "self-detached" ? "" : undefined}
       data-session-tint={tint}
       onPointerDown={props.onPress}
       onMouseDown={(e) => {
@@ -101,6 +104,7 @@ export const Tab = memo(function Tab(props: {
         tabIndex={selected ? 0 : -1}
         title={info.title}
         aria-description={commentsDescription(info.comments)}
+        onClick={props.onActivate}
         onKeyDown={props.onKeyDown}
         className={cn(
           "flex h-full min-w-0 flex-1 items-center gap-1.5 rounded-sm px-1.5 text-sm focus-visible:shadow-none focus-visible:outline-none",
@@ -150,6 +154,7 @@ export const Tab = memo(function Tab(props: {
               label={`Close ${name}`}
               data-shortcut={`${MOD}W`}
               onPointerDown={(e) => e.stopPropagation()}
+              onDoubleClick={(e) => e.stopPropagation()}
               onClick={props.onClose}
               className={cn(
                 // A 24px hit area with uniform 2px inset and concentric 4px radius (`rounded-xs`) inside the 28px/6px tab.

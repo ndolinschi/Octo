@@ -192,7 +192,13 @@ fn per_million(value: Option<&Value>) -> Rate {
     match parsed {
         Some(rate) if !rate.is_finite() => Rate::Invalid,
         Some(rate) if rate < 0.0 => Rate::Dynamic,
-        Some(rate) => Rate::Value((rate * 1e6 * 1e9).round() / 1e9),
+        Some(rate) => {
+            let scaled = rate * 1e15;
+            if !scaled.is_finite() {
+                return Rate::Invalid;
+            }
+            Rate::Value(scaled.round() / 1e9)
+        }
         None => Rate::Invalid,
     }
 }

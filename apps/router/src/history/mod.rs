@@ -75,6 +75,7 @@ impl History {
         Self {
             pool: None,
             token_key: Vec::new(),
+            // Payload persistence is off; Tee still keeps a bounded head for usage/budget parsing.
             capture_limit: 0,
             prices: LivePrices::default(),
             store_payloads: true,
@@ -154,6 +155,9 @@ impl History {
         let timeout = Duration::from_secs(5);
         let started = tokio::time::Instant::now();
         loop {
+            let notified = self.idle.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
             if self.inflight.load(Ordering::Acquire) == 0 {
                 return;
             }
@@ -166,7 +170,7 @@ impl History {
                 return;
             }
             tokio::select! {
-                _ = self.idle.notified() => {}
+                _ = notified => {}
                 _ = tokio::time::sleep(left) => {}
             }
         }

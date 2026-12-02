@@ -57,7 +57,8 @@ export function AgentsPanel() {
   }, [memory]);
   const agents = useMemo(() => state.agentOrder.flatMap((id) => (state.agents[id] ? [state.agents[id]] : [])), [state.agentOrder, state.agents]);
   const groups = useMemo(() => agentGroups(agents), [agents]);
-  const now = useNow(groups.running.length > 0);
+  const visible = ws.isVisible(AGENTS_TAB);
+  const now = useNow(groups.running.length > 0, undefined, !visible);
   const toggle = (id: string, open: boolean) => setExpanded({ ...expanded, [id]: !open });
 
   const node = (n: AgentNode, running: boolean) => {
@@ -106,7 +107,7 @@ export function AgentsPanel() {
     );
   };
 
-  const empty = groups.running.length === 0;
+  const empty = groups.running.length === 0 && groups.finished.length === 0;
   // B4.3: focus the dock moves here on opening draws no ring until the first key or press.
   const quiet = useRef<HTMLDivElement>(null);
   useQuietOpen(quiet);
@@ -117,11 +118,10 @@ export function AgentsPanel() {
         title="Agents"
         lead={<PanelPurpose tool="agents" />}
         meta={groups.running.length > 0 ? `${groups.running.length} running` : undefined}
-        column="measure"
       >
         {empty ? (
           <PanelEmpty
-            title="No agents running"
+            title="No agents yet"
             actions={
               <Button variant="secondary" size="sm" onClick={ws.focusChat}>
                 Give the project a task
@@ -132,13 +132,23 @@ export function AgentsPanel() {
           </PanelEmpty>
         ) : (
           <PanelBody ref={scroller} onScroll={(e) => memory.set(AGENTS_TAB, SCROLL, e.currentTarget.scrollTop)}>
-            <div ref={rows} className={cn("flex flex-col gap-4", PANEL_COLUMN)}>
-              <section aria-labelledby="agents-running" className="flex flex-col">
-                <SectionHeader inset id="agents-running" aside={<span className="tabular-nums">{groups.running.length}</span>}>
-                  Running
-                </SectionHeader>
-                <ul className="flex flex-col gap-1.5">{groups.running.map((n) => node(n, true))}</ul>
-              </section>
+            <div ref={rows} className={cn("mx-auto flex flex-col gap-4", PANEL_COLUMN)}>
+              {groups.running.length > 0 && (
+                <section aria-labelledby="agents-running" className="flex flex-col">
+                  <SectionHeader inset id="agents-running" aside={<span className="tabular-nums">{groups.running.length}</span>}>
+                    Running
+                  </SectionHeader>
+                  <ul className="flex flex-col gap-1.5">{groups.running.map((n) => node(n, true))}</ul>
+                </section>
+              )}
+              {groups.finished.length > 0 && (
+                <section aria-labelledby="agents-finished" className="flex flex-col">
+                  <SectionHeader inset id="agents-finished" aside={<span className="tabular-nums">{groups.finished.length}</span>}>
+                    Finished
+                  </SectionHeader>
+                  <ul className="flex flex-col gap-1.5">{groups.finished.map((n) => node(n, false))}</ul>
+                </section>
+              )}
             </div>
           </PanelBody>
         )}

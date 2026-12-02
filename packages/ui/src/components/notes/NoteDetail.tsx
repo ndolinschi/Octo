@@ -22,6 +22,7 @@ export function NoteDetail(props: {
   onTogglePin(): Promise<void>;
   onExport(markdown: string): void;
   onDelete(): Promise<void>;
+  onRetry?: (() => void) | undefined;
   pinError: string | null;
 }) {
   const { note, load } = props;
@@ -86,7 +87,7 @@ export function NoteDetail(props: {
           label={`Delete ${note.title}`}
           className="px-2"
         >
-          <Button size="sm" variant="quiet" disabled={deleting} onClick={() => setConfirming(false)}>
+          <Button size="sm" variant="quiet" autoFocus disabled={deleting} onClick={() => setConfirming(false)}>
             Cancel
           </Button>
           <Button
@@ -101,7 +102,6 @@ export function NoteDetail(props: {
                 .catch((e: unknown) => setDeleteError(e instanceof Error ? e.message : "Could not delete the note."))
                 .finally(() => setDeleting(false));
             }}
-            autoFocus
           >
             Delete note
           </Button>
@@ -116,8 +116,20 @@ export function NoteDetail(props: {
       <section aria-label="Note" className="flex flex-col gap-1 px-2">
         {load.status === "loading" && <SkeletonText lines={4} />}
         {load.status === "error" && (
-          <Notice tone="error" className="text-sm">
-            Couldn't open the note: {load.message}. Select it again to retry.
+          <Notice
+            tone="error"
+            className="text-sm"
+            {...(props.onRetry
+              ? {
+                  action: (
+                    <Button variant="quiet" size="xs" onClick={props.onRetry}>
+                      Retry
+                    </Button>
+                  ),
+                }
+              : {})}
+          >
+            Couldn&apos;t open the note: {load.message}.
           </Notice>
         )}
         {load.status === "ok" &&

@@ -57,8 +57,9 @@ type CodeValue = {
   /** Marks the file whose tab has focus in the tree. */
   select(key: FileKey): void;
   revealDir(folder: string, path: string): void;
+  revealFile(folder: string, path: string): void;
   close(key: FileKey): void;
-  save(key: FileKey, options?: { overwrite?: boolean }): Promise<void>;
+  save(key: FileKey, options?: { overwrite?: boolean; workspaceId?: string | undefined }): Promise<void>;
   reloadFromDisk(key: FileKey): Promise<void>;
   retryOpen(key: FileKey): void;
   dismissNotice(key: FileKey): void;
@@ -180,13 +181,17 @@ export function CodeProvider({ children, workspaceId: rawWorkspaceId, ...callbac
 
   const wsOpt = useCallback(() => (workspaceIdRef.current ? { workspaceId: workspaceIdRef.current } : undefined), [workspaceIdRef]);
 
-  const patch = useCallback((key: FileKey, next: Partial<OpenFile>) => {
-    setFiles((fs) => fs.map((f) => (f.key === key ? { ...f, ...next } : f)));
-  }, []);
+  const patch = useCallback(
+    (key: FileKey, next: Partial<OpenFile>) => {
+      filesRef.current = filesRef.current.map((f) => (f.key === key ? { ...f, ...next } : f));
+      setFiles((fs) => fs.map((f) => (f.key === key ? { ...f, ...next } : f)));
+    },
+    [filesRef],
+  );
 
   const [buffers] = useState(() => new EditorBuffers(projectId, (key, modified) => patch(key, { modified })));
   const [intel] = useState(() => new EditorIntel());
-  const intelClientRef = useRef<(IntelClient & { resetWorkspace?(): void }) | null>(null);
+  const intelClientRef = useRef<(IntelClient & { resetWorkspace?(): void; syncFile?(key: FileKey): void }) | null>(null);
   useEffect(
     () => () => {
       // Language servers stop before their models go away (project switch, unmount).
@@ -382,6 +387,7 @@ export function CodeProvider({ children, workspaceId: rawWorkspaceId, ...callbac
         patch,
         onGone: (k) => cb.current.onGone(k),
       });
+      if (workspaceGen.current === wsGen) intelClientRef.current?.syncFile?.(key);
     },
     [bridge, projectId, patch, buffers, cb, wsOpt],
   );
@@ -396,6 +402,7 @@ export function CodeProvider({ children, workspaceId: rawWorkspaceId, ...callbac
         folder,
         path,
         name: fileName(path),
+        workspaceId: workspaceIdRef.current,
         status: "loading",
         error: null,
         errorDetail: null,
@@ -410,7 +417,7 @@ export function CodeProvider({ children, workspaceId: rawWorkspaceId, ...callbac
       void load(key, folder, path, restored);
       return key;
     },
-    [load, filesRef],
+    [load, filesRef, workspaceIdRef],
   );
 
   const openFile = useCallback(
@@ -446,6 +453,18 @@ export function CodeProvider({ children, workspaceId: rawWorkspaceId, ...callbac
     [expandTo, cb],
   );
 
+  const revealFile = useCallback(
+    (folder: string, rawPath: string) => {
+      const path = normalizePath(rawPath);
+      if (!path) return;
+      expandTo(folder, ancestors(path));
+      setSelectedKey(fileKey(folder, path));
+      setRevealTick((n) => n + 1);
+      cb.current.onReveal();
+    },
+    [expandTo, cb],
+  );
+
   const close = useCallback(
     (key: FileKey) => {
       const fs = filesRef.current;
@@ -460,10 +479,11 @@ export function CodeProvider({ children, workspaceId: rawWorkspaceId, ...callbac
   );
 
   const save = useCallback(
-    async (key: FileKey, options: { overwrite?: boolean } = {}) => {
+    async (key: FileKey, options: { overwrite?: boolean; workspaceId?: string | undefined } = {}) => {
       const f = find(key);
       if (!f || f.status !== "ready" || saving.current.has(key)) return;
-      await (
+      const targetWs = "workspaceId" in options ? options.workspaceId : f.workspaceId;
+      const saved = await (
         await loadOps()
       ).saveOpenFile({
         bridge,
@@ -471,12 +491,15 @@ export function CodeProvider({ children, workspaceId: rawWorkspaceId, ...callbac
         file: f,
         buffers,
         saving: saving.current,
-        workspaceId: workspaceIdRef.current,
+        workspaceId: targetWs,
         overwrite: Boolean(options.overwrite),
         patch,
       });
+      if (saved && targetWs !== workspaceIdRef.current) {
+        void load(key, f.folder, f.path);
+      }
     },
-    [bridge, projectId, patch, buffers, find, workspaceIdRef],
+    [bridge, projectId, patch, buffers, find, workspaceIdRef, load],
   );
 
   const reloadFromDisk = useCallback(
@@ -495,6 +518,7 @@ export function CodeProvider({ children, workspaceId: rawWorkspaceId, ...callbac
         buffers,
         patch,
       });
+      if (workspaceGen.current === wsGen) intelClientRef.current?.syncFile?.(key);
     },
     [bridge, projectId, patch, buffers, find, wsOpt],
   );
@@ -503,7 +527,7 @@ export function CodeProvider({ children, workspaceId: rawWorkspaceId, ...callbac
     (key: FileKey) => {
       const f = find(key);
       if (!f) return;
-      patch(key, { status: "loading", error: null, errorDetail: null });
+      patch(key, { status: "loading", error: null, errorDetail: null, notice: null });
       void load(key, f.folder, f.path);
     },
     [load, patch, find],
@@ -523,8 +547,16 @@ export function CodeProvider({ children, workspaceId: rawWorkspaceId, ...callbac
     setDirs({});
     setFileIndex({ status: "idle", partial: false });
     for (const f of filesRef.current) {
-      if (f.modified) continue;
-      if (f.status === "error") patch(f.key, { status: "loading", error: null, errorDetail: null });
+      if (f.modified) {
+        if (f.notice) patch(f.key, { notice: null });
+        continue;
+      }
+      if (f.status === "error" || f.status === "too_large" || f.status === "binary" || f.notice) {
+        patch(f.key, {
+          ...(f.status !== "ready" ? { status: "loading", error: null, errorDetail: null } : {}),
+          notice: null,
+        });
+      }
       void load(f.key, f.folder, f.path);
     }
   }, [workspaceId, dirsRef, filesRef, load, invalidateIndex, kept, patch]);
@@ -598,11 +630,15 @@ export function CodeProvider({ children, workspaceId: rawWorkspaceId, ...callbac
       intel,
       startIntel: (create) =>
         intel.start(() => {
-          const client: IntelClient & { resetWorkspace?(): void } = create({
+          const client: IntelClient & { resetWorkspace?(): void; syncFile?(key: FileKey): void } = create({
             bridge,
             projectId,
             folders: () => foldersRef.current ?? NO_FOLDERS_FULL,
             workspaceId: () => workspaceIdRef.current,
+            canAttach: (key) => {
+              const f = filesRef.current.find((x) => x.key === key);
+              return Boolean(f && f.status === "ready" && f.workspaceId === workspaceIdRef.current);
+            },
             buffers,
             intel,
             open: (folder, path, at) => openFile(folder, path, at),
@@ -635,6 +671,7 @@ export function CodeProvider({ children, workspaceId: rawWorkspaceId, ...callbac
         setRevealTick((n) => n + 1);
       },
       revealDir,
+      revealFile,
       close,
       save,
       reloadFromDisk,
@@ -663,12 +700,14 @@ export function CodeProvider({ children, workspaceId: rawWorkspaceId, ...callbac
       openFile,
       restore,
       revealDir,
+      revealFile,
       close,
       save,
       reloadFromDisk,
       retryOpen,
       patch,
       foldersRef,
+      filesRef,
       workspaceIdRef,
       selectedRef,
     ],

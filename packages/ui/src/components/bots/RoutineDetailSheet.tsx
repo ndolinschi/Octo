@@ -1,6 +1,6 @@
 import type { Bot, BotRoutine, BotRoutineNotifyOn, BotRoutineRun, BotRoutineRunStatus, BotRoutineTriggerKind } from "@octo/agent-client";
 import { Check, MessageSquare, Pencil, Play, RefreshCw, ShieldCheck, Trash2 } from "lucide-react";
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   browserTimeZone,
   buildTimezoneOptions,
@@ -40,7 +40,7 @@ import { INFO_ROW, InfoSection } from "../primitives/InfoList";
 import { ListRow } from "../primitives/ListRow";
 import type { MenuItem } from "../primitives/Menu";
 import { Notice } from "../primitives/Notice";
-import { DetailHeader, FormActions } from "../primitives/Panel";
+import { DetailBackContext, DetailHeader, FormActions } from "../primitives/Panel";
 import { ScrollArea } from "../primitives/ScrollArea";
 import { Segmented } from "../primitives/Segmented";
 import { Select, type SelectOption } from "../primitives/Select";
@@ -325,7 +325,7 @@ export function RoutineDetailPane(props: RoutineDetailPaneProps) {
       <InfoSection title="Instruction">
         <div className="px-2">
           <Card surface="raised" padding="md">
-            <p className="text-sm leading-relaxed whitespace-pre-wrap text-fg">{routine.instruction}</p>
+            <p className="text-sm leading-relaxed wrap-anywhere whitespace-pre-wrap text-fg">{routine.instruction}</p>
           </Card>
         </div>
       </InfoSection>
@@ -402,6 +402,7 @@ export function RoutineDetailPane(props: RoutineDetailPaneProps) {
 export function RoutineForm(props: RoutineFormProps) {
   const { bot, routine, onCancel, onSaved } = props;
   const bots = useBots();
+  const parentBack = useContext(DetailBackContext);
   useBlockFloating();
 
   const localTz = useMemo(() => browserTimeZone(), []);
@@ -457,6 +458,7 @@ export function RoutineForm(props: RoutineFormProps) {
 
   const cancel = () => {
     if (!dirty) {
+      parentBack?.back();
       onCancel();
       return;
     }
@@ -551,10 +553,12 @@ export function RoutineForm(props: RoutineFormProps) {
         if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void save();
       }}
     >
-      <DetailHeader
-        title={routine ? routine.name : "New routine"}
-        meta={routine ? "Editing" : `Runs on ${bot.name} (${UNATTENDED_POLICY_LABEL[bot.unattended_policy]})`}
-      />
+      <DetailBackContext value={parentBack ? { label: parentBack.label, back: cancel } : null}>
+        <DetailHeader
+          title={routine ? routine.name : "New routine"}
+          meta={routine ? "Editing" : `Runs on ${bot.name} (${UNATTENDED_POLICY_LABEL[bot.unattended_policy]})`}
+        />
+      </DetailBackContext>
 
       <ScrollArea className="flex min-h-0 flex-1 flex-col gap-4 px-2 pt-2 pb-4">
         <Field label="Name" htmlFor={`${id}-name`} error={nameError} errorId={`${id}-name-error`}>
@@ -696,7 +700,14 @@ export function RoutineForm(props: RoutineFormProps) {
             <Button size="sm" variant="quiet" ref={keepRef} onClick={keepEditing}>
               Keep editing
             </Button>
-            <Button size="sm" variant="danger" onClick={onCancel}>
+            <Button
+              size="sm"
+              variant="danger"
+              onClick={() => {
+                parentBack?.back();
+                onCancel();
+              }}
+            >
               Discard
             </Button>
           </FormActions>

@@ -1,7 +1,7 @@
 import { Pin, Plus, Upload } from "lucide-react";
 import { useQuietOpen } from "../../lib/quietFocus";
 import { useListStops } from "../../lib/listStops";
-import { useMemo, useState, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Note } from "@octo/agent-client";
 import { CLOCK_MINUTE_MS } from "../../lib/constants";
 import { errorMessage } from "../../lib/format";
@@ -9,6 +9,9 @@ import { useNow } from "../../lib/hooks";
 import { formatDay } from "../../lib/memory/dates";
 import { filterNotes, indexFooter, noteFileName, noteLine, sortNotes, titleFromFileName } from "../../lib/notes";
 import { useProject } from "../../state/project";
+import { toolTab } from "../../state/workspace/layout";
+import { isString, slot } from "../../state/workspace/tabMemory";
+import { useOptionalWorkspace } from "../../state/workspace/WorkspaceProvider";
 import { Button } from "../primitives/Button";
 import { FileInput } from "../primitives/FileInput";
 import { Glyph } from "../primitives/Glyph";
@@ -26,23 +29,47 @@ type Mode = { kind: "view" } | { kind: "edit" } | { kind: "new" };
 
 /** The id `ListDetail` holds while the new-note form is open, so one column shows it as a detail. */
 const NEW_NOTE = "new-note-form";
+const NOTES_TAB = toolTab("notes");
+const PENDING_NOTE = slot("pending-note", isString);
 
 /**
  * Project notes (M5): Markdown documents the model sees as an index of titles and descriptions. List and detail, as
  * Memory (decision 66, `ListDetail`): side by side from 640px of panel width, one column below. The footer says what the model gets.
  */
 export function NotesPanel() {
-  const { state, createNote, updateNote, deleteNote } = useProject();
-  const [chosen, setChosen] = useState<string | null>(null);
+  const { projectId, state, createNote, updateNote, deleteNote } = useProject();
+  const ws = useOptionalWorkspace();
+  const [chosen, setChosen] = useState<string | null>(() => ws?.memory.get(NOTES_TAB, PENDING_NOTE) || null);
   const [mode, setMode] = useState<Mode>({ kind: "view" });
   const [query, setQuery] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
   const [pinError, setPinError] = useState<string | null>(null);
-  const now = useNow(true, CLOCK_MINUTE_MS);
+  const visible = ws ? ws.isVisible(NOTES_TAB) : true;
+  const now = useNow(true, CLOCK_MINUTE_MS, !visible);
+
+  useEffect(() => {
+    if (ws?.memory.get(NOTES_TAB, PENDING_NOTE)) {
+      ws.memory.set(NOTES_TAB, PENDING_NOTE, "");
+    }
+  }, [ws, projectId]);
+
+  useEffect(() => {
+    const onOpen = (e: Event) => {
+      const detail = (e as CustomEvent<{ projectId?: string; noteId?: string } | null>).detail;
+      if (!detail?.noteId || detail.projectId !== projectId) return;
+      setChosen(detail.noteId);
+      setMode({ kind: "view" });
+      setQuery("");
+      setPinError(null);
+      ws?.memory.set(NOTES_TAB, PENDING_NOTE, "");
+    };
+    window.addEventListener("octo:open-note", onOpen);
+    return () => window.removeEventListener("octo:open-note", onOpen);
+  }, [projectId, ws]);
 
   const sorted = useMemo(() => sortNotes(state.notes), [state.notes]);
   const shown = useMemo(() => filterNotes(sorted, query), [sorted, query]);
-  const selected = state.notes.find((n) => n.id === chosen) ?? null;
+  const selected = shown.find((n) => n.id === chosen) ?? null;
   // Wide: the first note is open so the detail is never an empty sentence in a corner. Narrow: nothing is open until chosen.
   const current = mode.kind === "new" ? null : (selected ?? shown[0] ?? null);
   const doc = useNoteDoc(current);
@@ -69,7 +96,7 @@ export function NotesPanel() {
     a.href = url;
     a.download = noteFileName(note.title);
     a.click();
-    URL.revokeObjectURL(url);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   const togglePin = async (note: Note) => {
@@ -104,10 +131,12 @@ export function NotesPanel() {
       />
     ) : (
       <NoteDetail
+        key={current.id}
         note={current}
         load={doc}
         now={now}
         pinError={pinError}
+        onRetry={doc.retry}
         onEdit={() => setMode({ kind: "edit" })}
         onTogglePin={() => togglePin(current)}
         onExport={(md) => exportMarkdown(current, md)}

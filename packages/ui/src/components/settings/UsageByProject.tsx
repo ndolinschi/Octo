@@ -1,5 +1,5 @@
 import type { Project, UsageReport } from "@octo/agent-client";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { cn } from "../../lib/cn";
 import { CLOCK_MINUTE_MS } from "../../lib/constants";
 import { errorMessage } from "../../lib/format";
@@ -10,6 +10,7 @@ import { periodRange, usageRows, USAGE_PERIODS } from "../../lib/usage/model";
 import { SESSION_STARTED_AT, type UsagePeriod } from "../../lib/usageView";
 import { useApp } from "../../state/app";
 import { useModelNames } from "../../state/modelNames";
+import { Button } from "../primitives/Button";
 import { Notice } from "../primitives/Notice";
 import { Select } from "../primitives/Select";
 import { UsageTable, UsageTableSkeleton, type UsageTableRow } from "../shared/UsageTable";
@@ -46,18 +47,29 @@ export function UsageByProject({
   });
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const [models, setModels] = useState<Record<string, Models>>({});
+  const [attempt, setAttempt] = useState(0);
+  const genRef = useRef(0);
   // Re-read when the UTC day turns, not every minute: every period but "session" is bounded by whole days.
   const day = Math.floor(useNow(false, CLOCK_MINUTE_MS) / DAY_MS);
   const range = useMemo(() => periodRange(period, day * DAY_MS, SESSION_STARTED_AT), [period, day]);
   const pick = (p: UsagePeriod) => {
+    if (p === period) return;
+    genRef.current += 1;
     setPeriod(p);
+    setOpen(new Set());
     setModels({});
+  };
+  const retry = () => {
+    genRef.current += 1;
+    setReport({ status: "loading" });
+    setAttempt((n) => n + 1);
   };
   useEffect(() => {
     let live = true;
+    const gen = ++genRef.current;
     bridge.getUsage({ ...range, group: "project" }).then(
       (value) => {
-        if (!live) return;
+        if (!live || gen !== genRef.current) return;
         setReport({ status: "ok", value });
         if (period === "all" && onAllTimeCost) {
           onAllTimeCost(Object.fromEntries(value.buckets.map((b) => [b.key, b.cost_usd])));
@@ -65,15 +77,16 @@ export function UsageByProject({
         onSettled(true);
       },
       (e: unknown) => {
-        if (!live) return;
+        if (!live || gen !== genRef.current) return;
         setReport({ status: "error", message: errorMessage(e) });
         onSettled(true);
       },
     );
     return () => {
       live = false;
+      genRef.current += 1;
     };
-  }, [bridge, range, period, onAllTimeCost, onSettled]);
+  }, [bridge, range, period, attempt, onAllTimeCost, onSettled]);
   const slow = useDelayedLoading(report.status === "loading");
   const toggle = (id: string) => {
     const opening = !open.has(id);
@@ -83,11 +96,18 @@ export function UsageByProject({
       else next.delete(id);
       return next;
     });
-    if (!opening || models[id]?.status === "ok") return;
+    if (!opening || models[id]?.status === "ok" || models[id]?.status === "loading") return;
+    const reqGen = genRef.current;
     setModels((m) => ({ ...m, [id]: { status: "loading" } }));
     bridge.getUsage({ ...range, group: "model", project: id }).then(
-      (r) => setModels((m) => ({ ...m, [id]: { status: "ok", report: r } })),
-      (e: unknown) => setModels((m) => ({ ...m, [id]: { status: "error", message: errorMessage(e) } })),
+      (r) => {
+        if (reqGen !== genRef.current) return;
+        setModels((m) => ({ ...m, [id]: { status: "ok", report: r } }));
+      },
+      (e: unknown) => {
+        if (reqGen !== genRef.current) return;
+        setModels((m) => ({ ...m, [id]: { status: "error", message: errorMessage(e) } }));
+      },
     );
   };
   const rows: UsageTableRow[] = useMemo(() => {
@@ -153,7 +173,16 @@ export function UsageByProject({
         {report.status === "loading" && slow && <UsageTableSkeleton first="Project" rows={Math.min(Math.max(projects?.length ?? 3, 1), 8)} />}
         {report.status === "error" && (
           <div className="px-2 py-3">
-            <Notice tone="error">Couldn&apos;t read usage: {report.message}. Check that Octo&apos;s local service is running, then reopen Settings.</Notice>
+            <Notice
+              tone="error"
+              action={
+                <Button variant="link" size="xs" onClick={retry}>
+                  Retry
+                </Button>
+              }
+            >
+              Couldn&apos;t read usage: {report.message}. Check that Octo&apos;s local service is running, then retry.
+            </Notice>
           </div>
         )}
         {empty && <p className="px-2 py-3 text-sm text-fg-3">No usage in this period. Tokens appear here after a project gets a model response.</p>}

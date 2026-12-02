@@ -240,6 +240,44 @@ func TestTerminalDeleteAndUnknownFolder(t *testing.T) {
 	}
 }
 
+func TestTerminalClosedReturns410Gone(t *testing.T) {
+	e := newTerminalEnv(t, terminal.Options{IdleTimeout: 30 * time.Second})
+	dir := t.TempDir()
+	var p project.Project
+	e.into(t, "POST", "/v1/projects", map[string]any{
+		"name":    "TermGone",
+		"folders": []map[string]string{{"label": "root", "path": dir}},
+	}, http.StatusCreated, &p)
+
+	var created createdTerminal
+	e.into(t, "POST", "/v1/projects/"+p.ID+"/terminals", map[string]any{}, http.StatusCreated, &created)
+
+	// Exit the shell while the session remains registered (until idle timeout).
+	status, raw := postJSON(t, e.url+"/v1/projects/"+p.ID+"/terminals/"+created.ID+"/input", map[string]any{
+		"data": "exit 0\n",
+	})
+	if status != http.StatusAccepted {
+		t.Fatalf("input exit = %d: %s", status, raw)
+	}
+
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		status, raw = postJSON(t, e.url+"/v1/projects/"+p.ID+"/terminals/"+created.ID+"/input", map[string]any{
+			"data": "echo after\n",
+		})
+		if status == http.StatusGone {
+			if !strings.Contains(string(raw), `"terminal_closed"`) {
+				t.Fatalf("410 body = %s, want terminal_closed", raw)
+			}
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("expected 410 terminal_closed after shell exit, last status = %d: %s", status, raw)
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+}
+
 func TestTerminalStreamAPITokenQuery(t *testing.T) {
 	const tok = "secret-test-token-123456"
 	mgr := terminal.NewManager(terminal.Options{})

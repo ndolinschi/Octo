@@ -3,6 +3,7 @@ import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { DetailHeader, FormActions, Panel, PanelEmpty, PanelFilters } from "./Panel";
+import { FloatRoom, FloatRoomContext } from "./floatRoom";
 import { ViewTabs } from "./ViewTabs";
 import { PANEL_COLUMN } from "../../lib/panelColumn";
 
@@ -63,6 +64,26 @@ test("without actions, filters and footer the panel has only a header and a body
   assert.ok(!out.includes("data-panel-filters"));
   assert.ok(!out.includes("data-panel-footer"));
   assert.ok(out.includes("BODY"));
+});
+
+test("when a floating composer is present, Panel reserves FloatRoom below its footer and suppresses nested FloatRoom inside body", () => {
+  const out = html(
+    createElement(
+      FloatRoomContext.Provider,
+      { value: 76 },
+      createElement(Panel, {
+        name: "notes",
+        title: "Notes",
+        footer: "Agents see a short list of these notes.",
+        children: createElement(FloatRoom),
+      }),
+    ),
+  );
+  const footerAt = out.indexOf("data-panel-footer");
+  const roomAt = out.indexOf("data-float-room");
+  assert.ok(footerAt > 0);
+  assert.ok(roomAt > footerAt, "FloatRoom must render after data-panel-footer so the footer sits above FloatingComposer");
+  assert.equal(out.split("data-float-room").length - 1, 1, "nested FloatRoom inside body is suppressed when footer already clears it");
 });
 
 test("a filter row keeps the frame's inset unless it is flush inside a scroller", () => {

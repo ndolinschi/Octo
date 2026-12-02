@@ -32,6 +32,7 @@ export function PairingScreen({
 
   const submit = (e: SyntheticEvent) => {
     e.preventDefault();
+    if (busy) return;
     setBusy(true);
     setError(null);
     claim(pageFetch, base, code, name).then(
@@ -102,7 +103,6 @@ export function PairingScreen({
                 autoCapitalize="characters"
                 spellCheck={false}
                 inputMode="text"
-                maxLength={9}
                 required
               />
             </div>

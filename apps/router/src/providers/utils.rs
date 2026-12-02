@@ -245,15 +245,15 @@ impl Capture {
                 "upstream stream failed after client saw success headers"
             );
         }
-        let output_text = String::from_utf8_lossy(&output).into_owned();
+        let usage_head = String::from_utf8_lossy(&output);
         let tail_text = String::from_utf8_lossy(&tail);
-        let mut usage = usage_from_parts(&output_text, &tail_text, response_bytes);
+        let mut usage = usage_from_parts(&usage_head, &tail_text, response_bytes);
         if completion != Completion::Whole {
             usage = complete_dropped_usage(
                 usage,
                 DroppedStream {
                     request_bytes: self.request_bytes,
-                    prefix: &output_text,
+                    prefix: &usage_head,
                     tail: &tail_text,
                     response_bytes,
                 },
@@ -264,6 +264,8 @@ impl Capture {
             self.model.as_deref(),
             &self.observe.history.prices(),
         );
+        let stored_len = output.len().min(self.capture_limit);
+        let output_text = String::from_utf8_lossy(&output[..stored_len]).into_owned();
         let response_payload = response_payload(
             self.observe.kind,
             self.observe.provider,
@@ -368,9 +370,9 @@ impl Capture {
         }
         if let Some(hook) = self.observe.on_response {
             let text = if tail_text.is_empty() {
-                output_text
+                usage_head.into_owned()
             } else {
-                format!("{output_text}{tail_text}")
+                format!("{usage_head}{tail_text}")
             };
             hook(&text);
         }
@@ -384,6 +386,9 @@ enum Completion {
     Failed,
 }
 
+/// Bounded stream head kept even when history payload capture is off (`capture_limit == 0`),
+/// so SSE `message_start` input/cache token counts survive streams longer than `USAGE_TAIL`.
+const USAGE_HEAD: usize = 16 * 1024;
 const USAGE_TAIL: usize = 64 * 1024;
 
 /// What the end of a complete SSE response looks like, per wire format. A 2xx stream that ends (or breaks) without it
@@ -459,7 +464,7 @@ struct Tee<S> {
 
 impl<S> Tee<S> {
     fn new(inner: S, status: u16, capture: Capture, terminator: Option<Terminator>) -> Self {
-        let capture_limit = capture.capture_limit;
+        let capture_limit = capture.capture_limit.max(USAGE_HEAD);
         Self {
             inner,
             status,
@@ -649,5 +654,103 @@ pub fn cost_source_label(source: crate::history::CostSource) -> &'static str {
     match source {
         crate::history::CostSource::Upstream | crate::history::CostSource::OpenRouter => "reported",
         crate::history::CostSource::Estimate | crate::history::CostSource::None => "estimated",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::auto::{Auto, Hints, Tiers};
+    use crate::history::{CallKind, CallProvider, History, ModelPrice, PriceTable};
+
+    #[tokio::test]
+    async fn disabled_history_keeps_head_for_long_sse_budget_accounting() {
+        let prices = PriceTable::new(vec![(
+            "test/model".to_string(),
+            ModelPrice {
+                input: 1.0,
+                output: 2.0,
+                cache_read: 0.1,
+                cache_write: 0.0,
+                billed_as: None,
+                rates_complete: true,
+            },
+        )]);
+        let history = History::disabled().with_prices(prices);
+        assert_eq!(history.capture_limit(), 0);
+        let auto = Auto::new(Tiers::new(
+            "test/model".into(),
+            "test/model".into(),
+            "test/model".into(),
+        ));
+        auto.bind_hints(
+            None,
+            &Hints {
+                budget_key: Some("proj-long".to_string()),
+                budget_micros: Some(10_000_000),
+                ..Hints::default()
+            },
+        );
+
+        let parts = Request::builder()
+            .method("POST")
+            .uri("/v1/messages")
+            .body(Body::empty())
+            .unwrap()
+            .into_parts()
+            .0;
+        let req_bytes = Bytes::from_static(br#"{"model":"test/model","messages":[]}"#);
+        let observe = CallObserve {
+            history,
+            kind: CallKind::Messages,
+            provider: CallProvider::OpenRouter,
+            rerouting: 0,
+            rerouting_reason: None,
+            session_id: None,
+            tier_before: None,
+            tier_after: None,
+            decided_tier: None,
+            trigger: "none".to_string(),
+            trimmed_from_tokens: None,
+            client_model: None,
+            client_has_thinking: None,
+            client_tool_names: None,
+            bg_signal: None,
+            hk_text_signal: None,
+            auto: Some(auto.clone()),
+            on_response: None,
+            request_id: None,
+            budget_key: Some("proj-long".to_string()),
+        };
+        let capture = Capture::from_request(&observe, &parts, &req_bytes);
+
+        let start_event = Bytes::from_static(
+            b"event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\",\"model\":\"test/model\",\"usage\":{\"input_tokens\":1000,\"cache_read_input_tokens\":5000,\"output_tokens\":0}}}\n\n",
+        );
+        // Exceed USAGE_TAIL (64 KiB) so the tail ring evicts message_start.
+        let filler = Bytes::from(format!(
+            "event: content_block_delta\ndata: {{\"type\":\"content_block_delta\",\"delta\":{{\"type\":\"text_delta\",\"text\":\"{}\"}}}}\n\n",
+            "a".repeat(USAGE_TAIL + 4096)
+        ));
+        let end_event = Bytes::from_static(
+            b"event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":500}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n",
+        );
+        let stream = futures_util::stream::iter(vec![
+            Ok::<Bytes, std::io::Error>(start_event),
+            Ok(filler),
+            Ok(end_event),
+        ]);
+        let mut tee = Tee::new(stream, 200, capture, Some(Terminator::Messages));
+        while let Some(chunk) = tee.next().await {
+            chunk.unwrap();
+        }
+
+        // Expected cost in micros:
+        // input: 1000 * $1 / 1M = 1000 micros
+        // cache_read: 5000 * $0.10 / 1M = 500 micros
+        // output: 500 * $2 / 1M = 1000 micros
+        // total = 2500 micros (without head capture, input+cache_read would be 0 -> only 1000 micros)
+        let (_, spent) = auto.budget_status(None, Some("proj-long")).unwrap();
+        assert_eq!(spent, 2_500);
     }
 }

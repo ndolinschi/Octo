@@ -57,8 +57,15 @@ export const EditorComments = memo(function EditorComments(props: {
   const { editor, monaco, buffers, folder, path } = props;
   const store = useComments();
   const comments = useMemo(() => store.forFile(folder, path), [store, folder, path]);
+  const fileId = `${folder}\0${path}`;
+  const [seenFile, setSeenFile] = useState(fileId);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [hoverLine, setHoverLine] = useState<number | null>(null);
+  if (seenFile !== fileId) {
+    setSeenFile(fileId);
+    setDraft(null);
+    setHoverLine(null);
+  }
   const hoverLineRef = useLatest(hoverLine);
   const plusRef = useRef<HTMLButtonElement>(null);
   const zones = useRef(new Map<string, Zone>());
@@ -158,13 +165,14 @@ export const EditorComments = memo(function EditorComments(props: {
     ranges.current ??= editor.createDecorationsCollection();
     rangeIds.current = ranges.current.set(next);
   }, [editor, monaco, commentsRef, draftRef]);
-  useEffect(applyRanges, [applyRanges, rangeKey, draftKey]);
+  useEffect(applyRanges, [applyRanges, rangeKey, draftKey, folder, path]);
 
   useEffect(() => {
-    const model = editor.getModel();
-    if (!model) return;
     let frame = 0;
-    const sub = model.onDidChangeContent(() => {
+    const onModel = editor.onDidChangeModel(applyRanges);
+    const sub = editor.onDidChangeModelContent(() => {
+      const model = editor.getModel();
+      if (!model) return;
       // Disk content replaced the buffer: comments keep their line numbers.
       if (buffers.replacing) {
         frame = requestAnimationFrame(applyRanges);
@@ -182,6 +190,7 @@ export const EditorComments = memo(function EditorComments(props: {
     });
     return () => {
       cancelAnimationFrame(frame);
+      onModel.dispose();
       sub.dispose();
     };
   }, [editor, buffers, applyRanges, commentsRef, storeRef, draftRef]);

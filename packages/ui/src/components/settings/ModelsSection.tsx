@@ -50,7 +50,17 @@ export function ModelsSection(props: { projectId?: string | null }) {
         />
       )}
       {projectScope && list && <ProjectModels key={project.id} project={project} list={list} update={update} />}
-      {projectScope && !list && <SkeletonList count={4} size="lg" twoLine />}
+      {projectScope && providers.status === "loading" && <SkeletonList count={4} size="lg" twoLine />}
+      {projectScope && providers.status === "error" && (
+        <SettingsGroup label="Models" footer={TIERS_NOTE}>
+          <LoadErrorRow
+            what="providers"
+            message={providers.message.replace(/\.$/, "")}
+            hint="Retry once Octo's local service is running."
+            onRetry={() => void providers.refresh()}
+          />
+        </SettingsGroup>
+      )}
       {!projectScope && (
         <>
           {list && harness.load.status === "ready" && (

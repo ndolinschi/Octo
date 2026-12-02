@@ -6,7 +6,7 @@ const LONG_PRESS_MS = 550;
 const SLOP = 10;
 const TIP_SHOWN_MS = 4000;
 /** Menus, popovers and pickers that the phone CSS turns into bottom sheets (portalled into `body`). */
-const SHEETS = 'body > .octo-overlay.fixed, body > [role="menu"].fixed';
+const SHEETS = 'body > .octo-overlay.fixed:not([data-slash-menu], [data-composer-menu][data-inline]), body > [role="menu"].fixed';
 
 /**
  * Direction 7, two touch rules the primitives get without code of their own:

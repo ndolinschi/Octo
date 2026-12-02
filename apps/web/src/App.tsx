@@ -21,6 +21,7 @@ const Remote = lazy(() => import("./Remote"));
 /** How often a waiting phone asks whether the computer allowed it, and how often a paired one checks it still is. */
 const WAIT_POLL_MS = 2000;
 const CHECK_MS = 30_000;
+const WHOAMI_TIMEOUT_MS = 15_000;
 
 function storage(): StorageLike | null {
   try {
@@ -28,13 +29,6 @@ function storage(): StorageLike | null {
   } catch {
     return null; // storage blocked: the token lives for this page only
   }
-}
-
-/** The code a QR link carried, read once and then removed from the address bar (it must not stay in history). */
-function takeHashCode(): string | null {
-  const code = codeFromHash(window.location.hash);
-  if (code) window.history.replaceState(null, "", window.location.pathname + window.location.search);
-  return code;
 }
 
 const pageFetch: FetchFn = (url, init) => window.fetch(url, init);
@@ -45,10 +39,17 @@ const pageFetch: FetchFn = (url, init) => window.fetch(url, init);
  */
 export default function App() {
   const base = window.location.origin;
-  const [hashCode] = useState(takeHashCode);
+  // Pure read in useState (idempotent under StrictMode double-invocation); the effect below strips the code from history.
+  const [hashCode] = useState(() => codeFromHash(window.location.hash));
   const [phase, setPhase] = useState<Phase>({ kind: "checking" });
   const [fatal, setFatal] = useState<string | null>(null);
   const [checkRun, setCheckRun] = useState(0);
+
+  useEffect(() => {
+    if (hashCode && codeFromHash(window.location.hash)) {
+      window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    }
+  }, [hashCode]);
 
   const gone = useCallback((notice: string) => {
     clearToken(storage());
@@ -71,15 +72,29 @@ export default function App() {
   const waiting = phase.kind === "waiting";
   useEffect(() => {
     if (!token) return;
+    const intervalMs = waiting ? WAIT_POLL_MS : CHECK_MS;
     let live = true;
+    let timer: number | null = null;
+    let reqTimeout: number | null = null;
     let inFlight: AbortController | null = null;
-    const id = window.setInterval(
-      () => {
-        if (!live || document.hidden) return;
-        inFlight?.abort();
-        const controller = new AbortController();
-        inFlight = controller;
-        whoAmI(pageFetch, base, token, controller.signal).then(
+
+    const schedule = () => {
+      if (!live) return;
+      timer = window.setTimeout(poll, intervalMs);
+    };
+
+    const poll = () => {
+      timer = null;
+      if (!live) return;
+      if (document.hidden) {
+        schedule();
+        return;
+      }
+      const controller = new AbortController();
+      inFlight = controller;
+      reqTimeout = window.setTimeout(() => controller.abort(), WHOAMI_TIMEOUT_MS);
+      whoAmI(pageFetch, base, token, controller.signal)
+        .then(
           (me) => {
             if (!live) return;
             if (waiting && me.status === "active") setPhase({ kind: "ready", token, me });
@@ -90,13 +105,22 @@ export default function App() {
             if (!live || controller.signal.aborted) return;
             if (e instanceof PairingError && isDeviceGone(e.status, e.code)) gone(waiting ? NOTICE_DENIED : NOTICE_DISCONNECTED);
           },
-        );
-      },
-      waiting ? WAIT_POLL_MS : CHECK_MS,
-    );
+        )
+        .finally(() => {
+          if (reqTimeout !== null) {
+            window.clearTimeout(reqTimeout);
+            reqTimeout = null;
+          }
+          if (inFlight === controller) inFlight = null;
+          schedule();
+        });
+    };
+
+    schedule();
     return () => {
       live = false;
-      window.clearInterval(id);
+      if (timer !== null) window.clearTimeout(timer);
+      if (reqTimeout !== null) window.clearTimeout(reqTimeout);
       inFlight?.abort();
     };
   }, [base, token, waiting, gone]);

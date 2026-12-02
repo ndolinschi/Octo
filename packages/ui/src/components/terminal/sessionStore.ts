@@ -46,6 +46,8 @@ type InternalEntry = {
   /** The last size the view asked for: the tab starts the shell from an estimate before xterm is built, and the fit that
    * follows may land while the session is still connecting. */
   size: { cols: number; rows: number };
+  /** The last size acknowledged/sent to the active PTY session, to avoid duplicate resize RPCs. */
+  sentSize: { cols: number; rows: number } | null;
   api: ManagedTerminal;
 };
 
@@ -59,6 +61,7 @@ function disposeSession(entry: InternalEntry) {
   entry.unsubExit = null;
   const prev = entry.session;
   entry.session = null;
+  entry.sentSize = null;
   if (prev) {
     void prev.close().catch(() => undefined);
   }
@@ -118,6 +121,7 @@ export function getManagedTerminal(projectId: string, terminalId: string, defaul
     listeners: new Set(),
     outputListeners: new Set(),
     size: { cols: 80, rows: 24 },
+    sentSize: null,
     api: null as unknown as ManagedTerminal,
   };
 
@@ -175,7 +179,11 @@ export function getManagedTerminal(projectId: string, terminalId: string, defaul
         error: null,
         ...(wsId ? { workspaceId: wsId } : {}),
       };
-      updateTerminalTabState(projectId, terminalId, { folder, workspaceId: wsId });
+      updateTerminalTabState(projectId, terminalId, {
+        folder,
+        workspaceId: wsId,
+        ...(nextWorkspaceId !== undefined && !wsId ? { sessionId: undefined } : {}),
+      });
       renumber(projectId);
       notify();
       entry.size = { cols, rows };
@@ -210,6 +218,7 @@ export function getManagedTerminal(projectId: string, terminalId: string, defaul
             workspaceId: resolvedWs,
           });
           renumber(projectId);
+          entry.sentSize = { cols: Math.max(20, cols), rows: Math.max(5, rows) };
           const { size } = entry;
           if (size.cols !== cols || size.rows !== rows) entry.api.resize(size.cols, size.rows);
           entry.unsubOutput = session.onOutput((chunk) => {
@@ -248,6 +257,8 @@ export function getManagedTerminal(projectId: string, terminalId: string, defaul
       if (cols < 2 || rows < 1) return;
       entry.size = { cols, rows };
       if (!entry.session) return;
+      if (entry.sentSize?.cols === cols && entry.sentSize.rows === rows) return;
+      entry.sentSize = { cols, rows };
       void entry.session.resize(cols, rows).catch(() => undefined);
     },
     clearHistory: () => {

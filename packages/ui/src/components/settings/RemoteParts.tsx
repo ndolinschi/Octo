@@ -1,5 +1,8 @@
 import type { RemoteDevice, RemoteStatus } from "@octo/agent-client";
 import { useEffect, useId, useMemo, useState } from "react";
+import { clockNow } from "../../lib/clock";
+import { useNow as useClockNow } from "../../lib/hooks";
+import { usePageVisible } from "../../lib/hooksMore";
 import { encodeQr } from "../../lib/qr";
 import { Button } from "../primitives/Button";
 import { Switch } from "../primitives/Switch";
@@ -33,14 +36,28 @@ export function QrImage({ text, size }: { text: string; size: number }) {
   );
 }
 
-/** The clock, read again every `ms` (the code's countdown each second, the devices' "last seen" each half minute). */
-export function useNow(ms: number): number {
-  const [now, setNow] = useState(() => Date.now());
+/** The clock, read again every `ms` while the page is visible and not `paused` (the devices' "last seen" each half minute). */
+export function useNow(ms: number, paused = false): number {
+  const pageVisible = usePageVisible();
+  return useClockNow(true, ms, paused || !pageVisible);
+}
+
+function useCountdown(expiresAt: string): string {
+  const pageVisible = usePageVisible();
+  const [now, setNow] = useState(clockNow);
+  const left = countdown(expiresAt, now);
+  const stopped = !pageVisible || left === "expired";
   useEffect(() => {
-    const id = window.setInterval(() => setNow(Date.now()), ms);
-    return () => window.clearInterval(id);
-  }, [ms]);
-  return now;
+    if (stopped) return;
+    const tick = () => setNow(clockNow());
+    const sync = window.setTimeout(tick, 0);
+    const id = window.setInterval(tick, 1000);
+    return () => {
+      window.clearTimeout(sync);
+      window.clearInterval(id);
+    };
+  }, [stopped, expiresAt]);
+  return left;
 }
 
 /** The open code: QR, the code in large mono, its countdown, "New code" and "Cancel". */
@@ -55,8 +72,7 @@ export function PairingPanel({
   onNew(): void;
   onCancel(): void;
 }) {
-  const now = useNow(1000);
-  const left = countdown(pairing.expires_at, now);
+  const left = useCountdown(pairing.expires_at);
   return (
     <div data-remote-pairing className="flex gap-4 px-settings-inset py-3 max-sm:flex-col max-sm:items-center">
       <QrImage text={pairing.link} size={168} />
@@ -116,7 +132,7 @@ export function DeviceRow({
   onReadOnly(v: boolean): void;
   onRevoke(): void;
 }) {
-  const roId = useId();
+  const roId = `${useId()}-${device.id}`;
   return (
     <SettingsRow
       title={device.name}
@@ -125,7 +141,9 @@ export function DeviceRow({
       control={
         <>
           <span className="flex items-center gap-2 text-xs text-fg-2">
-            <label htmlFor={roId}>Read-only</label>
+            <label htmlFor={roId}>
+              <span className="sr-only">{device.name} </span>Read-only
+            </label>
             <Switch id={roId} checked={device.read_only} onChange={onReadOnly} label={`${device.name} can only read`} disabled={busy} />
           </span>
           {/* Red is kept for "Remove all and turn off": one device's removal is an ordinary button (it can pair again). */}

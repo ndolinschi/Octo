@@ -168,6 +168,9 @@ func (s *Server) pickFolder(w http.ResponseWriter, r *http.Request) {
 		Start string `json:"start"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody)).Decode(&in); err != nil && !errors.Is(err, io.EOF) {
+		if writeMaxBytesErr(w, err) {
+			return
+		}
 		writeError(w, http.StatusBadRequest, "invalid_request", "invalid JSON body: "+err.Error())
 		return
 	}

@@ -77,7 +77,7 @@ export function ProjectSelectorPopover(props: {
           if (idx >= 0) setActiveIdx(idx);
         }}
         className={cn(
-          "group/prow flex h-ctl-md items-center gap-1 rounded-md px-1.5 transition-[background-color] duration-fast",
+          "group/prow flex h-ctl-md items-center gap-1 rounded-md px-1.5 transition-[background-color] duration-fast touch:h-ctl-lg",
           isHighlighted ? "bg-active" : isCurrent ? "bg-hover" : "hover:bg-hover",
         )}
       >
@@ -100,7 +100,7 @@ export function ProjectSelectorPopover(props: {
             size="xs"
             label={`Settings for ${p.name}`}
             title={`Project settings (${p.name})`}
-            className="opacity-0 transition-opacity duration-fast group-focus-within/prow:opacity-100 group-hover/prow:opacity-100"
+            className="opacity-0 transition-opacity duration-fast group-focus-within/prow:opacity-100 group-hover/prow:opacity-100 touch:opacity-100"
             onClick={() => {
               props.onClose();
               props.onOpenSettings(p.id);
@@ -114,7 +114,7 @@ export function ProjectSelectorPopover(props: {
             className={cn(
               isPinned
                 ? "text-warn [&_svg]:fill-current"
-                : "opacity-0 transition-opacity duration-fast group-focus-within/prow:opacity-100 group-hover/prow:opacity-100",
+                : "opacity-0 transition-opacity duration-fast group-focus-within/prow:opacity-100 group-hover/prow:opacity-100 touch:opacity-100",
             )}
             onClick={() => togglePinnedProject(p.id)}
           />
@@ -160,7 +160,7 @@ export function ProjectSelectorPopover(props: {
             </SectionHeader>
             {rest.map(renderRow)}
             {hiddenCount > 0 && (
-              <Button variant="quiet" size="sm" onClick={() => setExpanded(true)} className="mt-0.5 flex w-full items-center justify-between px-2.5 text-fg-2">
+              <Button variant="quiet" size="sm" onClick={() => setExpanded(true)} className="mt-0.5 flex w-full items-center justify-between px-2 text-fg-2">
                 <span>More</span>
                 <span className="flex items-center gap-1 text-xs text-fg-3 tabular-nums">
                   {hiddenCount}

@@ -35,6 +35,11 @@ type Memory = { project: string; last: TabId | null; layers: { token: string; ta
 /** One record for the app (the phone header can remount with the group that has focus). */
 let mem: Memory = { project: "", last: null, layers: [], expect: null };
 
+/** Whether the phone panel stack currently holds a history entry that Back can pop. */
+export function hasPanelLayer(): boolean {
+  return mem.layers.length > 0;
+}
+
 /**
  * Direction 7: each panel the phone opens over the conversation (a tool, a file, a run, a helper's transcript) is a history
  * entry, so Back returns to what was shown before it: a file to the Files tree, the tree to the conversation. Going back to a
@@ -44,8 +49,9 @@ export function usePanelHistory(projectId: string, active: TabId, conversation: 
   const go = useLatest(back);
   useEffect(() => {
     if (mem.project !== projectId) {
-      for (const l of mem.layers.slice(0, 1)) closeLayer(l.token);
+      const removed = mem.layers;
       mem = { project: projectId, last: active, layers: [], expect: null };
+      for (const l of removed) closeLayer(l.token);
       return;
     }
     const prev = mem.last;
@@ -55,16 +61,16 @@ export function usePanelHistory(projectId: string, active: TabId, conversation: 
     mem.expect = null;
     if (ours) return;
     if (conversation) {
-      const first = mem.layers[0];
+      const removed = mem.layers;
       mem.layers = [];
-      if (first) closeLayer(first.token);
+      for (const l of removed) closeLayer(l.token);
       return;
     }
     const at = mem.layers.findIndex((l) => l.tab === active);
     if (at >= 0) {
-      const above = mem.layers[at + 1];
+      const removed = mem.layers.slice(at + 1);
       mem.layers = mem.layers.slice(0, at + 1);
-      if (above) closeLayer(above.token);
+      for (const l of removed) closeLayer(l.token);
       return;
     }
     const token = openLayer((navigated) => {

@@ -70,9 +70,9 @@ test("not_loaded, largest_messages and the buffer come from the breakdown shape"
   assert.equal(r.buffer, 12_000);
 });
 
-test("open targets: memory files lose their prefix, instruction files their folder label, other rows have none", () => {
+test("open targets: memory files lose their prefix, instruction files preserve their folder label, other rows have none", () => {
   assert.deepEqual(openTarget({ path: "/memories/notes/x.md", actions: ["open"] }), { to: "memory-file", path: "notes/x.md" });
-  assert.deepEqual(openTarget({ path: "app:docs/AGENTS.md", actions: ["open"] }), { to: "file", path: "docs/AGENTS.md" });
+  assert.deepEqual(openTarget({ path: "app:docs/AGENTS.md", actions: ["open"] }), { to: "file", folder: "app", path: "docs/AGENTS.md" });
   assert.deepEqual(openTarget({ path: "C:/x/AGENTS.md", actions: ["open"] }), { to: "file", path: "C:/x/AGENTS.md" });
   assert.equal(openTarget({ path: "/memories/x.md" }), null);
   assert.equal(openTarget({ actions: ["open"] }), null);

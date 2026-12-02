@@ -139,11 +139,15 @@ impl Hints {
             let parsed = value
                 .parse::<f64>()
                 .ok()
-                .filter(|v| v.is_finite() && *v > 0.0);
+                .filter(|v| v.is_finite() && *v > 0.0)
+                .map(|usd| usd * 1_000_000.0)
+                .filter(|scaled| scaled.is_finite())
+                .map(|scaled| scaled.round() as u64)
+                .filter(|&m| m > 0);
             if parsed.is_none() {
                 tracing::debug!(header = BUDGET_USD_HEADER, "ignored invalid hint");
             }
-            parsed.map(|usd| (usd * 1_000_000.0).round() as u64)
+            parsed
         });
         let role = text(headers, AGENT_ROLE_HEADER).and_then(|value| {
             match value.to_ascii_lowercase().as_str() {

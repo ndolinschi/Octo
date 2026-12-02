@@ -25,7 +25,25 @@ import (
 var (
 	binMu sync.Mutex
 	bin   string
+
+	protectedCheckMu sync.RWMutex
+	protectedCheck   func(workspace, target string) bool
 )
+
+// SetProtectedPathCheck registers a predicate (wired by internal/tools/local)
+// that reports whether target falls inside a protected directory for workspace.
+func SetProtectedPathCheck(fn func(workspace, target string) bool) {
+	protectedCheckMu.Lock()
+	protectedCheck = fn
+	protectedCheckMu.Unlock()
+}
+
+func isProtectedPath(workspace, target string) bool {
+	protectedCheckMu.RLock()
+	fn := protectedCheck
+	protectedCheckMu.RUnlock()
+	return fn != nil && fn(workspace, target)
+}
 
 // SetBinary pins the git executable (absolute path). Tests that restrict PATH
 // resolve git first and pin it here.
@@ -396,6 +414,15 @@ func WorktreeAddBranch(ctx context.Context, repo, path, branch, startPoint strin
 	return err
 }
 
+// DeleteBranch force-deletes a local branch in repo.
+func DeleteBranch(ctx context.Context, repo, branch string) error {
+	if !ValidRefName(branch) {
+		return fmt.Errorf("invalid branch name %q", branch)
+	}
+	_, err := Run(ctx, repo, "branch", "-D", "--end-of-options", branch)
+	return err
+}
+
 // CarryWorkingTreeChanges copies tracked (staged + unstaged relative to HEAD) and untracked
 // non-ignored files from srcRepo into dstWorktree without mutating srcRepo.
 func CarryWorkingTreeChanges(ctx context.Context, srcRepo, dstWorktree string) error {
@@ -412,8 +439,13 @@ func CarryWorkingTreeChanges(ctx context.Context, srcRepo, dstWorktree string) e
 	if err != nil {
 		return err
 	}
+	absDst, _ := filepath.Abs(dstWorktree)
+	realDst := absDst
+	if r, err := filepath.EvalSymlinks(absDst); err == nil {
+		realDst = r
+	}
 	for _, raw := range strings.Split(string(untracked), "\x00") {
-		if raw == "" {
+		if raw == "" || raw == ".git" || strings.HasPrefix(raw, ".git/") {
 			continue
 		}
 		rel := filepath.FromSlash(raw)
@@ -421,10 +453,16 @@ func CarryWorkingTreeChanges(ctx context.Context, srcRepo, dstWorktree string) e
 			continue
 		}
 		srcPath := filepath.Join(srcRepo, rel)
-		dstPath := filepath.Join(dstWorktree, rel)
+		if isInsideDir(srcPath, absDst, realDst) || isProtectedPath(srcRepo, srcPath) {
+			continue
+		}
 		info, err := os.Lstat(srcPath)
 		if err != nil || !info.Mode().IsRegular() {
 			continue
+		}
+		dstPath, err := ensureSafeDstPath(dstWorktree, rel)
+		if err != nil {
+			return err
 		}
 		if err := os.MkdirAll(filepath.Dir(dstPath), 0o755); err != nil {
 			return err
@@ -438,4 +476,56 @@ func CarryWorkingTreeChanges(ctx context.Context, srcRepo, dstWorktree string) e
 		}
 	}
 	return nil
+}
+
+func pathWithinDir(path, dir string) bool {
+	if dir == "" {
+		return false
+	}
+	path = filepath.Clean(path)
+	dir = filepath.Clean(dir)
+	if path == dir {
+		return true
+	}
+	return strings.HasPrefix(path, dir+string(filepath.Separator))
+}
+
+func isInsideDir(target, absDir, realDir string) bool {
+	absTarget, err := filepath.Abs(target)
+	if err != nil {
+		return false
+	}
+	if pathWithinDir(absTarget, absDir) {
+		return true
+	}
+	if realTarget, err := filepath.EvalSymlinks(absTarget); err == nil && pathWithinDir(realTarget, realDir) {
+		return true
+	}
+	return false
+}
+
+func ensureSafeDstPath(dstWorktree, rel string) (string, error) {
+	clean := filepath.Clean(rel)
+	if clean == "." || clean == ".." || filepath.IsAbs(clean) || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
+		return "", fmt.Errorf("refusing destination path outside worktree: %q", rel)
+	}
+	cur := dstWorktree
+	for _, seg := range strings.Split(filepath.ToSlash(clean), "/") {
+		if seg == "" || seg == "." {
+			continue
+		}
+		if seg == ".." || strings.EqualFold(seg, ".git") {
+			return "", fmt.Errorf("refusing destination path: %q", rel)
+		}
+		cur = filepath.Join(cur, seg)
+		fi, err := os.Lstat(cur)
+		if err == nil {
+			if fi.Mode()&os.ModeSymlink != 0 {
+				return "", fmt.Errorf("refusing symlink destination %q", rel)
+			}
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return "", err
+		}
+	}
+	return cur, nil
 }

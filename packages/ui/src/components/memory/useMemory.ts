@@ -12,11 +12,11 @@ type Settled<T> = { key: string; load: Load<T> | { status: "none" } };
  * (`tick` moved on) keeps showing the old value, and a failed re-read keeps it too. State is set only from the
  * promise, never in the effect body.
  */
-function useRead<T>(key: string, read: (() => Promise<T>) | null, tick: number, none?: (e: unknown) => boolean): Load<T> | { status: "none" } {
+function useRead<T>(key: string, read: (() => Promise<T>) | null, tick: number, none?: (e: unknown) => boolean, enabled = true): Load<T> | { status: "none" } {
   const [settled, setSettled] = useState<Settled<T> | null>(null);
   const latest = read;
   useEffect(() => {
-    if (!latest) return;
+    if (!enabled || !latest) return;
     let cancelled = false;
     latest().then(
       (value) => !cancelled && setSettled({ key, load: { status: "ok", value } }),
@@ -29,33 +29,34 @@ function useRead<T>(key: string, read: (() => Promise<T>) | null, tick: number, 
     return () => {
       cancelled = true;
     };
-    // `read` is rebuilt every render; `key` and `tick` say when it means something else.
+    // `read` is rebuilt every render; `key`, `tick`, and `enabled` say when it means something else.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- see above
-  }, [key, tick]);
+  }, [key, tick, enabled]);
+  if (read === null) return { status: "error", message: "This version of Octo's local service does not support this memory view." };
   return settled?.key === key ? settled.load : { status: "loading" };
 }
 
 /** Task records of a project, re-read when the harness reports a change (`task.updated`). */
-export function useTasks(projectId: string): { load: Load<Task[]>; reload(): void } {
+export function useTasks(projectId: string, enabled = true): { load: Load<Task[]>; reload(): void } {
   const { bridge } = useApp();
   const { onEvent } = useProject();
   const [tick, setTick] = useState(0);
   const reload = useCallback(() => setTick((t) => t + 1), []);
   useEffect(() => onEvent((e) => e.type === "task.updated" && setTick((t) => t + 1)), [onEvent]);
   const list = bridge.listTasks;
-  const load = useRead(`tasks|${projectId}`, list ? () => list.call(bridge, projectId) : null, tick);
+  const load = useRead(`tasks|${projectId}`, list ? () => list.call(bridge, projectId) : null, tick, undefined, enabled);
   return { load: load.status === "none" ? { status: "loading" } : load, reload };
 }
 
 /** Memory files (without content), re-read after `memory.updated`. */
-export function useMemoryFiles(projectId: string): { load: Load<MemoryFile[]>; reload(): void } {
+export function useMemoryFiles(projectId: string, enabled = true): { load: Load<MemoryFile[]>; reload(): void } {
   const { bridge } = useApp();
   const { onEvent } = useProject();
   const [tick, setTick] = useState(0);
   const reload = useCallback(() => setTick((t) => t + 1), []);
   useEffect(() => onEvent((e) => e.type === "memory.updated" && setTick((t) => t + 1)), [onEvent]);
   const list = bridge.listMemory;
-  const load = useRead(`files|${projectId}`, list ? async () => (await list.call(bridge, projectId)).files : null, tick);
+  const load = useRead(`files|${projectId}`, list ? async () => (await list.call(bridge, projectId)).files : null, tick, undefined, enabled);
   return { load: load.status === "none" ? { status: "loading" } : load, reload };
 }
 

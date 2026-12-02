@@ -208,15 +208,15 @@ export function primaryAction(p: Pick<Provider, "state" | "kind">): PrimaryActio
     case "not_supported":
       return null;
     case "not_connected":
-      return "Connect";
+      return p.kind === "ollama" ? null : "Connect";
     case "not_running":
       // Started in a terminal (the reason shows the command): what is left to press is looking again.
       return "Check again";
     case "not_logged_in":
     case "not_installed":
     case "error":
-      // An agent's steps are in the pane itself (commands to copy); what is left to press is looking again.
-      return p.kind === "agent" ? "Check again" : "Connect";
+      // An agent's (or local Ollama server's) steps are in the pane itself; what is left to press is looking again.
+      return p.kind === "agent" || p.kind === "ollama" ? "Check again" : "Connect";
   }
 }
 
@@ -237,6 +237,7 @@ export function reasonLine(p: Pick<Provider, "state" | "kind" | "reason" | "prob
       return r || "Octo can't use this agent.";
     }
     case "not_installed":
+      if (p.kind === "ollama") return "Ollama is not installed on this computer yet. Install and start Ollama, then press Check again.";
       return "This agent is not on this computer yet. Install it and log in once in a terminal, then press Check again.";
     case "not_logged_in":
       return "Installed, but not logged in. Log in once in a terminal, then press Check again.";

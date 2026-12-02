@@ -158,7 +158,7 @@ func writeTerminalErr(w http.ResponseWriter, err error) {
 	case errors.Is(err, terminal.ErrNotFound):
 		writeProblem(w, http.StatusNotFound, usererr.NotFoundWhat("terminal"))
 	case errors.Is(err, terminal.ErrClosed):
-		writeProblem(w, http.StatusNotFound, usererr.Generic("terminal_closed", "terminal session has ended"))
+		writeProblem(w, http.StatusGone, usererr.Generic("terminal_closed", "terminal session has ended"))
 	case errors.Is(err, terminal.ErrTooManySessions):
 		writeProblem(w, http.StatusTooManyRequests, usererr.Generic("too_many_terminals", "too many terminal sessions for this project"))
 	case errors.Is(err, terminal.ErrTooLarge):

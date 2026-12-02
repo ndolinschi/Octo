@@ -4,6 +4,7 @@ import { useLatest } from "../../lib/hooks";
 import { useOptionalComments } from "../../state/comments";
 import { useOptionalCode } from "../../state/code";
 import { useSessionScope } from "../../state/session";
+import { Button } from "../primitives/Button";
 import { Panel } from "../primitives/Panel";
 import { PanelPurpose } from "../shared/PanelPurpose";
 import { ChangesTab } from "../v7/ChangesTab";
@@ -48,9 +49,28 @@ export function ChangesPane() {
     [focus, code, comments],
   );
   return (
-    <Panel name="changes" title="Changes" lead={<PanelPurpose tool="changes" />}>
+    <Panel
+      name="changes"
+      title="Changes"
+      lead={<PanelPurpose tool="changes" />}
+      meta={focus ? "Showing one request" : undefined}
+      actions={
+        focus ? (
+          <Button variant="quiet" size="sm" onClick={clearChangesFocus}>
+            Show all
+          </Button>
+        ) : undefined
+      }
+    >
       <span ref={mark} aria-hidden className="block h-0 w-0" />
-      <ChangesTab loadMonaco={loadMonaco} focusTurn={focus ? focus.turnId : null} focusSeq={focus?.seq ?? 0} onShowAll={clearChangesFocus} {...dockProps} />
+      <ChangesTab
+        loadMonaco={loadMonaco}
+        focusTurn={focus ? focus.turnId : null}
+        focusSeq={focus?.seq ?? 0}
+        onShowAll={clearChangesFocus}
+        hideFocusBar
+        {...dockProps}
+      />
     </Panel>
   );
 }

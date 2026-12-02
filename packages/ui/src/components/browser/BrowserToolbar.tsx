@@ -9,6 +9,7 @@ import { IconButton } from "../primitives/IconButton";
 import { Menu, type MenuItem } from "../primitives/Menu";
 import { Presence } from "../primitives/Presence";
 import { TextField } from "../primitives/TextField";
+import { PanelPurpose } from "../shared/PanelPurpose";
 import { PendingNotesPopover } from "./PendingNotesPopover";
 
 export const VIEWPORT_LABEL: Record<BrowserViewport, string> = {
@@ -68,6 +69,7 @@ export function BrowserToolbar(props: {
   return (
     <header className="@container/bt flex h-ctl-lg shrink-0 items-center gap-1.5 px-pane shadow-[inset_0_-1px_0_var(--octo-line)]">
       <div className="flex shrink-0 items-center gap-1">
+        <PanelPurpose tool="browser" />
         <IconButton icon={ArrowLeft} label="Back" size="sm" disabled={!props.url} onClick={() => props.onNavigate("back")} />
         <IconButton
           icon={ArrowRight}

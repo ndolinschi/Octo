@@ -26,12 +26,19 @@ type Load = { status: "loading" } | { status: "error"; message: string } | { sta
  * Hosts pass what only they can do: `onOpenFile` (a project file), `onOpenMemoryFile` (a memory file), `onOpenMessage` (a
  * request in the chat). Without a handler its "Open" is left out.
  */
-export function WindowReport(props: {
+type WindowReportProps = {
   onClose(): void;
-  onOpenFile?: ((path: string) => void) | undefined;
+  onOpenFile?: ((path: string, folder?: string) => void) | undefined;
   onOpenMemoryFile?: ((path: string) => void) | undefined;
   onOpenMessage?: ((messageId: number) => void) | undefined;
-}) {
+};
+
+export function WindowReport(props: WindowReportProps) {
+  const { projectId } = useProject();
+  return <WindowReportBody key={projectId} {...props} />;
+}
+
+function WindowReportBody(props: WindowReportProps) {
   const { bridge } = useApp();
   const { projectId } = useProject();
   const [load, setLoad] = useState<Load>({ status: "loading" });
@@ -56,14 +63,15 @@ export function WindowReport(props: {
       if (!next.delete(id)) next.add(id);
       return next;
     });
+  const { onOpenFile, onOpenMemoryFile } = props;
   const opener = useMemo(
     () =>
       (t: OpenTarget | null): (() => void) | null => {
         if (!t) return null;
-        if (t.to === "memory-file") return props.onOpenMemoryFile ? () => props.onOpenMemoryFile?.(t.path) : null;
-        return props.onOpenFile ? () => props.onOpenFile?.(t.path) : null;
+        if (t.to === "memory-file") return onOpenMemoryFile ? () => onOpenMemoryFile(t.path) : null;
+        return onOpenFile ? () => onOpenFile(t.path, t.folder) : null;
       },
-    [props.onOpenFile, props.onOpenMemoryFile],
+    [onOpenFile, onOpenMemoryFile],
   );
   const itemRow = (i: ReportItem, prefix: string) => {
     const open = opener(i.open);

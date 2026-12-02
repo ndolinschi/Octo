@@ -163,7 +163,7 @@ export function PlanForTurn(props: { turnId: number; onKeepEditing(): void }) {
       }
       if (e.type === "conversation.rewound") {
         latest.delete(key);
-        dropPlansFromTurn(projectId, e.message_id);
+        dropPlansFromTurn(projectId, e.message_id, e.session_id ?? sessionId);
         if (e.message_id <= turnId) setPlan(null);
       }
     });

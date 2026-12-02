@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { cn } from "../../lib/cn";
 import { formatTokens } from "../../lib/format";
 import { barHeights } from "../../lib/usage";
@@ -45,23 +45,26 @@ export function DayBars({
     return () => ro.disconnect();
   }, []);
   const n = days.length;
-  const gap = n > 0 && width > 0 && (width - GAP * (n - 1)) / n < 2 ? 1 : GAP;
-  const bar = n > 0 ? Math.max(1, Math.floor((width - gap * (n - 1)) / n)) : 0;
-  const { scale, heights } = barHeights(
-    days.map((d) => d.value),
-    height,
-    MIN_BAR,
-  );
-  const peak = days.reduce((m, d) => Math.max(m, d.value), 0);
-  const shown = active !== null ? days[Math.min(active, n - 1)] : undefined;
+  const last = Math.max(0, n - 1);
+  const current = n === 0 ? 0 : active !== null ? Math.min(active, last) : last;
+  const gap = n <= 1 || width <= 0 ? 0 : width - GAP * (n - 1) >= n * 2 ? GAP : width - (n - 1) >= n ? 1 : 0;
+  const avail = n > 0 ? Math.max(0, width - gap * (n - 1)) : 0;
+  const { scale, heights, peak } = useMemo(() => {
+    const values = days.map((d) => d.value);
+    const result = barHeights(values, height, MIN_BAR);
+    const max = values.reduce((m, v) => Math.max(m, v), 0);
+    return { ...result, peak: max };
+  }, [days, height]);
+  const shown = active !== null && n > 0 ? days[Math.min(active, last)] : undefined;
 
   const onKeyDown = (e: KeyboardEvent) => {
-    const at = active ?? n - 1;
-    const next: Record<string, number> = { ArrowLeft: at - 1, ArrowRight: at + 1, Home: 0, End: n - 1 };
+    if (n === 0) return;
+    const at = active ?? last;
+    const next: Record<string, number> = { ArrowLeft: at - 1, ArrowRight: at + 1, Home: 0, End: last };
     const to = next[e.key];
     if (to === undefined) return;
     e.preventDefault();
-    setActive(Math.max(0, Math.min(n - 1, to)));
+    setActive(Math.max(0, Math.min(last, to)));
   };
 
   return (
@@ -84,34 +87,40 @@ export function DayBars({
           role="slider"
           tabIndex={0}
           aria-label={`${label}${scale === "linear" ? "" : ` (${scale === "sqrt" ? "square-root" : "logarithmic"} scale: one day is much larger than the rest)`}`}
+          aria-describedby={readout}
           aria-valuemin={0}
-          aria-valuemax={Math.max(0, n - 1)}
-          aria-valuenow={active ?? n - 1}
-          aria-valuetext={(days[active ?? n - 1] ?? days[n - 1])?.text ?? ""}
+          aria-valuemax={last}
+          aria-valuenow={current}
+          aria-valuetext={n > 0 ? (days[current]?.text ?? "") : ""}
           data-scale={scale}
           onKeyDown={onKeyDown}
-          onFocus={() => setActive((a) => a ?? n - 1)}
+          onFocus={() => {
+            if (n > 0) setActive((a) => a ?? last);
+          }}
           onBlur={() => setActive(null)}
           onPointerLeave={() => setActive(null)}
-          className="flex items-end rounded-xs"
+          className="flex items-end overflow-hidden rounded-xs"
           style={{ height, gap }}
         >
           {width > 0 &&
-            days.map((d, i) => (
-              <span
-                key={d.key}
-                aria-hidden
-                data-day={d.key}
-                onPointerEnter={() => setActive(i)}
-                className="flex h-full shrink-0 items-end"
-                style={{ width: bar }}
-              >
+            days.map((d, i) => {
+              const barWidth = avail >= n ? Math.floor(((i + 1) * avail) / n) - Math.floor((i * avail) / n) : 1;
+              return (
                 <span
-                  className={cn("block w-full rounded-t-2xs", i === active ? "bg-accent" : "bg-fg-3")}
-                  style={{ height: d.value > 0 ? (heights[i] ?? 0) : 0 }}
-                />
-              </span>
-            ))}
+                  key={d.key}
+                  aria-hidden
+                  data-day={d.key}
+                  onPointerEnter={() => setActive(i)}
+                  className="flex h-full shrink-0 items-end"
+                  style={{ width: barWidth }}
+                >
+                  <span
+                    className={cn("block w-full rounded-t-2xs", i === active ? "bg-accent" : "bg-fg-3")}
+                    style={{ height: d.value > 0 ? (heights[i] ?? 0) : 0 }}
+                  />
+                </span>
+              );
+            })}
         </div>
         {/* The baseline: the axis the bars stand on (days without data show only this). */}
         <span aria-hidden className="block h-px bg-line-strong" />

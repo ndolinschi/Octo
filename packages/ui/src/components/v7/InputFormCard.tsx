@@ -3,14 +3,14 @@ import { useMemo, useState, type SyntheticEvent } from "react";
 import type { AnsweredInput, InputAnswer, InputRequest } from "@octo/agent-client";
 import { cn } from "../../lib/cn";
 import { errorMessage } from "../../lib/format";
-import { answeredLine, SECRET_MIN_BYTES, utf8Length } from "../../lib/v7/form";
+import { SECRET_MIN_BYTES, utf8Length } from "../../lib/v7/form";
 import { Button } from "../primitives/Button";
 import { TextField } from "../primitives/TextField";
 import { Glyph } from "../primitives/Glyph";
 import { Card } from "../primitives/Card";
 import { Notice } from "../primitives/Notice";
 import type { NormalForm } from "../../lib/schemaForm/schema";
-import { formOfRequest, localAnswered } from "../../lib/schemaForm/summary";
+import { answeredSummary, formOfRequest, localAnswered } from "../../lib/schemaForm/summary";
 import { RequestCard } from "../shared/RequestCard";
 import { SchemaForm } from "../shared/SchemaForm";
 import { useSchemaForm } from "../shared/useSchemaForm";
@@ -18,6 +18,8 @@ import { focusOnMount } from "./parts";
 
 export type InputFormCardProps = {
   request: InputRequest;
+  /** Display label for the asking agent (falls back to `request.agent_label`). */
+  agentLabel?: string;
   /** Set once answered (from `input.resolved` or this card's own submit): the card is one line of names. */
   answered: AnsweredInput | null;
   /** Posts to the harness (`submitInput`); secret values go only here. */
@@ -61,7 +63,7 @@ function SchemaCard(props: InputFormCardProps & { form: NormalForm }) {
         data-v7-form={request.id}
         titleId={`v7-form-${request.id}`}
         title={request.title}
-        asks={request.agent_label}
+        asks={props.agentLabel ?? request.agent_label}
         primary={
           <Button type="submit" variant="primary" size="sm" disabled={f.busy !== null} loading={f.busy === "submit"}>
             {form.submitLabel ?? "Submit"}
@@ -118,7 +120,7 @@ function BrokenForm(props: InputFormCardProps & { reason: string }) {
       data-v7-form={request.id}
       titleId={`v7-form-${request.id}`}
       title={request.title}
-      asks={request.agent_label}
+      asks={props.agentLabel ?? request.agent_label}
       alternatives={
         <Button variant="quiet" size="sm" disabled={busy} loading={busy} onClick={() => void skip()}>
           Skip
@@ -137,8 +139,8 @@ function AnsweredForm({
   answered,
   onReplaceSecret,
 }: Pick<InputFormCardProps, "request"> & { answered: AnsweredInput; onReplaceSecret: InputFormCardProps["onReplaceSecret"] | undefined }) {
-  const line = answeredLine(request, answered);
-  const parsed = formOfRequest(request);
+  const parsed = useMemo(() => formOfRequest(request), [request]);
+  const line = useMemo(() => answeredSummary(parsed.ok ? parsed.form : null, answered), [parsed, answered]);
   const titleOf = (id: string) => (parsed.ok ? parsed.form.fields.find((x) => x.id === id)?.title : undefined) ?? id;
   const [changing, setChanging] = useState<string | null>(null);
   const icon = line.status === "submitted" ? Check : line.status === "skipped" ? SkipForward : X;

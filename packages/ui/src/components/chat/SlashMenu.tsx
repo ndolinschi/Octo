@@ -1,4 +1,4 @@
-import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react";
+import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import type { SlashCommands } from "@octo/agent-client";
 import { cn } from "../../lib/cn";
@@ -47,8 +47,12 @@ export const SlashMenu = forwardRef<
   }
 >(function SlashMenu(props, handle) {
   const tabFlags = useTabFlags();
-  const disabled = disabledSlashCommands(tabFlags);
-  const { groups, rows } = slashGroups(props.commands, props.query, disabled);
+  const disabled = useMemo(() => disabledSlashCommands(tabFlags), [tabFlags]);
+  const allGroups = useMemo(() => slashGroups(props.commands, "", disabled).groups, [props.commands, disabled]);
+  const { groups, rows } = useMemo(
+    () => (props.query ? slashGroups(props.commands, props.query, disabled) : { groups: allGroups, rows: allGroups.flatMap((g) => g.rows) }),
+    [props.commands, props.query, disabled, allGroups],
+  );
   const [selected, setSelected] = useState<string | null>(null);
   const [pos, setPos] = useState<{ left: number; bottom?: number; top?: number; width: number; maxHeight: number } | null>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -67,7 +71,13 @@ export const SlashMenu = forwardRef<
           : { left: r.left, bottom: window.innerHeight - r.top + 6, width: r.width, maxHeight },
       );
     }
-    const onResize = () => close.current();
+    let lastWidth = window.innerWidth;
+    const onResize = () => {
+      const width = window.innerWidth;
+      if (document.documentElement.hasAttribute("data-phone") && width === lastWidth) return;
+      lastWidth = width;
+      close.current();
+    };
     const outside = (e: PointerEvent) => {
       const t = e.target as Node;
       if (!panelRef.current?.contains(t) && !box.current?.contains(t)) close.current();
@@ -80,17 +90,21 @@ export const SlashMenu = forwardRef<
     };
   }, [box, close]);
   useCloseOnScroll(true, panelRef, () => box.current, props.onClose);
-  const enabled = rows.filter((r) => r.available);
+  const enabled = useMemo(() => rows.filter((r) => r.available), [rows]);
   const activeRow = enabled.find((r) => r.id === selected) ?? enabled[0] ?? null;
   const { onActive, listId } = props;
   const activeId = activeRow?.id ?? null;
   useEffect(() => onActive(activeId === null ? null : popupOptionId(listId, activeId)), [activeId, onActive, listId]);
-  const allGroups = props.query ? slashGroups(props.commands, "", disabled).groups : groups;
   // A name that both Octo and the agent offer says whose it is on the agent's row ("/review · Claude Code").
-  const octoNames = new Set(allGroups.filter((g) => g.rows[0]?.group === "octo").flatMap((g) => g.rows.map((r) => r.name)));
+  const { octoNames, nameCol } = useMemo(() => {
+    const names = new Set(allGroups.filter((g) => g.rows[0]?.group === "octo").flatMap((g) => g.rows.map((r) => r.name)));
+    const maxName = allGroups.reduce(
+      (m, g) => g.rows.reduce((n, r) => Math.max(n, (r.group === "agent" && names.has(r.name) ? `/${r.name} · ${g.label}` : `/${r.name}`).length), m),
+      0,
+    );
+    return { octoNames: names, nameCol: `min(${Math.min(18, Math.max(8, maxName))}ch, 35%)` };
+  }, [allGroups]);
   const labelFor = (row: SlashRow, group: string) => (row.group === "agent" && octoNames.has(row.name) ? `/${row.name} · ${group}` : `/${row.name}`);
-  const maxName = allGroups.reduce((m, g) => g.rows.reduce((n, r) => Math.max(n, labelFor(r, g.label).length), m), 0);
-  const nameCol = `min(${Math.min(18, Math.max(8, maxName))}ch, 35%)`;
   // 5a: on the phone the description is a second line (styles.css lets it take two) and the argument hint goes: it repeated the
   // description ("Choose Agent, Ask or Plan" · "Agent, Ask or Plan") and both were cut at 390.
   const phone = usePhone();

@@ -542,15 +542,24 @@
 }
 /* Optional per-session tab tints (Settings → Appearance → "Session tab tints"; off by default).
    Zero layout shift (Decision 83): only background tint and inset top hairline shadow, never width/padding/border. */
-[data-tab-wrapper][data-session-tint] {
+:where([data-tab-wrapper])[data-session-tint]:where(:not([data-dragging-self])) {
   background-color: color-mix(in srgb, var(--tab-tint) 7%, transparent);
   box-shadow: inset 0 2px 0 0 color-mix(in srgb, var(--tab-tint) 42%, transparent);
 }
-[data-tab-wrapper][data-session-tint]:hover {
+:where([data-tab-wrapper])[data-session-tint]:where(:not([data-dragging-self])):hover {
   background-color: color-mix(in srgb, var(--tab-tint) 11%, transparent);
   box-shadow: inset 0 2px 0 0 color-mix(in srgb, var(--tab-tint) 56%, transparent);
 }
-[data-tab-wrapper][data-session-tint]:has(> [role="tab"][aria-selected="true"]) {
+[data-tab-wrapper][data-session-tint]:where(:not([data-dragging-self]):has(> [role="tab"][aria-selected="true"])) {
+  background-color: color-mix(in srgb, var(--tab-tint) 10%, color-mix(in srgb, var(--octo-tab-active) 70%, transparent));
+  box-shadow: inset 0 2px 0 0 color-mix(in srgb, var(--tab-tint) 56%, transparent);
+}
+[data-tab-wrapper][data-session-tint]:where(:not([data-dragging-self]):has(> [role="tab"][aria-selected="true"])):hover {
+  background-color: color-mix(in srgb, var(--tab-tint) 12%, var(--octo-tab-active));
+}
+:is([data-focused-group] [data-tab-wrapper], [data-tab-wrapper][data-focused-group])[data-session-tint]:where(
+    :not([data-dragging-self]):has(> [role="tab"][aria-selected="true"])
+  ) {
   background-color: color-mix(in srgb, var(--tab-tint) 14%, var(--octo-tab-active));
   box-shadow:
     inset 0 2px 0 0 color-mix(in srgb, var(--tab-tint) 72%, transparent),
@@ -569,6 +578,7 @@
   flex-shrink: 0;
   border-radius: 9999px;
   background-color: var(--tab-tint);
+  forced-color-adjust: none;
 }
 
 /* Controls that carry their own elevation shadow (chips, Jump to latest, the comment "+"): the focus ring is
@@ -632,7 +642,7 @@
   opacity: 1;
 }
 /* The meta (and its slot's inset) leaves the row rather than keeping its width: the title gets the room it frees. */
-[data-tree-row]:is(:hover, :focus-within) :has(> [data-tree-meta]) {
+[data-tree-row]:not([data-phone] *):is(:hover, :focus-within) :has(> [data-tree-meta]) {
   display: none;
 }
 /* MiddleText with a distinguishing tail (lib/distinctSplit): the head gives way first, down to its first letter; then the tail. */
@@ -675,7 +685,7 @@
   [data-tree-row] > [data-tree-actions] {
     opacity: 1;
   }
-  [data-tree-row] :has(> [data-tree-meta]) {
+  [data-tree-row]:not([data-phone] *) :has(> [data-tree-meta]) {
     display: none;
   }
   [data-tree-project] [data-row] {
@@ -999,8 +1009,8 @@
 .octo-prose .octo-md-section + .octo-md-section > :is(h1, h2, h3, h4, h5, h6):first-child {
   margin-top: calc(var(--octo-prose-heading-top) - var(--octo-prose-gap));
 }
-.octo-prose.octo-doc > .octo-code-surface,
-.octo-prose.octo-doc > .octo-table-frame {
+.octo-prose.octo-doc .octo-code-surface,
+.octo-prose.octo-doc .octo-table-frame {
   content-visibility: auto;
   contain-intrinsic-block-size: auto 180px;
 }
@@ -1107,13 +1117,17 @@
   width: fit-content;
   min-width: min(100%, 240px);
 }
+.octo-in-card .octo-table-frame {
+  --octo-table-bg: var(--octo-raised);
+}
 .octo-table-frame.octo-table-code {
   --octo-table-bg: var(--octo-code-bg);
 }
 .octo-prose .octo-table-frame {
   margin: 0 0 var(--octo-prose-gap);
 }
-.octo-prose > .octo-table-frame:last-child {
+.octo-prose > .octo-table-frame:last-child,
+.octo-prose .octo-md-section > .octo-table-frame:last-child {
   margin-bottom: 0;
 }
 .octo-table-scroll {
@@ -1156,6 +1170,8 @@
   font-weight: 500;
   box-shadow: inset 0 -1px 0 var(--octo-line-strong);
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .octo-table td code {
   white-space: nowrap;
@@ -2331,6 +2347,8 @@ svg.lucide :where(path, circle, rect, line, polyline, polygon, ellipse) {
   --octo-frame: 100vh;
   --octo-safe-top: env(safe-area-inset-top, 0px);
   --octo-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --octo-safe-left: env(safe-area-inset-left, 0px);
+  --octo-safe-right: env(safe-area-inset-right, 0px);
   /* The header line under the top inset; Home and Settings leave this much room above their content (`pt-bar`). */
   --spacing-bar: calc(var(--spacing-ctl-lg) + var(--octo-safe-top));
   -webkit-tap-highlight-color: transparent;
@@ -2350,6 +2368,8 @@ svg.lucide :where(path, circle, rect, line, polyline, polygon, ellipse) {
   inset-inline: 0;
   top: var(--octo-vv-top, 0px);
   height: var(--octo-vvh, var(--octo-frame));
+  padding-left: var(--octo-safe-left);
+  padding-right: var(--octo-safe-right);
 }
 [data-phone] :is(a, button, [role="button"], [role="treeitem"]) {
   -webkit-touch-callout: none;
@@ -2433,7 +2453,7 @@ svg.lucide :where(path, circle, rect, line, polyline, polygon, ellipse) {
   -webkit-line-clamp: 2;
 }
 /* The command palette is a full-screen search. */
-:root[data-phone] [role="dialog"][aria-label="Command palette"] {
+:root[data-phone] [data-command-palette] {
   position: fixed;
   inset: var(--octo-vv-top, 0px) 0 auto 0;
   height: var(--octo-vvh, var(--octo-frame));
@@ -2600,6 +2620,37 @@ svg.lucide :where(path, circle, rect, line, polyline, polygon, ellipse) {
 }
 [data-phone] [data-composer-wrap] {
   padding-bottom: var(--octo-safe-bottom);
+}
+/* Collapsed FloatingComposer stays one line on the phone too: restore its layout over the phone composer rules above. */
+[data-phone] [data-floating-composer][data-collapsed] [data-composer] {
+  flex-flow: row nowrap;
+  align-items: center;
+  padding: 0;
+}
+[data-phone] [data-floating-composer][data-collapsed] [data-composer] > [data-composer-pad] {
+  order: 0;
+  flex: 1 1 auto;
+  padding-block: 8px;
+  padding-right: calc(var(--spacing-ctl-lg) + 8px);
+}
+[data-phone] [data-floating-composer][data-collapsed] [data-composer] [data-composer-row] {
+  display: flex;
+  position: absolute;
+  inset: 0;
+  height: auto;
+  padding: 0 4px;
+  visibility: hidden;
+}
+[data-phone] [data-floating-composer][data-collapsed] [data-composer-row] > *,
+[data-phone] [data-floating-composer][data-collapsed] [data-composer-row] > :first-child {
+  order: 0;
+}
+[data-phone] [data-floating-composer][data-collapsed] [data-composer-row] > [data-composer-spacer] {
+  display: block;
+}
+[data-phone] [data-floating-composer][data-collapsed] [data-composer] .octo-composer-input {
+  padding-inline: 12px;
+  max-height: 22px;
 }
 /* Pending-changes bar: grow around the 44px touch buttons with equal top, bottom and right insets. */
 [data-phone] [data-pending-changes-bar] {
@@ -2773,6 +2824,9 @@ svg.lucide :where(path, circle, rect, line, polyline, polygon, ellipse) {
   height: 16px;
 }
 /* A6: the actions have their own place on the phone, so the row's time stays (a project's last activity, a session's). */
+[data-phone] [data-tree-row] :has(> [data-tree-meta]) {
+  display: inline;
+}
 [data-phone] [data-tree-row] [data-tree-meta] {
   visibility: visible;
 }

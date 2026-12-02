@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import type { Approval, ApprovalAnswer } from "@octo/agent-client";
 import { cn } from "../../lib/cn";
 import { errorMessage } from "../../lib/format";
@@ -20,6 +20,7 @@ export function askingAgents(approvals: readonly Approval[]): string[] {
  */
 export function ApprovalGroup(props: {
   approvals: Approval[];
+  formatAgentLabel?: (label: string) => string;
   timeoutMs?: number | undefined;
   memoryMode?: ApprovalCardProps["memoryMode"];
   onSetAutoMemory?: ApprovalCardProps["onSetAutoMemory"];
@@ -27,9 +28,11 @@ export function ApprovalGroup(props: {
   onResolved: ApprovalCardProps["onResolved"];
   onOpenAgent?: ApprovalCardProps["onOpenAgent"];
 }) {
-  const { approvals } = props;
-  const agents = askingAgents(approvals);
+  const { approvals, formatAgentLabel } = props;
+  const labelOf = (a: Approval) => (formatAgentLabel ? formatAgentLabel(a.agent_label) : a.agent_label);
+  const agents = formatAgentLabel ? [...new Set(approvals.map(labelOf))] : askingAgents(approvals);
   const [busy, setBusy] = useState(false);
+  const inFlightRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
   // A paired phone answers each request once (the harness refuses allow_all_for_turn from a device).
   const allowAllOffered = mayGrantBeyondOnce(useHost().remoteDevice);
@@ -53,22 +56,28 @@ export function ApprovalGroup(props: {
   const left = useApprovalLeft(first?.created_at ?? null, props.timeoutMs, true);
 
   const allowAll = async () => {
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
     setBusy(true);
     setError(null);
     // Every request waiting here, and every further one of the same turn (any agent, any kind): what the label says.
     const answer: ApprovalAnswer = answerFor("allow_all_for_turn");
     const resolution: Resolution = { decision: "allow_all_for_turn", by: "you" };
     const failed: string[] = [];
-    for (const a of approvals) {
-      try {
-        await props.onResolve(a.id, answer);
-        props.onResolved(a.id, resolution);
-      } catch (e) {
-        failed.push(errorMessage(e));
+    try {
+      for (const a of approvals) {
+        try {
+          await props.onResolve(a.id, answer);
+          props.onResolved(a.id, resolution);
+        } catch (e) {
+          failed.push(errorMessage(e));
+        }
       }
+      if (failed.length) setError(`${failed.length} of ${approvals.length} did not go through: ${failed[0]}. Answer them one by one.`);
+    } finally {
+      inFlightRef.current = false;
+      setBusy(false);
     }
-    if (failed.length) setError(`${failed.length} of ${approvals.length} did not go through: ${failed[0]}. Answer them one by one.`);
-    setBusy(false);
   };
 
   return (
@@ -101,6 +110,7 @@ export function ApprovalGroup(props: {
             compact
             showAgent={agents.length > 1}
             approval={a}
+            agentLabel={labelOf(a)}
             resolution={null}
             {...(props.timeoutMs !== undefined ? { timeoutMs: props.timeoutMs } : {})}
             {...(props.memoryMode !== undefined ? { memoryMode: props.memoryMode } : {})}

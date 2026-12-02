@@ -1,5 +1,5 @@
 import type { Plugin } from "@octo/agent-client";
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { cn } from "../../lib/cn";
 import { errorMessage } from "../../lib/format";
 import { useDelayedLoading } from "../../lib/hooksMore";
@@ -16,6 +16,7 @@ import { plainPluginProblem } from "./pluginProblems";
 type Kind = "server" | "agent" | "tool";
 type Item = { key: string; kind: Kind; name: string; detail: string; tip: string; plugin: string; available: boolean | null; mark?: string };
 type Load = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; plugins: Plugin[] };
+const OFFLINE_LOAD: Load = { status: "error", message: "Octo's local service is offline" };
 
 const GROUPS: { kind: Kind; label: string; footer: ReactNode }[] = [
   { kind: "server", label: "Language help", footer: "Go to definition, hover and error checks in the editor, per language." },
@@ -76,29 +77,46 @@ function itemsOf(plugins: Plugin[]): Item[] {
  * words under the group it is about, with the raw text under Details. No catalogue and no Connect: plugins are files.
  */
 export function IntegrationsView() {
-  const { bridge, health } = useApp();
+  const { bridge, health, retry: appRetry } = useApp();
   const [load, setLoad] = useState<Load>({ status: "loading" });
+  const [attempt, setAttempt] = useState(0);
   const [query, setQuery] = useState("");
-  const slow = useDelayedLoading(load.status === "loading");
+  const reqRef = useRef(0);
 
-  const fetch = useCallback(() => {
-    setLoad({ status: "loading" });
-    bridge.listPlugins().then(
-      (plugins) => setLoad({ status: "ready", plugins }),
-      (e: unknown) => setLoad({ status: "error", message: errorMessage(e).replace(/\.$/, "") }),
-    );
-  }, [bridge]);
   useEffect(() => {
-    if (health === "online") fetch();
-  }, [fetch, health]);
+    if (health !== "online") return;
+    const req = ++reqRef.current;
+    bridge.listPlugins().then(
+      (plugins) => {
+        if (req !== reqRef.current) return;
+        setLoad({ status: "ready", plugins });
+      },
+      (e: unknown) => {
+        if (req !== reqRef.current) return;
+        setLoad({ status: "error", message: errorMessage(e).replace(/\.$/, "") });
+      },
+    );
+    return () => {
+      reqRef.current += 1;
+    };
+  }, [bridge, health, attempt]);
 
-  const plugins = useMemo(() => (load.status === "ready" ? load.plugins : []), [load]);
+  const retry = useCallback(() => {
+    setLoad({ status: "loading" });
+    if (health === "offline") appRetry();
+    else setAttempt((n) => n + 1);
+  }, [health, appRetry]);
+
+  const shownLoad = useMemo<Load>(() => (load.status === "loading" && health === "offline" ? OFFLINE_LOAD : load), [load, health]);
+  const slow = useDelayedLoading(shownLoad.status === "loading");
+
+  const plugins = useMemo(() => (shownLoad.status === "ready" ? shownLoad.plugins : []), [shownLoad]);
   const items = useMemo(() => itemsOf(plugins), [plugins]);
   const q = query.trim().toLowerCase();
   const shown = q ? items.filter((i) => `${i.name} ${i.detail} ${i.plugin} ${i.tip}`.toLowerCase().includes(q)) : items;
   const problems = plugins.flatMap((p) => p.errors.map((raw) => ({ plugin: p.name, raw, kind: kindOf(raw), text: plainPluginProblem(p.name, raw, plugins) })));
 
-  if (load.status === "loading")
+  if (shownLoad.status === "loading")
     return (
       <SettingsGroup label="Integrations">
         <div className={cn(!slow && "opacity-0")} aria-busy>
@@ -106,10 +124,10 @@ export function IntegrationsView() {
         </div>
       </SettingsGroup>
     );
-  if (load.status === "error")
+  if (shownLoad.status === "error")
     return (
       <SettingsGroup label="Integrations">
-        <LoadErrorRow what="integrations" message={load.message} hint="Check that Octo's local service is running, then retry." onRetry={fetch} />
+        <LoadErrorRow what="integrations" message={shownLoad.message} hint="Check that Octo's local service is running, then retry." onRetry={retry} />
       </SettingsGroup>
     );
 

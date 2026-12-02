@@ -34,13 +34,19 @@ pub fn response_has_text_tool_call(response: &str, tools: &[String]) -> bool {
     looks_like_text_tool_call(&combined, &tool_refs)
 }
 
+fn find_ascii_case_insensitive(haystack: &str, needle_lower: &[u8]) -> Option<usize> {
+    haystack
+        .as_bytes()
+        .windows(needle_lower.len())
+        .position(|window| window.eq_ignore_ascii_case(needle_lower))
+}
+
 fn text_has_tool_call_tags(text: &str, tools: &[&str]) -> bool {
-    let lower = text.to_ascii_lowercase();
-    let Some(start) = lower.find("<tool_call") else {
+    let Some(start) = find_ascii_case_insensitive(text, b"<tool_call") else {
         return false;
     };
     let rest = &text[start..];
-    let Some(end_rel) = rest.to_ascii_lowercase().find("</tool_call>") else {
+    let Some(end_rel) = find_ascii_case_insensitive(rest, b"</tool_call>") else {
         return json_names_match_tools(rest, tools);
     };
     json_names_match_tools(&rest[..end_rel], tools)
@@ -59,8 +65,15 @@ fn json_names_match_tools(text: &str, tools: &[&str]) -> bool {
 
 fn value_names_match_tools(value: &Value, tools: &[&str]) -> bool {
     match value {
-        Value::Array(items) => items.iter().any(|item| object_is_tool_call(item, tools)),
-        Value::Object(_) => object_is_tool_call(value, tools),
+        Value::Array(items) => items
+            .iter()
+            .any(|item| value_names_match_tools(item, tools)),
+        Value::Object(map) => {
+            object_is_tool_call(value, tools)
+                || map
+                    .values()
+                    .any(|child| value_names_match_tools(child, tools))
+        }
         _ => false,
     }
 }
@@ -76,53 +89,46 @@ fn object_is_tool_call(value: &Value, tools: &[&str]) -> bool {
 }
 
 fn json_candidates(text: &str) -> Vec<&str> {
-    let mut out = Vec::new();
     let bytes = text.as_bytes();
-    let mut i = 0;
-    while i < bytes.len() {
-        let start = match bytes[i] {
-            b'{' | b'[' => i,
-            _ => {
-                i += 1;
-                continue;
+    let mut stack: Vec<(u8, usize)> = Vec::new();
+    let mut spans: Vec<(usize, usize)> = Vec::new();
+    let mut in_string = false;
+    let mut escape = false;
+
+    for (i, &c) in bytes.iter().enumerate() {
+        if in_string {
+            if escape {
+                escape = false;
+            } else if c == b'\\' {
+                escape = true;
+            } else if c == b'"' || c == b'\n' || c == b'\r' {
+                in_string = false;
             }
-        };
-        let open = bytes[start];
-        let close = if open == b'{' { b'}' } else { b']' };
-        let mut depth = 0i32;
-        let mut in_string = false;
-        let mut escape = false;
-        let mut j = start;
-        while j < bytes.len() {
-            let c = bytes[j];
-            if in_string {
-                if escape {
-                    escape = false;
-                } else if c == b'\\' {
-                    escape = true;
-                } else if c == b'"' {
-                    in_string = false;
-                }
-                j += 1;
-                continue;
-            }
-            match c {
-                b'"' => in_string = true,
-                b if b == open => depth += 1,
-                b if b == close => {
-                    depth -= 1;
-                    if depth == 0 {
-                        out.push(&text[start..=j]);
-                        break;
+            continue;
+        }
+        match c {
+            b'"' if !stack.is_empty() => in_string = true,
+            b'{' | b'[' => stack.push((c, i)),
+            b'}' | b']' => {
+                let expected = if c == b'}' { b'{' } else { b'[' };
+                if let Some(&(open, start)) = stack.last() {
+                    if open == expected {
+                        stack.pop();
+                        while spans.last().is_some_and(|&(s, _)| s >= start) {
+                            spans.pop();
+                        }
+                        spans.push((start, i));
                     }
                 }
-                _ => {}
             }
-            j += 1;
+            _ => {}
         }
-        i = start + 1;
     }
-    out
+
+    spans
+        .into_iter()
+        .map(|(start, end)| &text[start..=end])
+        .collect()
 }
 
 fn collect_response_text(response: &str) -> String {
@@ -220,4 +226,36 @@ fn content_text(content: Option<&Value>) -> String {
         }
     }
     text
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn json_candidates_handles_unclosed_and_nested_braces_in_linear_time() {
+        let unclosed = "{".repeat(20_000);
+        assert!(json_candidates(&unclosed).is_empty());
+
+        let nested = format!("{}{}", "{".repeat(10_000), "}".repeat(10_000));
+        let found = json_candidates(&nested);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].len(), 20_000);
+    }
+
+    #[test]
+    fn detector_finds_tool_call_after_unclosed_brace_and_inside_wrapper() {
+        let tools = ["Bash", "Read"];
+        let after_unclosed = format!(
+            "{} {{\"name\":\"Bash\",\"arguments\":{{\"command\":\"ls\"}}}}",
+            "{ ".repeat(500)
+        );
+        assert!(looks_like_text_tool_call(&after_unclosed, &tools));
+
+        let wrapped = r#"{"tool_calls":[{"name":"Read","input":{"file_path":"/tmp/x"}}]}"#;
+        assert!(looks_like_text_tool_call(wrapped, &tools));
+
+        let upper_tag = "<TOOL_CALL>{\"name\":\"Read\",\"arguments\":{}}</TOOL_CALL>";
+        assert!(looks_like_text_tool_call(upper_tag, &tools));
+    }
 }

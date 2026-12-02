@@ -67,6 +67,7 @@ export function NoteEditor(props: { note?: NoteDocument; notes: readonly Note[];
   const bodyError = submitted && !body.trim() ? "Write what should be remembered." : null;
 
   const save = async () => {
+    if (busy) return;
     setSubmitted(true);
     if (!title.trim()) return titleRef.current?.focus();
     if (!body.trim()) {

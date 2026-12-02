@@ -4,7 +4,7 @@ import { cn } from "../../lib/cn";
 import { PANEL_COLUMN } from "../../lib/panelColumn";
 import { EmptyState } from "./EmptyState";
 import { IconButton } from "./IconButton";
-import { FloatRoom } from "./floatRoom";
+import { FloatRoom, FloatRoomContext } from "./floatRoom";
 import { ScrollArea } from "./ScrollArea";
 
 /**
@@ -77,14 +77,16 @@ export function Panel(props: {
       {props.filters !== undefined && props.filters}
       {props.views}
       <div data-panel-body className="relative min-h-0 flex-1">
-        {props.children}
+        {props.footer !== undefined ? <FloatRoomContext.Provider value={0}>{props.children}</FloatRoomContext.Provider> : props.children}
       </div>
       {props.footer !== undefined && (
         // R2: a full-width hairline over the footer, so the list's last row ends on an edge instead of under a loose caption.
+        // When a FloatingComposer overlays this tab, FloatRoom lifts the footer above it so the caption is never obscured.
         <div className="shrink-0 border-t border-line">
           <p data-panel-footer className={cn("line-clamp-2 px-4 py-1.5 text-xs text-fg-3", measure)}>
             {props.footer}
           </p>
+          <FloatRoom />
         </div>
       )}
     </section>
@@ -130,11 +132,11 @@ export function PanelBody(props: {
  * - Without a title: one dim sentence inside a list or a section that has nothing to show (a filter with no match), on the
  *   rows' text edge.
  */
-export function PanelEmpty(props: { title?: string; children?: ReactNode; actions?: ReactNode }) {
+export function PanelEmpty(props: { title?: string; children?: ReactNode; actions?: ReactNode; tone?: "plain" | "err" }) {
   if (props.title !== undefined)
     return (
       <div data-panel-empty-block className="flex h-full min-h-0 flex-col">
-        <EmptyState title={props.title} actions={props.actions}>
+        <EmptyState title={props.title} actions={props.actions} {...(props.tone !== undefined ? { tone: props.tone } : {})}>
           {props.children}
         </EmptyState>
       </div>

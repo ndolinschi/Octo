@@ -29,24 +29,27 @@ export function StatusBar(props: { home: boolean; startRef(el: HTMLElement | nul
       // item's text ends on the panel's right edge (the button's 8px inset is the gutter); one size (12px), one colour.
       className="flex h-ctl-sm shrink-0 items-center gap-4 overflow-hidden pr-2 pl-4 text-xs text-fg-2 [@media(max-height:599px)]:hidden"
     >
-      <div ref={props.startRef} className="flex min-w-0 items-center gap-1 empty:hidden" />
-      <div className="ml-auto flex shrink-0 items-center gap-1">
+      <div
+        ref={props.startRef}
+        className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden empty:hidden [&>[data-status-item]]:min-w-0 [&>[data-status-item]]:overflow-hidden"
+      />
+      <div className="ml-auto flex min-w-0 shrink items-center gap-1">
         {waiting && (
-          <StatusButton title="An agent waits for you. Show the projects." onClick={() => navigate(null)}>
+          <StatusButton className="min-w-0 shrink overflow-hidden" title="An agent waits for you. Show the projects." onClick={() => navigate(null)}>
             <StateGlyph state="needs" />
-            {waiting}
+            <span className="truncate">{waiting}</span>
           </StatusButton>
         )}
         {working && (
-          <StatusButton title="Agents are working. Show the projects." onClick={() => navigate(null)}>
+          <StatusButton className="min-w-0 shrink overflow-hidden" title="Agents are working. Show the projects." onClick={() => navigate(null)}>
             <StateGlyph state="working" />
-            {working}
+            <span className="truncate">{working}</span>
           </StatusButton>
         )}
-        <div ref={props.endRef} className="flex items-center gap-1 empty:hidden" />
+        <div ref={props.endRef} className="flex shrink-0 items-center gap-1 empty:hidden" />
         <RemoteIndicator />
         {connection && (
-          <StatusButton title={connection.hint} onClick={retry} disabled={health === "checking"}>
+          <StatusButton className="shrink-0" title={connection.hint} onClick={retry} disabled={health === "checking"}>
             {health === "checking" ? <Spinner size="xs" /> : <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-err" />}
             {connection.text}
           </StatusButton>

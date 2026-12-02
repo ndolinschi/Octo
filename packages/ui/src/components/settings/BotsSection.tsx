@@ -4,22 +4,21 @@ import { lazy, Suspense, useEffect, useId, useMemo, useState } from "react";
 import { browserTimeZone, buildTimezoneOptions, formatBotBytes, isUnattendedPolicy, UNATTENDED_POLICY_OPTIONS } from "../../lib/bots";
 import { errorMessage } from "../../lib/format";
 import { chipLabel, useProviders } from "../../lib/providers";
-import { afterBotDeleted, navigateToBot } from "../../lib/route";
+import { navigateToBot } from "../../lib/route";
 import { useApp } from "../../state/app";
 import { botGlyphState, useOptionalBots } from "../../state/bots";
 import { useNav } from "../../state/nav";
 import type { BotTabSection } from "../../state/workspace/layout";
 import { Button } from "../primitives/Button";
-import { Dialog } from "../primitives/Dialog";
 import { Glyph } from "../primitives/Glyph";
 import { IconMenu } from "../primitives/IconMenu";
 import { Notice } from "../primitives/Notice";
-import { Presence } from "../primitives/Presence";
 import { Select, type SelectOption } from "../primitives/Select";
 import { SkeletonList } from "../primitives/Skeleton";
 import { Switch } from "../primitives/Switch";
 import { BotAvatar } from "../shared/BotAvatar";
 import { BOT_SECTION_TABS } from "../shared/botSectionMeta";
+import { DeleteBotDialog } from "../shared/DeleteBotDialog";
 import { LoadErrorRow, SaveStatus, SELECT_W, SettingsGroup, SettingsRow } from "./parts";
 import { useSave } from "./useSave";
 
@@ -124,8 +123,6 @@ export function BotsSection() {
   const [cleaning, setCleaning] = useState(false);
   const [cleanNotice, setCleanNotice] = useState<{ tone: "success" | "error"; text: string } | null>(null);
   const [deletingBot, setDeletingBot] = useState<Bot | null>(null);
-  const [deleting, setDeleting] = useState(false);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const [enabledSave, runEnabledSave] = useSave();
   const [coordinatorSave, runCoordinatorSave] = useSave();
@@ -237,22 +234,6 @@ export function BotsSection() {
     }
   };
 
-  const handleConfirmDelete = async () => {
-    if (!deletingBot) return;
-    setDeleting(true);
-    setDeleteError(null);
-    try {
-      const targetId = deletingBot.id;
-      await bots.deleteBot(targetId);
-      setDeletingBot(null);
-      afterBotDeleted(targetId, nav.workspace()?.closeBotTabs);
-    } catch (e) {
-      setDeleteError(errorMessage(e));
-    } finally {
-      setDeleting(false);
-    }
-  };
-
   return (
     <div data-bots-settings className="flex flex-col gap-6">
       <SettingsGroup name="Bots" id="row-bots-roster">
@@ -280,10 +261,7 @@ export function BotsSection() {
                 providers={providers}
                 onOpenSection={(section) => openBotSection(bot.id, section)}
                 onUpdate={(patch) => bots.updateBot(bot.id, patch)}
-                onDelete={() => {
-                  setDeleteError(null);
-                  setDeletingBot(bot);
-                }}
+                onDelete={() => setDeletingBot(bot)}
               />
             ))}
             <SettingsRow
@@ -508,7 +486,7 @@ export function BotsSection() {
 
       {botEditorMounted && (
         <Suspense fallback={null}>
-          <BotEditorSheet open={createBotOpen} bot={null} onClose={() => setCreateBotOpen(false)} />
+          <BotEditorSheet open={createBotOpen} onClose={() => setCreateBotOpen(false)} />
         </Suspense>
       )}
       {skillDialog.open && (
@@ -516,27 +494,7 @@ export function BotsSection() {
           <SkillEditorDialog open={skillDialog.open} skill={skillDialog.skill} bots={allBots} onClose={() => setSkillDialog({ open: false, skill: null })} />
         </Suspense>
       )}
-      <Presence show={deletingBot !== null}>
-        {deletingBot && (
-          <Dialog
-            title={`Delete ${deletingBot.name}?`}
-            onClose={() => setDeletingBot(null)}
-            footer={
-              <>
-                <Button variant="quiet" size="sm" onClick={() => setDeletingBot(null)}>
-                  Cancel
-                </Button>
-                <Button variant="danger" size="sm" loading={deleting} onClick={() => void handleConfirmDelete()}>
-                  Delete bot
-                </Button>
-              </>
-            }
-          >
-            {deleteError && <Notice tone="error">{deleteError}</Notice>}
-            {deletingBot.state === "working" && <Notice tone="warn">Stop this bot before deleting it.</Notice>}
-          </Dialog>
-        )}
-      </Presence>
+      <DeleteBotDialog bot={deletingBot} onClose={() => setDeletingBot(null)} />
     </div>
   );
 }

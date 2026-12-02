@@ -155,31 +155,44 @@ func reachTTL(r reachResult) time.Duration {
 // probeReach probes u now, joining a probe of u already running, and keeps the result.
 func (s *Service) probeReach(ctx context.Context, u string) reachResult {
 	s.mu.Lock()
-	if wait, running := s.reaching[u]; running {
-		s.mu.Unlock()
-		select {
-		case <-wait:
-		case <-ctx.Done():
-		}
-		s.mu.Lock()
-		r := s.reach[u]
-		s.mu.Unlock()
-		return r
+	wait, running := s.reaching[u]
+	if !running {
+		done := make(chan struct{})
+		s.reaching[u] = done
+		wait = done
+		s.wg.Add(1)
+		go func() {
+			defer s.wg.Done()
+			defer func() {
+				s.mu.Lock()
+				delete(s.reaching, u)
+				s.mu.Unlock()
+				close(done)
+			}()
+			probeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), reachTimeout)
+			defer cancel()
+			err := s.opts.Reach(probeCtx, u)
+			if errors.Is(err, context.Canceled) {
+				return
+			}
+			r := reachResult{ok: err == nil, at: s.opts.Now()}
+			if err != nil {
+				r.err = err.Error()
+			}
+			s.mu.Lock()
+			s.reach[u] = r
+			s.mu.Unlock()
+		}()
 	}
-	done := make(chan struct{})
-	s.reaching[u] = done
 	s.mu.Unlock()
 
-	err := s.opts.Reach(ctx, u)
-	r := reachResult{ok: err == nil, at: s.opts.Now()}
-	if err != nil {
-		r.err = err.Error()
+	select {
+	case <-wait:
+	case <-ctx.Done():
 	}
 	s.mu.Lock()
-	s.reach[u] = r
-	delete(s.reaching, u)
+	r := s.reach[u]
 	s.mu.Unlock()
-	close(done)
 	return r
 }
 

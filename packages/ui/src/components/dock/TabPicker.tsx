@@ -17,10 +17,6 @@ import { getBotTabState } from "../../state/botTabs";
 import { useCode } from "../../state/code";
 import { useHost } from "../../state/host";
 import { useProject } from "../../state/project";
-import { useOptionalComments } from "../../state/comments";
-import { getBrowserTabPins, getBrowserTabState, useBrowserTabsRevision } from "../../state/browserTabs";
-import { getTerminalTabState, useTerminalTabsRevision } from "../../state/terminalTabs";
-import { getPlanTabState, usePlanTabsRevision } from "../../state/planTabs";
 import { allTabs, botTab, CHAT, parseTab, sessionTab, toolTab, type BotTabSection, type ToolTab } from "../../state/workspace/layout";
 import { useWorkspace } from "../../state/workspace/WorkspaceProvider";
 import { fileIcon } from "../primitives/fileIcons";
@@ -34,10 +30,12 @@ import { useCreateProjectSession, useSyncProjectSessions } from "../shell/sessio
 import { BOT_SECTION_TABS } from "../shared/botSectionMeta";
 import { BotAvatar } from "../shared/BotAvatar";
 import { tabInfo, TOOL_TABS } from "./tabInfo";
+import { useTabInfoContext } from "./useTabInfoContext";
 
 const BOT_SECTIONS: readonly BotTabSection[] = ["config", "routines", "library"];
 
 const AGENTS_SHOWN = 6;
+const BOTS_SHOWN = 6;
 const FILES_SHOWN = 6;
 const SESSIONS_SHOWN = 6;
 const RECENT_SHOWN = 6;
@@ -83,16 +81,13 @@ export function TabPicker({ anchor, onClose }: { anchor: RefObject<HTMLElement |
   const code = useCode();
   const files = useShowFiles();
   const { state, project, projectId } = useProject();
-  const browserRev = useBrowserTabsRevision(projectId);
-  const terminalRev = useTerminalTabsRevision(projectId);
-  const planRev = usePlanTabsRevision(projectId);
-  const commentCounts = useOptionalComments()?.counts;
+  const infoCtx = useTabInfoContext();
   const { openProjectInEditor } = useHost();
   const createSession = useCreateProjectSession();
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const now = useNow(false, CLOCK_MINUTE_MS);
-  const { indexFiles, fileIndex, loadedFiles, file: codeFile, openFile } = code;
+  const { indexFiles, fileIndex, loadedFiles, openFile } = code;
   // Defer background file indexing until after the popover has painted (or immediately when the user starts typing).
   useEffect(() => {
     if (fileIndex.status === "done") return;
@@ -154,26 +149,6 @@ export function TabPicker({ anchor, onClose }: { anchor: RefObject<HTMLElement |
   const botsEnabled = Boolean(botsCtx?.available) && botsCtx?.state.settings?.enabled !== false;
 
   const recentRows = useMemo<PickerRow[]>(() => {
-    void browserRev;
-    void terminalRev;
-    void planRev;
-    void botsList;
-    const infoCtx = {
-      state,
-      projectName: project?.name,
-      orchestratorId: project?.orchestrator_agent_id,
-      chatSessionId: ws.chatSessionId,
-      file: codeFile,
-      comments: (key: Parameters<typeof codeFile>[0]) => commentCounts?.get(key) ?? 0,
-      runStatus: (name: string) => ws.runStatuses[name.toLowerCase()] ?? null,
-      browser: (id: string) => {
-        const b = getBrowserTabState(projectId, id);
-        return { url: b.url, title: b.title, pins: getBrowserTabPins(projectId, id) };
-      },
-      terminal: (id: string) => getTerminalTabState(projectId, id),
-      plan: (id: string) => getPlanTabState(projectId, id),
-      bot: (id: string) => getBotTabState(id),
-    };
     const isBots = projectId === "__bots__";
     const chatSid = ws.chatSessionId ?? state.sessions.defaultId;
     return ws
@@ -213,21 +188,7 @@ export function TabPicker({ anchor, onClose }: { anchor: RefObject<HTMLElement |
           run: () => ws.reopenTab(tab),
         };
       });
-  }, [
-    browserRev,
-    terminalRev,
-    planRev,
-    botsList,
-    state,
-    project?.name,
-    project?.orchestrator_agent_id,
-    ws,
-    codeFile,
-    commentCounts,
-    projectId,
-    knownSessions,
-    commands,
-  ]);
+  }, [infoCtx, state, ws, projectId, knownSessions, commands]);
 
   const isBotsHost = projectId === "__bots__";
   const activeChatSid = ws.chatSessionId ?? state.sessions.defaultId;
@@ -389,13 +350,14 @@ export function TabPicker({ anchor, onClose }: { anchor: RefObject<HTMLElement |
               run: () => void handleNewSessionInProject(p.id),
             })),
           ];
+      const shownBots = q ? botRows : botRows.slice(0, BOTS_SHOWN);
       // Files are matched by the query already; the other sections are filtered by it.
       const rest = filterSections(
         [
           ...(recentRows.length > 0 ? [{ title: "Recent", rows: recentRows }] : []),
           ...(activeBot && botSectionRows.length > 0 ? [{ title: activeBot.name, rows: botSectionRows }] : []),
           { title: "Open", rows: toolRows },
-          ...(botRows.length > 0 ? [{ title: "Bots", rows: botRows }] : []),
+          ...(shownBots.length > 0 ? [{ title: "Bots", rows: shownBots }] : []),
           ...(sessionRows.length > 0 ? [{ title: "Sessions", rows: sessionRows }] : []),
           { title: "Agents", rows: agentRows },
           ...(projectRows.length > 0 ? [{ title: "Project", rows: projectRows }] : []),

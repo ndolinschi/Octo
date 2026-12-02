@@ -7,9 +7,8 @@ import { useRowKeys } from "../../lib/hooksMore";
 import { roleText } from "../../lib/orchestrator";
 import { agentActivity } from "../../lib/orchestratorMore";
 import { useRovingRows } from "../../lib/rovingRows";
-import { archiveSessionCleanly, canArchiveSession } from "../../lib/sessions/deleteSession";
+import { canArchiveSession } from "../../lib/sessions/deleteSession";
 import { canMoveToWorktree, sessionRow, type AgentRowMeta, type SessionNode } from "../../lib/sessions/model";
-import { useApp } from "../../state/app";
 import { useModelNames } from "../../state/modelNames";
 import { useProject } from "../../state/project";
 import { IconMenu } from "../primitives/IconMenu";
@@ -38,16 +37,13 @@ export function SessionRows(props: {
     list: readonly ProjectSession[];
     /** "Open": a main session's conversation (decision 96). */
     onResume(session: ProjectSession): void;
-    /** @deprecated No longer rendered; kept optional for caller compatibility. */
-    onMakeDefault?(session: ProjectSession): void;
     onMoveToWorktree?(session: ProjectSession): void;
     onArchive(session: ProjectSession, archived: boolean): void;
     onDelete(session: ProjectSession): void;
   };
 }) {
-  const { bridge } = useApp();
   const { name } = useModelNames();
-  const { projectId, state, applySession } = useProject();
+  const { state } = useProject();
   // 11g: one Tab stop for the list (↑/↓/Home/End between rows); a row's "⋯" is the pointer's way, Shift+F10 the keyboard's.
   const list = useRef<HTMLUListElement>(null);
   useRowKeys(list);
@@ -92,19 +88,7 @@ export function SessionRows(props: {
         items.push({
           id: "archive",
           label: s.archived ? "Unarchive" : "Archive",
-          run: () => {
-            if (!s.archived && bridge.patchSession) {
-              void archiveSessionCleanly(bridge, projectId, s, menu.list).then(
-                (res) => {
-                  if (res.replacementId) applySession({ kind: "current", id: res.replacementId, previous: s.id });
-                  applySession({ kind: "upsert", session: res.session });
-                },
-                () => undefined,
-              );
-              return;
-            }
-            menu.onArchive(s, !s.archived);
-          },
+          run: () => menu.onArchive(s, !s.archived),
         });
       }
       items.push({ id: "delete", label: "Delete", run: () => menu.onDelete(s) });

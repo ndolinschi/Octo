@@ -32,6 +32,8 @@ import {
   formatByteSize,
   groupLibraryItems,
   isHtmlLibraryItem,
+  isHttpUrl,
+  isSafeMediaUrl,
   LIBRARY_GROUP_PAGE_SIZE,
   type LibraryFilter,
   type LibraryGroupKey,
@@ -61,28 +63,6 @@ const KIND_LABEL: Record<BotLibraryKind, string> = {
   page: "Page",
   link: "Link",
 };
-
-function hasControlChars(value: string): boolean {
-  for (let i = 0; i < value.length; i += 1) {
-    if (value.charCodeAt(i) < 32) return true;
-  }
-  return false;
-}
-
-function isHttpUrl(value: string): boolean {
-  const trimmed = value.trim();
-  return !hasControlChars(trimmed) && /^https?:\/\//i.test(trimmed);
-}
-
-/** Allow only http(s), raster data:image/ (blocking SVG), or relative paths (reject javascript:, data:text/html, protocol-relative //, etc.). */
-export function isSafeMediaUrl(value: string): boolean {
-  const trimmed = value.trim();
-  if (!trimmed || hasControlChars(trimmed)) return false;
-  if (/^https?:\/\//i.test(trimmed)) return true;
-  if (/^data:image\/(png|jpeg|jpg|webp|gif|avif);/i.test(trimmed)) return true;
-  if (trimmed.startsWith("//")) return false;
-  return !/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed);
-}
 
 function previewMarkdownFor(item: BotLibraryItem): string | null {
   if (isHtmlLibraryItem(item)) return null;
@@ -278,7 +258,7 @@ export function BotLibraryTab(props: BotLibraryTabProps) {
 
   const filtersNode =
     !loading && library.length > 0 ? (
-      <PanelFilters className={PANEL_COLUMN}>
+      <PanelFilters className={cn("mx-auto", PANEL_COLUMN)}>
         <div data-library-filters className="min-w-0 flex-1">
           <FilterTabs<LibraryFilter> label="Library filter" bare options={filterOptions} value={filter} onChange={setFilter} />
         </div>
@@ -295,11 +275,10 @@ export function BotLibraryTab(props: BotLibraryTabProps) {
         notice={noticeNode}
         filters={filtersNode}
         views={views}
-        column="measure"
       >
         {loading && library.length === 0 ? (
           <PanelBody>
-            <div className={PANEL_COLUMN}>
+            <div className={cn("mx-auto", PANEL_COLUMN)}>
               <SkeletonList count={5} size="lg" twoLine />
             </div>
           </PanelBody>
@@ -331,7 +310,7 @@ export function BotLibraryTab(props: BotLibraryTabProps) {
           </PanelEmpty>
         ) : (
           <PanelBody fade>
-            <div className={cn("flex flex-col gap-3", PANEL_COLUMN)}>
+            <div className={cn("mx-auto flex flex-col gap-3", PANEL_COLUMN)}>
               {groups.map((group) => {
                 const isExpanded = expanded[group.key] === true;
                 const visible = isExpanded ? group.items : group.items.slice(0, LIBRARY_GROUP_PAGE_SIZE);

@@ -12,7 +12,9 @@ use axum::{
 use futures_util::future::BoxFuture;
 use octo::auto::{RequestShape, Tiers};
 use octo::config::Config;
-use octo::history::{ModelPrice, PriceSource, PriceTable};
+use octo::history::{
+    blended_cost_micros, resolve_cost, ModelPrice, ParsedUsage, PriceSource, PriceTable, TokenCount,
+};
 use octo::prices::{
     default_cache_path, jittered, load_cache, merge, parse_catalogue, resolve_mode, retry_delay,
     save_cache, CatalogueEntry, CatalogueSnapshot, CatalogueSource, FetchError, Fetched,
@@ -152,6 +154,40 @@ fn the_parser_rejects_bad_bodies() {
     .unwrap()
     .0;
     assert_eq!((numbers[0].input, numbers[0].output), (1.0, 2.0));
+}
+
+#[test]
+fn overflow_pricing_inputs_are_rejected_and_never_panic() {
+    let body = br#"{"data":[
+        {"id":"huge/overflow","pricing":{"prompt":"1e300","completion":"1e300"}},
+        {"id":"huge/max","pricing":{"prompt":1e308,"completion":1e308}},
+        {"id":"valid/model","pricing":{"prompt":"0.000001","completion":"0.000002"}}
+    ]}"#;
+    let (entries, stats) = parse_catalogue(body).unwrap();
+    assert_eq!(stats.malformed, 2);
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].id, "valid/model");
+    assert!(entries[0].input.is_finite() && entries[0].output.is_finite());
+
+    let extreme = ModelPrice {
+        input: 1e300,
+        cache_read: 1e308,
+        cache_write: f64::MAX,
+        output: 1e30,
+        billed_as: None,
+        rates_complete: true,
+    };
+    let blended = blended_cost_micros(&extreme, u64::MAX, u64::MAX);
+    assert!(blended > 0);
+
+    let table = PriceTable::new(vec![("extreme/model".to_string(), extreme)]);
+    let usage = ParsedUsage {
+        input_tokens: Some(TokenCount(u64::MAX)),
+        output_tokens: Some(TokenCount(u64::MAX)),
+        ..ParsedUsage::default()
+    };
+    let resolved = resolve_cost(&usage, Some("extreme/model"), &table);
+    assert_eq!(resolved.estimated_cost, None);
 }
 
 // ---- precedence ----

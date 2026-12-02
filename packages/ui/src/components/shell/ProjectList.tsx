@@ -1,8 +1,10 @@
 import type { ProjectSummary } from "@octo/agent-client";
-import { lazy, Suspense, useMemo, useRef, useState, type MouseEvent } from "react";
+import { lazy, Suspense, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { CLOCK_SIDEBAR_MS } from "../../lib/constants";
 import { useNow, useScrollFade } from "../../lib/hooks";
+import { useRowKeys } from "../../lib/hooksMore";
 import { navigate } from "../../lib/route";
+import { useRovingRows } from "../../lib/rovingRows";
 import { useActivity } from "../../state/activity";
 import { useApp } from "../../state/app";
 import { useHost } from "../../state/host";
@@ -23,7 +25,7 @@ const DeleteProjectDialog = lazy(() => import("../shared/DeleteProjectDialog").t
  * The sidebar's "Projects" view (decision 96: a project row opens its default session; decision 23 before sessions): the
  * caption and one row per project. Its own chunk, asked for when the sidebar's module runs (the default view is the tree).
  */
-export function ProjectList(props: { activeProjectId: string | null; unseen: ReadonlySet<string>; onNewProject(): void; onPick(): void }) {
+export function ProjectList(props: { activeProjectId: string | null; unseen: ReadonlySet<string>; onPick(): void }) {
   const { projects, health, bridge } = useApp();
   const device = useHost().remoteDevice !== undefined;
   const activity = useActivity();
@@ -31,6 +33,8 @@ export function ProjectList(props: { activeProjectId: string | null; unseen: Rea
   const now = useNow(true, CLOCK_SIDEBAR_MS);
   const list = useRef<HTMLUListElement>(null);
   useScrollFade(list, "y");
+  useRowKeys(list);
+  useRovingRows(list);
   const [menu, setMenu] = useState<{ project: ProjectSummary; x: number; y: number } | null>(null);
   const [deleting, setDeleting] = useState<ProjectSummary | null>(null);
   // Stable order (newest project first by creation), so rows never jump under the pointer as
@@ -41,10 +45,12 @@ export function ProjectList(props: { activeProjectId: string | null; unseen: Rea
   );
   const orchestrators = useOrchestrators(projects);
 
-  const openMenu = (project: ProjectSummary, e: MouseEvent<HTMLElement>) => {
+  const openMenu = (project: ProjectSummary, e: MouseEvent<HTMLElement> | KeyboardEvent<HTMLElement>) => {
     e.preventDefault();
     const r = e.currentTarget.getBoundingClientRect();
-    setMenu({ project, x: e.clientX > 0 ? e.clientX : r.right, y: e.clientY > 0 ? e.clientY : r.bottom });
+    const x = "clientX" in e && e.clientX > 0 ? e.clientX : r.right;
+    const y = "clientY" in e && e.clientY > 0 ? e.clientY : r.bottom;
+    setMenu({ project, x, y });
   };
 
   const menuItems = (project: ProjectSummary): MenuItem[] => [

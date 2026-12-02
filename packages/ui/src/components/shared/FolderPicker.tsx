@@ -65,6 +65,7 @@ export function FolderPicker(props: {
   const [load, setLoad] = useState<Load | null>(null);
   const [query, setQuery] = useState("");
   const timer = useRef(0);
+  const reqId = useRef(0);
   const currentPaths = props.current;
   const current = useMemo(() => new Set((currentPaths ?? []).map((p) => p.replace(/[\\/]+$/, ""))), [currentPaths]);
 
@@ -84,11 +85,16 @@ export function FolderPicker(props: {
   const onQuery = (q: string) => {
     setQuery(q);
     window.clearTimeout(timer.current);
+    const id = ++reqId.current;
     if (!looksLikePath(q) || !bridge.listDirs) return;
     timer.current = window.setTimeout(() => {
       bridge.listDirs?.(q.trim()).then(
-        (listing) => setLoad({ query: q, listing, failed: false }),
-        () => setLoad({ query: q, listing: null, failed: true }),
+        (listing) => {
+          if (mounted.current && reqId.current === id) setLoad({ query: q, listing, failed: false });
+        },
+        () => {
+          if (mounted.current && reqId.current === id) setLoad({ query: q, listing: null, failed: true });
+        },
       );
     }, DEBOUNCE_MS);
   };
@@ -173,7 +179,21 @@ export function FolderPicker(props: {
     if (looksLikePath(typed)) {
       if (bridge.listDirs) {
         const l = load?.query.trim() === typed ? load : null;
-        if (l?.failed || l?.listing?.error) {
+        if (!l) {
+          out.push({
+            title: "Folders",
+            rows: [
+              {
+                id: "loading",
+                label: "Loading folders…",
+                lead: <Spinner />,
+                disabled: true,
+                busy: true,
+                run: () => undefined,
+              },
+            ],
+          });
+        } else if (l.failed || l.listing?.error) {
           out.push({
             title: "Folders",
             rows: [
@@ -186,7 +206,7 @@ export function FolderPicker(props: {
               },
             ],
           });
-        } else if (l?.listing) {
+        } else if (l.listing) {
           const rows = l.listing.entries.map((e) => row(e, "dir"));
           // The listed directory itself, when the text names it exactly ("/Users/maya/code/").
           const base = l.listing.base.replace(/[\\/]+$/, "");

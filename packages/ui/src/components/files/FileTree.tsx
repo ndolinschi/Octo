@@ -20,6 +20,7 @@ import { fileIcon } from "../primitives/fileIcons";
 import { Highlight } from "../primitives/Highlight";
 import { MiddleText } from "../primitives/MiddleText";
 import { distinctSplit } from "../../lib/distinctSplit";
+import { useLatest } from "../../lib/hooks";
 import { useDelayedLoading } from "../../lib/hooksMore";
 import { Spinner } from "../primitives/Status";
 import { Menu, type MenuItem } from "../primitives/Menu";
@@ -286,43 +287,54 @@ export const FileTree = forwardRef<
     focusFirst: () => focus((query ? rows.find((r) => r.kind === "file")?.id : undefined) ?? ids[0]),
   }));
 
+  const codeRef = useLatest(code);
+  const onOpenFileRef = useLatest(onOpenFile);
+  const onExitTopRef = useLatest(onExitTop);
+  const queryRef = useLatest(query);
+  const rowsRef = useLatest(rows);
+  const idsRef = useLatest(ids);
+
   const activate = useCallback(
     (row: Row) => {
-      if (row.kind === "file") (onOpenFile ?? code.openFile)(row.folder, row.path);
+      const c = codeRef.current;
+      if (row.kind === "file") (onOpenFileRef.current ?? c.openFile)(row.folder, row.path);
       else if (row.kind === "dir") {
-        if (!query) {
+        if (!queryRef.current) {
           scrollCtrl.current.cancel();
-          code.setExpanded(row.folder, row.paths, !row.expanded);
+          c.setExpanded(row.folder, row.paths, !row.expanded);
         }
-      } else if (row.kind === "error") code.reloadDir(row.folder, row.path);
+      } else if (row.kind === "error") c.reloadDir(row.folder, row.path);
     },
-    [onOpenFile, code, query],
+    [onOpenFileRef, codeRef, queryRef],
   );
 
   const onKeyDown = useCallback(
     (e: KeyboardEvent, row: Row) => {
       if (e.target !== e.currentTarget) return;
-      const i = ids.indexOf(row.id);
+      const curIds = idsRef.current;
+      const curRows = rowsRef.current;
+      const c = codeRef.current;
+      const i = curIds.indexOf(row.id);
       const parentId = () => {
         if (row.kind !== "dir" && row.kind !== "file") return fileKey(row.folder, row.path);
         return row.head ? fileKey(row.folder, parentPath(row.head)) : undefined;
       };
       const moves: Record<string, () => void> = {
-        ArrowDown: () => focus(ids[i + 1]),
-        ArrowUp: () => (i === 0 && onExitTop ? onExitTop() : focus(ids[i - 1])),
-        Home: () => focus(ids[0]),
-        End: () => focus(ids[ids.length - 1]),
+        ArrowDown: () => focus(curIds[i + 1]),
+        ArrowUp: () => (i === 0 && onExitTopRef.current ? onExitTopRef.current() : focus(curIds[i - 1])),
+        Home: () => focus(curIds[0]),
+        End: () => focus(curIds[curIds.length - 1]),
         ArrowRight: () => {
           if (row.kind !== "dir") return;
           if (!row.expanded) {
             scrollCtrl.current.cancel();
-            code.setExpanded(row.folder, row.paths, true);
-          } else focus(ids[i + 1]);
+            c.setExpanded(row.folder, row.paths, true);
+          } else focus(curIds[i + 1]);
         },
         ArrowLeft: () => {
-          if (row.kind === "dir" && row.expanded && !query) {
+          if (row.kind === "dir" && row.expanded && !queryRef.current) {
             scrollCtrl.current.cancel();
-            code.setExpanded(row.folder, row.paths, false);
+            c.setExpanded(row.folder, row.paths, false);
           } else focus(parentId());
         },
         Enter: () => activate(row),
@@ -337,14 +349,14 @@ export const FileTree = forwardRef<
         t.text = (e.timeStamp - t.at > TYPE_AHEAD_MS ? "" : t.text) + e.key;
         t.at = e.timeStamp;
         // A word being typed may still match the focused row; a first letter moves on from it.
-        const id = typeAhead(rows, t.text.length > 1 ? i - 1 : i, t.text);
+        const id = typeAhead(curRows, t.text.length > 1 ? i - 1 : i, t.text);
         if (id) {
           e.preventDefault();
           focus(id);
         }
       }
     },
-    [ids, rows, focus, onExitTop, code, query, activate],
+    [idsRef, rowsRef, focus, onExitTopRef, codeRef, queryRef, activate],
   );
 
   const firstRoot = rows.find((r) => r.kind === "dir" && r.path === "");

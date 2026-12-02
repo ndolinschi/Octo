@@ -40,8 +40,8 @@ export function ActivityLine({
   });
   // Any change of these is a sign of life; ten quiet seconds are said (decision 55 e).
   const signal = `${messages?.length ?? 0}|${streaming.length}|${thinking.length}|${activity?.kind}|${activity?.label}|${waitingOn.length}`;
-  const [seen, setSeen] = useState({ signal, at: now });
-  if (seen.signal !== signal) setSeen({ signal, at: now });
+  const seen = useRef({ signal, at: now });
+  if (seen.current.signal !== signal) seen.current = { signal, at: now };
   const running = useMemo(() => (messages ? runningToolOf(messages) : null), [messages]);
   const line = activityLine({
     activity,
@@ -49,7 +49,7 @@ export function ActivityLine({
     writing: streaming.length > 0,
     thinking: thinking.length > 0,
     waitingOn,
-    quietMs: now - seen.at,
+    quietMs: now - seen.current.at,
     agentName,
   });
   const ref = useRef<HTMLParagraphElement>(null);

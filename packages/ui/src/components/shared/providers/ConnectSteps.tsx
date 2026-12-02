@@ -7,6 +7,7 @@ import { useApp } from "../../../state/app";
 import { useHost } from "../../../state/host";
 import { Button } from "../../primitives/Button";
 import { CommandLine } from "../../primitives/CommandLine";
+import { Notice } from "../../primitives/Notice";
 import { Spinner } from "../../primitives/Status";
 import { SecretForm } from "../SecretForm";
 
@@ -145,10 +146,55 @@ export function AgentSteps({ provider: p }: { provider: Provider }) {
   );
 }
 
+/** Local Ollama server status and startup guidance (never falls through to API/router key forms). */
+export function OllamaSteps({ provider: p }: { provider: Provider }) {
+  if (isReady(p)) {
+    return (
+      <div className="flex flex-col gap-2">
+        <p className="text-sm text-fg-2">
+          {p.models.length
+            ? `Models: ${p.models.map((m) => (m.id === p.default_model ? `${m.label} (default)` : m.label)).join(", ")}.`
+            : "Connected to your local Ollama server."}
+        </p>
+        <p className="text-xs text-fg-3">Manage the Ollama server URL and completion model in Settings → Editor.</p>
+      </div>
+    );
+  }
+  const startCmd = p.problem?.command?.trim();
+  const installCmds = p.state === "not_installed" ? commandsIn(p.install_hint) : [];
+  const commands = startCmd ? [startCmd] : installCmds;
+  const hint = p.problem?.hint?.trim() || (p.state === "not_installed" ? p.install_hint.trim() : "");
+  const extra = extraReason(p);
+  return (
+    <div className="flex flex-col gap-3">
+      {extra && (
+        <p className="text-xs text-fg-3">
+          <Rich text={extra} />
+        </p>
+      )}
+      {commands.map((c) => (
+        <CommandLine key={c} command={c} label={p.state === "not_installed" ? "install command" : "start command"} />
+      ))}
+      {hint && commands.length === 0 && (
+        <p className="text-sm text-fg-2">
+          <Rich text={hint} />
+        </p>
+      )}
+      <p className="text-xs text-fg-3">
+        {commands.length > 0
+          ? "Run this in a terminal, then press Check again. You can also change the Ollama server URL in Settings → Editor."
+          : "Configure the Ollama server URL and completion model in Settings → Editor."}
+      </p>
+    </div>
+  );
+}
+
 /** The API key form, or the router switch and upstream key. */
 export function KeySteps({ provider, upstream }: { provider: Provider; upstream: boolean }) {
   const settings = useSettingsView();
   const host = useHost();
+  const [routerBusy, setRouterBusy] = useState(false);
+  const [routerError, setRouterError] = useState<string | null>(null);
   const { load } = settings;
   if (load.status === "loading")
     return (
@@ -174,14 +220,29 @@ export function KeySteps({ provider, upstream }: { provider: Provider; upstream:
   const keyId = provider.kind === "api" || provider.id === API_PROVIDER ? SETTING_IDS.anthropicApiKey : SETTING_IDS.routerUpstreamKey;
   const key = get(keyId);
   const router = get(SETTING_IDS.routerEnabled);
+  const toggleRouter = async () => {
+    if (!router || routerBusy) return;
+    setRouterBusy(true);
+    setRouterError(null);
+    try {
+      await settings.save({ set: { [router.id]: router.value !== true } });
+    } catch (e: unknown) {
+      setRouterError(errorMessage(e));
+    } finally {
+      setRouterBusy(false);
+    }
+  };
   return (
     <div className="flex flex-col gap-4">
       {provider.kind === "router" && router && !upstream && (
-        <div className="flex flex-wrap items-center gap-3">
-          <p className="min-w-0 flex-1 text-sm text-fg-2">{router.value === true ? "Octo router: on." : "Octo router: off."}</p>
-          <Button size="sm" disabled={!router.editable} onClick={() => void settings.save({ set: { [router.id]: router.value !== true } })}>
-            {router.value === true ? "Turn off" : "Turn on"}
-          </Button>
+        <div className="flex flex-col gap-1.5">
+          <div className="flex flex-wrap items-center gap-3">
+            <p className="min-w-0 flex-1 text-sm text-fg-2">{router.value === true ? "Octo router: on." : "Octo router: off."}</p>
+            <Button size="sm" disabled={!router.editable || routerBusy} onClick={() => void toggleRouter()}>
+              {routerBusy ? "Saving…" : router.value === true ? "Turn off" : "Turn on"}
+            </Button>
+          </div>
+          {routerError && <Notice tone="error">{routerError}</Notice>}
         </div>
       )}
       {key?.editable === false ? (

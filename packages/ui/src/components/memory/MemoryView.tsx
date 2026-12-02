@@ -4,7 +4,7 @@ import { useHistoryLayer } from "../../lib/historyLayer";
 import { usePhone } from "../../lib/phone";
 import type { HitTarget } from "../../lib/memory/search";
 import { useApp } from "../../state/app";
-import { Panel, PanelFilters } from "../primitives/Panel";
+import { Panel } from "../primitives/Panel";
 import { SearchField } from "../primitives/SearchField";
 import { ViewTabs } from "../primitives/ViewTabs";
 import { FilesView } from "./FilesView";
@@ -45,8 +45,8 @@ export function MemoryView(props: {
   const [session, setSession] = useState<{ id: string | null; exchange: string | null }>({ id: null, exchange: null });
   const [focus, setFocus] = useState<KnowledgeFocus & { nonce: number }>({ task: null, fact: null, nonce: 0 });
   const [file, setFile] = useState<string | null>(null);
-  const tasks = useTasks(projectId);
-  const files = useMemoryFiles(projectId);
+  const tasks = useTasks(projectId, view === "knowledge");
+  const files = useMemoryFiles(projectId, view === "files");
   const search = useMemorySearch(projectId, query);
   const field = useRef<HTMLInputElement>(null);
   // B4.3: focus the dock moves here on opening draws no ring until the first key or press.
@@ -100,6 +100,11 @@ export function MemoryView(props: {
         name="memory"
         title="Memory"
         lead={<PanelPurpose tool="memory" />}
+        actions={
+          <div className="w-72 max-w-[calc(100vw-88px)] max-sm:w-52">
+            <SearchField ref={field} label="Search memory" placeholder="Search memory…" size="sm" value={query} onChange={setQuery} className="w-full" />
+          </div>
+        }
         views={
           <ViewTabs<MemoryTab>
             label="Memory"
@@ -113,17 +118,6 @@ export function MemoryView(props: {
         }
       >
         <div className="flex h-full min-h-0 flex-col">
-          <PanelFilters>
-            <SearchField
-              ref={field}
-              label="Search memory"
-              placeholder={phone ? "Search memory…" : "Search requests, knowledge, files and notes"}
-              size="sm"
-              value={query}
-              onChange={setQuery}
-              className="min-w-0 flex-1"
-            />
-          </PanelFilters>
           <div className="min-h-0 flex-1">
             {searching ? (
               <SearchResults state={search} query={query} canOpenMessage={onOpenMessage !== undefined} onOpen={open} />

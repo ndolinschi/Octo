@@ -3,6 +3,7 @@ package project
 import (
 	"cmp"
 	"context"
+	"log/slog"
 	"slices"
 	"strings"
 	"time"
@@ -71,7 +72,12 @@ func (s *Service) Usage(ctx context.Context, q UsageQuery) (UsageReport, error) 
 	for _, db := range dbs {
 		rows, err := db.UsageRows(ctx, fromS, toS, group)
 		if err != nil {
-			return UsageReport{}, err
+			if q.ProjectID == "" && ctx.Err() == nil {
+				_ = s.store.Classify(db.ID(), err)
+				slog.Warn("usage: skipping unreadable project database", "project", db.ID(), "err", err)
+				continue
+			}
+			return UsageReport{}, storeErr(s.store.Classify(db.ID(), err))
 		}
 		for _, r := range rows {
 			b, ok := acc[r.Key]
@@ -159,7 +165,11 @@ func (s *Service) usageDBs(ctx context.Context, pid string) ([]*projectstore.DB,
 	for _, id := range ids {
 		db, err := s.db(ctx, id)
 		if err != nil {
-			return nil, err
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			slog.Warn("usage: skipping unavailable project database", "project", id, "err", err)
+			continue
 		}
 		dbs = append(dbs, db)
 	}

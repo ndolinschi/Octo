@@ -9,6 +9,16 @@ import { ChecksMark, checksState } from "./parts";
 
 type Section = "description" | "conversation" | "checks" | "commits";
 
+function parseWebUrl(raw: string | undefined): { href: string; host: string } | null {
+  if (!raw || !/^https?:\/\//.test(raw)) return null;
+  try {
+    const u = new URL(raw);
+    return u.host ? { href: u.href, host: u.host } : null;
+  } catch {
+    return null;
+  }
+}
+
 function Item({ item, now }: { item: ReviewConversationItem; now: number }) {
   return (
     <li className="flex flex-col gap-1.5">
@@ -36,7 +46,7 @@ export function Overview({
   const conversation = review.meta.conversation ?? [];
   const checks = review.meta.checks ?? [];
   const [section, setSection] = useState<Section>("description");
-  const web = review.url && /^https?:\/\//.test(review.url) ? review.url : null;
+  const web = parseWebUrl(review.url);
   return (
     <section aria-label="Pull request overview" className="flex max-h-[45%] shrink-0 flex-col gap-2 overflow-y-auto border-b border-line bg-panel px-4 py-3">
       {facts !== undefined && (
@@ -52,8 +62,8 @@ export function Overview({
         {review.kind === "github" && <ChecksMark state={checksState(review.meta.checks_state)} withLabel />}
         {review.large_pr && <span className="text-warn">Large pull request: take it group by group</span>}
         {web && (
-          <a href={web} target="_blank" rel="noreferrer noopener" className="text-link underline-offset-2 hover:underline">
-            Open on {new URL(web).host}
+          <a href={web.href} target="_blank" rel="noreferrer noopener" className="text-link underline-offset-2 hover:underline">
+            Open on {web.host}
           </a>
         )}
       </p>

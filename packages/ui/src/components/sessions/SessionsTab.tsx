@@ -6,6 +6,7 @@ import { usePhone } from "../../lib/phone";
 import { useNow } from "../../lib/hooks";
 import { FILTERS, filterCounts, parentOf, toggleOpen, visibleNodes, type SessionFilter } from "../../lib/sessions/model";
 import { useApp } from "../../state/app";
+import { toolTab } from "../../state/workspace/layout";
 import { useOptionalWorkspace } from "../../state/workspace/WorkspaceProvider";
 import { useProject } from "../../state/project";
 import { onSessionRequest, peekQueuedSession, takeQueuedSession } from "../../state/workspace/sessionsStart";
@@ -37,7 +38,8 @@ export function SessionsTab(props: { renderTranscript: TranscriptSlot; onOpenInT
   const actions = useSessionActions();
   const ws = useOptionalWorkspace();
   const counts = useMemo(() => filterCounts(list), [list]);
-  const now = useNow(counts.agents > 0, counts.agents > 0 ? 1000 : CLOCK_MINUTE_MS);
+  const visible = ws ? ws.isVisible(toolTab("sessions")) : true;
+  const now = useNow(counts.agents > 0, counts.agents > 0 ? 1000 : CLOCK_MINUTE_MS, !visible);
   const [asked] = useState(() => peekQueuedSession(projectId));
   // The request is now this tab's: clear it (also what a tab that mounts again must not see).
   useEffect(() => {
@@ -67,8 +69,16 @@ export function SessionsTab(props: { renderTranscript: TranscriptSlot; onOpenInT
   );
 
   const nodes = useMemo(() => visibleNodes(list, filter, filter === "agents" ? agentsOf : null), [list, filter, agentsOf]);
-  const picked = selected !== null ? (list.find((s) => s.id === selected) ?? null) : null;
-  const shown = picked ?? nodes.find((n) => n.session.current)?.session ?? nodes[0]?.session ?? null;
+  const picked = useMemo(() => {
+    if (selected === null) return null;
+    for (const n of nodes) {
+      if (n.session.id === selected) return n.session;
+      const child = n.children.find((c) => c.id === selected);
+      if (child) return child;
+    }
+    return null;
+  }, [nodes, selected]);
+  const shown = nodes.length === 0 ? null : (picked ?? nodes.find((n) => n.session.current)?.session ?? nodes[0]?.session ?? null);
   // Direction 7: on the phone a chosen session is a screen of its own over the list, so Back returns to the list.
   useHistoryLayer(usePhone() && picked !== null, () => setSelected(null));
 
@@ -178,7 +188,6 @@ export function SessionsTab(props: { renderTranscript: TranscriptSlot; onOpenInT
                   menu={{
                     list,
                     onResume: (s) => (ws ? ws.showSession(s.id) : undefined),
-                    onMakeDefault: (s) => void actions.makeDefault(s.id),
                     ...(bridge.moveSessionToWorktree ? { onMoveToWorktree: (s: ProjectSession) => setMoving(s) } : {}),
                     onArchive: (s, archived) => void actions.archive(s.id, archived),
                     onDelete: (s) => {

@@ -109,7 +109,7 @@ const MermaidCanvas = memo(function MermaidCanvas({
 
   const fitScale = useMemo(() => {
     if (viewportSize.w <= 0) return 1;
-    const targetH = viewportSize.h > 0 ? viewportSize.h : INLINE_MAX_HEIGHT;
+    const targetH = allowUpscaleOnFit ? (viewportSize.h > 0 ? viewportSize.h : INLINE_MAX_HEIGHT) : INLINE_MAX_HEIGHT;
     return computeFitScale(viewportSize.w, targetH, result.width, result.height, allowUpscaleOnFit);
   }, [viewportSize.w, viewportSize.h, result.width, result.height, allowUpscaleOnFit]);
 
@@ -221,6 +221,7 @@ const MermaidCanvas = memo(function MermaidCanvas({
       role="region"
       aria-label="Mermaid diagram viewport"
       data-mermaid-canvas
+      tabIndex={canPan ? 0 : undefined}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={endDrag}
@@ -519,7 +520,7 @@ const MermaidBlock = memo(function MermaidBlock({ code, streaming = false }: { c
       {activeDiagram !== null ? (
         <MermaidCanvas result={activeDiagram} mode={mode} zoom={zoom} onZoomChange={handleZoomChange} onFitScaleChange={setFitScale} className="w-full" />
       ) : (
-        <pre className="octo-code overflow-x-auto rounded-xs font-mono text-xs leading-5">
+        <pre tabIndex={0} className="octo-code overflow-x-auto rounded-xs font-mono text-xs leading-5">
           <code>{code}</code>
         </pre>
       )}

@@ -110,15 +110,22 @@ export function Menu(props: {
       onClose();
     };
     const close = () => onClose();
+    let lastWidth = window.innerWidth;
+    const onResize = () => {
+      const width = window.innerWidth;
+      if (document.documentElement.hasAttribute("data-phone") && width === lastWidth) return;
+      lastWidth = width;
+      onClose();
+    };
     document.addEventListener("pointerdown", outside, true);
     document.addEventListener("keydown", esc, true);
     window.addEventListener("blur", close);
-    window.addEventListener("resize", close);
+    window.addEventListener("resize", onResize);
     return () => {
       document.removeEventListener("pointerdown", outside, true);
       document.removeEventListener("keydown", esc, true);
       window.removeEventListener("blur", close);
-      window.removeEventListener("resize", close);
+      window.removeEventListener("resize", onResize);
     };
   }, [open, onClose, ignoreRef]);
 

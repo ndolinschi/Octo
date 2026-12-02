@@ -16,6 +16,8 @@ export type LspManagerOptions = {
   folders(): Folder[];
   /** Non-shared worktree workspace id of the focused session, if any. */
   workspaceId?(): string | undefined;
+  /** Whether `key` holds loaded content for the active workspace (skips stale/missing/other-worktree models). */
+  canAttach?(key: FileKey): boolean;
   buffers: EditorBuffers;
   intel: EditorIntel;
   /** Opens a project file as a tab at a position (go to definition). */
@@ -99,7 +101,7 @@ export class LspManager implements IntelClient {
     if (model && !model.isDisposed()) void this.attach(key, model, true);
   }
 
-  /** Disposes active workspace sessions and re-attaches open models to the current workspace root. */
+  /** Disposes active workspace sessions and re-attaches open models belonging to the current workspace root. */
   resetWorkspace(): void {
     if (this.disposed) return;
     this.workspaceGen++;
@@ -109,8 +111,18 @@ export class LspManager implements IntelClient {
     for (const m of this.peeks.keys()) if (!m.isDisposed() && !this.isBuffer(m)) m.dispose();
     this.peeks.clear();
     for (const [key, model] of this.openModels) {
-      if (!model.isDisposed()) void this.attach(key, model);
+      if (!model.isDisposed() && (!this.o.canAttach || this.o.canAttach(key))) void this.attach(key, model);
     }
+  }
+
+  /** Attaches or detaches `key` once its file finishes loading or changing workspace state. */
+  syncFile(key: FileKey): void {
+    if (this.disposed) return;
+    const model = this.openModels.get(key);
+    if (!model || model.isDisposed()) return;
+    const ok = !this.o.canAttach || this.o.canAttach(key);
+    if (ok && !this.docs.has(key)) void this.attach(key, model);
+    else if (!ok && this.docs.has(key)) this.detach(key);
   }
 
   dispose(): void {
@@ -134,9 +146,16 @@ export class LspManager implements IntelClient {
   }
 
   private async attach(key: FileKey, model: Monaco.editor.ITextModel, notifyOnMissing = false) {
+    if (this.o.canAttach && !this.o.canAttach(key)) return;
     const attachGen = this.workspaceGen;
     const language = model.getLanguageId();
-    this.servers ??= this.o.bridge.listLanguageServers(this.o.projectId).catch(() => []);
+    if (!this.servers) {
+      const p = this.o.bridge.listLanguageServers(this.o.projectId).catch(() => {
+        if (this.servers === p) this.servers = null;
+        return [] as LanguageServerInfo[];
+      });
+      this.servers = p;
+    }
     const servers = await this.servers;
     const server = servers.find((s) => s.available && s.languages.includes(language));
     if (!server) {
@@ -145,7 +164,7 @@ export class LspManager implements IntelClient {
       }
       return;
     }
-    if (this.disposed || attachGen !== this.workspaceGen || this.docs.has(key) || model.isDisposed()) return;
+    if (this.disposed || attachGen !== this.workspaceGen || this.docs.has(key) || model.isDisposed() || (this.o.canAttach && !this.o.canAttach(key))) return;
     const { folder, path } = splitKey(key);
     const root = this.o.folders().find((f) => f.label === folder);
     if (!root) return;

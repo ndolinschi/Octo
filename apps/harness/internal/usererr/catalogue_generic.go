@@ -14,6 +14,7 @@ var generic = map[string]struct {
 }{
 	"invalid_request":             {"That request was not valid.", "Check what you entered, then try again.", ActionNone},
 	"not_found":                   {"That item no longer exists.", "Refresh the list, then try again.", ActionRetry},
+	"already_exists":              {"A file or folder already exists at that path.", "Choose another name, then try again.", ActionNone},
 	"unauthorized":                {"Octo's local server did not accept this app.", "Restart Octo, then try again.", ActionNone},
 	"forbidden":                   {"That cannot be changed from here.", "Change it where it was set.", ActionNone},
 	"busy":                        {"A folder chooser is already open.", "Close it, then try again.", ActionNone},
@@ -145,6 +146,14 @@ func FolderInvalid(path, why string) *Error {
 	return &Error{
 		Code: "invalid_request", Message: "That folder cannot be used for the project.",
 		Hint: "Pick an existing folder on this computer.", Details: clip(fmt.Sprintf("%s: %s", path, why)),
+	}
+}
+
+// FolderLabelInvalid: a folder label is empty, reserved, or contains path separators or control characters.
+func FolderLabelInvalid(label string) *Error {
+	return &Error{
+		Code: "invalid_request", Message: "That folder label is not valid.",
+		Hint: "Choose a simple name without slashes or control characters.", Details: clip(fmt.Sprintf("invalid folder label %q", label)),
 	}
 }
 

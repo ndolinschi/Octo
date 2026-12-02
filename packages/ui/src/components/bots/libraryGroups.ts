@@ -117,3 +117,25 @@ export function isHtmlLibraryItem(item: Pick<BotLibraryItem, "mime_type" | "prev
   const trimmed = item.preview_text?.trim().toLowerCase() ?? "";
   return trimmed.startsWith("<!doctype") || trimmed.startsWith("<html");
 }
+
+function hasControlChars(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    if (value.charCodeAt(i) < 32) return true;
+  }
+  return false;
+}
+
+export function isHttpUrl(value: string): boolean {
+  const trimmed = value.trim();
+  return !hasControlChars(trimmed) && /^https?:\/\//i.test(trimmed);
+}
+
+/** Allow only http(s), raster data:image/ (blocking SVG), or relative paths (reject javascript:, data:text/html, protocol-relative //, etc.). */
+export function isSafeMediaUrl(value: string): boolean {
+  const trimmed = value.trim();
+  if (!trimmed || hasControlChars(trimmed)) return false;
+  if (/^https?:\/\//i.test(trimmed)) return true;
+  if (/^data:image\/(png|jpeg|jpg|webp|gif|avif);/i.test(trimmed)) return true;
+  if (trimmed.startsWith("//")) return false;
+  return !/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed);
+}

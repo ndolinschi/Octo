@@ -26,7 +26,6 @@ import { Glyph } from "../primitives/Glyph";
 import { Highlight } from "../primitives/Highlight";
 import { IconButton } from "../primitives/IconButton";
 import { KeyHint } from "../primitives/KeyHint";
-import { ListRow } from "../primitives/ListRow";
 import { usePresence } from "../primitives/Presence";
 import { SearchField } from "../primitives/SearchField";
 import { SectionHeader } from "../primitives/SectionHeader";
@@ -450,9 +449,17 @@ export function CommandPalette(props: {
         .some((w) => w.startsWith(lq));
     const named = q === "" ? [] : (projects ?? []).filter((p) => names(p.name)).map((p) => `n:${p.id}`);
     const newSessionRows = named.length > 0 ? newSessions.filter((i) => named.includes(i.id)) : newSessions.slice(0, 2);
-    const strict = [tabRows, projectRows, sessionRows, loaded, agentRows, actions, newSessionRows, settingRows].some((l) =>
-      l.some((i) => fieldScore(q, i.label, i.search ?? i.detail).sub),
-    );
+    const strictLists: readonly (readonly Item[])[] =
+      effectiveCategory === "sessions"
+        ? [sessionRows]
+        : effectiveCategory === "projects"
+          ? [projectRows]
+          : effectiveCategory === "actions"
+            ? [actions, newSessionRows]
+            : effectiveCategory === "settings"
+              ? [settingRows]
+              : [tabRows, projectRows, sessionRows, loaded, agentRows, actions, newSessionRows, settingRows];
+    const strict = q !== "" && strictLists.some((l) => l.some((i) => fieldScore(q, i.label, i.search ?? i.detail).sub));
     const rank = (items: Item[], limit = LIMIT) => rankMatches(q, items, (i) => [i.label, i.search ?? i.detail], limit, strict);
     const past = pastHits
       .filter((h) => fresh(h.project_id, hitRow(h).label))
@@ -631,6 +638,7 @@ export function CommandPalette(props: {
         role="dialog"
         aria-modal="true"
         aria-label={filesOnly ? "Quick open file" : "Search"}
+        data-command-palette
         data-state={state}
         className="octo-overlay relative flex max-h-[72vh] w-full max-w-[640px] flex-col overflow-hidden rounded-xl border border-panel-edge bg-overlay shadow-pop forced-colors:border forced-colors:border-[CanvasText]"
       >
@@ -679,12 +687,12 @@ export function CommandPalette(props: {
                   tabIndex={-1}
                   variant="quiet"
                   size="xs"
-                  pressed={active}
+                  onMouseDown={(e) => e.preventDefault()}
                   onClick={() => {
                     setCategory(c.id);
                     setSelected(0);
                   }}
-                  className={cn("shrink-0 rounded-md px-2.5", active ? "bg-active text-fg" : "text-fg-2 hover:text-fg")}
+                  className={cn("shrink-0 rounded-md px-2", active ? "bg-active text-fg" : "text-fg-2 hover:text-fg")}
                 >
                   {c.label}
                 </Button>
@@ -701,31 +709,47 @@ export function CommandPalette(props: {
         >
           {groups.map((g, gi) => {
             const offset = groupOffsets[gi] ?? 0;
+            const groupId = `${baseId}-${g.title.replace(/\W+/g, "-")}`;
             return (
-              <div key={g.title} role="group" aria-labelledby={`${baseId}-${g.title}`} className="pb-1.5 last:pb-0">
-                <SectionHeader as="h3" id={`${baseId}-${g.title}`} className="pr-2 pl-2.5">
+              <div key={g.title} role="group" aria-labelledby={groupId} className="pb-1.5 last:pb-0">
+                <SectionHeader as="h3" id={groupId} className="px-2">
                   {g.title}
                 </SectionHeader>
                 {g.items.map((item, ii) => {
                   const i = offset + ii;
                   const isSelected = i === current;
                   const FileIcon = item.filePath ? fileIcon(item.filePath) : null;
+                  const metaText = item.shortcut ?? item.detail;
                   return (
-                    <ListRow
+                    <div
                       key={item.id}
                       id={optionId(i)}
                       role="option"
-                      size="md"
-                      selected={isSelected}
-                      className="rounded-md"
+                      aria-selected={isSelected}
+                      tabIndex={-1}
+                      title={item.label}
+                      onMouseDown={(e) => e.preventDefault()}
                       onPointerMove={(e) => {
                         if (!gate.current(e) || i === current) return;
                         fromPointer.current = true;
                         setSelected(i);
                       }}
                       onClick={item.run}
-                      leading={
-                        FileIcon ? (
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          item.run();
+                        }
+                      }}
+                      className={cn(
+                        "flex h-ctl-md w-full min-w-0 cursor-pointer items-center gap-2 rounded-md px-2 text-left text-sm press-row transition-colors duration-fast touch:h-ctl-lg",
+                        isSelected
+                          ? "bg-active text-fg forced-colors:outline-2 forced-colors:-outline-offset-2 forced-colors:outline-[Highlight] forced-colors:outline-solid"
+                          : "text-fg hover:bg-hover/50",
+                      )}
+                    >
+                      <span className="grid size-4 shrink-0 place-items-center text-fg-3">
+                        {FileIcon ? (
                           <Glyph icon={FileIcon} size={14} className="text-fg-3" />
                         ) : item.isProject ? (
                           <Glyph icon={FolderGit2} size={14} className="text-fg-3" />
@@ -735,17 +759,23 @@ export function CommandPalette(props: {
                           <Skeleton shape="circle" className="size-3" />
                         ) : (
                           <span />
-                        )
-                      }
-                      title={<Highlight text={item.label} query={highlightQuery} />}
-                      tip={item.label}
-                      meta={
-                        <span className="flex items-center gap-2">
-                          {(item.shortcut ?? item.detail) && <span className="truncate">{item.shortcut ?? item.detail}</span>}
+                        )}
+                      </span>
+                      <span className="min-w-0 flex-1 truncate">
+                        <Highlight text={item.label} query={highlightQuery} />
+                      </span>
+                      {(metaText || isSelected) && (
+                        <span
+                          className={cn(
+                            "ml-auto flex max-w-[40%] shrink-0 items-center gap-2 pl-1 text-xs tabular-nums",
+                            isSelected ? "text-fg-2" : "text-fg-3",
+                          )}
+                        >
+                          {metaText && <span className="truncate">{metaText}</span>}
                           {isSelected && <Glyph icon={CornerDownLeft} size={12} className="shrink-0 text-fg-3" />}
                         </span>
-                      }
-                    />
+                      )}
+                    </div>
                   );
                 })}
               </div>
@@ -758,7 +788,7 @@ export function CommandPalette(props: {
           )}
         </div>
         {!phone && (
-          <div className="flex shrink-0 items-center gap-4 border-t border-line px-3.5 py-2 text-xs text-fg-3">
+          <div className="flex shrink-0 items-center gap-4 border-t border-line px-3 py-2 text-xs text-fg-3">
             <span className="flex items-center gap-1.5">
               Close <KeyHint>Esc</KeyHint>
             </span>

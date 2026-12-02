@@ -1,7 +1,6 @@
 import { useRef, useState } from "react";
 import { cn } from "../../lib/cn";
-import { CLOCK_MINUTE_MS } from "../../lib/constants";
-import { useNow } from "../../lib/hooks";
+import { usePageVisible } from "../../lib/hooksMore";
 import { PANEL_COLUMN } from "../../lib/panelColumn";
 import { useQuietOpen } from "../../lib/quietFocus";
 import { USAGE_PERIODS } from "../../lib/usage/model";
@@ -34,8 +33,10 @@ export function UsagePanel() {
       ws.memory.set(TAB, USAGE_VIEW, next);
       return next;
     });
-  const reports = useUsageReports(view);
-  const now = useNow(false, CLOCK_MINUTE_MS);
+  const pageVisible = usePageVisible();
+  const shown = ws.isVisible(TAB) && pageVisible;
+  const showFilters = view.segment !== "limits";
+  const { load: reports, retry } = useUsageReports(view, shown && showFilters);
   const allProjects = view.scope === "all";
   const items: { id: UsageSegment; label: string }[] = [
     { id: "model", label: "By model" },
@@ -46,14 +47,12 @@ export function UsagePanel() {
   // B4.3: focus the dock moves here on opening draws no ring until the first key or press.
   const quiet = useRef<HTMLDivElement>(null);
   useQuietOpen(quiet);
-  const showFilters = view.segment !== "limits";
   return (
     <div ref={quiet} data-usage className="@container h-full min-h-0">
       <Panel
         name="usage"
         title="Usage"
         lead={<PanelPurpose tool="usage" />}
-        column="measure"
         actions={
           showFilters ? (
             <div className="flex items-center gap-1.5">
@@ -87,7 +86,6 @@ export function UsagePanel() {
             options={items}
             value={view.segment}
             onChange={(segment) => setView({ segment })}
-            contentClassName={PANEL_COLUMN}
             trailing={
               view.segment === "model" && !allProjects ? (
                 <Button variant="quiet" size="xs" pressed={view.roles} onClick={() => setView({ roles: !view.roles })}>
@@ -102,11 +100,11 @@ export function UsagePanel() {
           <PanelEmpty title="No usage in this range">Tokens appear here after a request or an agent gets a model response.</PanelEmpty>
         ) : (
           <PanelBody fade>
-            <div className={cn("@container/usage flex flex-col gap-3 pt-1", PANEL_COLUMN)}>
+            <div className={cn("@container/usage mx-auto flex flex-col gap-3 pt-1", PANEL_COLUMN)}>
               {showFilters && <UsageSummaryStrip load={reports} view={view} />}
-              {view.segment === "model" && <UsageByModel load={reports} view={view} />}
-              {view.segment === "agent" && <UsageByAgent load={reports} view={view} />}
-              {view.segment === "day" && <UsageByDay load={reports} view={view} now={now} />}
+              {view.segment === "model" && <UsageByModel load={reports} view={view} onRetry={retry} />}
+              {view.segment === "agent" && <UsageByAgent load={reports} view={view} onRetry={retry} />}
+              {view.segment === "day" && <UsageByDay load={reports} view={view} shown={shown} onRetry={retry} />}
               {view.segment === "limits" && <UsageLimits />}
             </div>
           </PanelBody>

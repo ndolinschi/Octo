@@ -78,9 +78,14 @@ func (s *Session) armIdle() {
 	s.stopIdle = s.after(s.idle, func() {
 		s.mu.Lock()
 		stale := s.subCh != nil || s.gen != gen || s.closed
+		finished := s.finished
 		s.mu.Unlock()
 		if !stale {
-			s.Close(fmt.Sprintf("no terminal subscriber for %s", s.idle))
+			reason := fmt.Sprintf("no terminal subscriber for %s", s.idle)
+			if finished {
+				reason = "process exited"
+			}
+			s.Close(reason)
 		}
 	})
 }
@@ -93,6 +98,9 @@ func (s *Session) pump() {
 		if s.subCh != nil {
 			close(s.subCh)
 			s.subCh = nil
+		}
+		if !s.closed {
+			s.armIdle()
 		}
 		s.mu.Unlock()
 	}()
@@ -119,9 +127,20 @@ func (s *Session) pump() {
 
 func (s *Session) deliver(chunk []byte) {
 	s.mu.Lock()
-	s.replay = append(s.replay, chunk...)
-	if len(s.replay) > replayCap {
-		s.replay = append([]byte(nil), s.replay[len(s.replay)-replayCap:]...)
+	if len(chunk) >= replayCap {
+		if cap(s.replay) < replayCap {
+			s.replay = make([]byte, replayCap)
+		} else {
+			s.replay = s.replay[:replayCap]
+		}
+		copy(s.replay, chunk[len(chunk)-replayCap:])
+	} else {
+		s.replay = append(s.replay, chunk...)
+		if len(s.replay) > replayCap {
+			excess := len(s.replay) - replayCap
+			copy(s.replay, s.replay[excess:])
+			s.replay = s.replay[:replayCap]
+		}
 	}
 	ch := s.subCh
 	if ch == nil {
@@ -211,7 +230,7 @@ func (s *Session) Subscribe() (events <-chan []byte, release func(), err error) 
 				close(ch)
 				s.subCh = nil
 			}
-			if !s.closed && !s.finished {
+			if !s.closed {
 				s.armIdle()
 			}
 		})
@@ -277,10 +296,8 @@ func (s *Session) Subscribed() bool {
 // OutputTail returns a sanitized UTF-8 tail of recent terminal output.
 func (s *Session) OutputTail() string {
 	s.mu.Lock()
-	raw := append([]byte(nil), s.replay...)
+	start := max(0, len(s.replay)-tailCap)
+	raw := append([]byte(nil), s.replay[start:]...)
 	s.mu.Unlock()
-	if len(raw) > tailCap {
-		raw = raw[len(raw)-tailCap:]
-	}
 	return strings.TrimRight(strings.ToValidUTF8(string(raw), ""), "\r\n")
 }

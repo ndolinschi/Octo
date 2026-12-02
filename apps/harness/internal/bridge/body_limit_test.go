@@ -1,9 +1,13 @@
 package bridge_test
 
 import (
+	"bytes"
+	"mime/multipart"
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/ndolinschi/Octo/apps/harness/internal/attachments"
 )
 
 // P2-6: a message body over the bridge's 1 MiB limit is 413 request_too_large
@@ -26,4 +30,52 @@ func TestBodyOverTheLimitIs413WithTheLimit(t *testing.T) {
 	if status != http.StatusBadRequest || !strings.Contains(string(raw), "invalid_request") {
 		t.Fatalf("empty body = %d %s", status, raw)
 	}
+}
+
+func TestUniform413OnOversizedBodies(t *testing.T) {
+	oversized := map[string]string{"pad": strings.Repeat("x", 1<<20+16)}
+
+	t.Run("settings_and_pick_folder", func(t *testing.T) {
+		se := newSettingsEnv(t, true)
+		se.wantError(t, http.MethodPut, "/v1/settings", oversized, http.StatusRequestEntityTooLarge, "request_too_large")
+		se.wantError(t, http.MethodPost, "/v1/fs/pick-folder", oversized, http.StatusRequestEntityTooLarge, "request_too_large")
+	})
+
+	t.Run("commands_run_and_stop", func(t *testing.T) {
+		re := newReviewEnv(t, false)
+		re.wantError(t, http.MethodPost, "/v1/projects/"+re.pid+"/commands/hello/run", oversized, http.StatusRequestEntityTooLarge, "request_too_large")
+		re.wantError(t, http.MethodPost, "/v1/projects/"+re.pid+"/runs/run_missing/stop", oversized, http.StatusRequestEntityTooLarge, "request_too_large")
+	})
+
+	t.Run("multipart_attachment_before_file_part", func(t *testing.T) {
+		e := newEnv(t, nil)
+		var p struct{ ID string }
+		e.into(t, http.MethodPost, "/v1/projects", map[string]any{"name": "att", "folders": []map[string]string{{"path": t.TempDir()}}}, http.StatusCreated, &p)
+
+		var buf bytes.Buffer
+		mw := multipart.NewWriter(&buf)
+		fw, err := mw.CreateFormField("other")
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Exceed attachments.MaxBytes + uploadSlack (6 MiB) before the "file" part is reached.
+		if _, err := fw.Write(bytes.Repeat([]byte("a"), attachments.MaxBytes+(1<<20)+1024)); err != nil {
+			t.Fatal(err)
+		}
+		_ = mw.Close()
+
+		req, err := http.NewRequest(http.MethodPost, e.url+"/v1/projects/"+p.ID+"/attachments", &buf)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Content-Type", mw.FormDataContentType())
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusRequestEntityTooLarge {
+			t.Fatalf("status = %d, want 413", resp.StatusCode)
+		}
+	})
 }

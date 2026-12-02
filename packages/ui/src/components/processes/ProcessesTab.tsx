@@ -68,7 +68,8 @@ export default function ProcessesTab() {
   const runsState = useProjectRunsState();
   const store = useRunsStore();
 
-  const [workers, setWorkers] = useState<WorkerProcess[]>([]);
+  const [workersState, setWorkersState] = useState<{ projectId: string; list: WorkerProcess[] }>({ projectId, list: [] });
+  const workers = useMemo(() => (workersState.projectId === projectId ? workersState.list : []), [workersState, projectId]);
   const [selected, setSelected] = useState<string | null>(null);
   const [filter, setFilter] = useState<ProcessFilter>("all");
   const [query, setQuery] = useState("");
@@ -86,15 +87,27 @@ export default function ProcessesTab() {
   const listRef = useRef<HTMLUListElement>(null);
   useListStops(listRef);
 
+  const workersGen = useRef(0);
+  useEffect(() => {
+    workersGen.current += 1;
+    return () => {
+      workersGen.current += 1;
+    };
+  }, [projectId]);
+
   const refreshWorkers = useCallback(async () => {
     if (!bridge.listWorkerProcesses) return;
+    const seq = ++workersGen.current;
     try {
       const next = await bridge.listWorkerProcesses(projectId);
-      setWorkers(next);
+      if (workersGen.current === seq) setWorkersState({ projectId, list: next });
     } catch {
       // Older harness versions without /processes simply show command runs.
     }
   }, [bridge, projectId]);
+
+  const canRestart = (item: ProcessItem) =>
+    canRestartProcess(item) && (item.kind === "command" ? Boolean(bridge.restartCommandRun ?? bridge.runCommand) : Boolean(bridge.restartWorkerProcess));
 
   const agentCount = projectState.agentOrder.length;
   const sessionList = projectState.sessions.list;
@@ -196,7 +209,10 @@ export default function ProcessesTab() {
       } else if (bridge.restartWorkerProcess) {
         const nextProc = await bridge.restartWorkerProcess(projectId, item.worker.id);
         if (nextProc) {
-          setWorkers((prev) => prev.map((w) => (w.id === item.worker.id ? nextProc : w)));
+          setWorkersState((prev) => ({
+            projectId,
+            list: (prev.projectId === projectId ? prev.list : []).map((w) => (w.id === item.worker.id ? nextProc : w)),
+          }));
           setSelected(workerKey(nextProc.id));
         } else {
           await refreshWorkers();
@@ -306,6 +322,7 @@ export default function ProcessesTab() {
                   worktree={workspaceLabelFor(current)}
                   busy={busy}
                   canManage={canManage}
+                  canRestart={canRestart(current)}
                   onStop={() => void stopItem(current, false)}
                   onKill={() => void stopItem(current, true)}
                   onRestart={() => void restartItem(current)}
@@ -325,6 +342,7 @@ export default function ProcessesTab() {
                         worktree={workspaceLabelFor(item)}
                         selected={current?.key === item.key}
                         canManage={canManage}
+                        canRestart={canRestart(item)}
                         busy={busy === item.key}
                         onSelect={() => select(item.key)}
                         onStop={() => void stopItem(item, false)}
@@ -360,6 +378,7 @@ function ProcessRow(props: {
   worktree: string | null;
   selected: boolean;
   canManage: boolean;
+  canRestart: boolean;
   busy: boolean;
   onSelect(): void;
   onStop(): void;
@@ -369,7 +388,7 @@ function ProcessRow(props: {
   const { item, canManage, busy } = props;
   const phone = usePhone();
   const active = isProcessActive(item);
-  const restartable = canRestartProcess(item);
+  const restartable = props.canRestart;
   const tone = processTone(item);
   const pid = processPid(item);
   const name = processName(item);

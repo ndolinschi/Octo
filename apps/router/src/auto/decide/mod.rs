@@ -161,7 +161,7 @@ impl Auto {
             Some(session) => ledger.bind(session, budget_key),
             None => ledger.touch(budget_key),
         }
-        if let Some(micros) = hints.budget_micros {
+        if let Some(micros) = hints.budget_micros.filter(|&m| m > 0) {
             ledger.set_limit(budget_key, micros);
         }
     }
@@ -172,7 +172,10 @@ impl Auto {
             action: self.tiers.session_budget_action,
             from_header: false,
         };
-        let Some(limit) = budget_key.and_then(|key| self.ledger.lock().ok()?.limit(key)) else {
+        let Some(limit) = budget_key
+            .and_then(|key| self.ledger.lock().ok()?.limit(key))
+            .filter(|&limit| limit > 0)
+        else {
             return configured;
         };
         if configured.micros > 0 && configured.micros < limit {
@@ -235,18 +238,17 @@ impl Auto {
         let known = self
             .ledger
             .lock()
-            .map(|mut ledger| ledger.has_spend(budget_key))
+            .map(|mut ledger| ledger.is_restored(budget_key))
             .unwrap_or(true);
         if known {
             return;
         }
         match history.budget_spent_micros(budget_key).await {
-            Ok(Some(micros)) => {
+            Ok(micros) => {
                 if let Ok(mut ledger) = self.ledger.lock() {
-                    ledger.seed(budget_key, micros);
+                    ledger.seed(budget_key, micros.unwrap_or(0));
                 }
             }
-            Ok(None) => {}
             Err(err) => tracing::warn!(%err, "budget spend restore failed"),
         }
     }

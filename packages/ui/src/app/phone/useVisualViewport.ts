@@ -15,17 +15,25 @@ export function useVisualViewport(): void {
     const vv = window.visualViewport;
     if (!vv) return;
     const root = document.documentElement;
+    let last: { vvh: number; vvTop: number; kb: number; hasKb: boolean } | null = null;
     const clear = () => {
+      if (last === null) return;
+      last = null;
       for (const p of ["--octo-vvh", "--octo-vv-top", "--octo-kb"]) root.style.removeProperty(p);
       root.removeAttribute("data-keyboard");
     };
     const update = () => {
       if (Math.abs(vv.scale - 1) > 0.01) return clear();
+      const vvh = Math.round(vv.height);
+      const vvTop = Math.round(vv.offsetTop);
       const kb = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
-      root.style.setProperty("--octo-vvh", `${Math.round(vv.height)}px`);
-      root.style.setProperty("--octo-vv-top", `${Math.round(vv.offsetTop)}px`);
-      root.style.setProperty("--octo-kb", `${kb}px`);
-      root.toggleAttribute("data-keyboard", kb > KEYBOARD_MIN);
+      const hasKb = kb > KEYBOARD_MIN;
+      if (last?.vvh === vvh && last.vvTop === vvTop && last.kb === kb && last.hasKb === hasKb) return;
+      if (last?.vvh !== vvh) root.style.setProperty("--octo-vvh", `${vvh}px`);
+      if (last?.vvTop !== vvTop) root.style.setProperty("--octo-vv-top", `${vvTop}px`);
+      if (last?.kb !== kb) root.style.setProperty("--octo-kb", `${kb}px`);
+      if (last?.hasKb !== hasKb) root.toggleAttribute("data-keyboard", hasKb);
+      last = { vvh, vvTop, kb, hasKb };
     };
     update();
     vv.addEventListener("resize", update);

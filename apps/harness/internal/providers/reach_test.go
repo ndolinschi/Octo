@@ -178,3 +178,64 @@ func TestColdReachProbesRunConcurrently(t *testing.T) {
 		t.Fatalf("cold Snapshot took %v for two %v probes; expected concurrent probing", elapsed, probeDelay)
 	}
 }
+
+func TestReachProbeDetachedFromCallerCancelAndNeverCachesCanceled(t *testing.T) {
+	// 1. Canceling the caller context mid-Recheck must not abort the probe or poison the cache.
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var probeCtxErr error
+	svc := providers.New(providers.Options{
+		Ollama: func() (string, string) { return ollamaURL, "qwen2.5-coder:1.5b" },
+		Reach: func(ctx context.Context, _ string) error {
+			select {
+			case <-started:
+			default:
+				close(started)
+			}
+			select {
+			case <-release:
+				probeCtxErr = ctx.Err()
+				return nil
+			case <-ctx.Done():
+				probeCtxErr = ctx.Err()
+				return ctx.Err()
+			}
+		},
+	})
+	callCtx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_, _ = svc.Recheck(callCtx, providers.IDOllama)
+	}()
+	<-started
+	cancel()
+	time.Sleep(20 * time.Millisecond)
+	close(release)
+	<-done
+	svc.WaitIdle()
+	if probeCtxErr != nil {
+		t.Fatalf("probe context was canceled by caller disconnect: %v", probeCtxErr)
+	}
+	if ol := byID(t, svc.Snapshot(), providers.IDOllama); ol.Reach != providers.ReachOK {
+		t.Fatalf("expected ReachOK after detached probe completed, got %+v", ol)
+	}
+
+	// 2. A context.Canceled error returned directly by Reach must never be cached.
+	calls := 0
+	svc2 := providers.New(providers.Options{
+		Ollama: func() (string, string) { return ollamaURL, "qwen2.5-coder:1.5b" },
+		Reach: func(context.Context, string) error {
+			calls++
+			if calls == 1 {
+				return context.Canceled
+			}
+			return nil
+		},
+	})
+	_ = svc2.Snapshot()
+	ol := byID(t, svc2.Snapshot(), providers.IDOllama)
+	if calls != 2 || ol.Reach != providers.ReachOK {
+		t.Fatalf("expected context.Canceled not to be cached (calls=%d, reach=%q)", calls, ol.Reach)
+	}
+}

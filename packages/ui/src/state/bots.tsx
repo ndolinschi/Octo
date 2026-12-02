@@ -53,6 +53,8 @@ export type BotsContextValue = {
   error: string | null;
   state: BotsState;
   skills: BotSkill[];
+  loadedRoutines: ReadonlySet<string>;
+  loadedLibrary: ReadonlySet<string>;
   refresh(): Promise<void>;
   refreshSkills(): Promise<void>;
   bootstrap(): Promise<void>;
@@ -109,6 +111,9 @@ export function BotsProvider(props: { children: ReactNode }) {
   const available = api !== undefined;
   const [state, setState] = useState<BotsState>(EMPTY_BOTS_STATE);
   const [skills, setSkills] = useState<BotSkill[]>([]);
+  const [loadedRoutines, setLoadedRoutines] = useState<ReadonlySet<string>>(() => new Set());
+  const [loadedLibrary, setLoadedLibrary] = useState<ReadonlySet<string>>(() => new Set());
+  const loadedLibraryRef = useRef(new Set<string>());
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const loadedOnce = useRef(false);
@@ -148,7 +153,24 @@ export function BotsProvider(props: { children: ReactNode }) {
   useEffect(() => {
     if (!api || health !== "online") return;
     void refresh();
-    const unsub = api.subscribe((ev) => setState((prev) => applyBotEvent(prev, ev)));
+    const unsub = api.subscribe((ev) => {
+      if (ev.type === "bot.deleted") {
+        loadedLibraryRef.current.delete(ev.bot_id);
+        setLoadedRoutines((prev) => {
+          if (!prev.has(ev.bot_id)) return prev;
+          const next = new Set(prev);
+          next.delete(ev.bot_id);
+          return next;
+        });
+        setLoadedLibrary((prev) => {
+          if (!prev.has(ev.bot_id)) return prev;
+          const next = new Set(prev);
+          next.delete(ev.bot_id);
+          return next;
+        });
+      }
+      setState((prev) => applyBotEvent(prev, ev));
+    });
     return unsub;
   }, [api, health, refresh]);
 
@@ -161,7 +183,7 @@ export function BotsProvider(props: { children: ReactNode }) {
   const inflightRoutines = useRef(new Map<string, Promise<BotRoutine[]>>());
   const inflightLibrary = useRef(new Map<string, Promise<BotLibraryItem[]>>());
 
-  type BotActions = Omit<BotsContextValue, "available" | "loading" | "error" | "state" | "skills">;
+  type BotActions = Omit<BotsContextValue, "available" | "loading" | "error" | "state" | "skills" | "loadedRoutines" | "loadedLibrary">;
 
   const actions = useMemo<BotActions>(
     () => ({
@@ -196,6 +218,19 @@ export function BotsProvider(props: { children: ReactNode }) {
       },
       deleteBot: async (botId) => {
         await requireApi().delete(botId);
+        loadedLibraryRef.current.delete(botId);
+        setLoadedRoutines((prev) => {
+          if (!prev.has(botId)) return prev;
+          const next = new Set(prev);
+          next.delete(botId);
+          return next;
+        });
+        setLoadedLibrary((prev) => {
+          if (!prev.has(botId)) return prev;
+          const next = new Set(prev);
+          next.delete(botId);
+          return next;
+        });
         setState((prev) => applyBotEvent(prev, { type: "bot.deleted", seq: 0, bot_id: botId }));
       },
       stopBot: async (botId) => {
@@ -215,7 +250,10 @@ export function BotsProvider(props: { children: ReactNode }) {
               routinesByBot: { ...prev.routinesByBot, [botId]: detail.routines },
               handoffsByBot: { ...prev.handoffsByBot, [botId]: detail.handoffs },
               // Never overwrite an already-loaded full library list with the truncated recent subset.
-              libraryByBot: botId in prev.libraryByBot ? prev.libraryByBot : { ...prev.libraryByBot, [botId]: detail.library_recent },
+              libraryByBot:
+                loadedLibraryRef.current.has(botId) || botId in prev.libraryByBot
+                  ? prev.libraryByBot
+                  : { ...prev.libraryByBot, [botId]: detail.library_recent },
             }));
             return detail;
           })
@@ -232,6 +270,7 @@ export function BotsProvider(props: { children: ReactNode }) {
           .listRoutines(botId)
           .then((routines) => {
             setState((prev) => ({ ...prev, routinesByBot: { ...prev.routinesByBot, [botId]: routines } }));
+            setLoadedRoutines((prev) => (prev.has(botId) ? prev : new Set(prev).add(botId)));
             return routines;
           })
           .finally(() => {
@@ -279,7 +318,9 @@ export function BotsProvider(props: { children: ReactNode }) {
           .listLibrary(botId, params)
           .then((items) => {
             if (unfiltered) {
+              loadedLibraryRef.current.add(botId);
               setState((prev) => ({ ...prev, libraryByBot: { ...prev.libraryByBot, [botId]: items } }));
+              setLoadedLibrary((prev) => (prev.has(botId) ? prev : new Set(prev).add(botId)));
             }
             return items;
           })
@@ -345,9 +386,11 @@ export function BotsProvider(props: { children: ReactNode }) {
       error,
       state,
       skills,
+      loadedRoutines,
+      loadedLibrary,
       ...actions,
     }),
-    [actions, available, error, loading, skills, state],
+    [actions, available, error, loadedLibrary, loadedRoutines, loading, skills, state],
   );
 
   const botsFeatureEnabled = state.settings?.enabled !== false;

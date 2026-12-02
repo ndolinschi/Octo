@@ -39,6 +39,7 @@ export function useBrowserSession(browserId: string, stageRef: RefObject<HTMLEle
   const tabState = useBrowserTabState(projectId, browserId);
 
   const localUrlsKey = useRunsSelector((s) => {
+    if (tabState.url) return "";
     const urls = new Set<string>();
     for (const run of runningRuns(s)) {
       const view = s.byId[run.id];
@@ -286,7 +287,8 @@ export function useBrowserSession(browserId: string, stageRef: RefObject<HTMLEle
     () => pendingNotes.map((n, idx) => ({ id: n.id, number: idx + 1, selector: n.elements[0]?.selector, pageRect: n.elements[0]?.pageRect ?? n.area })),
     [pendingNotes],
   );
-  const selectedSelectors = useMemo(() => (draft ? draft.elements.map((e) => e.selector) : []), [draft]);
+  const draftElements = draft?.elements;
+  const selectedSelectors = useMemo(() => (draftElements ? draftElements.map((e) => e.selector) : []), [draftElements]);
 
   const inspector = useInspectorBridge({
     iframeRef,
