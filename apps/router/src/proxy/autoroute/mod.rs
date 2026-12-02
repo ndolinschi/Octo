@@ -243,9 +243,28 @@ struct Failure {
     model_unavailable: bool,
 }
 
+async fn read_body_truncated(body: Body, limit: usize) -> Bytes {
+    use futures_util::StreamExt;
+    let mut stream = body.into_data_stream();
+    let mut out = Vec::new();
+    while let Some(Ok(chunk)) = stream.next().await {
+        let room = limit.saturating_sub(out.len());
+        if room == 0 {
+            break;
+        }
+        let take = room.min(chunk.len());
+        out.extend_from_slice(&chunk[..take]);
+        if out.len() >= limit {
+            break;
+        }
+    }
+    Bytes::from(out)
+}
+
 async fn buffer_failure(response: Response, state: &AppState) -> (Response, Failure) {
-    let (parts, body) = response.into_parts();
-    let bytes = to_bytes(body, FAILURE_BODY_LIMIT).await.unwrap_or_default();
+    let (mut parts, body) = response.into_parts();
+    let bytes = read_body_truncated(body, FAILURE_BODY_LIMIT).await;
+    parts.headers.remove(header::CONTENT_LENGTH);
     let max = Duration::from_secs(state.auto.tiers().retry_after_max_secs);
     let delay = parts
         .headers
@@ -699,4 +718,20 @@ pub(super) fn stop_reason_is(text: &str, reason: &str) -> bool {
             })
             .unwrap_or(false)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn read_body_truncated_keeps_prefix_when_over_limit() {
+        let prefix = "model_not_found:".as_bytes();
+        let mut payload = Vec::with_capacity(FAILURE_BODY_LIMIT + 1024);
+        payload.extend_from_slice(prefix);
+        payload.resize(FAILURE_BODY_LIMIT + 1024, b'x');
+        let got = read_body_truncated(Body::from(payload), FAILURE_BODY_LIMIT).await;
+        assert_eq!(got.len(), FAILURE_BODY_LIMIT);
+        assert!(got.starts_with(prefix));
+    }
 }

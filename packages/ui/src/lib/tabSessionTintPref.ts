@@ -12,16 +12,20 @@ let value: boolean | null = null;
 
 const read = (): boolean => (value ??= loadPref(PREFS.tabSessionTint, codec) === "on");
 
+const STORAGE_KEY = `octo.${PREFS.tabSessionTint}`;
+
+const onStorage = (e: StorageEvent) => {
+  if (e.key !== null && e.key !== STORAGE_KEY) return;
+  value = null;
+  for (const fn of listeners) fn();
+};
+
 function subscribe(fn: () => void): () => void {
+  if (listeners.size === 0) window.addEventListener("storage", onStorage);
   listeners.add(fn);
-  const onStorage = () => {
-    value = null;
-    fn();
-  };
-  window.addEventListener("storage", onStorage);
   return () => {
     listeners.delete(fn);
-    window.removeEventListener("storage", onStorage);
+    if (listeners.size === 0) window.removeEventListener("storage", onStorage);
   };
 }
 

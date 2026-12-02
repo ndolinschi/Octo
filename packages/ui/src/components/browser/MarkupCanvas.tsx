@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, type PointerEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type PointerEvent } from "react";
 import type { MarkupPoint, MarkupStroke, Rect } from "../../lib/browser/designNotes";
+import { useLatest } from "../../lib/hooks";
 import { useApp } from "../../state/app";
 import type { DesignTool } from "./DesignHintBar";
 
@@ -125,50 +126,57 @@ export function MarkupCanvas(props: {
 
   const interactive = props.tool !== "select";
 
-  useEffect(() => {
+  const paint = useCallback(() => {
+    void theme;
     const canvas = canvasRef.current;
-    if (!canvas) return;
-    const parent = canvas.parentElement;
-    if (!parent) return;
-    const paint = () => {
-      const w = parent.clientWidth;
-      const h = parent.clientHeight;
-      const dpr = window.devicePixelRatio || 1;
-      if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
-        canvas.width = Math.round(w * dpr);
-        canvas.height = Math.round(h * dpr);
-      }
-      const ctx = canvas.getContext("2d");
-      if (!ctx) return;
-      const cs = getComputedStyle(canvas);
-      const strokeColor = cs.getPropertyValue("--octo-err").trim() || "currentColor";
-      const areaStroke = cs.getPropertyValue("--octo-drop-edge").trim() || "currentColor";
-      const areaFill = cs.getPropertyValue("--octo-drop").trim() || "transparent";
+    const parent = canvas?.parentElement;
+    if (!canvas || !parent) return;
+    const w = parent.clientWidth;
+    const h = parent.clientHeight;
+    const dpr = window.devicePixelRatio || 1;
+    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+      canvas.width = Math.round(w * dpr);
+      canvas.height = Math.round(h * dpr);
+    }
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    const cs = getComputedStyle(canvas);
+    const strokeColor = cs.getPropertyValue("--octo-err").trim() || "currentColor";
+    const areaStroke = cs.getPropertyValue("--octo-drop-edge").trim() || "currentColor";
+    const areaFill = cs.getPropertyValue("--octo-drop").trim() || "transparent";
 
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.clearRect(0, 0, w, h);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
 
-      const shownArea = draftArea ?? props.area;
-      if (shownArea) {
-        ctx.save();
-        ctx.strokeStyle = areaStroke;
-        ctx.fillStyle = areaFill;
-        ctx.lineWidth = 1.5;
-        ctx.setLineDash([5, 4]);
-        ctx.fillRect(shownArea.x, shownArea.y, shownArea.width, shownArea.height);
-        ctx.strokeRect(shownArea.x, shownArea.y, shownArea.width, shownArea.height);
-        ctx.restore();
-      }
+    const shownArea = draftArea ?? props.area;
+    if (shownArea) {
+      ctx.save();
+      ctx.strokeStyle = areaStroke;
+      ctx.fillStyle = areaFill;
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([5, 4]);
+      ctx.fillRect(shownArea.x, shownArea.y, shownArea.width, shownArea.height);
+      ctx.strokeRect(shownArea.x, shownArea.y, shownArea.width, shownArea.height);
+      ctx.restore();
+    }
 
-      for (const s of props.strokes) drawStroke(ctx, s, strokeColor);
-      if (draftStroke) drawStroke(ctx, draftStroke, strokeColor);
-    };
+    for (const s of props.strokes) drawStroke(ctx, s, strokeColor);
+    if (draftStroke) drawStroke(ctx, draftStroke, strokeColor);
+  }, [props.strokes, props.area, draftArea, draftStroke, theme]);
 
+  const paintRef = useLatest(paint);
+
+  useEffect(() => {
     paint();
-    const ro = new ResizeObserver(paint);
+  }, [paint]);
+
+  useEffect(() => {
+    const parent = canvasRef.current?.parentElement;
+    if (!parent) return;
+    const ro = new ResizeObserver(() => paintRef.current());
     ro.observe(parent);
     return () => ro.disconnect();
-  }, [props.strokes, props.area, draftArea, draftStroke, theme]);
+  }, [paintRef]);
 
   const localPoint = (e: PointerEvent<HTMLCanvasElement>) => {
     const r = e.currentTarget.getBoundingClientRect();

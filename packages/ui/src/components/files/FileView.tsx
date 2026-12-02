@@ -1,4 +1,17 @@
-import { ArrowLeft, ArrowRight, ChevronRight, CodeXml, Ellipsis, Maximize2, Minimize2, PanelLeft, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import type { ProjectSession } from "@octo/agent-client";
+import {
+  ArrowLeft,
+  ArrowRight,
+  ChevronRight,
+  CodeXml,
+  Ellipsis,
+  GitBranch,
+  Maximize2,
+  Minimize2,
+  PanelLeft,
+  PanelLeftClose,
+  PanelLeftOpen,
+} from "lucide-react";
 import { Glyph } from "../primitives/Glyph";
 import {
   Fragment,
@@ -17,13 +30,14 @@ import {
 } from "react";
 import { cn } from "../../lib/cn";
 import { fileKey as fileKeyOf, splitKey, type FileKey } from "../../lib/files";
-import { middleTruncate } from "../../lib/format";
 import { crumbFloor, crumbName, fitCrumbs } from "../../lib/crumbs";
 import { useCopy, useDelayedLoading } from "../../lib/hooksMore";
 import { usePhone } from "../../lib/phone";
 import { useQuietOpen } from "../../lib/quietFocus";
+import { sessionWorkspaceLabel } from "../../lib/sessions/current";
 import { useApp } from "../../state/app";
 import { useCode, type OpenFile } from "../../state/code";
+import { useFileFilter, useFileView } from "../../state/fileView";
 import { useProject } from "../../state/project";
 import { fileTab, type TabId } from "../../state/workspace/layout";
 import { focusSoon } from "../../lib/focus";
@@ -45,6 +59,7 @@ import { EditorStatus } from "./EditorStatus";
 import { fileIcon, isMarkdown } from "../primitives/fileIcons";
 import { fileSizeLabel, imageType, isSvg } from "../../lib/imagePreview";
 import { TOOL_PURPOSE } from "../../lib/toolPurpose";
+import { PanelPurpose } from "../shared/PanelPurpose";
 import { ImagePreview } from "./ImagePreview";
 /** The Markdown preview loads with the first Markdown file (its own chunk). */
 const MarkdownPreview = lazy(() => import("./MarkdownPreview").then((m) => ({ default: m.MarkdownPreview })));
@@ -53,6 +68,12 @@ import { useTreeShell } from "./useTreeShell";
 import { choiceCodec, PREFS, usePersistentState } from "../../lib/storage";
 import { slot } from "../../state/workspace/tabMemory";
 import { useTabMemory } from "../../state/workspace/useTabMemory";
+
+function workspaceLabel(sessions: readonly ProjectSession[], workspaceId: string | undefined): string {
+  if (!workspaceId || workspaceId === "shared") return "Main checkout";
+  const match = sessions.find((s) => s.workspace?.id === workspaceId);
+  return match ? (sessionWorkspaceLabel(match) ?? "Worktree") : "Worktree";
+}
 
 type CursorBus = {
   get(): CursorPos | null;
@@ -85,7 +106,7 @@ const CursorPosButton = memo(function CursorPosButton({ bus, onGoToLine }: { bus
   return (
     <Button
       variant="quiet"
-      size="xs"
+      size="sm"
       data-cursor-pos
       title="Go to line"
       onClick={onGoToLine}
@@ -119,10 +140,16 @@ export function FileView({ tab, fileKey, floatingComposer }: { tab: TabId; fileK
   const code = useCode();
   const ws = useWorkspace();
   const group = useGroup();
-  const { project } = useProject();
+  const fv = useFileView();
+  const { filter, setFilter } = useFileFilter();
+  const { project, state: projectState } = useProject();
   const { theme } = useApp();
   const file = fileKey ? code.file(fileKey) : undefined;
   const { folder, path } = fileKey ? splitKey(fileKey) : { folder: "", path: "" };
+  const worktreeLabel = useMemo(
+    () => (code.workspaceId ? workspaceLabel(projectState.sessions.list, code.workspaceId) : null),
+    [code.workspaceId, projectState.sessions.list],
+  );
   const markdown = fileKey !== null && isMarkdown(path);
   // SVG is text that is also a picture: Preview | Source like Markdown, the same remembered choice (walk B15).
   const svg = fileKey !== null && isSvg(path);
@@ -171,10 +198,13 @@ export function FileView({ tab, fileKey, floatingComposer }: { tab: TabId; fileK
   // file also turns the page to the editor (one change, nothing else moves). Opening a file never leaves focus on nothing:
   // when the picked row went away (the tree page hid, the empty Files view turned into the file in place), the file's editor
   // or preview takes it.
+  const { openFile: codeOpenFile, revealFile: codeRevealFile } = code;
+  const { setColumnOpen } = fv;
+  const { showTree } = shell;
   const openHere = useCallback(
     (f: string, p: string) => {
       showEditor();
-      code.openFile(f, p, undefined, group ? (fileKey ? { group: group.groupId } : { group: group.groupId, replace: tab }) : undefined);
+      codeOpenFile(f, p, undefined, group ? (fileKey ? { group: group.groupId } : { group: group.groupId, replace: tab }) : undefined);
       const panel = `${domId(fileTab(fileKeyOf(f, p)))}-panel`;
       focusSoon(
         () => {
@@ -185,7 +215,17 @@ export function FileView({ tab, fileKey, floatingComposer }: { tab: TabId; fileK
         { onlyIfLost: true, timeout: 1500 },
       );
     },
-    [code, group, fileKey, tab, showEditor],
+    [codeOpenFile, group, fileKey, tab, showEditor],
+  );
+  const revealInTree = useCallback(
+    (f: string, p: string) => {
+      const q = filter.trim().toLowerCase();
+      if (q && !p.toLowerCase().includes(q)) setFilter("");
+      if (page) showTree();
+      else if (groupId) setColumnOpen(groupId, true);
+      codeRevealFile(f, p);
+    },
+    [filter, setFilter, page, showTree, groupId, setColumnOpen, codeRevealFile],
   );
 
   // Item 3 (polish pass F3): Esc with nothing selected and no editor widget open leaves the editor for the file's tab (the
@@ -221,12 +261,12 @@ export function FileView({ tab, fileKey, floatingComposer }: { tab: TabId; fileK
     if (shownKey) void saveFile(shownKey);
   }, [saveFile, shownKey]);
 
-  // Claude Code Desktop parity: when Auto save is enabled, persist dirty edits after a short quiet window unless a conflict/error notice is showing.
+  // Claude Code Desktop parity: when Auto save is enabled, persist dirty edits after a short quiet window unless a conflict/error notice is showing or the buffer belongs to another worktree.
   useEffect(() => {
-    if (autoSave !== "on" || !file || file.status !== "ready" || !file.modified || file.saving || file.notice) return;
+    if (autoSave !== "on" || !file || file.status !== "ready" || !file.modified || file.saving || file.notice || file.workspaceId !== code.workspaceId) return;
     const id = window.setTimeout(() => void saveFile(file.key), AUTO_SAVE_DELAY_MS);
     return () => window.clearTimeout(id);
-  }, [autoSave, file, saveFile]);
+  }, [autoSave, file, code.workspaceId, saveFile]);
   const onMonacoEditor = useCallback(
     (mod: Parameters<Parameters<typeof CodeEditor>[0]["onMonaco"]>[0]) => startIntelFn((o) => new mod.LspManager({ ...o, monaco: mod.monaco })),
     [startIntelFn],
@@ -236,7 +276,7 @@ export function FileView({ tab, fileKey, floatingComposer }: { tab: TabId; fileK
   if (!fileKey) {
     cover = code.folders.length ? <Cover title="No file open">{TOOL_PURPOSE.files} Filter the tree by name to find one.</Cover> : <NoFolders />;
   } else if (!ready) {
-    cover = <Message file={file} folder={folder} path={path} showLoading={opening} bottomRoom={bottomRoom} />;
+    cover = <Message file={file} folder={folder} path={path} showLoading={opening} bottomRoom={bottomRoom} onReveal={() => revealInTree(folder, path)} />;
   } else if (markdown && mode === "preview") {
     cover = (
       <Suspense
@@ -255,10 +295,11 @@ export function FileView({ tab, fileKey, floatingComposer }: { tab: TabId; fileK
   } else if (svg && mode === "preview" && project) {
     cover = (
       <ImagePreview
-        key={file.key}
+        key={`${file.key}:${code.workspaceId ?? ""}`}
         projectId={project.id}
         folder={folder}
         path={path}
+        workspaceId={code.workspaceId}
         sizeHint={undefined}
         svgText={code.buffers.value(file.key) ?? file.content}
         bottomRoom={bottomRoom}
@@ -305,6 +346,7 @@ export function FileView({ tab, fileKey, floatingComposer }: { tab: TabId; fileK
         data-file-bar={fileKey ? "file" : "tree"}
         className="flex h-ctl-lg shrink-0 items-center gap-1 px-pane text-xs text-fg-3 shadow-[inset_0_-1px_0_var(--octo-line)]"
       >
+        {!fileKey && <PanelPurpose tool="files" />}
         {page &&
           fileKey &&
           (narrow ? (
@@ -336,6 +378,16 @@ export function FileView({ tab, fileKey, floatingComposer }: { tab: TabId; fileK
           )
         ) : (
           <p className="ml-1 min-w-0 flex-1 truncate px-1 text-sm text-fg-2">{project?.name}</p>
+        )}
+        {worktreeLabel && !narrow && (
+          <span
+            data-file-worktree={code.workspaceId}
+            title={`Worktree: ${worktreeLabel}`}
+            className="inline-flex max-w-36 min-w-0 shrink items-center gap-1 rounded-sm bg-hover px-1.5 py-0.5 font-mono text-xs text-fg-2"
+          >
+            <Glyph icon={GitBranch} size={12} className="shrink-0 text-fg-3" />
+            <span className="truncate">{worktreeLabel}</span>
+          </span>
         )}
         <span data-file-status className="flex min-w-0 shrink items-center gap-2 pl-1 empty:hidden" role="status">
           {saving && (
@@ -379,6 +431,7 @@ export function FileView({ tab, fileKey, floatingComposer }: { tab: TabId; fileK
               path={path}
               autoSave={autoSave === "on"}
               onToggleAutoSave={() => setAutoSave((cur) => (cur === "on" ? "off" : "on"))}
+              onReveal={() => revealInTree(folder, path)}
             />
           )}
           {!ws.narrow && fileKey && (
@@ -539,9 +592,9 @@ const Crumbs = memo(function Crumbs({ folder, path }: { folder: string; path: st
     <nav
       ref={nav}
       aria-label="File path"
-      className="ml-1 flex min-w-0 flex-1 items-center gap-0.5 overflow-hidden whitespace-nowrap"
+      className="ml-1 flex min-w-0 flex-1 items-center gap-0.5 overflow-hidden text-sm whitespace-nowrap"
       style={floor ? { minWidth: floor } : undefined}
-      title={middleTruncate(`${folder}/${path}`, 96)}
+      title={`${folder}/${path}`}
     >
       {plan.folder && (
         <Button variant="link" tone="quiet" size="sm" className={crumb} title={`Reveal ${folder} in the tree`} onClick={() => code.revealDir(folder, "")}>
@@ -572,7 +625,7 @@ const Crumbs = memo(function Crumbs({ folder, path }: { folder: string; path: st
       {(plan.folder || hidden.length > 0) && <Sep />}
       <span aria-current="page" className="flex h-ctl-xs min-w-0 items-center gap-2 px-1 text-sm font-medium text-fg" title={name}>
         <Glyph icon={Icon} size={14} className="shrink-0 text-fg-3" />
-        <span className="min-w-0 overflow-hidden">{crumbName(name, plan)}</span>
+        <span className="min-w-0 truncate">{crumbName(name, plan)}</span>
       </span>
     </nav>
   );
@@ -608,6 +661,7 @@ function HiddenCrumbs({ folder, dirs }: { folder: string; dirs: { label: string;
             label="Folders in the path"
             x={menu.x}
             y={menu.y}
+            ignoreRef={button}
             onClose={() => setMenu(null)}
             items={dirs.map((d) => ({ id: d.path || "(root)", label: d.label, title: `${folder}/${d.path}`, run: () => code.revealDir(folder, d.path) }))}
           />
@@ -644,12 +698,14 @@ function MoreMenu({
   path,
   autoSave,
   onToggleAutoSave,
+  onReveal,
 }: {
   tab: TabId;
   folder: string;
   path: string;
   autoSave: boolean;
   onToggleAutoSave(): void;
+  onReveal(): void;
 }) {
   const ws = useWorkspace();
   const code = useCode();
@@ -698,6 +754,7 @@ function MoreMenu({
             x={menu.x}
             y={menu.y}
             alignEnd
+            ignoreRef={button}
             onClose={() => setMenu(null)}
             items={[
               {
@@ -720,7 +777,7 @@ function MoreMenu({
               },
               { id: "rel", label: "Copy relative path", title: `${folder}/${path}`, run: () => copy(`${folder}/${path}`) },
               { id: "filename", label: "Copy filename", title: filename, run: () => copy(filename) },
-              { id: "reveal", label: "Reveal in tree", run: () => code.openFile(folder, path) },
+              { id: "reveal", label: "Reveal in tree", run: onReveal },
               { id: "sep", separator: true },
               { id: "move", label: "Move to the other side", disabled: !ws.canMoveToOtherSide(tab), run: () => ws.moveToOtherSide(tab) },
             ]}
@@ -737,12 +794,14 @@ function Message({
   path,
   showLoading,
   bottomRoom,
+  onReveal,
 }: {
   file: OpenFile | undefined;
   folder: string;
   path: string;
   showLoading: boolean;
   bottomRoom: number;
+  onReveal(): void;
 }) {
   const code = useCode();
   const projectId = useProject().project?.id;
@@ -772,7 +831,7 @@ function Message({
       <Button size="sm" variant="quiet" onClick={() => copy(fullPath)}>
         Copy path
       </Button>
-      <Button size="sm" variant="quiet" onClick={() => code.openFile(folder, path)}>
+      <Button size="sm" variant="quiet" onClick={onReveal}>
         Reveal in tree
       </Button>
     </span>
@@ -796,7 +855,7 @@ function Message({
     if (imageType(path) === null || !projectId) return notice;
     return (
       <ImagePreview
-        key={file.key}
+        key={`${file.key}:${code.workspaceId ?? ""}`}
         projectId={projectId}
         folder={folder}
         path={path}
@@ -808,10 +867,10 @@ function Message({
       />
     );
   }
-  return <OpenErrorCover key={file.key} file={file} folder={folder} path={path} name={name} fullPath={fullPath} />;
+  return <OpenErrorCover key={file.key} file={file} name={name} fullPath={fullPath} onReveal={onReveal} />;
 }
 
-function OpenErrorCover({ file, folder, path, name, fullPath }: { file: OpenFile; folder: string; path: string; name: string; fullPath: string }) {
+function OpenErrorCover({ file, name, fullPath, onReveal }: { file: OpenFile; name: string; fullPath: string; onReveal(): void }) {
   const { bridge } = useApp();
   const code = useCode();
   const ws = useWorkspace();
@@ -879,7 +938,7 @@ function OpenErrorCover({ file, folder, path, name, fullPath }: { file: OpenFile
       <Button size="sm" variant="quiet" onClick={() => copy(fullPath)}>
         Copy path
       </Button>
-      <Button size="sm" variant="quiet" onClick={() => code.openFile(folder, path)}>
+      <Button size="sm" variant="quiet" onClick={onReveal}>
         Reveal in tree
       </Button>
       {hasDetails && (
@@ -906,71 +965,106 @@ function OpenErrorCover({ file, folder, path, name, fullPath }: { file: OpenFile
 
 function Notice({ file }: { file: OpenFile }) {
   const code = useCode();
+  const { state: projectState } = useProject();
+  const mismatch = file.modified && file.workspaceId !== code.workspaceId;
   const n = file.notice;
-  if (!n) return null;
-  let text: ReactNode;
-  let actions: ReactNode;
-  if (n.kind === "conflict") {
-    text = "Changed on disk since you opened it.";
-    actions = (
-      <>
-        <Button size="sm" onClick={() => void code.reloadFromDisk(file.key)}>
-          Reload from disk
-        </Button>
-        <Button size="sm" variant="quiet" onClick={() => void code.save(file.key, { overwrite: true })}>
-          Overwrite
-        </Button>
-      </>
-    );
-  } else if (n.kind === "changed") {
-    text = "Changed on disk.";
-    actions = (
-      <>
-        <Button size="sm" onClick={() => void code.reloadFromDisk(file.key)}>
-          Reload
-        </Button>
-        <Button size="sm" variant="quiet" onClick={() => code.dismissNotice(file.key)}>
-          Keep mine
-        </Button>
-      </>
-    );
-  } else if (n.kind === "reload_error") {
-    const hint = n.errorDetail?.hint;
-    text = (
-      <span className="text-err">
-        Couldn't reload: {n.message.replace(/\.$/, "")}.{hint && <span className="ml-1.5 text-fg-3">{hint.replace(/`/g, "")}</span>}
-      </span>
-    );
-    actions = (
-      <>
-        <Button size="sm" onClick={() => void code.reloadFromDisk(file.key)}>
-          Retry
-        </Button>
-        <Button size="sm" variant="quiet" onClick={() => code.dismissNotice(file.key)}>
-          Dismiss
-        </Button>
-      </>
-    );
-  } else {
-    const hint = n.errorDetail?.hint;
-    text = (
-      <span className="text-err">
-        Couldn't save: {n.message.replace(/\.$/, "")}.{hint && <span className="ml-1.5 text-fg-3">{hint.replace(/`/g, "")}</span>}
-      </span>
-    );
-    actions = (
-      <Button size="sm" onClick={() => void code.save(file.key)}>
-        Retry
-      </Button>
-    );
+  if (!n && !mismatch) return null;
+  const fromLabel = mismatch ? workspaceLabel(projectState.sessions.list, file.workspaceId) : "";
+  const toLabel = mismatch ? workspaceLabel(projectState.sessions.list, code.workspaceId) : "";
+  let text: ReactNode = null;
+  let actions: ReactNode = null;
+  if (n) {
+    if (n.kind === "conflict") {
+      text = "Changed on disk since you opened it.";
+      actions = (
+        <>
+          <Button size="sm" onClick={() => void code.reloadFromDisk(file.key)}>
+            Reload from disk
+          </Button>
+          <Button size="sm" variant="quiet" onClick={() => void code.save(file.key, { overwrite: true })}>
+            Overwrite
+          </Button>
+        </>
+      );
+    } else if (n.kind === "changed") {
+      text = "Changed on disk.";
+      actions = (
+        <>
+          <Button size="sm" onClick={() => void code.reloadFromDisk(file.key)}>
+            Reload
+          </Button>
+          <Button size="sm" variant="quiet" onClick={() => code.dismissNotice(file.key)}>
+            Keep mine
+          </Button>
+        </>
+      );
+    } else if (n.kind === "reload_error") {
+      const hint = n.errorDetail?.hint;
+      text = (
+        <span className="text-err">
+          Couldn't reload: {n.message.replace(/\.$/, "")}.{hint && <span className="ml-1.5 text-fg-3">{hint.replace(/`/g, "")}</span>}
+        </span>
+      );
+      actions = (
+        <>
+          <Button size="sm" onClick={() => void code.reloadFromDisk(file.key)}>
+            Retry
+          </Button>
+          <Button size="sm" variant="quiet" onClick={() => code.dismissNotice(file.key)}>
+            Dismiss
+          </Button>
+        </>
+      );
+    } else {
+      const hint = n.errorDetail?.hint;
+      text = (
+        <span className="text-err">
+          Couldn't save: {n.message.replace(/\.$/, "")}.{hint && <span className="ml-1.5 text-fg-3">{hint.replace(/`/g, "")}</span>}
+        </span>
+      );
+      actions = (
+        <>
+          <Button size="sm" onClick={() => void code.save(file.key)}>
+            Retry
+          </Button>
+          <Button size="sm" variant="quiet" onClick={() => code.dismissNotice(file.key)}>
+            Dismiss
+          </Button>
+        </>
+      );
+    }
   }
   return (
-    <div
-      role={n.kind === "save_error" || n.kind === "reload_error" || n.kind === "conflict" ? "alert" : "status"}
-      className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-line px-4 py-1.5 text-sm text-fg-2"
-    >
-      <span className="min-w-0 flex-1 basis-48">{text}</span>
-      <span className="flex shrink-0 items-center gap-1.5">{actions}</span>
-    </div>
+    <>
+      {mismatch && (
+        <div
+          role="status"
+          data-file-workspace-mismatch
+          className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-line px-4 py-1.5 text-sm text-fg-2"
+        >
+          <span className="min-w-0 flex-1 basis-48">
+            Unsaved edits from <span className="font-medium text-fg">{fromLabel}</span>. Auto-save is paused while viewing{" "}
+            <span className="font-medium text-fg">{toLabel}</span>.
+          </span>
+          <span className="flex shrink-0 items-center gap-1.5">
+            <Button size="sm" variant="secondary" disabled={file.saving} onClick={() => void code.save(file.key)}>
+              Save to {fromLabel}
+            </Button>
+            <Button size="sm" variant="quiet" disabled={file.saving} onClick={() => void code.reloadFromDisk(file.key)}>
+              Reload {toLabel}
+            </Button>
+          </span>
+        </div>
+      )}
+      {n && (
+        <div
+          role={n.kind === "save_error" || n.kind === "reload_error" || n.kind === "conflict" ? "alert" : "status"}
+          className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-line px-4 py-1.5 text-sm text-fg-2"
+        >
+          <span className="min-w-0 flex-1 basis-48">{text}</span>
+          <span className="flex shrink-0 items-center gap-1.5">{actions}</span>
+        </div>
+      )}
+    </>
   );
 }

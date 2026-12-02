@@ -20,8 +20,8 @@ export function ContextReport({ onClose }: { onClose(): void }) {
     <Suspense fallback={null}>
       <WindowReport
         onClose={onClose}
-        onOpenFile={(path) => {
-          const folder = code ? resolveFolder(code.folders, undefined) : null;
+        onOpenFile={(path, targetFolder) => {
+          const folder = code ? resolveFolder(code.folders, targetFolder) : null;
           if (code && folder) code.openFile(folder, path);
           onClose();
         }}

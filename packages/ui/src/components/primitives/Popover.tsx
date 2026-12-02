@@ -149,10 +149,17 @@ export function Popover(props: {
       if (to.closest('[role="menu"],[role="listbox"],[role="dialog"]')) return;
       onClose();
     };
+    let lastWidth = window.innerWidth;
+    const onResize = () => {
+      const width = window.innerWidth;
+      if (document.documentElement.hasAttribute("data-phone") && width === lastWidth) return;
+      lastWidth = width;
+      onClose();
+    };
     document.addEventListener("pointerdown", outside, true);
     document.addEventListener("keydown", key, true);
     el?.addEventListener("focusout", left);
-    window.addEventListener("resize", onClose);
+    window.addEventListener("resize", onResize);
     return () => {
       if (el) {
         const idx = openStack.lastIndexOf(el);
@@ -161,7 +168,7 @@ export function Popover(props: {
       document.removeEventListener("pointerdown", outside, true);
       document.removeEventListener("keydown", key, true);
       el?.removeEventListener("focusout", left);
-      window.removeEventListener("resize", onClose);
+      window.removeEventListener("resize", onResize);
     };
   }, [open, onClose, anchor]);
 

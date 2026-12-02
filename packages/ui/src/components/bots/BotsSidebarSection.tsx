@@ -4,13 +4,12 @@ import { lazy, memo, Suspense, useEffect, useMemo, useState, type KeyboardEvent,
 import { createPortal } from "react-dom";
 import { errorMessage } from "../../lib/format";
 import { usePhone } from "../../lib/phone";
-import { afterBotDeleted, botHref, navigateToBot } from "../../lib/route";
+import { botHref, navigateToBot } from "../../lib/route";
 import { useApp } from "../../state/app";
 import { botGlyphState, BotsProvider, sortBots, useOptionalBots } from "../../state/bots";
 import { registerBotAvatarRenderer, registerBotSectionMeta } from "../../state/botTabs";
 import { useNav } from "../../state/nav";
 import { Button } from "../primitives/Button";
-import { Dialog } from "../primitives/Dialog";
 import { EmptyState } from "../primitives/EmptyState";
 import { Glyph } from "../primitives/Glyph";
 import { IconButton } from "../primitives/IconButton";
@@ -18,10 +17,12 @@ import { ListRow } from "../primitives/ListRow";
 import { Menu, type MenuItem } from "../primitives/Menu";
 import { Notice } from "../primitives/Notice";
 import { Presence } from "../primitives/Presence";
+import { ScrollArea } from "../primitives/ScrollArea";
 import { SectionHeader } from "../primitives/SectionHeader";
 import { SkeletonList } from "../primitives/Skeleton";
 import { BotAvatar } from "../shared/BotAvatar";
 import { BOT_SECTION_TABS } from "../shared/botSectionMeta";
+import { DeleteBotDialog } from "../shared/DeleteBotDialog";
 
 // Register lazy avatar renderer and section glyphs into botTabs so dock Tab/tabInfo stay lightweight in the entry chunk.
 registerBotAvatarRenderer((p) => <BotAvatar icon={p.icon} color={p.color} size={p.size} glyph={p.glyph} />);
@@ -51,7 +52,6 @@ export const BotsSidebarSection = memo(function BotsSidebarSection(props: BotsSi
   const [editorOpen, setEditorOpen] = useState(false);
   const [editorMounted, setEditorMounted] = useState(false);
   const [deletingBot, setDeletingBot] = useState<Bot | null>(null);
-  const [deleting, setDeleting] = useState(false);
   const [menu, setMenu] = useState<{ bot: Bot; x: number; y: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -130,26 +130,10 @@ export const BotsSidebarSection = memo(function BotsSidebarSection(props: BotsSi
     },
   ];
 
-  const handleConfirmDelete = async () => {
-    if (!deletingBot) return;
-    setDeleting(true);
-    setError(null);
-    try {
-      const targetId = deletingBot.id;
-      await ctx.deleteBot(targetId);
-      setDeletingBot(null);
-      afterBotDeleted(targetId, nav.workspace()?.closeBotTabs);
-    } catch (e) {
-      setError(errorMessage(e));
-    } finally {
-      setDeleting(false);
-    }
-  };
-
   const offline = health !== "online";
 
   return (
-    <section data-sidebar-bots aria-label="Bots" className="flex shrink-0 flex-col">
+    <section data-sidebar-bots aria-label="Bots" className="flex min-h-0 flex-col">
       <SectionHeader
         inset
         line="tight"
@@ -173,57 +157,66 @@ export const BotsSidebarSection = memo(function BotsSidebarSection(props: BotsSi
           onClick={openEditor}
         />
       ) : (
-        <ul className="flex flex-col">
-          {shownBots.map((bot) => {
-            const selected = effectiveActiveBotId === bot.id || effectiveActiveBotId === bot.slug;
-            return (
-              <li
-                key={bot.id}
-                onContextMenu={(e) => openMenu(bot, e)}
-                onKeyDown={(e) => {
-                  if (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) {
-                    openMenu(bot, e);
-                  }
-                }}
-              >
-                <ListRow
-                  size="sm"
-                  tone={selected ? "default" : "quiet"}
-                  selected={selected}
-                  data-bot-row={bot.id}
-                  href={botHref(bot.id)}
-                  aria-haspopup="menu"
-                  leading={
-                    <BotAvatar icon={bot.avatar_icon} color={bot.avatar_color} size={16} glyph={botGlyphState(bot) === "idle" ? null : botGlyphState(bot)} />
-                  }
-                  title={bot.name}
-                  tip={bot.charter ? `${bot.name} — ${bot.charter}` : bot.name}
-                  trailing={
-                    <IconButton
-                      icon={Ellipsis}
-                      size={phone ? "lg" : "xs"}
-                      tabIndex={-1}
-                      aria-hidden="true"
-                      label={`Actions for ${bot.name}`}
+        <>
+          <ScrollArea fade className="max-h-[40vh] min-h-0">
+            <ul className="flex flex-col">
+              {shownBots.map((bot) => {
+                const selected = effectiveActiveBotId === bot.id || effectiveActiveBotId === bot.slug;
+                return (
+                  <li
+                    key={bot.id}
+                    onContextMenu={(e) => openMenu(bot, e)}
+                    onKeyDown={(e) => {
+                      if (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) {
+                        openMenu(bot, e);
+                      }
+                    }}
+                  >
+                    <ListRow
+                      size="sm"
+                      tone={selected ? "default" : "quiet"}
+                      selected={selected}
+                      data-bot-row={bot.id}
+                      href={botHref(bot.id)}
                       aria-haspopup="menu"
-                      onClick={(e) => openMenu(bot, e)}
+                      leading={
+                        <BotAvatar
+                          icon={bot.avatar_icon}
+                          color={bot.avatar_color}
+                          size={16}
+                          glyph={botGlyphState(bot) === "idle" ? null : botGlyphState(bot)}
+                        />
+                      }
+                      title={bot.name}
+                      tip={bot.charter ? `${bot.name} — ${bot.charter}` : bot.name}
+                      trailing={
+                        <IconButton
+                          icon={Ellipsis}
+                          size={phone ? "lg" : "xs"}
+                          tabIndex={-1}
+                          aria-hidden="true"
+                          label={`Actions for ${bot.name}`}
+                          aria-haspopup="menu"
+                          onClick={(e) => openMenu(bot, e)}
+                        />
+                      }
+                      onClick={(e) => {
+                        if ((e.metaKey || e.ctrlKey) && nav.workspace()?.openBot) {
+                          e.preventDefault();
+                          nav.workspace()?.openBot?.(bot.id);
+                          props.onPick();
+                          return;
+                        }
+                        props.onPick();
+                      }}
                     />
-                  }
-                  onClick={(e) => {
-                    if ((e.metaKey || e.ctrlKey) && nav.workspace()?.openBot) {
-                      e.preventDefault();
-                      nav.workspace()?.openBot?.(bot.id);
-                      props.onPick();
-                      return;
-                    }
-                    props.onPick();
-                  }}
-                />
-              </li>
-            );
-          })}
+                  </li>
+                );
+              })}
+            </ul>
+          </ScrollArea>
           {hasMore && (
-            <li>
+            <div className="shrink-0">
               <ListRow
                 size="sm"
                 tone="quiet"
@@ -232,9 +225,9 @@ export const BotsSidebarSection = memo(function BotsSidebarSection(props: BotsSi
                 title={expanded ? "Show less" : "Show more"}
                 onClick={() => setExpanded((v) => !v)}
               />
-            </li>
+            </div>
           )}
-        </ul>
+        </>
       )}
 
       <Presence show={menu !== null}>
@@ -245,7 +238,6 @@ export const BotsSidebarSection = memo(function BotsSidebarSection(props: BotsSi
         <Suspense fallback={null}>
           <BotEditorSheet
             open={editorOpen}
-            bot={null}
             onClose={() => setEditorOpen(false)}
             onSaved={(saved) => {
               setEditorOpen(false);
@@ -256,27 +248,7 @@ export const BotsSidebarSection = memo(function BotsSidebarSection(props: BotsSi
         </Suspense>
       )}
 
-      <Presence show={deletingBot !== null}>
-        {deletingBot && (
-          <Dialog
-            title={`Delete ${deletingBot.name}?`}
-            description="This removes the bot, its routines, and its library index."
-            onClose={() => setDeletingBot(null)}
-            footer={
-              <>
-                <Button variant="quiet" onClick={() => setDeletingBot(null)}>
-                  Cancel
-                </Button>
-                <Button variant="danger" autoFocus loading={deleting} onClick={() => void handleConfirmDelete()}>
-                  Delete bot
-                </Button>
-              </>
-            }
-          >
-            {deletingBot.state === "working" && <Notice tone="warn">Stop this bot before deleting it.</Notice>}
-          </Dialog>
-        )}
-      </Presence>
+      <DeleteBotDialog bot={deletingBot} onClose={() => setDeletingBot(null)} />
     </section>
   );
 });
@@ -323,15 +295,31 @@ export function BotRouteWorkspace(props: {
   const overviewReady = Boolean(bots) && (bots?.state.settings !== null || Boolean(bots?.error));
 
   useEffect(() => {
-    if (!overviewReady || bots?.loading) return;
+    if (!overviewReady || bots?.loading || bots?.error) return;
     if (props.botId && !requested) navigateToBot(null, { replace: true });
-  }, [overviewReady, bots?.loading, props.botId, requested]);
+  }, [overviewReady, bots?.loading, bots?.error, props.botId, requested]);
 
   if (!bots || !overviewReady) {
     return props.renderCard(
       <div className="p-4">
         <SkeletonList count={4} size="md" />
       </div>,
+    );
+  }
+
+  if (bots.error && !activeBot) {
+    return props.renderCard(
+      <EmptyState
+        tone="err"
+        title="Could not load bots"
+        actions={
+          <Button variant="secondary" size="sm" onClick={() => void bots.refresh()}>
+            Retry
+          </Button>
+        }
+      >
+        {bots.error}
+      </EmptyState>,
     );
   }
 
@@ -422,12 +410,9 @@ export function BotsHost(props: {
   onPick(): void;
   inlineSlot: HTMLDivElement | null;
   drawerSlot: HTMLDivElement | null;
-  settingsSlot: HTMLDivElement | null;
-  settingsNode: ReactNode;
 }) {
   return (
     <BotsProvider>
-      {props.settingsSlot && props.settingsNode ? createPortal(props.settingsNode, props.settingsSlot) : null}
       {props.inlineSlot
         ? createPortal(<BotsSidebarSection activeBotId={props.activeBotId} botRouteActive={props.botRouteActive} onPick={props.onPick} />, props.inlineSlot)
         : null}

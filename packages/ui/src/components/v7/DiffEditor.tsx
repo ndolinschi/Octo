@@ -166,22 +166,26 @@ export const DiffEditor = memo(function DiffEditor(props: {
     if (!editor) return;
     let done = false;
     let timer = 0;
+    let a: Monaco.editor.IEditorDecorationsCollection | null = null;
+    let r: Monaco.editor.IEditorDecorationsCollection | null = null;
     const flash = () => {
       const changes = editor.getLineChanges();
       if (done || !changes) return;
       done = true;
-      const range = (a: number, b: number) => ({ startLineNumber: a, startColumn: 1, endLineNumber: Math.max(a, b), endColumn: 1 });
+      const range = (start: number, end: number) => ({ startLineNumber: start, startColumn: 1, endLineNumber: Math.max(start, end), endColumn: 1 });
       const added = changes
         .filter((c) => c.modifiedEndLineNumber > 0)
         .map((c) => ({ range: range(c.modifiedStartLineNumber, c.modifiedEndLineNumber), options: { isWholeLine: true, className: "octo-v7-flash-add" } }));
       const removed = changes
         .filter((c) => c.originalEndLineNumber > 0)
         .map((c) => ({ range: range(c.originalStartLineNumber, c.originalEndLineNumber), options: { isWholeLine: true, className: "octo-v7-flash-del" } }));
-      const a = editor.getModifiedEditor().createDecorationsCollection(added);
-      const r = editor.getOriginalEditor().createDecorationsCollection(removed);
+      a = editor.getModifiedEditor().createDecorationsCollection(added);
+      r = editor.getOriginalEditor().createDecorationsCollection(removed);
       timer = window.setTimeout(() => {
-        a.clear();
-        r.clear();
+        a?.clear();
+        r?.clear();
+        a = null;
+        r = null;
       }, DIFF_FLASH_MS + 100);
     };
     const sub = editor.onDidUpdateDiff(flash);
@@ -192,6 +196,8 @@ export const DiffEditor = memo(function DiffEditor(props: {
     return () => {
       sub.dispose();
       window.clearTimeout(timer);
+      a?.clear();
+      r?.clear();
     };
   }, [editor, props.flashKey, props.before, props.after]);
 
@@ -201,7 +207,7 @@ export const DiffEditor = memo(function DiffEditor(props: {
       {editor && <EditorContextMenu editor={editor.getModifiedEditor()} path={props.path} />}
       {editor && <EditorContextMenu editor={editor.getOriginalEditor()} path={props.path} />}
       {mod && editor && props.onAddComment && (
-        <DiffComments monaco={mod.monaco} editor={editor} path={props.path} commented={props.commented} onAdd={props.onAddComment} />
+        <DiffComments key={props.path} monaco={mod.monaco} editor={editor} path={props.path} commented={props.commented} onAdd={props.onAddComment} />
       )}
       {failed && (
         <p role="alert" className="absolute inset-x-0 top-6 px-6 text-center text-sm text-err">

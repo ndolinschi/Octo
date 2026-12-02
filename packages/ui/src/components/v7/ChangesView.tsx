@@ -42,6 +42,8 @@ export type ChangesViewProps = {
   focusFile?: FocusFile | null;
   /** The filter bar's "Show all" (shown while `focusTurn` is set). */
   onShowAll?(): void;
+  /** True when the hosting Panel renders the single-request status and "Show all" action in its own header bar. */
+  hideFocusBar?: boolean;
   /** The request that started a turn (its first words); default "Earlier request" with the time of its first change. */
   turnLabel?(turn: TurnChanges): string;
   /** Decision 47: a line comment goes to the composer's pending comments. */
@@ -206,7 +208,7 @@ export function ChangesView(props: ChangesViewProps) {
 
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-col bg-panel" data-v7-changes onKeyDown={onKeyDown}>
-      {props.focusTurn != null && props.onShowAll && (
+      {!props.hideFocusBar && props.focusTurn != null && props.onShowAll && (
         <div className="flex h-ctl-lg shrink-0 items-center gap-2 border-b border-line pr-pane pl-4 text-sm text-fg-2">
           <span className="min-w-0 flex-1 truncate">Showing one request</span>
           <Button variant="quiet" size="sm" className="max-md:h-10" onClick={props.onShowAll}>

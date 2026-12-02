@@ -138,7 +138,15 @@ export function setSessionPlansCache(pid: string, sessionId: string | null, list
     const oldest = sessionLists.keys().next().value;
     if (oldest !== undefined) sessionLists.delete(oldest);
   }
+  const keepIds = new Set(stablePlans.map((p) => p.id));
+  const prefix = `${pid}:`;
   let changed = false;
+  for (const [entryKey, entry] of plans) {
+    if (!entryKey.startsWith(prefix) || keepIds.has(entry.plan.id)) continue;
+    if (!planBelongsToSession(entry.plan, sessionId)) continue;
+    plans.delete(entryKey);
+    changed = true;
+  }
   for (const p of stablePlans) {
     if (storePlanEntry(pid, p, planTitle(p.text).title)) changed = true;
   }

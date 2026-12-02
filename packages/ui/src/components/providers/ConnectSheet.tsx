@@ -8,7 +8,7 @@ import { Dialog } from "../primitives/Dialog";
 import { Notice } from "../primitives/Notice";
 import { Spinner } from "../primitives/Status";
 import { describe } from "../shared/providers/ConnectDetail";
-import { AgentSteps, KeySteps, ROUTER_UPSTREAM } from "../shared/providers/ConnectSteps";
+import { AgentSteps, KeySteps, OllamaSteps, ROUTER_UPSTREAM } from "../shared/providers/ConnectSteps";
 
 /**
  * Decision 53: the connect sheet of one provider. An agent: its state and the exact install and login commands (each
@@ -28,11 +28,12 @@ export function ConnectSheet({ target, onClose, onUseAnyway }: { target: string;
       onClose={onClose}
       footer={
         <>
-          {provider?.kind === "agent" && provider.state !== "not_supported" && (
+          {(provider?.kind === "agent" || provider?.kind === "ollama") && provider.state !== "not_supported" && (
             <CheckAgain
+              key={provider.id}
               provider={provider}
               onCheck={() => recheckAgent(bridge, provider.id)}
-              {...(onUseAnyway && canUseAnyway(provider)
+              {...(provider.kind === "agent" && onUseAnyway && canUseAnyway(provider)
                 ? {
                     onUseAnyway: () => {
                       onUseAnyway();
@@ -45,7 +46,7 @@ export function ConnectSheet({ target, onClose, onUseAnyway }: { target: string;
           <Button
             variant={provider && isReady(provider) ? "primary" : "secondary"}
             onClick={onClose}
-            data-autofocus={provider?.kind === "agent" ? true : undefined}
+            data-autofocus={provider?.kind === "agent" || provider?.kind === "ollama" ? true : undefined}
           >
             {provider && isReady(provider) ? "Done" : "Close"}
           </Button>
@@ -70,8 +71,11 @@ export function ConnectSheet({ target, onClose, onUseAnyway }: { target: string;
         </Notice>
       )}
       {list && !provider && <p className="text-sm text-fg-2">Octo's local service does not list this provider any more. Close this and pick another one.</p>}
-      {provider?.kind === "agent" && <AgentSteps provider={provider} />}
-      {provider && provider.kind !== "agent" && <KeySteps provider={provider} upstream={target === ROUTER_UPSTREAM} />}
+      {provider?.kind === "agent" && <AgentSteps key={provider.id} provider={provider} />}
+      {provider?.kind === "ollama" && <OllamaSteps key={provider.id} provider={provider} />}
+      {provider && provider.kind !== "agent" && provider.kind !== "ollama" && (
+        <KeySteps key={provider.id} provider={provider} upstream={target === ROUTER_UPSTREAM} />
+      )}
     </Dialog>
   );
 }

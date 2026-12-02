@@ -105,13 +105,7 @@ func (s *Server) deleteProject(w http.ResponseWriter, r *http.Request) {
 	pid := r.PathValue("pid")
 	q := r.URL.Query().Get("force")
 	force := q == "1" || strings.EqualFold(q, "true")
-	var err error
-	if force {
-		err = s.svc.DeleteForce(r.Context(), pid)
-	} else {
-		err = s.svc.Delete(r.Context(), pid)
-	}
-	if err != nil {
+	if err := s.svc.CanDelete(r.Context(), pid, force); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -126,9 +120,19 @@ func (s *Server) deleteProject(w http.ResponseWriter, r *http.Request) {
 	}
 	if s.browser != nil {
 		if err := s.browser.CloseProject(r.Context(), pid); err != nil {
-			// Project is already deleted; listener shutdown is best-effort.
+			// Best-effort listener shutdown before removing project files.
 			_ = err
 		}
+	}
+	var err error
+	if force {
+		err = s.svc.DeleteForce(r.Context(), pid)
+	} else {
+		err = s.svc.Delete(r.Context(), pid)
+	}
+	if err != nil {
+		writeErr(w, err)
+		return
 	}
 	w.WriteHeader(http.StatusNoContent)
 }

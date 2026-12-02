@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/ndolinschi/Octo/apps/harness/internal/gitx"
+	"github.com/ndolinschi/Octo/apps/harness/internal/tools/local"
 )
 
 // skipDirs are not walked in a folder that is not a git work tree (a git work
@@ -28,6 +29,9 @@ func stampOf(fi fs.FileInfo) stamp { return stamp{fi.Size(), fi.ModTime().UnixNa
 // list returns the regular files under root (slash paths relative to it) with
 // size and mtime, and whether the walk stopped at MaxFiles.
 func list(ctx context.Context, root string) (map[string]stamp, bool) {
+	if local.IsProtectedFor(root, root) {
+		return map[string]stamp{}, false
+	}
 	if paths, ok := gitList(ctx, root); ok {
 		return statAll(root, paths)
 	}
@@ -38,12 +42,12 @@ func list(ctx context.Context, root string) (map[string]stamp, bool) {
 			return nil
 		}
 		if d.IsDir() {
-			if p != root && skipDirs[d.Name()] {
+			if local.IsProtectedFor(root, p) || (p != root && skipDirs[d.Name()]) {
 				return filepath.SkipDir
 			}
 			return nil
 		}
-		if !d.Type().IsRegular() {
+		if !d.Type().IsRegular() || local.IsProtectedFor(root, p) {
 			return nil
 		}
 		if len(out) >= MaxFiles {
@@ -89,7 +93,11 @@ func statAll(root string, paths []string) (map[string]stamp, bool) {
 			truncated = true
 			break
 		}
-		fi, err := os.Lstat(filepath.Join(root, filepath.FromSlash(rel)))
+		full := filepath.Join(root, filepath.FromSlash(rel))
+		if local.IsProtectedFor(root, full) {
+			continue
+		}
+		fi, err := os.Lstat(full)
 		if err != nil || !fi.Mode().IsRegular() {
 			continue
 		}

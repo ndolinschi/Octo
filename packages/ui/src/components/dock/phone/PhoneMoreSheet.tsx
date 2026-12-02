@@ -8,19 +8,12 @@ import { deviceMay, deviceMayOpenTool, mayChangeProject, ON_YOUR_COMPUTER } from
 import { useHost } from "../../../state/host";
 import { useActivity } from "../../../state/activity";
 import { useApp } from "../../../state/app";
-import { useCode } from "../../../state/code";
-import { useOptionalComments } from "../../../state/comments";
-import { getBotTabState, useBotTabsRevision } from "../../../state/botTabs";
-import { getBrowserTabPins, getBrowserTabState, useBrowserTabsRevision } from "../../../state/browserTabs";
-import { getTerminalTabState, useTerminalTabsRevision } from "../../../state/terminalTabs";
-import { getPlanTabState, hasPendingPlanForSession, usePlanTabsRevision } from "../../../state/planTabs";
 import { useProject } from "../../../state/project";
 import { useRunsSelector, useRunsStore } from "../../../state/projectRuns";
 import { StatusSlotsContext } from "../../../state/statusSlots";
 import { botTab, parseTab, toolTab, type BotTabSection, type TabId, type ToolTab } from "../../../state/workspace/layout";
 import { TOOL_PURPOSE } from "../../../lib/toolPurpose";
 import { useWorkspace } from "../../../state/workspace/WorkspaceProvider";
-import type { FileKey } from "../../../lib/files";
 import { startProjectRun } from "../../commands/startRun";
 import { useCommandsApi } from "../../commands/useCommandsApi";
 import { Glyph } from "../../primitives/Glyph";
@@ -33,6 +26,7 @@ import { ProjectStatus } from "../../status/ProjectStatus";
 import { RemoteIndicator } from "../../status/RemoteIndicator";
 import { BOT_SECTION_TABS } from "../../shared/botSectionMeta";
 import { tabInfo, TOOL_TABS } from "../tabInfo";
+import { useTabInfoContext } from "../useTabInfoContext";
 import { runPhoneMoreCommand, runPhoneMoreCreateSession, type PhoneMoreAsyncHooks } from "./phoneMoreActions";
 
 /** The panels the phone reaches from "⋯", in this order (direction 7). */
@@ -62,14 +56,9 @@ const PANELS: readonly ToolTab[] = [
  */
 export default function PhoneMoreSheet(props: { active: TabId; tabs: TabId[]; sessionId: string | null; onClose(): void }) {
   const ws = useWorkspace();
-  const code = useCode();
-  const counts = useOptionalComments()?.counts;
-  const { state, project, projectId, applySession } = useProject();
+  const { project, projectId, applySession } = useProject();
   const isBotsHost = projectId === "__bots__";
-  useBotTabsRevision();
-  useBrowserTabsRevision(projectId);
-  useTerminalTabsRevision(projectId);
-  usePlanTabsRevision(projectId);
+  const ctx = useTabInfoContext({ tabs: props.tabs });
   const { bridge, projects } = useApp();
   const activity = useActivity();
   // Remote access: on a paired device the commands and project settings are the computer's; sends need the permission.
@@ -94,23 +83,6 @@ export default function PhoneMoreSheet(props: { active: TabId; tabs: TabId[]; se
   const [start, setStart] = useState<HTMLElement | null>(null);
   const [end, setEnd] = useState<HTMLElement | null>(null);
   const slots = useMemo(() => ({ start, end }), [start, end]);
-  const ctx = {
-    state,
-    projectName: project?.name,
-    orchestratorId: project?.orchestrator_agent_id,
-    chatSessionId: ws.chatSessionId,
-    file: code.file,
-    comments: (key: FileKey) => counts?.get(key) ?? 0,
-    runStatus: (name: string) => ws.runStatuses[name.toLowerCase()] ?? null,
-    browser: (id: string) => {
-      const b = getBrowserTabState(projectId, id);
-      return { url: b.url, title: b.title, pins: getBrowserTabPins(projectId, id) };
-    },
-    terminal: (id: string) => getTerminalTabState(projectId, id),
-    plan: (id: string) => getPlanTabState(projectId, id),
-    hasPendingPlan: props.tabs.includes(toolTab("plans")) && hasPendingPlanForSession(projectId, ws.focusedSessionId ?? state.sessions.defaultId),
-    bot: (id: string) => getBotTabState(id),
-  };
   // The action runs once the sheet has given focus back to its opener (which would otherwise take the focus, and the dock's
   // shown group, back to the conversation).
   const closeAndRun = (fn: () => void) => {
@@ -218,7 +190,7 @@ export default function PhoneMoreSheet(props: { active: TabId; tabs: TabId[]; se
               size="lg"
               leading={<Glyph icon={SlidersHorizontal} size={16} />}
               title={commands.length > 0 ? "Edit commands" : "Add commands"}
-              onClick={then(() => window.location.assign(settingsHref("commands")))}
+              onClick={() => window.location.assign(settingsHref("commands"))}
             />
           </Group>
         )}
@@ -268,9 +240,7 @@ export default function PhoneMoreSheet(props: { active: TabId; tabs: TabId[]; se
             <div data-phone-status className="flex flex-col">
               <div ref={setStart} className="contents" />
               <div ref={setEnd} className="contents" />
-              {working && (
-                <ListRow size="lg" leading={<StateGlyph state="working" size={14} box={16} />} title={working} onClick={then(() => navigate(null))} />
-              )}
+              {working && <ListRow size="lg" leading={<StateGlyph state="working" size={14} box={16} />} title={working} onClick={() => navigate(null)} />}
               <RemoteIndicator />
             </div>
             <ProjectStatus />
@@ -283,7 +253,7 @@ export default function PhoneMoreSheet(props: { active: TabId; tabs: TabId[]; se
             ) : (
               <ListRow size="lg" leading={<Glyph icon={SlidersHorizontal} size={16} />} title="Project settings" description={ON_YOUR_COMPUTER} disabled />
             ))}
-          <ListRow size="lg" leading={<Glyph icon={Settings} size={16} />} title="Settings" onClick={then(() => window.location.assign(settingsHref("")))} />
+          <ListRow size="lg" leading={<Glyph icon={Settings} size={16} />} title="Settings" onClick={() => window.location.assign(settingsHref(""))} />
         </Group>
       </div>
     </Sheet>

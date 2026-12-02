@@ -1,18 +1,16 @@
 import type { Plan } from "@octo/agent-client";
-import { Check, Copy } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { errorCode, errorMessage } from "../../lib/format";
+import { useCopy } from "../../lib/hooksMore";
 import { planError } from "../../lib/modeLabels";
 import { planTitle } from "../../lib/planTitle";
 import { useApp } from "../../state/app";
 import { dropPlansFromTurn, setPlanTabState, usePlanTab } from "../../state/planTabs";
 import { useProject } from "../../state/project";
+import { useSessionScope } from "../../state/session";
 import { useOptionalWorkspace } from "../../state/workspace/WorkspaceProvider";
 import { Button } from "../primitives/Button";
-import { Glyph } from "../primitives/Glyph";
-import { Notice } from "../primitives/Notice";
-import { StateGlyph } from "../primitives/StateGlyph";
-import { LazyMarkdown } from "./LazyMarkdown";
+import { PlanDetailView } from "./PlanDetailView";
 
 /**
  * Full-height reading view for a plan opened in its own workspace tab (`plan:<id>`).
@@ -22,26 +20,42 @@ export function PlanTab(props: { planId: string }) {
   const { planId } = props;
   const { bridge } = useApp();
   const { projectId, running, onEvent, state } = useProject();
+  const scope = useSessionScope();
   const ws = useOptionalWorkspace();
   const plan = usePlanTab(projectId, planId);
+  const sessionId = plan?.session_id ?? scope?.sessionId ?? ws?.focusedSessionId ?? ws?.chatSessionId ?? state.sessions.defaultId ?? null;
   const [fetchedId, setFetchedId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [copied, copyText] = useCopy();
   const loading = !plan && fetchedId !== planId;
 
   const loadLatest = useCallback(async () => {
-    const candidates: Promise<Plan | null>[] = [];
-    if (bridge.getLatestPlan) candidates.push(bridge.getLatestPlan(projectId).catch(() => null));
-    const sid = ws?.focusedSessionId ?? ws?.chatSessionId ?? state.sessions.defaultId;
-    if (sid && bridge.getSessionLatestPlan) {
-      candidates.push(bridge.getSessionLatestPlan(projectId, sid).catch(() => null));
+    const found: Plan[] = [];
+    const listCandidates: Promise<Plan[]>[] = [];
+    if (bridge.listPlans) listCandidates.push(bridge.listPlans(projectId).catch(() => []));
+    if (sessionId && bridge.listSessionPlans) {
+      listCandidates.push(bridge.listSessionPlans(projectId, sessionId).catch(() => []));
     }
-    const results = await Promise.all(candidates);
-    for (const p of results) {
-      if (p) setPlanTabState(projectId, p, planTitle(p.text).title);
+    if (listCandidates.length > 0) {
+      for (const batch of await Promise.all(listCandidates)) {
+        found.push(...batch);
+      }
     }
-  }, [bridge, projectId, state.sessions.defaultId, ws?.chatSessionId, ws?.focusedSessionId]);
+    if (!found.some((p) => p.id === planId)) {
+      const candidates: Promise<Plan | null>[] = [];
+      if (bridge.getLatestPlan) candidates.push(bridge.getLatestPlan(projectId).catch(() => null));
+      if (sessionId && bridge.getSessionLatestPlan) {
+        candidates.push(bridge.getSessionLatestPlan(projectId, sessionId).catch(() => null));
+      }
+      for (const p of await Promise.all(candidates)) {
+        if (p) found.push(p);
+      }
+    }
+    for (const p of found) {
+      setPlanTabState(projectId, p, planTitle(p.text).title);
+    }
+  }, [bridge, planId, projectId, sessionId]);
 
   const hasPlan = Boolean(plan);
   useEffect(() => {
@@ -61,10 +75,10 @@ export function PlanTab(props: { planId: string }) {
         setPlanTabState(projectId, e.plan, planTitle(e.plan.text).title);
       }
       if (e.type === "conversation.rewound") {
-        dropPlansFromTurn(projectId, e.message_id);
+        dropPlansFromTurn(projectId, e.message_id, e.session_id ?? sessionId);
       }
     });
-  }, [onEvent, projectId]);
+  }, [onEvent, projectId, sessionId]);
 
   const approve = async () => {
     if (!plan || !bridge.approvePlan || busy) return;
@@ -79,17 +93,6 @@ export function PlanTab(props: { planId: string }) {
       setProblem(known?.text ?? `Could not approve the plan: ${errorMessage(e).replace(/\.$/, "")}. Try again.`);
     } finally {
       setBusy(false);
-    }
-  };
-
-  const copyText = async () => {
-    if (!plan) return;
-    try {
-      await navigator.clipboard.writeText(plan.text);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
-    } catch {
-      // Clipboard may be unavailable in restricted contexts.
     }
   };
 
@@ -110,47 +113,17 @@ export function PlanTab(props: { planId: string }) {
     );
   }
 
-  const approved = plan.status === "approved";
-  const shown = planTitle(plan.text);
-
   return (
-    <div data-plan-tab={plan.status} className="bg-bg flex h-full min-h-0 flex-col">
-      <header className="flex shrink-0 flex-wrap items-center gap-2 border-b border-line px-4 py-2.5">
-        <div className="flex min-w-0 flex-1 items-center gap-2">
-          {approved ? <Glyph icon={Check} size={14} className="shrink-0 text-ok" /> : <StateGlyph state="needs" />}
-          <h2 className="min-w-0 truncate text-heading text-fg">{shown.title}</h2>
-          <span className="shrink-0 text-xs text-fg-3">{approved ? "Approved" : "Approve it to start the work"}</span>
-        </div>
-        <div className="flex shrink-0 items-center gap-1.5">
-          <Button variant="quiet" size="sm" onClick={() => void copyText()}>
-            <Glyph icon={copied ? Check : Copy} size={14} />
-            {copied ? "Copied" : "Copy"}
-          </Button>
-          {!approved && (
-            <>
-              {ws && (
-                <Button variant="quiet" size="sm" disabled={busy} onClick={() => ws.focusChat()}>
-                  Back to chat
-                </Button>
-              )}
-              <Button variant="primary" size="sm" disabled={busy || running} loading={busy} onClick={() => void approve()}>
-                Approve and run
-              </Button>
-            </>
-          )}
-        </div>
-      </header>
-      {problem && (
-        <div className="shrink-0 border-b border-line px-4 py-2">
-          <Notice tone="error">{problem}</Notice>
-        </div>
-      )}
-      {!approved && running && !problem && <div className="shrink-0 border-b border-line px-4 py-1.5 text-xs text-fg-3">Octo is still working.</div>}
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-        <article className="mx-auto max-w-3xl px-6 py-6">
-          <LazyMarkdown text={shown.body} className="octo-prose" />
-        </article>
-      </div>
-    </div>
+    <PlanDetailView
+      plan={plan}
+      surface="tab"
+      busy={busy}
+      copied={copied}
+      running={running}
+      problem={problem}
+      onCopy={(p) => copyText(p.text)}
+      onFocusChat={ws ? () => ws.focusChat() : undefined}
+      onApprove={() => void approve()}
+    />
   );
 }

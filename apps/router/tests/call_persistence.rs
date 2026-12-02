@@ -8,7 +8,7 @@ use axum::{
     http::{header, Request, StatusCode},
     response::Response,
 };
-use octo::auto::{CallRow, RouteRecord};
+use octo::auto::{CallRow, Hints, RouteRecord};
 use octo::history::{History, ModelPrice, PriceTable, Retention};
 use octo::routes;
 use octo::state::AppState;
@@ -511,4 +511,31 @@ async fn duplicate_request_ids_are_stored_once() {
         history.call_record("octo_dup").await.unwrap()["model"],
         "first"
     );
+}
+
+#[tokio::test]
+async fn restore_budget_key_merges_persisted_spend_after_bind_hints_without_double_counting() {
+    let history = History::connect("sqlite::memory:", "k", 1024)
+        .await
+        .unwrap();
+    history.add_budget_spend("proj-race".to_string(), 2_000_000);
+    history.drain().await;
+
+    let state = AppState::new(sample_config(64 * 1024)).unwrap();
+    state.auto.bind_hints(
+        Some("sess-1"),
+        &Hints {
+            budget_key: Some("proj-race".to_string()),
+            ..Hints::default()
+        },
+    );
+    state.auto.add_cost(None, Some("proj-race"), 500_000);
+
+    tokio::join!(
+        state.auto.restore_budget_key(&history, "proj-race"),
+        state.auto.restore_budget_key(&history, "proj-race"),
+    );
+    state.auto.restore_budget_key(&history, "proj-race").await;
+
+    assert_eq!(state.auto.budget_spent("proj-race"), 2_500_000);
 }

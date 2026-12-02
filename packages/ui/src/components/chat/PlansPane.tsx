@@ -1,6 +1,6 @@
 import type { Plan } from "@octo/agent-client";
-import { Check, Copy, SquareArrowOutUpRight } from "lucide-react";
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Check } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CLOCK_MINUTE_MS } from "../../lib/constants";
 import { errorCode, errorMessage, timeAgo } from "../../lib/format";
 import { useLatest, useNow } from "../../lib/hooks";
@@ -23,15 +23,14 @@ import { useSessionScope } from "../../state/session";
 import { toolTab } from "../../state/workspace/layout";
 import { useOptionalWorkspace } from "../../state/workspace/WorkspaceProvider";
 import { Button } from "../primitives/Button";
-import { EmptyState } from "../primitives/EmptyState";
 import { Glyph } from "../primitives/Glyph";
 import { ListDetail } from "../primitives/ListDetail";
 import { ListRow } from "../primitives/ListRow";
 import { Notice } from "../primitives/Notice";
-import { Panel } from "../primitives/Panel";
+import { Panel, PanelEmpty } from "../primitives/Panel";
 import { StateGlyph } from "../primitives/StateGlyph";
 import { PanelPurpose } from "../shared/PanelPurpose";
-import { LazyMarkdown } from "./LazyMarkdown";
+import { PlanDetailView } from "./PlanDetailView";
 
 /** Skip redundant re-fetches when rapidly switching between recently loaded sessions (SSE keeps cached lists live). */
 const PLANS_CACHE_FRESH_MS = 5_000;
@@ -58,71 +57,6 @@ function initialScopeState(scope: string, cached: readonly Plan[] | undefined): 
     problem: null,
   };
 }
-
-const PlanDetail = memo(function PlanDetail(props: {
-  plan: Plan;
-  busy: boolean;
-  copied: boolean;
-  running: boolean;
-  problem: string | null;
-  canOpenInTab: boolean;
-  canFocusChat: boolean;
-  onCopy(plan: Plan): void;
-  onOpenInTab(plan: Plan): void;
-  onFocusChat(): void;
-  onApprove(plan: Plan): void;
-}) {
-  const { plan, busy, copied, running, problem, canOpenInTab, canFocusChat, onCopy, onOpenInTab, onFocusChat, onApprove } = props;
-  const approved = plan.status === "approved";
-  const shown = useMemo(() => planTitle(plan.text), [plan.text]);
-
-  return (
-    <div data-plan-detail={plan.status} className="flex h-full min-h-0 flex-col">
-      <header className="flex shrink-0 flex-wrap items-center gap-2 border-b border-line px-4 py-2.5">
-        <div className="flex min-w-0 flex-1 items-center gap-2">
-          {approved ? <Glyph icon={Check} size={14} className="shrink-0 text-ok" /> : <StateGlyph state="needs" />}
-          <h2 className="min-w-0 truncate text-heading text-fg">{shown.title}</h2>
-          <span className="shrink-0 text-xs text-fg-3">{approved ? "Approved" : "Approve it to start the work"}</span>
-        </div>
-        <div className="flex shrink-0 items-center gap-1.5">
-          <Button variant="quiet" size="sm" onClick={() => onCopy(plan)}>
-            <Glyph icon={copied ? Check : Copy} size={14} />
-            {copied ? "Copied" : "Copy"}
-          </Button>
-          {canOpenInTab && (
-            <Button variant="quiet" size="sm" onClick={() => onOpenInTab(plan)}>
-              <Glyph icon={SquareArrowOutUpRight} size={14} />
-              Open in tab
-            </Button>
-          )}
-          {!approved && (
-            <>
-              {canFocusChat && (
-                <Button variant="quiet" size="sm" disabled={busy} onClick={onFocusChat}>
-                  Back to chat
-                </Button>
-              )}
-              <Button variant="primary" size="sm" disabled={busy || running} loading={busy} onClick={() => onApprove(plan)}>
-                Approve and run
-              </Button>
-            </>
-          )}
-        </div>
-      </header>
-      {problem && (
-        <div className="shrink-0 border-b border-line px-4 py-2">
-          <Notice tone="error">{problem}</Notice>
-        </div>
-      )}
-      {!approved && running && !problem && <div className="shrink-0 border-b border-line px-4 py-1.5 text-xs text-fg-3">Octo is still working.</div>}
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-        <article className="mx-auto max-w-3xl px-6 py-6">
-          <LazyMarkdown text={shown.body} className="octo-prose" />
-        </article>
-      </div>
-    </div>
-  );
-});
 
 /**
  * Per-chat Plans dock tool tab (`tool:plans`): lists every plan created in the currently focused chat session,
@@ -336,17 +270,16 @@ export function PlansPane() {
   const hasWorkspace = ws !== null;
 
   const detailNode = active ? (
-    <PlanDetail
+    <PlanDetailView
       plan={active}
+      surface="pane"
       busy={busyId === active.id}
       copied={copiedId === active.id}
       running={running}
       problem={problem}
-      canOpenInTab={hasWorkspace}
-      canFocusChat={hasWorkspace}
       onCopy={handleCopy}
-      onOpenInTab={handleOpenInTab}
-      onFocusChat={handleFocusChat}
+      onOpenInTab={hasWorkspace ? handleOpenInTab : undefined}
+      onFocusChat={hasWorkspace ? handleFocusChat : undefined}
       onApprove={handleApprove}
     />
   ) : null;
@@ -368,9 +301,9 @@ export function PlansPane() {
   return (
     <Panel name="plans" title="Plans" lead={<PanelPurpose tool="plans" />} meta={countLabel} notice={refreshNotice}>
       {loading ? (
-        <div className="flex min-h-0 flex-1 items-center justify-center px-6 text-sm text-fg-3">Loading plans…</div>
+        <div className="flex h-full min-h-0 items-center justify-center px-6 text-sm text-fg-3">Loading plans…</div>
       ) : plans.length === 0 && loadError ? (
-        <EmptyState
+        <PanelEmpty
           tone="err"
           title="Could not load plans"
           actions={
@@ -380,9 +313,9 @@ export function PlansPane() {
           }
         >
           {loadError}
-        </EmptyState>
+        </PanelEmpty>
       ) : plans.length === 0 ? (
-        <EmptyState
+        <PanelEmpty
           title="No plans for this chat yet"
           actions={
             hasWorkspace ? (
@@ -393,7 +326,7 @@ export function PlansPane() {
           }
         >
           Switch the composer to Plan mode to draft and review a plan before running it.
-        </EmptyState>
+        </PanelEmpty>
       ) : plans.length === 1 ? (
         detailNode
       ) : (
@@ -412,7 +345,7 @@ export function PlansPane() {
                 <ListRow
                   key={p.id}
                   role="listitem"
-                  active={active?.id === p.id}
+                  selected={active?.id === p.id}
                   leading={approved ? <Glyph icon={Check} size={14} className="text-ok" /> : <StateGlyph state="needs" />}
                   title={title}
                   tip={title}

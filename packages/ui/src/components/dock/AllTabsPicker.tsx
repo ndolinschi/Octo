@@ -14,7 +14,7 @@ export function AllTabsPicker(props: { anchor: RefObject<HTMLElement | null>; ro
   const rows = useMemo<PickerRow[]>(() => {
     if (!showTints) return props.rows;
     return props.rows.map((row) => {
-      if (row.tint === undefined) return row;
+      if (row.tint === undefined || row.checked) return row;
       const dot = (
         <span
           aria-hidden

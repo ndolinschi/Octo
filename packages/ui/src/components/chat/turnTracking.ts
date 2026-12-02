@@ -101,6 +101,7 @@ export function useStuckTurn(root: RefObject<HTMLElement | null>): { stuckId: nu
       const prompt = s.querySelector(PROMPT);
       if (prompt && prompt.getBoundingClientRect().bottom <= top) next = Number(s.dataset.turnId);
     }
+    if (next === null) pinned.current = PINNED_ESTIMATE;
     setStuckId(next);
   }, [root]);
 
@@ -110,9 +111,10 @@ export function useStuckTurn(root: RefObject<HTMLElement | null>): { stuckId: nu
 
   const setPinnedHeight = useCallback(
     (px: number) => {
-      if (Math.abs(px - pinned.current) < 1) return;
-      pinned.current = px;
-      onScroll();
+      const next = px > 0 ? px : PINNED_ESTIMATE;
+      if (Math.abs(next - pinned.current) < 1) return;
+      pinned.current = next;
+      if (px > 0) onScroll();
     },
     [onScroll],
   );

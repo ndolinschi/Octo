@@ -70,7 +70,7 @@ export function ProjectDialog(props: { project?: Project; onClose(): void; onSub
   const [models, setModels] = useState<Models>(initialModels);
   /** A model the person chose is never replaced by the default that can run. */
   const modelsTouched = useRef(editing);
-  const [maxDepth, setMaxDepth] = useState(props.project?.max_depth ?? config?.default_max_depth ?? 3);
+  const [maxDepth, setMaxDepth] = useState(String(props.project?.max_depth ?? config?.default_max_depth ?? 3));
   const [budget, setBudget] = useState(props.project?.budget_usd ? String(props.project.budget_usd) : "");
   const [policy, setPolicy] = useState<TierPolicy>(props.project?.models.tier_policy ?? "auto");
   const [access, setAccess] = useState<AccessMode>(props.project?.access ?? (editing ? "full" : "supervised"));
@@ -134,7 +134,8 @@ export function ProjectDialog(props: { project?: Project; onClose(): void; onSub
 
   const filled = folders.filter((f) => f.path.trim());
   const badPath = filled.find((f) => !isAbsolute(f.path.trim()));
-  const depthOk = Number.isInteger(maxDepth) && maxDepth >= 1 && maxDepth <= 8;
+  const parsedDepth = maxDepth.trim() === "" ? NaN : Number(maxDepth);
+  const depthOk = Number.isInteger(parsedDepth) && parsedDepth >= 1 && parsedDepth <= 8;
   const nameError = submitted && !name.trim() ? "Enter a project name." : null;
   const folderError = badPath ? "Use an absolute path, like /Users/you/code/repo." : null;
   const depthError = submitted && !depthOk ? "Enter a whole number from 1 to 8." : null;
@@ -170,8 +171,6 @@ export function ProjectDialog(props: { project?: Project; onClose(): void; onSub
     // A budget is set or changed; an emptied field removes it (PATCH only: a new project simply has none).
     const budgetPatch = budgetValue !== null ? { budget_usd: budgetValue } : props.project?.budget_usd ? { budget_usd: null } : {};
     try {
-      created.current = true;
-      draftStore.draft = null;
       await props.onSubmit({
         name: name.trim(),
         description: description.trim(),
@@ -182,12 +181,13 @@ export function ProjectDialog(props: { project?: Project; onClose(): void; onSub
           props.project?.folders ?? [],
         ),
         models: changedModels,
-        max_depth: maxDepth,
+        max_depth: parsedDepth,
         access,
         ...budgetPatch,
       });
+      created.current = true;
+      draftStore.draft = null;
     } catch (err) {
-      created.current = false;
       setError(errorMessage(err));
       setBusy(false);
     }
@@ -209,14 +209,16 @@ export function ProjectDialog(props: { project?: Project; onClose(): void; onSub
     <Dialog
       title={editing ? "Project settings" : "New project"}
       {...(editing ? { description: "Changes apply from the next request." } : {})}
-      onClose={props.onClose}
+      onClose={() => {
+        if (!busy) props.onClose();
+      }}
       footer={
         confirmDelete ? (
           <>
-            <p className="basis-full text-sm text-fg-2 max-[420px]:order-last max-[420px]:basis-auto sm:flex-1 sm:basis-0">
+            <p className="min-w-0 basis-full text-sm break-words text-fg-2 max-[420px]:order-last max-[420px]:basis-auto sm:flex-1 sm:basis-0">
               Delete <span className="text-fg">{props.project?.name}</span> and its history? This can't be undone.
             </p>
-            <Button variant="quiet" onClick={() => setConfirmDelete(false)}>
+            <Button variant="quiet" onClick={() => setConfirmDelete(false)} disabled={busy}>
               Cancel
             </Button>
             <Button variant="danger" loading={busy} onClick={() => void remove()} disabled={busy} autoFocus>
@@ -226,11 +228,16 @@ export function ProjectDialog(props: { project?: Project; onClose(): void; onSub
         ) : (
           <>
             {props.onDelete && (
-              <Button variant="quiet" className="text-err! hover:text-err! min-[421px]:mr-auto min-[421px]:-ml-3" onClick={() => setConfirmDelete(true)}>
+              <Button
+                variant="quiet"
+                className="text-err! hover:text-err! min-[421px]:mr-auto min-[421px]:-ml-3"
+                onClick={() => setConfirmDelete(true)}
+                disabled={busy}
+              >
                 Delete project
               </Button>
             )}
-            <Button variant="quiet" onClick={props.onClose}>
+            <Button variant="quiet" onClick={props.onClose} disabled={busy}>
               Cancel
             </Button>
             <Button variant="primary" type="submit" form={id} loading={busy} disabled={busy}>
@@ -345,13 +352,11 @@ export function ProjectDialog(props: { project?: Project; onClose(): void; onSub
               variant="quiet"
               icon={Plus}
               className="-mb-1 -ml-2 w-fit"
-              onClick={() =>
-                setFolders((rows) => {
-                  const key = Math.max(...rows.map((r) => r.key)) + 1;
-                  setOpenFolderKey(key);
-                  return [...rows, { key, path: "" }];
-                })
-              }
+              onClick={() => {
+                const key = Math.max(-1, ...folders.map((r) => r.key)) + 1;
+                setOpenFolderKey(key);
+                setFolders((rows) => [...rows, { key, path: "" }]);
+              }}
             >
               Add folder
             </Button>
@@ -444,7 +449,7 @@ export function ProjectDialog(props: { project?: Project; onClose(): void; onSub
                         aria-invalid={depthError ? true : undefined}
                         aria-describedby={depthError ? `${id}-depth-error` : undefined}
                         value={maxDepth}
-                        onChange={(e) => setMaxDepth(Number(e.target.value))}
+                        onChange={(e) => setMaxDepth(e.target.value)}
                         className="tabular-nums"
                       />
                     ),

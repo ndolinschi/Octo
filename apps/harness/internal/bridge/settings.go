@@ -73,6 +73,9 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBody))
 	if err != nil {
+		if writeMaxBytesErr(w, err) {
+			return
+		}
 		writeError(w, http.StatusBadRequest, "invalid_request", "cannot read the request body")
 		return
 	}

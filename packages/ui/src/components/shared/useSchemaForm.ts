@@ -28,15 +28,20 @@ export function useSchemaForm(props: { form: NormalForm; onSubmit(answer: InputA
   const [error, setError] = useState<string | null>(null);
   const [announce, setAnnounce] = useState("");
   const controls = useRef(new Map<string, HTMLElement>());
+  const controlRefs = useRef(new Map<string, (el: HTMLElement | null) => void>());
   const shown = useMemo(() => shownFields(form, drafts), [form, drafts]);
 
-  const registerControl = useCallback(
-    (id: string) => (el: HTMLElement | null) => {
-      if (el) controls.current.set(id, el);
-      else controls.current.delete(id);
-    },
-    [],
-  );
+  const registerControl = useCallback((id: string) => {
+    let cb = controlRefs.current.get(id);
+    if (!cb) {
+      cb = (el: HTMLElement | null) => {
+        if (el) controls.current.set(id, el);
+        else controls.current.delete(id);
+      };
+      controlRefs.current.set(id, cb);
+    }
+    return cb;
+  }, []);
 
   const secretInputs = useCallback(() => {
     const out: [string, HTMLInputElement][] = [];

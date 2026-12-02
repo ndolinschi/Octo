@@ -249,8 +249,7 @@ export const EditorActionLayer = memo(function EditorActionLayer(props: {
               onClick={sendSelectionToChat}
               className="gap-1.5 text-fg-2 hover:text-fg"
             >
-              <span>Add to chat</span>
-              <kbd className="font-sans text-xs text-fg-3">{MAC ? "⌘L" : "Ctrl+L"}</kbd>
+              Add to chat
             </Button>
           )}
           {canEdit && (
@@ -262,8 +261,7 @@ export const EditorActionLayer = memo(function EditorActionLayer(props: {
               onClick={openInlineEdit}
               className="gap-1.5 text-fg-2 hover:text-fg"
             >
-              <span>Edit</span>
-              <kbd className="font-sans text-xs text-fg-3">{MAC ? "⌘I" : "Ctrl+I"}</kbd>
+              Edit
             </Button>
           )}
           {canComment && (

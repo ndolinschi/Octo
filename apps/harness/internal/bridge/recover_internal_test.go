@@ -6,7 +6,9 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/ndolinschi/Octo/apps/harness/internal/commands"
 	"github.com/ndolinschi/Octo/apps/harness/internal/project"
+	"github.com/ndolinschi/Octo/apps/harness/internal/review"
 )
 
 func TestRecoverPanicReturns500JSON(t *testing.T) {
@@ -55,6 +57,18 @@ func TestWriteErrUnmappedKindDefaultsTo500(t *testing.T) {
 	rec := httptest.NewRecorder()
 	writeErr(rec, &project.Error{Kind: project.Kind(999), Code: "weird", Message: "unmapped"})
 	if rec.Code != http.StatusInternalServerError {
-		t.Fatalf("status = %d, want 500", rec.Code)
+		t.Fatalf("writeErr status = %d, want 500", rec.Code)
+	}
+
+	rec = httptest.NewRecorder()
+	writeCommandErr(rec, &commands.Error{Kind: commands.Kind(999), Code: "weird", Message: "unmapped"})
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("writeCommandErr status = %d, want 500", rec.Code)
+	}
+
+	rec = httptest.NewRecorder()
+	writeReviewErr(rec, &review.Error{Kind: review.Kind(999), Code: "weird", Message: "unmapped"})
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("writeReviewErr status = %d, want 500", rec.Code)
 	}
 }

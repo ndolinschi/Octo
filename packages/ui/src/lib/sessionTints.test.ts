@@ -40,6 +40,7 @@ const baseCtx = (over: Partial<TabSessionContext> = {}): TabSessionContext => ({
   instanceSessionId: (ref) => {
     if (ref.kind === "file" && ref.key === "proj\0src/app.ts") return "ses_file";
     if (ref.kind === "browser" && ref.browserId === "b1") return "ses_browser";
+    if (ref.kind === "tool") return "ses_default_browser";
     if (ref.kind === "run" && ref.name === "test") return "ses_run";
     return null;
   },
@@ -61,7 +62,7 @@ test("tabSessionId maps chat, session, plan and agent tabs", () => {
 
 test("tabSessionId maps workspace tool tabs (Files, Changes, Plans, Processes, etc.) to focusedSessionId", () => {
   const ctx = baseCtx();
-  for (const tool of ["files", "changes", "plans", "details", "processes", "review", "browser", "agents", "notes", "usage", "memory", "side"]) {
+  for (const tool of ["files", "changes", "plans", "details", "processes", "review", "agents", "notes", "usage", "memory", "side"]) {
     assert.equal(tabSessionId({ kind: "tool", tool }, ctx), "ses_focused", `expected tool:${tool} to follow focusedSessionId`);
   }
   assert.equal(tabSessionId({ kind: "tool", tool: "files" }, baseCtx({ focusedSessionId: null })), null);
@@ -80,6 +81,8 @@ test("tabSessionId maps session-pinned terminal and instance tabs, falling back 
   assert.equal(tabSessionId({ kind: "file", key: "proj\0other.ts" }, ctx), "ses_focused");
   assert.equal(tabSessionId({ kind: "browser", browserId: "b1" }, ctx), "ses_browser");
   assert.equal(tabSessionId({ kind: "browser", browserId: "b2" }, ctx), "ses_focused");
+  assert.equal(tabSessionId({ kind: "tool", tool: "browser" }, ctx), "ses_default_browser");
+  assert.equal(tabSessionId({ kind: "tool", tool: "browser" }, baseCtx({ instanceSessionId: undefined })), "ses_focused");
   assert.equal(tabSessionId({ kind: "run", name: "test" }, ctx), "ses_run");
   assert.equal(tabSessionId({ kind: "run", name: "lint" }, ctx), "ses_focused");
 });

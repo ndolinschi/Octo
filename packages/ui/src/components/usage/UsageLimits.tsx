@@ -30,7 +30,8 @@ export function UsageLimits() {
   // limits arriving never push it down; the placeholder shows only for a slow answer (no flash).
   const settled = limits.status !== "loading" && agentsRead;
   const slow = useDelayedLoading(!settled);
-  const now = useNow(true, undefined, !shown);
+  const hasLimits = settled && limits.status === "ok" && limits.value.length > 0;
+  const now = useNow(true, undefined, !shown || !hasLimits);
   return (
     <>
       {!settled && slow && <SkeletonList count={4} size="md" />}
@@ -39,8 +40,8 @@ export function UsageLimits() {
           form="block"
           tone="error"
           title="Couldn't read API rate limits"
-          action={
-            <Button variant="quiet" size="xs" onClick={retry}>
+          actions={
+            <Button size="sm" onClick={retry}>
               Retry
             </Button>
           }

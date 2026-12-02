@@ -142,7 +142,16 @@ export const BotAvatar = memo(function BotAvatar(props: {
   const shape = SHAPE_MAP.get(normalizeBotAvatarShape(props.icon)) ?? DEFAULT_SHAPE;
   const pal = colorDef(props.color);
   const { lx, ly, rx, ry, tilt } = shape.eyes;
-  const badgeTone = props.glyph === "needs" ? "bg-warn" : props.glyph === "working" ? "bg-accent" : props.glyph === "queued" ? "bg-fg-3" : null;
+  const badgeTone =
+    props.glyph === "failed"
+      ? "bg-err"
+      : props.glyph === "needs"
+        ? "bg-warn"
+        : props.glyph === "working"
+          ? "bg-accent"
+          : props.glyph === "queued"
+            ? "bg-fg-3"
+            : null;
 
   return (
     <span

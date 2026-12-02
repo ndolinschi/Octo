@@ -6,7 +6,7 @@ import { Dialog } from "../primitives/Dialog";
 import { Glyph } from "../primitives/Glyph";
 import { Presence } from "../primitives/Presence";
 import { ScrollArea } from "../primitives/ScrollArea";
-import { isSafeMediaUrl } from "./BotLibraryTab";
+import { isSafeMediaUrl } from "./libraryGroups";
 
 export type LightboxMedia = {
   src: string;

@@ -30,6 +30,8 @@ export type FileNotice =
   | { kind: "changed" };
 
 export type OpenFile = Omit<BaseOpenFile, "notice"> & {
+  /** Non-shared worktree workspace id the buffer was loaded from or saved to (`undefined` = main checkout). */
+  workspaceId?: string | undefined;
   errorDetail?: FileErrorDetail | null;
   notice: FileNotice | null;
 };
@@ -60,10 +62,11 @@ export async function loadOpenFile(params: {
   patch(key: FileKey, next: Partial<OpenFile>): void;
   onGone(key: FileKey): void;
 }): Promise<void> {
+  const wsId = params.opts?.workspaceId;
   try {
     const fc = await params.bridge.readFile(params.projectId, params.folder, params.path, params.opts);
     if (!params.isCurrent()) return;
-    params.patch(params.key, { status: "ready", content: fc.content, mtime: fc.mtime, error: null, errorDetail: null, notice: null });
+    params.patch(params.key, { status: "ready", workspaceId: wsId, content: fc.content, mtime: fc.mtime, error: null, errorDetail: null, notice: null });
     params.buffers.replace(params.key, fc.content);
   } catch (e) {
     if (!params.isCurrent()) return;
@@ -71,7 +74,7 @@ export async function loadOpenFile(params: {
     const code = detail.code ?? "";
     if (params.restored && code === "not_found") return params.onGone(params.key);
     const status: FileStatus = code === "file_too_large" ? "too_large" : code === "binary_file" ? "binary" : "error";
-    params.patch(params.key, { status, error: detail.message, errorDetail: detail });
+    params.patch(params.key, { status, workspaceId: wsId, error: detail.message, errorDetail: detail, notice: null });
   }
 }
 
@@ -86,10 +89,11 @@ export async function reloadOpenFile(params: {
   patch(key: FileKey, next: Partial<OpenFile>): void;
 }): Promise<void> {
   const { file: f } = params;
+  const wsId = params.opts?.workspaceId;
   try {
     const fc = await params.bridge.readFile(params.projectId, f.folder, f.path, params.opts);
     if (!params.isCurrent()) return;
-    params.patch(f.key, { status: "ready", content: fc.content, mtime: fc.mtime, notice: null, error: null, errorDetail: null });
+    params.patch(f.key, { status: "ready", workspaceId: wsId, content: fc.content, mtime: fc.mtime, notice: null, error: null, errorDetail: null });
     params.buffers.replace(f.key, fc.content);
   } catch (e) {
     if (!params.isCurrent()) return;
@@ -184,7 +188,7 @@ export async function saveOpenFile(params: {
   workspaceId: string | undefined;
   overwrite: boolean;
   patch(key: FileKey, next: Partial<OpenFile>): void;
-}): Promise<void> {
+}): Promise<boolean> {
   const { bridge, projectId, file: f, buffers, saving, workspaceId, overwrite, patch } = params;
   const key = f.key;
   saving.add(key);
@@ -199,8 +203,9 @@ export async function saveOpenFile(params: {
       ...(overwrite ? {} : { expected_mtime: f.mtime }),
       ...(workspaceId ? { workspace_id: workspaceId } : {}),
     });
-    patch(key, { saving: false, content, mtime: stat.mtime });
+    patch(key, { saving: false, workspaceId, content, mtime: stat.mtime });
     if (version !== null) buffers.markSaved(key, version);
+    return true;
   } catch (e) {
     const detail = toFileError(e);
     const conflict = detail.code === "file_changed";
@@ -208,6 +213,7 @@ export async function saveOpenFile(params: {
       saving: false,
       notice: conflict ? { kind: "conflict" } : { kind: "save_error", message: detail.message, errorDetail: detail },
     });
+    return false;
   } finally {
     saving.delete(key);
   }
@@ -255,8 +261,8 @@ export function handleFileChanged(params: {
   })();
   const key = fileKey(event.folder, path);
   const f = params.files().find((x) => x.key === key);
-  // While saving, our own write is in flight; its response carries the new mtime.
-  if (!f || params.saving.has(key) || f.status === "loading") return;
+  // While saving, our own write is in flight; ignore events for dirty buffers belonging to another worktree.
+  if (!f || f.workspaceId !== workspaceId || params.saving.has(key) || f.status === "loading") return;
   if (f.status !== "ready") return params.retryOpen(key);
   const opts = workspaceId ? { workspaceId } : undefined;
   void bridge.readFile(projectId, f.folder, f.path, opts).then(

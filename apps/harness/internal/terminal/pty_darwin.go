@@ -55,10 +55,20 @@ func resizePTY(master *os.File, cols, rows uint16) error {
 	if master == nil {
 		return nil
 	}
-	return unix.IoctlSetWinsize(int(master.Fd()), unix.TIOCSWINSZ, &unix.Winsize{
-		Row: rows,
-		Col: cols,
-	})
+	rc, err := master.SyscallConn()
+	if err != nil {
+		return err
+	}
+	var ioctlErr error
+	if err := rc.Control(func(fd uintptr) {
+		ioctlErr = unix.IoctlSetWinsize(int(fd), unix.TIOCSWINSZ, &unix.Winsize{
+			Row: rows,
+			Col: cols,
+		})
+	}); err != nil {
+		return err
+	}
+	return ioctlErr
 }
 
 func attachPTY(cmd *exec.Cmd, slave *os.File) {

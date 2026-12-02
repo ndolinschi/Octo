@@ -2,24 +2,29 @@ import type { Provider } from "@octo/agent-client";
 import { useState } from "react";
 import { cn } from "../../../lib/cn";
 import { errorMessage } from "../../../lib/format";
-import { isReady, plainReason, providerStateText, recheckAgent, stateText, stateTone } from "../../../lib/providers";
+import { isReady, plainReason, providerStateText, reasonLine, recheckAgent, stateText, stateTone } from "../../../lib/providers";
 import { useApp } from "../../../state/app";
 import { Button } from "../../primitives/Button";
 import { Notice } from "../../primitives/Notice";
 import { ProviderMark } from "../../primitives/ProviderMark";
-import { AgentSteps, KeySteps } from "./ConnectSteps";
+import { AgentSteps, KeySteps, OllamaSteps } from "./ConnectSteps";
 import { ToneDot } from "./ProviderRows";
 
 /** What a provider needs, in one sentence (decision 53): the one source for the connect screen and the connect sheet. */
 export function describe(p: Provider): string {
   if (p.state === "not_supported") return plainReason(p);
-  if (isReady(p)) return p.kind === "agent" ? "Ready. Choose it, or one of its models, from the model menu." : "Connected.";
+  if (isReady(p)) {
+    if (p.kind === "agent") return "Ready. Choose it, or one of its models, from the model menu.";
+    if (p.kind === "ollama") return "Connected locally. Used for editor completions; projects still need a coding agent, an API key, or the router.";
+    return "Connected.";
+  }
   if (p.kind === "agent")
     return p.state === "not_installed"
       ? /too old/i.test(p.reason)
         ? "Installed, but too old for Octo. Update it, then check again."
         : "Not installed on this computer. Install it and log in once in a terminal, then check again."
       : "Installed, but not logged in. Log in once in a terminal, then check again.";
+  if (p.kind === "ollama") return reasonLine(p) || "Run models locally through Ollama. Start Ollama on this computer, then check again.";
   if (p.kind === "api") return "Bill per token with your own Anthropic API key.";
   return "Use the Octo router: one provider key (for example OpenRouter) gives you many models.";
 }
@@ -39,7 +44,7 @@ export function ConnectDetail({ provider: p, framed = true }: { provider: Provid
       (e: unknown) => setState({ kind: "failed", message: errorMessage(e).replace(/\.$/, "") }),
     );
   };
-  const agent = p.kind === "agent" && p.state !== "not_supported" && !isReady(p);
+  const canRecheck = (p.kind === "agent" || p.kind === "ollama") && p.state !== "not_supported" && !isReady(p);
   return (
     <div data-connect-detail className={cn("flex min-w-0 flex-1 flex-col gap-4 p-card", framed && "rounded-xl border border-panel-edge bg-panel shadow-panel")}>
       <div className="flex min-w-0 items-center gap-3">
@@ -51,8 +56,8 @@ export function ConnectDetail({ provider: p, framed = true }: { provider: Provid
         </span>
       </div>
       <p className="text-sm text-fg-2">{describe(p)}</p>
-      {p.kind === "agent" ? <AgentSteps provider={p} /> : <KeySteps provider={p} upstream={false} />}
-      {agent && (
+      {p.kind === "agent" ? <AgentSteps provider={p} /> : p.kind === "ollama" ? <OllamaSteps provider={p} /> : <KeySteps provider={p} upstream={false} />}
+      {canRecheck && (
         <div className="flex flex-col gap-2">
           <div>
             <Button variant="primary" loading={state.kind === "running"} onClick={check}>

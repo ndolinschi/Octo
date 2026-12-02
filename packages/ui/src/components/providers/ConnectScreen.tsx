@@ -24,7 +24,13 @@ export function ConnectScreen() {
   const [expanded, setExpanded] = useState(false);
   const [detailOpen, setDetailOpen] = useState(false);
   const all = useMemo(() => list?.providers ?? [], [list]);
-  const selected = all.find((p) => p.id === picked) ?? all.find((p) => p.id === defaultProviderId(all));
+  const fallbackId = useMemo(() => {
+    const ready = all.filter((p) => p.state === "ready");
+    const nonOllama = all.filter((p) => p.kind !== "ollama");
+    const pool = ready.length > 0 && ready.every((p) => p.kind === "ollama") && nonOllama.length > 0 ? nonOllama : all;
+    return defaultProviderId(pool);
+  }, [all]);
+  const selected = all.find((p) => p.id === picked) ?? all.find((p) => p.id === fallbackId);
   const groups = providerGroups(all, { expanded, selectedId: selected?.id });
   return (
     <section aria-labelledby="connect-title" data-connect className="relative flex h-full flex-col overflow-hidden">
@@ -53,7 +59,21 @@ export function ConnectScreen() {
               {providers.message.replace(/\.$/, "")}. Check that Octo&apos;s local service is running.
             </Notice>
           )}
-          {list && (
+          {list && all.length === 0 && (
+            <Notice
+              form="block"
+              tone="warn"
+              title="No providers are available."
+              actions={
+                <Button size="sm" onClick={() => void providers.refresh()}>
+                  Refresh
+                </Button>
+              }
+            >
+              Octo&apos;s local service did not report any providers. Check that it is running and try again.
+            </Notice>
+          )}
+          {list && all.length > 0 && (
             // Decision 91b: list and detail side by side in one tonal frame from 880px of content; below it the list is a page and a row
             // opens the detail as another page with a back control (as Settings → Providers on a phone).
             <div className="octo-in-card grid overflow-hidden rounded-xl bg-raised @min-[880px]:grid-cols-[var(--spacing-settings-list)_minmax(0,1fr)]">

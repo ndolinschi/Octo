@@ -1,10 +1,11 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 #[derive(Debug, Default)]
 pub struct BudgetLedger {
     bindings: HashMap<String, (String, Instant)>,
     spend: HashMap<String, (u64, Instant)>,
+    restored_keys: HashSet<String>,
     restored: HashMap<String, (u64, Instant)>,
     limits: HashMap<String, (u64, Instant)>,
     ttl: Duration,
@@ -15,6 +16,7 @@ impl BudgetLedger {
         Self {
             bindings: HashMap::new(),
             spend: HashMap::new(),
+            restored_keys: HashSet::new(),
             restored: HashMap::new(),
             limits: HashMap::new(),
             ttl,
@@ -77,17 +79,22 @@ impl BudgetLedger {
         row.1 = Instant::now();
     }
 
-    pub fn has_spend(&mut self, budget_key: &str) -> bool {
+    pub fn is_restored(&mut self, budget_key: &str) -> bool {
         self.expire();
-        self.spend.contains_key(budget_key)
+        self.restored_keys.contains(budget_key)
     }
 
     pub fn seed(&mut self, budget_key: &str, micros: u64) {
         self.expire();
-        self.spend
+        if !self.restored_keys.insert(budget_key.to_string()) {
+            return;
+        }
+        let row = self
+            .spend
             .entry(budget_key.to_string())
-            .or_insert((micros, Instant::now()))
-            .1 = Instant::now();
+            .or_insert((0, Instant::now()));
+        row.0 = row.0.saturating_add(micros);
+        row.1 = Instant::now();
     }
 
     pub fn restore(&mut self, session_key: &str, micros: u64) {
@@ -106,6 +113,8 @@ impl BudgetLedger {
         let ttl = self.ttl;
         self.bindings.retain(|_, (_, seen)| seen.elapsed() < ttl);
         self.spend.retain(|_, (_, seen)| seen.elapsed() < ttl);
+        self.restored_keys
+            .retain(|key| self.spend.contains_key(key));
         self.restored.retain(|_, (_, seen)| seen.elapsed() < ttl);
         self.limits.retain(|_, (_, seen)| seen.elapsed() < ttl);
     }

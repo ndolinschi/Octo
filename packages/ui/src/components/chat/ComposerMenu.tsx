@@ -178,6 +178,47 @@ export const ComposerMenu = forwardRef<
   const activeRemoteHits =
     projectId && query.length >= 2 && remoteHits?.projectId === projectId && remoteHits.workspaceId === workspaceId ? remoteHits.items : NO_HITS;
 
+  // Pre-normalize open editor files + walked files + server search hits outside `query` so keystrokes don't rebuild maps/sets.
+  const normalizedFiles = useMemo(() => {
+    const openSet = new Set<string>();
+    const merged: { folder: string; path: string; fullPath: string; base: string }[] = [];
+    const seen = new Set<string>();
+    const addFile = (folder: string, path: string, isOpen = false) => {
+      const fullPath = `${folder}/${path}`;
+      if (isOpen) openSet.add(fullPath);
+      if (seen.has(fullPath)) return;
+      seen.add(fullPath);
+      const base = path.slice(path.lastIndexOf("/") + 1);
+      merged.push({ folder, path, fullPath, base });
+    };
+    for (const f of code?.files ?? []) {
+      if (f.status === "ready") addFile(f.folder, f.path, true);
+    }
+    for (const f of code?.loadedFiles ?? []) addFile(f.folder, f.path);
+    for (const f of activeRemoteHits) addFile(f.folder, f.path);
+
+    const basenameCounts = new Map<string, number>();
+    const foldersSeen = new Set<string>();
+    for (const f of merged) {
+      basenameCounts.set(f.base, (basenameCounts.get(f.base) ?? 0) + 1);
+      foldersSeen.add(f.folder);
+    }
+    const multiFolder = foldersSeen.size > 1;
+    return merged.map((f) => {
+      const detailed = multiFolder ? f.fullPath : f.path;
+      const mention = (basenameCounts.get(f.base) ?? 0) <= 1 ? `@${f.base}` : `@${detailed}`;
+      return {
+        path: f.path,
+        fullPath: f.fullPath,
+        fullPathLower: f.fullPath.toLowerCase(),
+        base: f.base,
+        baseLower: f.base.toLowerCase(),
+        openRank: openSet.has(f.fullPath) ? 0 : 1,
+        mention,
+      };
+    });
+  }, [code?.files, code?.loadedFiles, activeRemoteHits]);
+
   const entries = useMemo(() => {
     const out: Entry[] = [
       // C6: attaching comes first, in its own clearly named group; project actions are a separate group below.
@@ -242,57 +283,25 @@ export const ComposerMenu = forwardRef<
       });
     }
 
-    // Merge open editor files + walked files + server search fallback, prioritizing currently open files.
-    const openSet = new Set<string>();
-    const merged: { folder: string; path: string }[] = [];
-    const seen = new Set<string>();
-    const addFile = (folder: string, path: string, isOpen = false) => {
-      const id = `${folder}/${path}`;
-      if (isOpen) openSet.add(id);
-      if (seen.has(id)) return;
-      seen.add(id);
-      merged.push({ folder, path });
-    };
-    for (const f of code?.files ?? []) {
-      if (f.status === "ready") addFile(f.folder, f.path, true);
-    }
-    for (const f of code?.loadedFiles ?? []) addFile(f.folder, f.path);
-    for (const f of activeRemoteHits) addFile(f.folder, f.path);
-
-    const basenameCounts = new Map<string, number>();
-    const foldersSeen = new Set<string>();
-    for (const f of merged) {
-      const base = f.path.slice(f.path.lastIndexOf("/") + 1);
-      basenameCounts.set(base, (basenameCounts.get(base) ?? 0) + 1);
-      foldersSeen.add(f.folder);
-    }
-    const multiFolder = foldersSeen.size > 1;
-    const hits = query ? merged.filter((f) => `${f.folder}/${f.path}`.toLowerCase().includes(query)) : merged;
+    const hits = query ? normalizedFiles.filter((f) => f.fullPathLower.includes(query)) : normalizedFiles;
     // Ranked: open editor files first, then name matches before path matches, then shorter paths.
-    const name = (p: string) => p.slice(p.lastIndexOf("/") + 1).toLowerCase();
     hits
       .slice()
-      .sort((a, b) => {
-        const aOpen = openSet.has(`${a.folder}/${a.path}`) ? 0 : 1;
-        const bOpen = openSet.has(`${b.folder}/${b.path}`) ? 0 : 1;
-        if (aOpen !== bOpen) return aOpen - bOpen;
-        return Number(!name(a.path).includes(query)) - Number(!name(b.path).includes(query)) || a.path.length - b.path.length;
-      })
+      .sort(
+        (a, b) =>
+          a.openRank - b.openRank || (query ? Number(!a.baseLower.includes(query)) - Number(!b.baseLower.includes(query)) : 0) || a.path.length - b.path.length,
+      )
       .slice(0, FILES_SHOWN)
       .forEach((f) => {
-        const base = f.path.slice(f.path.lastIndexOf("/") + 1);
-        const path = `${f.folder}/${f.path}`;
-        const detailed = multiFolder ? path : f.path;
-        const mention = (basenameCounts.get(base) ?? 0) <= 1 ? `@${base}` : `@${detailed}`;
         out.push({
-          id: `file:${path}`,
+          id: `file:${f.fullPath}`,
           group: "Files",
-          label: base,
-          detail: path,
-          hint: openSet.has(path) ? "Open" : "Mention file",
+          label: f.base,
+          detail: f.fullPath,
+          hint: f.openRank === 0 ? "Open" : "Mention file",
           icon: fileIcon(f.path),
-          match: path,
-          pick: { insert: `${mention} ` },
+          match: f.fullPath,
+          pick: { insert: `${f.mention} ` },
         });
       });
     for (const a of agents) {
@@ -323,20 +332,7 @@ export const ComposerMenu = forwardRef<
       for (const [id, label, icon, run] of actions) out.push({ id: `action:${id}`, group: "Project", label, hint: "Run", icon, match: label, pick: { run } });
     }
     return query ? out.filter((e) => e.group === "Files" || e.match.toLowerCase().includes(query)) : out;
-  }, [
-    code?.files,
-    code?.loadedFiles,
-    activeRemoteHits,
-    turnChanges,
-    problems,
-    agents,
-    props.pendingComments,
-    props.onOpenComments,
-    props.onPickImage,
-    props.sendTo,
-    ws,
-    query,
-  ]);
+  }, [normalizedFiles, turnChanges, problems, agents, props.pendingComments, props.onOpenComments, props.onPickImage, props.sendTo, ws, query]);
 
   // Entries are keyed by id; the selection survives the list changing under it while its row is still there.
   const current = entries.find((e) => e.id === selected) ?? entries[0] ?? null;
@@ -359,11 +355,17 @@ export const ComposerMenu = forwardRef<
       const maxHeight = Math.max(120, below ? window.innerHeight - r.bottom - 14 : r.top - 14);
       setPos(below ? { left, top: r.bottom + gap, width, maxHeight } : { left, bottom: window.innerHeight - r.top + gap, width, maxHeight });
     }
-    const onResize = () => close.current();
+    let lastWidth = window.innerWidth;
+    const onResize = () => {
+      const width = window.innerWidth;
+      if (document.documentElement.hasAttribute("data-phone") && width === lastWidth) return;
+      lastWidth = width;
+      close.current();
+    };
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
   }, [props.anchor, props.box, close]);
-  useCloseOnScroll(state === "open" && !sheet, panel, () => props.anchor.current, close.current);
+  useCloseOnScroll(state === "open" && !sheet, panel, () => props.anchor.current, onClose);
 
   // Opened by the button, the search field takes focus once the panel exists (it renders after `pos`).
   const placed = pos !== null;

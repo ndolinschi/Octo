@@ -1,5 +1,6 @@
 import type { Folder } from "@octo/agent-client";
-import { lazy, Suspense, useEffect, useState, type RefObject } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type RefObject } from "react";
+import { useLatest } from "../../lib/hooks";
 import { useOptionalWorkspace } from "../../state/workspace/WorkspaceProvider";
 import { Presence } from "../primitives/Presence";
 
@@ -23,7 +24,22 @@ export function FolderMenu(props: {
   const [picking, setPicking] = useState(false);
   const ws = useOptionalWorkspace();
   const { onClose, onOpenChange } = props;
+  const onOpenChangeRef = useLatest(onOpenChange);
+  const reportedOpen = useRef(false);
   const add = props.onAdd;
+  useEffect(() => {
+    if (reportedOpen.current === picking) return;
+    reportedOpen.current = picking;
+    onOpenChangeRef.current(picking);
+  }, [picking, onOpenChangeRef]);
+  useEffect(
+    () => () => {
+      if (!reportedOpen.current) return;
+      reportedOpen.current = false;
+      onOpenChangeRef.current(false);
+    },
+    [onOpenChangeRef],
+  );
   useEffect(() => {
     if (!menuOpen && !picking) onClose();
   }, [menuOpen, picking, onClose]);
@@ -49,10 +65,7 @@ export function FolderMenu(props: {
                       {
                         id: "add",
                         label: "Add a folder…",
-                        run: () => {
-                          setPicking(true);
-                          onOpenChange(true);
-                        },
+                        run: () => setPicking(true),
                       },
                     ]
                   : []),
@@ -71,10 +84,7 @@ export function FolderMenu(props: {
               side="top"
               current={props.folders.map((f) => f.path)}
               onChoose={add}
-              onClose={() => {
-                setPicking(false);
-                onOpenChange(false);
-              }}
+              onClose={() => setPicking(false)}
             />
           </Suspense>
         )}

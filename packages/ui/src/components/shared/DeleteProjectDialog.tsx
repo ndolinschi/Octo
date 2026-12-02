@@ -42,7 +42,9 @@ export function DeleteProjectDialog(props: { project: ProjectSummary; activeProj
     <Dialog
       title={`Delete ${props.project.name}?`}
       description="The project and its session history in Octo are deleted. Your files on disk stay untouched. This can't be undone."
-      onClose={props.onClose}
+      onClose={() => {
+        if (!busy) props.onClose();
+      }}
       width="sm"
       footer={
         <>

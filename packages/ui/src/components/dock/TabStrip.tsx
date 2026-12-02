@@ -4,13 +4,9 @@ import { readyLazy } from "../../lib/readyLazy";
 import { registerWarm } from "../../lib/warm";
 import { EASE_OUT_QUINT } from "../../lib/constants";
 import { flushSync } from "react-dom";
-import { useOptionalComments } from "../../state/comments";
-import { getBrowserTabPins, getBrowserTabState, useBrowserTabsRevision } from "../../state/browserTabs";
-import { getTerminalTabState, useTerminalTabsRevision } from "../../state/terminalTabs";
-import { getPlanTabState, hasPendingPlanForSession, usePlanTabsRevision } from "../../state/planTabs";
-import { getBotTabState, useBotTabsRevision } from "../../state/botTabs";
+import { getTerminalTabState } from "../../state/terminalTabs";
+import { getPlanTabState } from "../../state/planTabs";
 import { useLatest, useScrollFade } from "../../lib/hooks";
-import { useCode } from "../../state/code";
 import { useProject } from "../../state/project";
 import { parseTab, toolTab, type TabId } from "../../state/workspace/layout";
 import { tabTintIndex, type TabSessionContext } from "../../lib/sessionTints";
@@ -26,7 +22,7 @@ import { tabButton } from "../../state/workspace/ids";
 import { tabInfo } from "./tabInfo";
 import { Tab } from "./Tab";
 import { useStripFit } from "./useStripFit";
-import { type FileKey } from "../../lib/files";
+import { useTabInfoContext } from "./useTabInfoContext";
 import { ChevronDown, Plus } from "lucide-react";
 import { Button } from "../primitives/Button";
 import { IconButton } from "../primitives/IconButton";
@@ -89,13 +85,8 @@ export function TabStrip(props: {
 }) {
   const ws = useWorkspace();
   const { insetEnd } = useChrome();
-  const code = useCode();
-  const { state, project, projectId } = useProject();
-  useBrowserTabsRevision(projectId);
-  useTerminalTabsRevision(projectId);
-  usePlanTabsRevision(projectId);
-  const hasBotInStrip = projectId === "__bots__" || props.tabs.some((t) => t.startsWith("bot:"));
-  useBotTabsRevision(hasBotInStrip);
+  const { state, projectId } = useProject();
+  const ctx = useTabInfoContext({ tabs: props.tabs });
   const list = useRef<HTMLDivElement>(null);
   const wrap = useRef<HTMLDivElement>(null);
   const plus = useRef<HTMLButtonElement>(null);
@@ -136,8 +127,7 @@ export function TabStrip(props: {
   }, [room, stripWidth, compactAgents, props.tabs.length]);
   const [menu, setMenu] = useState<{ tab: TabId; x: number; y: number } | null>(null);
   const drag = useDrag();
-  const counts = useOptionalComments()?.counts;
-  const showTints = useTabSessionTint();
+  const showTints = useTabSessionTint() && projectId !== "__bots__";
   const baseTintCtx: TabSessionContext | null = showTints
     ? {
         chatSessionId: ws.chatSessionId ?? state.sessions.defaultId,
@@ -175,23 +165,6 @@ export function TabStrip(props: {
     const known = state.sessions.list;
     const validPinned = pinned && (known.length === 0 || known.some((s) => s.id === pinned)) ? pinned : null;
     return tabTintIndex(parseTab(tab), validPinned ? { ...baseTintCtx, instanceSessionId: () => validPinned } : baseTintCtx);
-  };
-  const ctx = {
-    state,
-    projectName: project?.name,
-    orchestratorId: project?.orchestrator_agent_id,
-    chatSessionId: ws.chatSessionId,
-    file: code.file,
-    comments: (key: FileKey) => counts?.get(key) ?? 0,
-    runStatus: (name: string) => ws.runStatuses[name.toLowerCase()] ?? null,
-    browser: (id: string) => {
-      const b = getBrowserTabState(projectId, id);
-      return { url: b.url, title: b.title, pins: getBrowserTabPins(projectId, id) };
-    },
-    terminal: (id: string) => getTerminalTabState(projectId, id),
-    plan: (id: string) => getPlanTabState(projectId, id),
-    hasPendingPlan: props.tabs.includes(toolTab("plans")) && hasPendingPlanForSession(projectId, ws.focusedSessionId ?? state.sessions.defaultId),
-    bot: (id: string) => getBotTabState(id),
   };
 
   // Tab count and the active tab do not change during a drag, so sizes hold still under the pointer. The tabs get the
@@ -356,6 +329,7 @@ export function TabStrip(props: {
                   ws.activate(tab);
                   pressTab(e, ws, tab, info.label);
                 }}
+                onActivate={() => ws.activate(tab)}
                 onClose={() => ws.requestClose([tab])}
                 onMaximise={() => ws.toggleMaximise(tab)}
                 onMenu={(x, y) => openMenuAt(tab, x, y)}

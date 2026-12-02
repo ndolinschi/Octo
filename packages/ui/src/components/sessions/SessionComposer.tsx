@@ -1,7 +1,8 @@
 import type { ProjectSession } from "@octo/agent-client";
 import { ArrowUp } from "lucide-react";
-import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { cn } from "../../lib/cn";
+import { useLatest } from "../../lib/hooks";
 import { blockedText, outcomeText } from "../../lib/sessions/model";
 import { Checkbox } from "../primitives/Checkbox";
 import { IconButton } from "../primitives/IconButton";
@@ -30,19 +31,28 @@ export function SessionComposer({ session, actions }: { session: ProjectSession;
   const disabled = reason !== null;
   const empty = text.trim() === "";
 
-  // The area grows with its text (and re-fits when the pane's width re-wraps it).
+  const disabledRef = useLatest(disabled);
+  const fit = useCallback(() => {
+    const el = area.current;
+    if (!el) return;
+    el.style.height = "0px";
+    el.style.height = `${Math.max(disabledRef.current ? LINE * 2 : LINE, Math.min(el.scrollHeight, LINE * MAX_LINES))}px`;
+  }, [disabledRef]);
+
+  // The area grows with its text.
+  useLayoutEffect(() => {
+    fit();
+  }, [text, disabled, fit]);
+
+  // Re-fit when the pane's width re-wraps the text (mounted once).
   useLayoutEffect(() => {
     const el = area.current;
     if (!el) return;
-    const fit = () => {
-      el.style.height = "0px";
-      el.style.height = `${Math.max(disabled ? LINE * 2 : LINE, Math.min(el.scrollHeight, LINE * MAX_LINES))}px`;
-    };
-    fit();
     const ro = new ResizeObserver(fit);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [text, disabled]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- ResizeObserver mounts once for this textarea instance
+  }, []);
 
   const send = async () => {
     if (disabled || empty || actions.busy) return;

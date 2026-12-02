@@ -81,7 +81,16 @@ export function Sidebar(props: {
       )}
       <div className="flex min-h-0 flex-1 flex-col p-pane">
         <div className="flex shrink-0 flex-col">
-          <NavRow icon={House} label="Home" onClick={() => navigate(null)} current={props.home} disabled={!projects?.length} />
+          <NavRow
+            icon={House}
+            label="Home"
+            onClick={() => {
+              navigate(null);
+              props.onPick();
+            }}
+            current={props.home}
+            disabled={!projects?.length}
+          />
           <NavRow
             icon={Search}
             label="Search"
@@ -92,12 +101,12 @@ export function Sidebar(props: {
           {!device && <NavRow icon={Plus} label="New project" warm="project-dialog" onClick={props.onNewProject} disabled={!canCreate} />}
         </div>
 
-        {props.bots && <div className="shrink-0 empty:hidden has-[>:empty]:hidden">{props.bots}</div>}
+        {props.bots && <div className="flex max-h-[45%] min-h-0 shrink-0 flex-col empty:hidden has-[>:empty]:hidden">{props.bots}</div>}
 
         <div className="flex min-h-0 flex-1 flex-col">
           {props.tree ?? (
             <Suspense fallback={<SkeletonList count={3} size="lg" twoLine className="mt-4" />}>
-              <ProjectList activeProjectId={props.activeProjectId} unseen={props.unseen} onNewProject={props.onNewProject} onPick={props.onPick} />
+              <ProjectList activeProjectId={props.activeProjectId} unseen={props.unseen} onPick={props.onPick} />
             </Suspense>
           )}
         </div>

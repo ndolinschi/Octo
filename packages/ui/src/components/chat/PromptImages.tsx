@@ -12,46 +12,57 @@ export type ImageBlock = Extract<ContentBlock, { type: "image" }>;
 function useAttachmentUrl(id: string): { url: string | null; failed: boolean } {
   const { bridge } = useApp();
   const { projectId } = useProject();
-  const [state, setState] = useState<{ url: string | null; failed: boolean }>({ url: null, failed: false });
+  const key = `${projectId}\0${id}`;
+  const [state, setState] = useState<{ key: string; bridge: typeof bridge; url: string | null; failed: boolean }>({
+    key,
+    bridge,
+    url: null,
+    failed: false,
+  });
   useEffect(() => {
     let alive = true;
     let made: string | null = null;
-    if (!bridge.fetchAttachment) {
-      setState({ url: null, failed: true });
-      return;
-    }
+    if (!bridge.fetchAttachment) return;
     bridge.fetchAttachment(projectId, id).then(
       (res) => {
         if (!alive) return;
         made = URL.createObjectURL(new Blob([res.data], { type: res.type }));
-        setState({ url: made, failed: false });
+        setState({ key, bridge, url: made, failed: false });
       },
-      () => alive && setState({ url: null, failed: true }),
+      () => alive && setState({ key, bridge, url: null, failed: true }),
     );
     return () => {
       alive = false;
       if (made) URL.revokeObjectURL(made);
     };
-  }, [bridge, projectId, id]);
-  return state;
+  }, [bridge, projectId, id, key]);
+  if (!bridge.fetchAttachment) return { url: null, failed: true };
+  if (state.key !== key || state.bridge !== bridge) return { url: null, failed: false };
+  return { url: state.url, failed: state.failed };
 }
 
 /** The images a user message carried (B12): thumbnails that open a preview. */
 export function PromptImages({ blocks }: { blocks: ImageBlock[] }) {
-  const [open, setOpen] = useState<ImageBlock | null>(null);
+  const [open, setOpen] = useState<{ block: ImageBlock; url: string } | null>(null);
+  const activeOpen = open && blocks.some((b) => b.attachment_id === open.block.attachment_id) ? open : null;
   return (
     <>
       <ul data-prompt-images aria-label="Attached images" className="mt-2 flex flex-wrap gap-2">
         {blocks.map((b) => (
           <li key={b.attachment_id}>
-            <Thumb block={b} onOpen={() => setOpen(b)} />
+            <Thumb block={b} onOpen={(url) => setOpen({ block: b, url })} />
           </li>
         ))}
       </ul>
-      <Presence show={open !== null}>
-        {open && (
-          <Dialog title={open.name ?? "Image"} description={`${open.width} × ${open.height}`} width="lg" onClose={() => setOpen(null)}>
-            <Preview block={open} />
+      <Presence show={activeOpen !== null}>
+        {activeOpen && (
+          <Dialog
+            title={activeOpen.block.name ?? "Image"}
+            description={`${activeOpen.block.width} × ${activeOpen.block.height}`}
+            width="lg"
+            onClose={() => setOpen(null)}
+          >
+            <Preview block={activeOpen.block} url={activeOpen.url} />
           </Dialog>
         )}
       </Presence>
@@ -59,7 +70,7 @@ export function PromptImages({ blocks }: { blocks: ImageBlock[] }) {
   );
 }
 
-function Thumb({ block, onOpen }: { block: ImageBlock; onOpen(): void }) {
+function Thumb({ block, onOpen }: { block: ImageBlock; onOpen(url: string): void }) {
   const { url, failed } = useAttachmentUrl(block.attachment_id);
   const label = `${block.name ?? "Image"}, ${block.width} by ${block.height}`;
   if (failed) return <span className="text-xs opacity-80">{block.name ?? "Image"} could not be loaded</span>;
@@ -70,7 +81,7 @@ function Thumb({ block, onOpen }: { block: ImageBlock; onOpen(): void }) {
       type="button"
       aria-label={`Open ${label}`}
       title={label}
-      onClick={onOpen}
+      onClick={() => url && onOpen(url)}
       disabled={url === null}
       className="touch-hit inline-flex shrink-0 press rounded-sm hover:opacity-90 disabled:pointer-events-none"
     >
@@ -83,9 +94,6 @@ function Thumb({ block, onOpen }: { block: ImageBlock; onOpen(): void }) {
   );
 }
 
-function Preview({ block }: { block: ImageBlock }) {
-  const { url, failed } = useAttachmentUrl(block.attachment_id);
-  if (failed) return <p className="text-sm text-fg-2">The image could not be loaded.</p>;
-  if (!url) return <Skeleton shape="block" className="h-64 w-full" />;
+function Preview({ block, url }: { block: ImageBlock; url: string }) {
   return <img src={url} alt={block.name ?? "Attached image"} className="mx-auto max-h-[70vh] max-w-full rounded-sm object-contain" />;
 }

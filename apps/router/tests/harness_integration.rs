@@ -863,6 +863,47 @@ async fn config_budget_below_the_header_keeps_the_configured_action() {
 }
 
 #[tokio::test]
+async fn sub_microdollar_budget_header_does_not_bypass_configured_budget() {
+    let mut raw = HeaderMap::new();
+    raw.insert("x-octo-budget-key", HeaderValue::from_static("tiny-key"));
+    raw.insert("x-octo-budget-usd", HeaderValue::from_static("0.0000001"));
+    let parsed = Hints::take(&mut raw).unwrap();
+    assert_eq!(parsed.budget_key.as_deref(), Some("tiny-key"));
+    assert_eq!(parsed.budget_micros, None);
+
+    let mock = spawn_mock(vec![json_reply(COSTLY_OK)], JEV_LOW).await;
+    let mut config = config_for(mock.addr);
+    config.autoroute_session_budget_usd = 0.5;
+    config.autoroute_session_budget_action = "reject".to_string();
+    let state = AppState::new(config).unwrap();
+
+    state.auto.bind_hints(
+        None,
+        &Hints {
+            budget_key: Some("zero-override".into()),
+            budget_micros: Some(0),
+            ..Hints::default()
+        },
+    );
+    let direct = state.auto.effective_budget(Some("zero-override"));
+    assert_eq!(direct.micros, 500_000);
+    assert!(!direct.from_header);
+
+    let headers = [
+        ("x-octo-budget-key", "tiny-key"),
+        ("x-octo-budget-usd", "0.0000001"),
+        ("x-octo-tier-hint", "fast"),
+    ];
+    let first = send(&state, &session_turn("tiny-a"), &headers).await;
+    assert_eq!(first.status(), StatusCode::OK);
+    assert_eq!(hv(&first, "x-octo-budget-usd"), "0.500000");
+    let _ = body_json(first).await;
+
+    let second = send(&state, &session_turn("tiny-b"), &headers).await;
+    assert_eq!(second.status(), StatusCode::PAYMENT_REQUIRED);
+}
+
+#[tokio::test]
 async fn invalid_hint_values_other_than_the_tier_are_ignored_never_rejected() {
     let mock = spawn_mock(vec![], JEV_LOW).await;
     let state = AppState::new(config_for(mock.addr)).unwrap();

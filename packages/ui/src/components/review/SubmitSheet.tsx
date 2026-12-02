@@ -27,6 +27,16 @@ import { TextArea } from "../primitives/TextField";
 
 type Preview = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; preview: ReviewSubmitPreview };
 
+function parseWebUrl(raw: string | undefined): { href: string; host: string } | null {
+  if (!raw || !/^https?:\/\//.test(raw)) return null;
+  try {
+    const u = new URL(raw);
+    return u.host ? { href: u.href, host: u.host } : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * The submit sheet: the verdict, an optional text, and below them the preview from `submit-preview` word for word, the
  * exact comments and verdict that will be posted. The button says plainly what happens and where. A failure keeps every
@@ -95,7 +105,7 @@ export function SubmitSheet(props: { api: ReviewApi; review: Review; onClose(): 
 
   if (result) {
     const r = result.result;
-    const link = r.url && /^https?:\/\//.test(r.url) ? r.url : null;
+    const link = parseWebUrl(r.url);
     return (
       <Dialog
         title={r.posted ? "Review submitted" : "Review marked as done"}
@@ -119,8 +129,8 @@ export function SubmitSheet(props: { api: ReviewApi; review: Review; onClose(): 
             </p>
           ))}
           {link && (
-            <a href={link} target="_blank" rel="noreferrer noopener" className="w-fit text-link underline-offset-2 hover:underline">
-              Open the review on {new URL(link).host}
+            <a href={link.href} target="_blank" rel="noreferrer noopener" className="w-fit text-link underline-offset-2 hover:underline">
+              Open the review on {link.host}
             </a>
           )}
           {!r.posted && <p className="text-fg-2">The comments are marked as submitted in this project. Send them to Octo if you want it to act on them.</p>}

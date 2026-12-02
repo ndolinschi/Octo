@@ -1,6 +1,7 @@
 import type { Limit, PluginAgent, UsageReport } from "@octo/agent-client";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { errorMessage } from "../../lib/format";
+import { useLatest } from "../../lib/hooks";
 import { periodRange } from "../../lib/usage/model";
 import { SESSION_STARTED_AT, type UsageView } from "../../lib/usageView";
 import { useApp } from "../../state/app";
@@ -15,15 +16,32 @@ export type UsageData = { days: UsageReport; models: UsageReport; breakdown: Usa
 
 /**
  * The Usage tab's reports (`getUsage` by day, by model, and by agent for one project or by project for all) over the
- * chosen period, re-read when the period or scope changes and after each finished turn of the open project.
+ * chosen period, re-read when the period or scope changes and after each finished turn of the open project while
+ * `active` (deferred via a dirty flag when hidden or on the Limits view).
  */
-export function useUsageReports(view: Pick<UsageView, "period" | "scope">): Load<UsageData> {
+export function useUsageReports(view: Pick<UsageView, "period" | "scope">, active = true): { load: Load<UsageData>; retry(): void } {
   const { bridge } = useApp();
   const { projectId, onEvent } = useProject();
   const [load, setLoad] = useState<Load<UsageData>>({ status: "loading" });
   const [tick, setTick] = useState(0);
-  useEffect(() => onEvent((e) => e.type === "turn.finished" && setTick((t) => t + 1)), [onEvent]);
+  const activeRef = useLatest(active);
+  const dirtyRef = useRef(true);
+  const fetchedRef = useRef<{ bridge: typeof bridge; key: string } | null>(null);
+
+  useEffect(
+    () =>
+      onEvent((e) => {
+        if (e.type !== "turn.finished") return;
+        dirtyRef.current = true;
+        if (activeRef.current) setTick((t) => t + 1);
+      }),
+    [onEvent, activeRef],
+  );
+
   useEffect(() => {
+    if (!active) return;
+    const key = `${projectId}\n${view.period}\n${view.scope}\n${tick}`;
+    if (!dirtyRef.current && fetchedRef.current?.bridge === bridge && fetchedRef.current.key === key) return;
     let cancelled = false;
     const range = periodRange(view.period, Date.now(), SESSION_STARTED_AT);
     const scope = view.scope === "project" ? { project: projectId } : {};
@@ -32,14 +50,30 @@ export function useUsageReports(view: Pick<UsageView, "period" | "scope">): Load
       bridge.getUsage({ ...range, ...scope, group: "model" }),
       bridge.getUsage({ ...range, ...scope, group: view.scope === "project" ? "agent" : "project" }),
     ]).then(
-      ([days, models, breakdown]) => !cancelled && setLoad({ status: "ok", value: { days, models, breakdown } }),
-      (e: unknown) => !cancelled && setLoad({ status: "error", message: errorMessage(e) }),
+      ([days, models, breakdown]) => {
+        if (cancelled) return;
+        dirtyRef.current = false;
+        fetchedRef.current = { bridge, key };
+        setLoad({ status: "ok", value: { days, models, breakdown } });
+      },
+      (e: unknown) => {
+        if (cancelled) return;
+        dirtyRef.current = true;
+        setLoad({ status: "error", message: errorMessage(e) });
+      },
     );
     return () => {
       cancelled = true;
     };
-  }, [bridge, projectId, view.period, view.scope, tick]);
-  return load;
+  }, [bridge, projectId, view.period, view.scope, tick, active]);
+
+  const retry = useCallback(() => {
+    dirtyRef.current = true;
+    setLoad({ status: "loading" });
+    setTick((t) => t + 1);
+  }, []);
+
+  return { load, retry };
 }
 
 /**

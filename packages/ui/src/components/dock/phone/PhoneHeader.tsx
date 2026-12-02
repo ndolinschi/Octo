@@ -1,22 +1,17 @@
 import { ArrowLeft, Ellipsis, Menu as MenuIcon } from "lucide-react";
 import { lazy, Suspense, useState } from "react";
-import { useOptionalComments } from "../../../state/comments";
-import { findBotTabBySession, getBotTabState, useBotTabsRevision } from "../../../state/botTabs";
-import { getBrowserTabPins, getBrowserTabState, useBrowserTabsRevision } from "../../../state/browserTabs";
-import { getTerminalTabState, useTerminalTabsRevision } from "../../../state/terminalTabs";
-import { getPlanTabState, usePlanTabsRevision } from "../../../state/planTabs";
-import { useCode } from "../../../state/code";
+import { findBotTabBySession } from "../../../state/botTabs";
 import { useProject } from "../../../state/project";
 import { useShell } from "../../../state/shell";
 import { allTabs, focusedGroup, parseTab } from "../../../state/workspace/layout";
 import { useWorkspace } from "../../../state/workspace/WorkspaceProvider";
 import { sessionGlyph } from "../../../lib/sessions/tree";
-import type { FileKey } from "../../../lib/files";
 import { IconButton } from "../../primitives/IconButton";
 import { Presence } from "../../primitives/Presence";
 import { StateGlyph } from "../../primitives/StateGlyph";
 import { tabInfo } from "../tabInfo";
-import { conversationSession, isConversation, reopenFor, usePanelHistory } from "./panelHistory";
+import { useTabInfoContext } from "../useTabInfoContext";
+import { conversationSession, hasPanelLayer, isConversation, reopenFor, usePanelHistory } from "./panelHistory";
 
 const PhoneMoreSheet = lazy(() => import("./PhoneMoreSheet"));
 
@@ -33,14 +28,9 @@ export default function PhoneHeader() {
   const ws = useWorkspace();
   // One strip for everything on the phone: the focused group's tab is the screen, every tab is in "⋯".
   const props = { active: focusedGroup(ws.layout).active, tabs: allTabs(ws.layout) };
-  const code = useCode();
   const { state, project, projectId } = useProject();
-  useBotTabsRevision();
-  useBrowserTabsRevision(projectId);
-  useTerminalTabsRevision(projectId);
-  usePlanTabsRevision(projectId);
+  const infoCtx = useTabInfoContext({ tabs: props.tabs });
   const { toggleSidebar, sidebarOpen } = useShell();
-  const counts = useOptionalComments()?.counts;
   const [more, setMore] = useState(false);
   const conversation = isConversation(props.active, state);
   usePanelHistory(projectId, props.active, conversation, (tab) => {
@@ -54,25 +44,10 @@ export default function PhoneHeader() {
     else if (r.kind === "agent") ws.openAgent(r.agentId);
     else if (r.kind === "session") ws.openSession(r.sessionId);
     else if (r.kind === "plan") ws.openPlan(r.planId);
-    else if (r.kind === "bot") ws.openBot(r.botId);
+    else if (r.kind === "bot") ws.openBot(r.botId, r.section);
     else ws.focusChat();
   });
-  const info = tabInfo(props.active, {
-    state,
-    projectName: project?.name,
-    orchestratorId: project?.orchestrator_agent_id,
-    chatSessionId: ws.chatSessionId,
-    file: code.file,
-    comments: (key: FileKey) => counts?.get(key) ?? 0,
-    runStatus: (name: string) => ws.runStatuses[name.toLowerCase()] ?? null,
-    browser: (id: string) => {
-      const b = getBrowserTabState(projectId, id);
-      return { url: b.url, title: b.title, pins: getBrowserTabPins(projectId, id) };
-    },
-    terminal: (id: string) => getTerminalTabState(projectId, id),
-    plan: (id: string) => getPlanTabState(projectId, id),
-    bot: (id: string) => getBotTabState(id),
-  });
+  const info = tabInfo(props.active, infoCtx);
   const isBotsHost = projectId === "__bots__";
   const sid = conversationSession(props.active, ws.chatSessionId, state);
   const session = sid !== null ? state.sessions.list.find((s) => s.id === sid) : undefined;
@@ -100,11 +75,23 @@ export default function PhoneHeader() {
         ? info.title
         : null;
   return (
-    <header aria-label="Session" data-phone-header className="octo-phone-header flex shrink-0 items-center gap-1 px-1">
+    <header
+      aria-label={conversation ? (isBotsHost ? "Bot" : "Session") : full}
+      data-phone-header
+      className="octo-phone-header flex shrink-0 items-center gap-1 px-1"
+    >
       {conversation ? (
         <IconButton icon={MenuIcon} label="Menu" size="lg" aria-expanded={sidebarOpen} onClick={toggleSidebar} />
       ) : (
-        <IconButton icon={ArrowLeft} label="Back" size="lg" onClick={() => window.history.back()} />
+        <IconButton
+          icon={ArrowLeft}
+          label="Back"
+          size="lg"
+          onClick={() => {
+            if (hasPanelLayer()) window.history.back();
+            else ws.focusChat();
+          }}
+        />
       )}
       <div className="flex min-w-0 flex-1 flex-col justify-center">
         <h1 data-phone-title data-page-title tabIndex={-1} className="truncate text-title text-fg focus-visible:shadow-none">

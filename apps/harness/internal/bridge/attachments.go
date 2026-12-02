@@ -15,6 +15,15 @@ import (
 // uploadSlack is room for the multipart framing around a 5 MB image.
 const uploadSlack = 1 << 20
 
+func writeAttachmentTooLarge(w http.ResponseWriter, err error) bool {
+	var mbe *http.MaxBytesError
+	if errors.As(err, &mbe) {
+		writeError(w, http.StatusRequestEntityTooLarge, "attachment_too_large", "the image is larger than 5 MB; downsize it before uploading")
+		return true
+	}
+	return false
+}
+
 // uploadAttachment stores one image: a multipart body with a "file" part, or the
 // raw bytes with any Content-Type (the file name may come as ?name=). The type
 // is decided from the content, not from the header.
@@ -28,6 +37,9 @@ func (s *Server) uploadAttachment(w http.ResponseWriter, r *http.Request) {
 		for {
 			p, err := mr.NextPart()
 			if err != nil {
+				if writeAttachmentTooLarge(w, err) {
+					return
+				}
 				writeError(w, http.StatusBadRequest, "invalid_request", "multipart body without a \"file\" part")
 				return
 			}
@@ -43,9 +55,7 @@ func (s *Server) uploadAttachment(w http.ResponseWriter, r *http.Request) {
 	}
 	a, err := s.svc.UploadAttachment(r.Context(), r.PathValue("pid"), path.Base(name), file)
 	if err != nil {
-		var mbe *http.MaxBytesError
-		if errors.As(err, &mbe) {
-			writeError(w, http.StatusRequestEntityTooLarge, "attachment_too_large", "the image is larger than 5 MB; downsize it before uploading")
+		if writeAttachmentTooLarge(w, err) {
 			return
 		}
 		writeErr(w, err)

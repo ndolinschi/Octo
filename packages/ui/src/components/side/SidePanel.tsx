@@ -13,6 +13,7 @@ import { toolTab } from "../../state/workspace/layout";
 import { onSideQuestion, takeSideQuestion } from "../../state/workspace/sideStart";
 import { SIDE_PINNED } from "../../state/workspace/tabMemory";
 import { useTabMemory } from "../../state/workspace/useTabMemory";
+import { useOptionalWorkspace } from "../../state/workspace/WorkspaceProvider";
 import { Button } from "../primitives/Button";
 import { FloatRoom } from "../primitives/floatRoom";
 import { IconButton } from "../primitives/IconButton";
@@ -37,11 +38,13 @@ type Exchange = { id: string; question: SideMessage | null; answer: SideMessage 
 
 /** Questions and answers paired by `side_id`, oldest first. */
 function exchanges(messages: readonly SideMessage[]): Exchange[] {
+  const byId = new Map<string, Exchange>();
   const out: Exchange[] = [];
   for (const m of [...messages].sort((a, b) => a.id - b.id)) {
-    let ex = out.find((e) => e.id === m.side_id);
+    let ex = byId.get(m.side_id);
     if (!ex) {
       ex = { id: m.side_id, question: null, answer: null };
+      byId.set(m.side_id, ex);
       out.push(ex);
     }
     if (m.role === "user") ex.question = m;
@@ -65,11 +68,18 @@ function connectProvider() {
  * does not clear it (the workspace clears an unpinned one).
  */
 export function SidePanel() {
+  const { projectId } = useProject();
+  return <SidePanelBody key={projectId} />;
+}
+
+function SidePanelBody() {
   const { bridge } = useApp();
   const { projectId, project, state, askSide, loadSide, clearSide, update } = useProject();
+  const ws = useOptionalWorkspace();
   const side = state.side;
   const [pinned, setPinned] = useTabMemory(TAB, SIDE_PINNED, false);
   const input = useRef<HTMLInputElement>(null);
+  const submittingRef = useRef(false);
   const [text, setText] = useState("");
   const [asked, setAsked] = useState<string | null>(null);
   const [sendError, setSendError] = useState<{ message: string; code: string | null } | null>(null);
@@ -77,7 +87,11 @@ export function SidePanel() {
   const [load, setLoad] = useState<"loading" | "ok" | "error">("loading");
   const list = useMemo(() => exchanges(side.messages), [side.messages]);
   const pending = side.pending;
-  const { ref: scroller } = useStickToBottom<HTMLDivElement>([list.length, pending?.text, pending?.activity?.label]);
+  const { ref: scroller, onScroll, restick } = useStickToBottom<HTMLDivElement>([list.length, pending?.text, pending?.activity?.label]);
+  const shown = ws ? ws.isVisible(TAB) : true;
+  useLayoutEffect(() => {
+    if (shown) restick();
+  }, [shown, restick]);
 
   const loadSideRef = useLatest(loadSide);
   useEffect(() => {
@@ -94,19 +108,25 @@ export function SidePanel() {
   const clear = () => {
     // The Clear button goes away with the answers: focus goes to the input, where the next question is typed (B1 family).
     input.current?.focus();
+    setAsked(null);
+    setSendError(null);
+    setModelError(null);
     void clearSide().catch(() => undefined);
   };
   const ask = async (q: string) => {
     const question = q.trim();
-    if (!question || pending) return;
+    if (!question || pending || submittingRef.current) return;
+    submittingRef.current = true;
     setAsked(question);
     setSendError(null);
     setText("");
     try {
       await askSide(question);
     } catch (e) {
-      setText(question);
+      setText((cur) => cur || question);
       setSendError({ message: errorMessage(e), code: e instanceof BridgeError ? e.code : null });
+    } finally {
+      submittingRef.current = false;
     }
   };
   const askRef = useLatest(ask);
@@ -145,7 +165,6 @@ export function SidePanel() {
         name="side"
         title="Side question"
         lead={<PanelPurpose tool="side" />}
-        column="measure"
         {...(list.length > 0 || pending
           ? {
               actions: (
@@ -172,7 +191,7 @@ export function SidePanel() {
           {empty && (
             // Over the whole body (the composer below paints over it), so the block sits where every other tab's empty state
             // does (its centre at 42 % of the body), not at 42 % of what the composer leaves.
-            <div className={cn("absolute inset-y-0 left-0 flex flex-col", PANEL_COLUMN)}>
+            <div className="absolute inset-0 flex flex-col">
               <PanelEmpty
                 title="Ask about this project"
                 actions={STARTERS.map((q) => (
@@ -186,8 +205,8 @@ export function SidePanel() {
               </PanelEmpty>
             </div>
           )}
-          <ScrollArea ref={scroller} data-side-list className={showList ? "min-h-0 flex-1 px-pane pt-1" : "hidden"}>
-            <div className="flex w-full max-w-measure flex-col gap-4 px-2 pb-4">
+          <ScrollArea ref={scroller} onScroll={onScroll} data-side-list className={showList ? "min-h-0 flex-1 px-pane pt-1" : "hidden"}>
+            <div className="mx-auto flex w-full max-w-measure flex-col gap-4 px-2 pb-4">
               {load === "loading" && list.length === 0 && <SkeletonList count={2} size="md" />}
               {load === "error" && list.length === 0 && (
                 <Notice
@@ -211,7 +230,7 @@ export function SidePanel() {
                 </Notice>
               )}
               {list.map((ex) => (
-                <div key={ex.id} data-side-exchange className="flex flex-col gap-2">
+                <div key={ex.id} data-side-exchange className="flex min-w-0 flex-col gap-2">
                   {ex.question && <SideQuestion text={ex.question.text} />}
                   {ex.answer ? (
                     <Markdown text={ex.answer.text} className={proseClass("compact")} />
@@ -253,8 +272,8 @@ export function SidePanel() {
             </div>
             <FloatRoom />
           </ScrollArea>
-          {/* One column: boxes (list, composer, header actions) on the 8px edges, text (title, answers, input, model) on 16. */}
-          <div className={cn("relative mt-auto shrink-0 px-pane pb-pane", PANEL_COLUMN)}>
+          {/* Centred reading measure matching Chat and Bots chat, while the header bar spans the full pane width. */}
+          <div className={cn("relative mx-auto mt-auto shrink-0 px-pane pb-pane", PANEL_COLUMN)}>
             <form
               className="octo-composer flex w-full flex-col bg-raised"
               onSubmit={(e) => {
@@ -319,9 +338,9 @@ export function SidePanel() {
 function Answering({ pending }: { pending: NonNullable<ReturnType<typeof useProject>["state"]["side"]["pending"]> }) {
   const label = pending.activity?.label ?? (pending.text ? null : "Thinking…");
   return (
-    <div className="flex flex-col gap-2">
-      {pending.thinking && !pending.text && <p className="line-clamp-4 text-xs whitespace-pre-wrap text-fg-3">{pending.thinking}</p>}
-      {pending.text && <Markdown text={pending.text} className="octo-prose octo-prose-sm" streaming />}
+    <div className="flex min-w-0 flex-col gap-2">
+      {pending.thinking && !pending.text && <p className="line-clamp-4 text-xs wrap-anywhere whitespace-pre-wrap text-fg-3">{pending.thinking}</p>}
+      {pending.text && <Markdown text={pending.text} className={proseClass("compact")} streaming />}
       {label && (
         <p role="status" className="flex min-h-ctl-xs items-center gap-2 text-sm text-fg-3">
           <Spinner className="text-accent" />
@@ -342,7 +361,11 @@ function SideQuestion({ text }: { text: string }) {
   useLayoutEffect(() => {
     const el = box.current;
     if (!el) return;
-    const check = () => setOneLine(el.clientHeight <= parseFloat(getComputedStyle(el).lineHeight) * 1.5);
+    const check = () => {
+      if (el.clientHeight === 0) return;
+      setOneLine(el.clientHeight <= parseFloat(getComputedStyle(el).lineHeight) * 1.5);
+    };
+    check();
     const ro = new ResizeObserver(check);
     ro.observe(el);
     return () => ro.disconnect();

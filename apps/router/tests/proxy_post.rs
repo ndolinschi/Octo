@@ -191,13 +191,28 @@ async fn client_auth_key_rejects_missing_header() {
     config.client_auth_key = "proxy-key".to_string();
     let state = AppState::new(config).unwrap();
     let app = routes::router(state);
-    let request = Request::builder()
-        .method("GET")
-        .uri("/autoroute/status")
-        .body(Body::empty())
-        .unwrap();
-    let response = app.oneshot(request).await.unwrap();
-    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    for header_value in [None, Some("wrong-key")] {
+        let mut builder = Request::builder().method("GET").uri("/autoroute/status");
+        if let Some(value) = header_value {
+            builder = builder.header("x-octo-key", value);
+        }
+        let response = app
+            .clone()
+            .oneshot(builder.body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(
+            response
+                .headers()
+                .get(header::CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok()),
+            Some("application/json")
+        );
+        let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(value["error"], "missing or invalid x-octo-key");
+    }
 }
 
 #[tokio::test]

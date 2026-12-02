@@ -565,7 +565,9 @@ func (s *Service) DeleteForce(ctx context.Context, pid string) error {
 	return s.deleteProject(ctx, pid, true)
 }
 
-func (s *Service) deleteProject(ctx context.Context, pid string, force bool) error {
+// CanDelete reports whether pid exists and may be deleted (with force=false, a
+// running turn rejects deletion with turn_in_progress).
+func (s *Service) CanDelete(ctx context.Context, pid string, force bool) error {
 	ok, err := s.store.Has(ctx, pid)
 	if err != nil {
 		return storeErr(err)
@@ -573,11 +575,17 @@ func (s *Service) deleteProject(ctx context.Context, pid string, force bool) err
 	if !ok {
 		return notFound("project")
 	}
-	if !force {
-		if s.turns.Running(pid) {
-			return turnInProgress()
-		}
-	} else {
+	if !force && s.turns.Running(pid) {
+		return turnInProgress()
+	}
+	return nil
+}
+
+func (s *Service) deleteProject(ctx context.Context, pid string, force bool) error {
+	if err := s.CanDelete(ctx, pid, force); err != nil {
+		return err
+	}
+	if force {
 		s.stopProjectActivity(ctx, pid)
 	}
 	s.turns.CancelSide(pid)

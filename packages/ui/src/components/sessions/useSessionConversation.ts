@@ -46,8 +46,7 @@ export function useSessionConversation(session: ProjectSession): SessionConversa
   const [read, setRead] = useState<Read | null>(null);
   const read2 = bridge.getSessionTranscript;
   useEffect(() => {
-    // A live main session still reads its own transcript once, for the marker of the `/clear` that started it.
-    if (!read2 || (useLive && session.kind !== "main")) return;
+    if (!read2 || useLive) return;
     let cancelled = false;
     read2.call(bridge, projectId, session.id).then(
       (t) => {
@@ -55,14 +54,30 @@ export function useSessionConversation(session: ProjectSession): SessionConversa
         if (!cancelled) setRead({ key: stamp, messages: t.messages, ...(boundary ? { boundary } : {}) });
       },
       (e: unknown) => {
-        if (cancelled || useLive) return;
+        if (cancelled) return;
         setRead((prev) => (prev && "messages" in prev && prev.key.startsWith(mine) ? prev : { key: stamp, error: errorMessage(e) }));
       },
     );
     return () => {
       cancelled = true;
     };
-  }, [useLive, read2, bridge, projectId, session.id, session.kind, stamp, mine]);
+  }, [useLive, read2, bridge, projectId, session.id, stamp, mine]);
+
+  useEffect(() => {
+    // A live main session reads its own transcript once per session, for the marker of the `/clear` that started it.
+    if (!read2 || !useLive || session.kind !== "main") return;
+    let cancelled = false;
+    read2.call(bridge, projectId, session.id).then(
+      (t) => {
+        const boundary = t.conversations?.[0]?.title;
+        if (!cancelled) setRead({ key: mine, messages: t.messages, ...(boundary ? { boundary } : {}) });
+      },
+      () => undefined,
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [useLive, read2, bridge, projectId, session.id, session.kind, mine]);
 
   if (liveList) {
     // A current main session's messages are the whole conversation once (earlier sessions above a `/clear`); keep this one's.

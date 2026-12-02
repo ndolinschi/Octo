@@ -20,6 +20,8 @@ export type TintableTabRef =
   | { kind: "browser"; browserId?: string }
   | { kind: "run"; name?: string };
 
+export type InstanceTabRef = Extract<TintableTabRef, { kind: "file" | "browser" | "run" }> | { kind: "tool"; tool: "browser" };
+
 export type TabSessionContext = {
   /** Active main session shown in the `chat` tab (or `null` when none). */
   chatSessionId: string | null;
@@ -31,8 +33,8 @@ export type TabSessionContext = {
   agentSessionId?: ((agentId: string) => string | null | undefined) | undefined;
   /** Resolves the session pinned to a terminal tab (`terminal:<id>` or `tool:terminal`). */
   terminalSessionId?: ((ref: TerminalTabRef) => string | null | undefined) | undefined;
-  /** Resolves the session pinned to an instance tab (`file:*`, `browser:*`, `run:*`) when opened from a chat. */
-  instanceSessionId?: ((ref: Extract<TintableTabRef, { kind: "file" | "browser" | "run" }>) => string | null | undefined) | undefined;
+  /** Resolves the session pinned to an instance tab (`file:*`, `browser:*`, `tool:browser`, `run:*`) when opened from a chat. */
+  instanceSessionId?: ((ref: InstanceTabRef) => string | null | undefined) | undefined;
 };
 
 /** Tool tabs that intentionally span all sessions rather than the focused session. */
@@ -77,6 +79,9 @@ export function tabSessionId(ref: TintableTabRef | null, ctx: TabSessionContext)
       if (MULTI_SESSION_TOOLS.has(ref.tool)) return null;
       if (ref.tool === "terminal") {
         return nonEmpty(ctx.terminalSessionId?.({ kind: "tool", tool: "terminal" })) ?? nonEmpty(ctx.focusedSessionId);
+      }
+      if (ref.tool === "browser") {
+        return nonEmpty(ctx.instanceSessionId?.({ kind: "tool", tool: "browser" })) ?? nonEmpty(ctx.focusedSessionId);
       }
       return nonEmpty(ctx.focusedSessionId);
     case "file":

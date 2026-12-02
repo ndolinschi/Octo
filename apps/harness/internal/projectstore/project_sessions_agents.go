@@ -60,17 +60,7 @@ func (d *DB) SessionMessages(ctx context.Context, id string) ([]Message, error) 
 	if info.RootAgentID == "" {
 		return []Message{}, nil // never ran since schema 15 and held no messages before it
 	}
-	all, err := d.Messages(ctx, info.RootAgentID)
-	if err != nil {
-		return nil, err
-	}
-	out := all[:0:0]
-	for _, m := range all {
-		if m.SessionID == id {
-			out = append(out, m)
-		}
-	}
-	return out, nil
+	return d.MessagesForSession(ctx, info.RootAgentID, id)
 }
 
 // LastSessionMessages returns up to the newest limit messages (oldest-first) of a session

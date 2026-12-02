@@ -15,14 +15,17 @@ export function useImages() {
   const { projectId } = useProject();
   const [images, setImages] = useState<ImageChip[]>([]);
   const [note, setNote] = useState<string | null>(null);
-  const urls = useRef(new Set<string>());
+  const urls = useRef(new Map<string, string>());
+  const mounted = useRef(true);
   const count = useRef(0);
   count.current = images.length;
 
   useEffect(() => {
+    mounted.current = true;
     const all = urls.current;
     return () => {
-      for (const u of all) URL.revokeObjectURL(u);
+      mounted.current = false;
+      for (const u of all.values()) URL.revokeObjectURL(u);
       all.clear();
     };
   }, []);
@@ -33,15 +36,28 @@ export function useImages() {
     (files: readonly File[]) => {
       // The work of adding pictures loads with the first one (its own chunk).
       void import("./addImages").then(
-        (m) => m.addImages(files, { bridge, projectId, count, urls, setImages, setNote, patch }),
-        (e: unknown) => setNote(`Couldn't add the images: ${errorMessage(e)}. Try again.`),
+        (m) => {
+          if (mounted.current) m.addImages(files, { bridge, projectId, count, urls, setImages, setNote, patch });
+        },
+        (e: unknown) => {
+          if (mounted.current) setNote(`Couldn't add the images: ${errorMessage(e)}. Try again.`);
+        },
       );
     },
     [bridge, projectId, patch],
   );
 
-  const remove = useCallback((id: string) => setImages((cur) => cur.filter((i) => i.id !== id)), []);
+  const remove = useCallback((id: string) => {
+    const url = urls.current.get(id);
+    if (url) {
+      urls.current.delete(id);
+      URL.revokeObjectURL(url);
+    }
+    setImages((cur) => cur.filter((i) => i.id !== id));
+  }, []);
   const clear = useCallback(() => {
+    for (const u of urls.current.values()) URL.revokeObjectURL(u);
+    urls.current.clear();
     setImages([]);
     setNote(null);
   }, []);

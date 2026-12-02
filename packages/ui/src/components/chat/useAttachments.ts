@@ -1,4 +1,4 @@
-import { useCallback, useState, type ClipboardEvent, type DragEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type ClipboardEvent, type DragEvent } from "react";
 import { errorMessage } from "../../lib/format";
 import type { Attachment } from "./attachments";
 
@@ -12,6 +12,14 @@ export function useAttachments(onImages?: (files: File[]) => void) {
   const [files, setFiles] = useState<Attachment[]>([]);
   const [note, setNote] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
+  const genRef = useRef(0);
+
+  useEffect(
+    () => () => {
+      genRef.current += 1;
+    },
+    [],
+  );
 
   const add = useCallback(
     (all: readonly File[]) => {
@@ -22,9 +30,11 @@ export function useAttachments(onImages?: (files: File[]) => void) {
         setNote(null);
         return;
       }
+      const gen = genRef.current;
       // The rules of what may be attached load on the first drop or paste (their own chunk).
       void import("./attachmentRules").then(
         ({ refusal }) => {
+          if (genRef.current !== gen) return;
           const notes: string[] = [];
           for (const f of list) {
             const why = refusal(f.name, f.type, f.size);
@@ -34,13 +44,22 @@ export function useAttachments(onImages?: (files: File[]) => void) {
             }
             const id = `att${(nextId += 1)}`;
             f.text().then(
-              (text) => setFiles((cur) => (cur.some((x) => x.name === f.name && x.text === text) ? cur : [...cur, { id, name: f.name, size: f.size, text }])),
-              (e: unknown) => setNote(`Couldn't read ${f.name}: ${errorMessage(e)}. Try attaching it again.`),
+              (text) => {
+                if (genRef.current !== gen) return;
+                setFiles((cur) => (cur.some((x) => x.name === f.name && x.text === text) ? cur : [...cur, { id, name: f.name, size: f.size, text }]));
+              },
+              (e: unknown) => {
+                if (genRef.current !== gen) return;
+                setNote(`Couldn't read ${f.name}: ${errorMessage(e)}. Try attaching it again.`);
+              },
             );
           }
           setNote(notes.length ? notes.join(" ") : null);
         },
-        (e: unknown) => setNote(`Couldn't attach: ${errorMessage(e)}. Try again.`),
+        (e: unknown) => {
+          if (genRef.current !== gen) return;
+          setNote(`Couldn't attach: ${errorMessage(e)}. Try again.`);
+        },
       );
     },
     [onImages],
@@ -48,6 +67,7 @@ export function useAttachments(onImages?: (files: File[]) => void) {
 
   const remove = useCallback((id: string) => setFiles((cur) => cur.filter((f) => f.id !== id)), []);
   const clear = useCallback(() => {
+    genRef.current += 1;
     setFiles([]);
     setNote(null);
   }, []);

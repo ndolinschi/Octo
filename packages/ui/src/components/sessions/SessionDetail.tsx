@@ -4,8 +4,8 @@ import { lazy, Suspense, useState } from "react";
 import { formatTokens } from "../../lib/format";
 import { DETAIL_COLUMN } from "../../lib/panelColumn";
 import { EMPTY_FIRST_LINE, EMPTY_SESSION_LINE } from "../../lib/sessions/carry";
-import { archiveSessionCleanly, canArchiveSession } from "../../lib/sessions/deleteSession";
-import { detailLine, earlierSession, failureText, hasNoRequests, isDefaultSession, isWorking, parentOf } from "../../lib/sessions/model";
+import { canArchiveSession } from "../../lib/sessions/deleteSession";
+import { detailLine, earlierSession, hasNoRequests, isDefaultSession, isWorking, parentOf } from "../../lib/sessions/model";
 import { roleText } from "../../lib/orchestrator";
 import { useApp } from "../../state/app";
 import { useModelNames } from "../../state/modelNames";
@@ -59,29 +59,9 @@ export function SessionDetail(props: {
   const [renaming, setRenaming] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [movingWorktree, setMovingWorktree] = useState(false);
-  const [archiving, setArchiving] = useState(false);
-  const [archiveError, setArchiveError] = useState<string | null>(null);
   const parent = parentOf(props.list, s);
   const agent: Agent | undefined = s.kind === "agent" && s.agent_id ? state.agents[s.agent_id] : undefined;
   const orchestratorName = project?.name ?? "Octo";
-
-  const handleArchive = async (next: boolean) => {
-    setArchiveError(null);
-    if (!next) {
-      await actions.archive(s.id, false);
-      return;
-    }
-    setArchiving(true);
-    try {
-      const res = await archiveSessionCleanly(bridge, projectId, s, props.list);
-      if (res.replacementId) applySession({ kind: "current", id: res.replacementId, previous: s.id });
-      applySession({ kind: "upsert", session: res.session });
-    } catch (e) {
-      setArchiveError(failureText(e));
-    } finally {
-      setArchiving(false);
-    }
-  };
 
   const openRequest = () => {
     if (!s.turn_id) return;
@@ -90,14 +70,13 @@ export function SessionDetail(props: {
     else ws?.focusChat();
     nav.requestTurn({ projectId, messageId: s.turn_id });
   };
-  const headerError = archiveError ?? actions.error;
   return (
     <div ref={ref} className={DETAIL_MAX}>
       <SessionHeader
         session={s}
         line={detailLine(s, props.now, name)}
         renaming={renaming}
-        busy={archiving ? "archive" : actions.busy}
+        busy={actions.busy}
         onStartRename={() => setRenaming(true)}
         onCancelRename={() => setRenaming(false)}
         onRename={(title) => {
@@ -107,7 +86,7 @@ export function SessionDetail(props: {
         onMoveToWorktree={bridge.moveSessionToWorktree ? () => setMovingWorktree(true) : undefined}
         onOpen={s.kind === "main" && ws ? () => ws.showSession(s.id) : undefined}
         canArchive={s.archived || canArchiveSession(s, props.list)}
-        onArchive={(next) => void handleArchive(next)}
+        onArchive={(next) => void actions.archive(s.id, next)}
         canDelete={Boolean(bridge.deleteSession)}
         onDelete={() => {
           actions.clear();
@@ -132,9 +111,9 @@ export function SessionDetail(props: {
           <Prose size="compact" text={s.summary} />
         </div>
       )}
-      {headerError && !confirm && (s.kind === "main" || archiveError !== null) && (
+      {actions.error && !confirm && s.kind === "main" && (
         <div className="px-2 pb-2">
-          <Notice tone="error">{headerError}</Notice>
+          <Notice tone="error">{actions.error}</Notice>
         </div>
       )}
       <div className="px-2">

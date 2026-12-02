@@ -48,7 +48,10 @@ export function codeFromHash(hash: string): string | null {
 
 /** A typed code as the computer shows it: upper case, two groups of four. */
 export function formatCode(raw: string): string {
-  const c = raw.toUpperCase().replace(/[^0-9A-Z]/g, "");
+  const c = raw
+    .toUpperCase()
+    .replace(/[^0-9A-Z]/g, "")
+    .slice(0, 8);
   return c.length === 8 ? `${c.slice(0, 4)}-${c.slice(4)}` : c;
 }
 

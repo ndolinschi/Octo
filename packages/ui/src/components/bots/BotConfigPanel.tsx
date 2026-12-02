@@ -17,15 +17,12 @@ import { errorMessage } from "../../lib/format";
 import { useListStops } from "../../lib/listStops";
 import { PANEL_COLUMN } from "../../lib/panelColumn";
 import { usePhone } from "../../lib/phone";
-import { afterBotDeleted } from "../../lib/route";
 import { useApp } from "../../state/app";
 import { useBots } from "../../state/bots";
-import { useNav } from "../../state/nav";
 import type { TabId } from "../../state/workspace/layout";
 import { Button } from "../primitives/Button";
 import { Card, ListFrame } from "../primitives/Card";
 import { Checkbox } from "../primitives/Checkbox";
-import { Dialog } from "../primitives/Dialog";
 import { Field } from "../primitives/Field";
 import { FieldRow } from "../primitives/FieldRow";
 import { Glyph } from "../primitives/Glyph";
@@ -34,7 +31,6 @@ import { ListDetail } from "../primitives/ListDetail";
 import { ListRow } from "../primitives/ListRow";
 import { Notice } from "../primitives/Notice";
 import { FormActions, Panel, PanelBody, PanelEmpty } from "../primitives/Panel";
-import { Presence } from "../primitives/Presence";
 import { SectionHeader } from "../primitives/SectionHeader";
 import { Select, type SelectOption } from "../primitives/Select";
 import { SkeletonList } from "../primitives/Skeleton";
@@ -43,6 +39,7 @@ import { TextArea, TextField } from "../primitives/TextField";
 import { ViewTabs, type ViewTab } from "../primitives/ViewTabs";
 import { BotAvatarPicker } from "../shared/BotAvatar";
 import { BOT_SECTION_TABS } from "../shared/botSectionMeta";
+import { DeleteBotDialog } from "../shared/DeleteBotDialog";
 import { ModelPicker } from "../shared/ModelPicker";
 import type { LightboxMedia } from "./MediaLightbox";
 import { RoutineDetailPane, RoutineForm, RunStatusGlyph } from "./RoutineDetailSheet";
@@ -124,7 +121,6 @@ function BotConfigForm(props: { bot: Bot; views?: ReactNode; onDeleted?: (() => 
   const { bot, views } = props;
   const { projects } = useApp();
   const bots = useBots();
-  const nav = useNav();
   const [name, setName] = useState(bot.name);
   const [charter, setCharter] = useState(bot.charter);
   const [avatarIcon, setAvatarIcon] = useState<BotAvatarIcon>(bot.avatar_icon);
@@ -134,7 +130,7 @@ function BotConfigForm(props: { bot: Bot; views?: ReactNode; onDeleted?: (() => 
   const [unattended, setUnattended] = useState<BotUnattendedPolicy>(bot.unattended_policy);
   const [linked, setLinked] = useState<string[]>(bot.linked_projects);
   const [saving, setSaving] = useState(false);
-  const [busyAction, setBusyAction] = useState<"pin" | "role" | "temp" | "stop" | "delete" | null>(null);
+  const [busyAction, setBusyAction] = useState<"pin" | "role" | "temp" | "stop" | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -269,21 +265,6 @@ function BotConfigForm(props: { bot: Bot; views?: ReactNode; onDeleted?: (() => 
     }
   };
 
-  const handleDelete = async () => {
-    setBusyAction("delete");
-    setError(null);
-    try {
-      await bots.deleteBot(bot.id);
-      setConfirmDelete(false);
-      afterBotDeleted(bot.id, nav.workspace()?.closeBotTabs);
-      props.onDeleted?.();
-    } catch (e) {
-      setError(errorMessage(e));
-    } finally {
-      setBusyAction(null);
-    }
-  };
-
   const computer = bots.state.computer;
   const statusNotice = error ? (
     <Notice tone="error" form="line">
@@ -302,7 +283,6 @@ function BotConfigForm(props: { bot: Bot; views?: ReactNode; onDeleted?: (() => 
       lead={<BotPanelPurpose section="config" />}
       notice={statusNotice}
       views={views}
-      column="measure"
     >
       <form
         data-bot-config-root
@@ -314,7 +294,7 @@ function BotConfigForm(props: { bot: Bot; views?: ReactNode; onDeleted?: (() => 
         className="@container flex h-full min-h-0 flex-1 flex-col"
       >
         <PanelBody fade className="min-h-0 flex-1">
-          <div data-bot-config-panel className={cn("flex flex-col gap-5 pt-2 pb-4", PANEL_COLUMN)}>
+          <div data-bot-config-panel className={cn("mx-auto flex flex-col gap-5 pt-2 pb-4", PANEL_COLUMN)}>
             <section className="flex flex-col gap-1">
               <SectionHeader inset line="tight">
                 Identity
@@ -522,7 +502,7 @@ function BotConfigForm(props: { bot: Bot; views?: ReactNode; onDeleted?: (() => 
 
         {dirty && (
           <div data-bot-config-dirty className="shrink-0 border-t border-line bg-panel px-pane py-2">
-            <FormActions className={cn("px-2", PANEL_COLUMN)}>
+            <FormActions className={cn("mx-auto px-2", PANEL_COLUMN)}>
               <span className="mr-auto text-xs text-fg-2">Unsaved changes</span>
               <Button variant="quiet" size="sm" disabled={saving} onClick={resetDraft}>
                 Discard
@@ -534,27 +514,7 @@ function BotConfigForm(props: { bot: Bot; views?: ReactNode; onDeleted?: (() => 
           </div>
         )}
 
-        <Presence show={confirmDelete}>
-          {confirmDelete && (
-            <Dialog
-              title={`Delete ${bot.name}?`}
-              description="This removes the bot, its routines, and its library index. Files already written to disk are not erased."
-              onClose={() => setConfirmDelete(false)}
-              footer={
-                <>
-                  <Button variant="quiet" onClick={() => setConfirmDelete(false)}>
-                    Cancel
-                  </Button>
-                  <Button variant="danger" autoFocus loading={busyAction === "delete"} onClick={() => void handleDelete()}>
-                    Delete bot
-                  </Button>
-                </>
-              }
-            >
-              {(bot.state === "working" || bot.state === "waiting") && <Notice tone="warn">Stop this bot before deleting it.</Notice>}
-            </Dialog>
-          )}
-        </Presence>
+        <DeleteBotDialog bot={confirmDelete ? bot : null} onClose={() => setConfirmDelete(false)} onDeleted={props.onDeleted} />
       </form>
     </Panel>
   );
@@ -614,7 +574,7 @@ function BotRoutinesView(props: {
       <RoutineForm
         key="new-routine"
         bot={bot}
-        onCancel={() => setMode("view")}
+        onCancel={() => pick(null)}
         onSaved={({ routine, webhookSecret }) => {
           if (webhookSecret) {
             setSecretsByRoutine((prev) => ({ ...prev, [routine.id]: webhookSecret }));
@@ -745,8 +705,8 @@ export function BotConfigPanel(props: BotConfigPanelProps) {
   const [routinesError, setRoutinesError] = useState<string | null>(null);
   const [libraryError, setLibraryError] = useState<string | null>(null);
   const { loadRoutines, loadLibrary } = bots;
-  const hasRoutines = bot.id in bots.state.routinesByBot;
-  const hasLibrary = bot.id in bots.state.libraryByBot;
+  const hasRoutines = bots.loadedRoutines.has(bot.id);
+  const hasLibrary = bots.loadedLibrary.has(bot.id);
 
   const fetchRoutines = useCallback(() => {
     setRoutinesError(null);
@@ -804,15 +764,9 @@ export function BotConfigPanel(props: BotConfigPanelProps) {
       ) : (
         <Suspense
           fallback={
-            <Panel
-              name="bot-library"
-              title={`${bot.name} — ${BOT_SECTION_TABS.library.label}`}
-              lead={<BotPanelPurpose section="library" />}
-              views={viewsNode}
-              column="measure"
-            >
+            <Panel name="bot-library" title={`${bot.name} — ${BOT_SECTION_TABS.library.label}`} lead={<BotPanelPurpose section="library" />} views={viewsNode}>
               <PanelBody>
-                <div className={PANEL_COLUMN}>
+                <div className={cn("mx-auto", PANEL_COLUMN)}>
                   <SkeletonList count={5} size="lg" twoLine />
                 </div>
               </PanelBody>

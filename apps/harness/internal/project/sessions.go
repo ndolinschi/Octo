@@ -210,16 +210,11 @@ func (s *Service) MessagesOfSession(ctx context.Context, pid, aid, sid string) (
 	if a, err := db.Agent(ctx, aid); err == nil && a.ParentID == nil && info.RootAgentID != "" {
 		aid = info.RootAgentID
 	}
-	all, err := db.Messages(ctx, aid)
+	msgs, err := db.MessagesForSession(ctx, aid, sid)
 	if err != nil {
 		return SessionMessages{}, storeErr(err)
 	}
-	out := SessionMessages{Messages: []projectstore.Message{}, Compactions: []Compaction{}, Conversations: []Conversation{}}
-	for _, m := range all {
-		if m.SessionID == sid {
-			out.Messages = append(out.Messages, m)
-		}
-	}
+	out := SessionMessages{Messages: msgs, Compactions: []Compaction{}, Conversations: []Conversation{}}
 	return s.filterMarkers(ctx, db, aid, sid, out)
 }
 

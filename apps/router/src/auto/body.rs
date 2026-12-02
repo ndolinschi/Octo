@@ -122,9 +122,115 @@ fn is_wrapper_tag(name: &str) -> bool {
         || name.eq_ignore_ascii_case("command-args")
 }
 
+struct NextGt<'a> {
+    text: &'a str,
+    bytes: &'a [u8],
+    pos: Option<usize>,
+    trimmed_end_cache: Option<(usize, usize)>,
+}
+
+impl<'a> NextGt<'a> {
+    fn new(text: &'a str) -> Self {
+        let bytes = text.as_bytes();
+        let pos = bytes.iter().position(|&b| b == b'>');
+        Self {
+            text,
+            bytes,
+            pos,
+            trimmed_end_cache: None,
+        }
+    }
+
+    fn at_or_after(&mut self, from: usize) -> Option<usize> {
+        let cur = self.pos?;
+        if cur >= from {
+            return Some(cur);
+        }
+        self.pos = self.bytes[from..]
+            .iter()
+            .position(|&b| b == b'>')
+            .map(|rel| from + rel);
+        self.trimmed_end_cache = None;
+        self.pos
+    }
+
+    fn is_self_closing(&mut self, after_name_start: usize, gt_pos: usize) -> bool {
+        let trimmed_end = match self.trimmed_end_cache {
+            Some((cached_gt, end)) if cached_gt == gt_pos => end,
+            _ => {
+                let end = self.text[..gt_pos].trim_end().len();
+                self.trimmed_end_cache = Some((gt_pos, end));
+                end
+            }
+        };
+        trimmed_end > after_name_start && self.bytes[trimmed_end - 1] == b'/'
+    }
+}
+
+struct ClosingTagIndex<'a> {
+    exact: std::collections::HashMap<&'a str, Vec<usize>>,
+    lower: std::collections::HashMap<String, Vec<usize>>,
+}
+
+impl<'a> ClosingTagIndex<'a> {
+    fn build(text: &'a str) -> Self {
+        let mut exact: std::collections::HashMap<&'a str, Vec<usize>> =
+            std::collections::HashMap::new();
+        let mut lower: std::collections::HashMap<String, Vec<usize>> =
+            std::collections::HashMap::new();
+        let bytes = text.as_bytes();
+        let mut i = 0;
+        while i + 3 < bytes.len() {
+            if bytes[i] == b'<' && bytes[i + 1] == b'/' {
+                let name_start = i + 2;
+                let mut j = name_start;
+                while j < bytes.len()
+                    && (bytes[j].is_ascii_alphanumeric() || bytes[j] == b'-' || bytes[j] == b'_')
+                {
+                    j += 1;
+                }
+                if j > name_start && j < bytes.len() && bytes[j] == b'>' {
+                    let name = &text[name_start..j];
+                    exact.entry(name).or_default().push(i);
+                    lower.entry(name.to_ascii_lowercase()).or_default().push(i);
+                    i = j + 1;
+                    continue;
+                }
+            }
+            i += 1;
+        }
+        Self { exact, lower }
+    }
+
+    fn find(&self, from: usize, tag_name: &str) -> Option<usize> {
+        if self.lower.is_empty() {
+            return None;
+        }
+        if let Some(positions) = self.exact.get(tag_name) {
+            let idx = positions.partition_point(|&pos| pos < from);
+            if let Some(&pos) = positions.get(idx) {
+                return Some(pos);
+            }
+        }
+        let positions = if tag_name.bytes().any(|b| b.is_ascii_uppercase()) {
+            let lowered = tag_name.to_ascii_lowercase();
+            self.lower.get(&lowered)
+        } else {
+            self.lower.get(tag_name)
+        }?;
+        let idx = positions.partition_point(|&pos| pos < from);
+        positions.get(idx).copied()
+    }
+}
+
 fn remove_tagged_blocks(text: &str) -> String {
     let bytes = text.as_bytes();
-    let mut out = String::new();
+    if !bytes.contains(&b'<') {
+        return text.to_string();
+    }
+    let closing_tags = ClosingTagIndex::build(text);
+    let mut next_gt = NextGt::new(text);
+    let mut out = String::with_capacity(text.len());
     let mut i = 0;
     while i < bytes.len() {
         if bytes[i] != b'<' {
@@ -135,12 +241,13 @@ fn remove_tagged_blocks(text: &str) -> String {
             out.push_str(&text[start..i]);
             continue;
         }
-        let Some((tag_name, tag_len, self_closing)) = parse_open_tag(&text[i..]) else {
+        let Some((tag_name, tag_len, self_closing)) = parse_open_tag_at(text, i, &mut next_gt)
+        else {
             out.push('<');
             i += 1;
             continue;
         };
-        if is_wrapper_tag(&tag_name) {
+        if is_wrapper_tag(tag_name) {
             out.push_str(&text[i..i + tag_len]);
             i += tag_len;
             continue;
@@ -149,10 +256,9 @@ fn remove_tagged_blocks(text: &str) -> String {
             i += tag_len;
             continue;
         }
-        let close = format!("</{tag_name}>");
         let search_from = i + tag_len;
-        if let Some(rel) = find_closing_tag(&text[search_from..], &tag_name) {
-            i = search_from + rel + close.len();
+        if let Some(close_pos) = closing_tags.find(search_from, tag_name) {
+            i = close_pos + tag_name.len() + 3;
             continue;
         }
         out.push('<');
@@ -161,74 +267,88 @@ fn remove_tagged_blocks(text: &str) -> String {
     out
 }
 
-fn find_closing_tag(haystack: &str, tag_name: &str) -> Option<usize> {
-    let needle = format!("</{tag_name}>");
-    if let Some(at) = haystack.find(&needle) {
-        return Some(at);
-    }
-    let lower_needle = format!("</{}>", tag_name.to_ascii_lowercase());
-    let lower_hay = haystack.to_ascii_lowercase();
-    lower_hay.find(&lower_needle)
-}
-
-fn parse_open_tag(s: &str) -> Option<(String, usize, bool)> {
-    if !s.starts_with('<') || s.starts_with("</") {
+fn parse_open_tag_at<'a>(
+    text: &'a str,
+    start: usize,
+    next_gt: &mut NextGt<'a>,
+) -> Option<(&'a str, usize, bool)> {
+    let bytes = text.as_bytes();
+    if bytes.get(start) != Some(&b'<') || bytes.get(start + 1) == Some(&b'/') {
         return None;
     }
-    let rest = &s[1..];
-    let name_end = rest.find(|c: char| c.is_whitespace() || c == '>' || c == '/')?;
-    if name_end == 0 {
-        return None;
-    }
-    let name = &rest[..name_end];
-    if !name
-        .chars()
-        .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    let name_start = start + 1;
+    let mut name_end = name_start;
+    while name_end < bytes.len()
+        && (bytes[name_end].is_ascii_alphanumeric()
+            || bytes[name_end] == b'-'
+            || bytes[name_end] == b'_')
     {
+        name_end += 1;
+    }
+    if name_end == name_start {
         return None;
     }
-    let after_name = &rest[name_end..];
-    let gt = after_name.find('>')?;
-    let self_closing = after_name[..gt].trim_end().ends_with('/');
-    Some((name.to_string(), 1 + name_end + gt + 1, self_closing))
+    let next_char = text[name_end..].chars().next()?;
+    if !(next_char.is_whitespace() || next_char == '>' || next_char == '/') {
+        return None;
+    }
+    let gt_pos = next_gt.at_or_after(name_end)?;
+    let self_closing = next_gt.is_self_closing(name_end, gt_pos);
+    Some((
+        &text[name_start..name_end],
+        gt_pos - start + 1,
+        self_closing,
+    ))
 }
 
 fn strip_wrapper_tags(text: &str) -> String {
+    let bytes = text.as_bytes();
+    if !bytes.contains(&b'<') {
+        return text.to_string();
+    }
+    let mut next_gt = NextGt::new(text);
     let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-    while !rest.is_empty() {
-        let Some(at) = rest.find('<') else {
-            out.push_str(rest);
+    let mut i = 0;
+    while i < bytes.len() {
+        let Some(rel) = bytes[i..].iter().position(|&b| b == b'<') else {
+            out.push_str(&text[i..]);
             break;
         };
-        out.push_str(&rest[..at]);
-        rest = &rest[at..];
-        if let Some((name, len, _)) = parse_open_tag(rest) {
-            if is_wrapper_tag(&name) {
-                rest = &rest[len..];
+        out.push_str(&text[i..i + rel]);
+        i += rel;
+        if let Some((name, len, _)) = parse_open_tag_at(text, i, &mut next_gt) {
+            if is_wrapper_tag(name) {
+                i += len;
                 continue;
             }
         }
-        if let Some((name, len)) = closing_tag_name(rest) {
+        if let Some((name, len)) = closing_tag_name_at(text, i, &mut next_gt) {
             if is_wrapper_tag(name) {
-                rest = &rest[len..];
+                i += len;
                 continue;
             }
         }
         out.push('<');
-        rest = &rest[1..];
+        i += 1;
     }
     out
 }
 
-fn closing_tag_name(s: &str) -> Option<(&str, usize)> {
-    let rest = s.strip_prefix("</")?;
-    let gt = rest.find('>')?;
-    let name = rest[..gt].trim();
+fn closing_tag_name_at<'a>(
+    text: &'a str,
+    start: usize,
+    next_gt: &mut NextGt<'a>,
+) -> Option<(&'a str, usize)> {
+    let bytes = text.as_bytes();
+    if bytes.get(start) != Some(&b'<') || bytes.get(start + 1) != Some(&b'/') {
+        return None;
+    }
+    let gt_pos = next_gt.at_or_after(start + 2)?;
+    let name = text[start + 2..gt_pos].trim();
     if name.is_empty() {
         return None;
     }
-    Some((name, 2 + gt + 1))
+    Some((name, gt_pos - start + 1))
 }
 
 pub fn last_user_tool_results_only(body: &Value) -> bool {
@@ -776,5 +896,27 @@ fn drop_unsupported_thinking(body: &mut Value, models: Option<&OpenRouterModels>
     }
     if let Some(object) = body.as_object_mut() {
         object.remove("thinking");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn remove_tagged_blocks_handles_many_unclosed_tags_and_mixed_case() {
+        let many_unclosed = format!("{}real question", "<Foo>".repeat(5_000));
+        let stripped = strip_question_noise(&many_unclosed);
+        assert!(stripped.ends_with("real question"));
+        assert_eq!(stripped.matches("<Foo>").count(), 5_000);
+
+        let no_gt = format!("{}keep", "<a ".repeat(5_000));
+        assert_eq!(strip_question_noise(&no_gt), no_gt);
+
+        let trailing_gt = format!("{}keep>", "<a ".repeat(5_000));
+        assert_eq!(strip_question_noise(&trailing_gt), trailing_gt);
+
+        let mixed = "<Note>drop me</note> keep <SelfClosing /> <Exact>a</exact>b</Exact> end";
+        assert_eq!(strip_question_noise(mixed), "keep   end");
     }
 }

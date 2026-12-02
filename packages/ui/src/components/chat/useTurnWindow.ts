@@ -3,6 +3,7 @@ import { flushSync } from "react-dom";
 import { estimateTurnHeight, keysAround, MOUNT_MARGIN_PX, tailStart, UNMOUNT_MARGIN_PX } from "../../lib/turnWindow";
 import { promptText, type Turn } from "../../lib/transcript";
 import { useLatest } from "../../lib/hooks";
+import { LruCache } from "../../lib/lru";
 import { MOUNT_EVENT } from "./turnReveal";
 
 /**
@@ -19,8 +20,9 @@ import { MOUNT_EVENT } from "./turnReveal";
  */
 
 /** Measured heights by agent and turn, kept across remounts (a moved tab restores its scroll position over them). */
-const measured = new Map<string, number>();
-const estimates = new Map<string, { sig: string; h: number }>();
+const CACHE_LIMIT = 2000;
+const measured = new LruCache<string, number>(CACHE_LIMIT);
+const estimates = new LruCache<string, { sig: string; h: number }>(CACHE_LIMIT);
 
 /**
  * What identifies a turn's content across `buildTurns` runs (each makes new turn objects, and one runs whenever a message

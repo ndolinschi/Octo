@@ -28,6 +28,7 @@ function useReceipt(projectId: string, turnId: number): ReceiptLoad {
       live = false;
     };
   }, [bridge, get, projectId, turnId, key]);
+  if (!get) return { status: "none" };
   return settled?.key === key ? settled.load : { status: "loading" };
 }
 

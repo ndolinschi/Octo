@@ -68,7 +68,7 @@ export default function ProjectSessionPicker({ anchor, onClose }: { anchor: RefO
                   tabIndex={-1}
                   label={`Open ${title} in new tab`}
                   title="Open in new tab"
-                  className="pointer-events-none -mr-1 opacity-0 transition-opacity duration-fast group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100"
+                  className="pointer-events-none -mr-1 opacity-0 transition-opacity duration-fast group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100 group-aria-selected:pointer-events-auto group-aria-selected:opacity-100 touch:pointer-events-auto touch:opacity-100"
                   onClick={(e) => {
                     e.stopPropagation();
                     onClose();

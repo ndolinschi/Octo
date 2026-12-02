@@ -1,4 +1,4 @@
-import type { Bridge, ProjectSummary } from "@octo/agent-client";
+import { retryDelay, type Bridge, type ProjectSummary } from "@octo/agent-client";
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { requestTitle } from "../lib/comments";
 import { latestReply } from "../lib/latestReply";
@@ -14,7 +14,15 @@ export type Request = { id: number; text: string; created_at: string; session_id
 /** The first line of the orchestrator's latest reply (Home, decision 23). */
 export type Reply = { text: string; at: string };
 
-type Entry = { updatedAt: string; requests: Request[] | null; reply: Reply | null; error: string | null; loading: boolean };
+type Entry = {
+  updatedAt: string;
+  requests: Request[] | null;
+  reply: Reply | null;
+  error: string | null;
+  loading: boolean;
+  failures: number;
+  retryAt: number;
+};
 
 /**
  * Lazily loaded, cached request lists per project (newest first) and the orchestrator's latest reply, for the
@@ -44,9 +52,21 @@ class RequestStore {
   }
 
   ensure(project: ProjectSummary) {
+    if (project.status === "unavailable") return;
     const current = this.entries.get(project.id);
-    if (current && (current.updatedAt === project.updated_at || current.loading)) return;
-    this.set(project.id, { updatedAt: project.updated_at, requests: current?.requests ?? null, reply: current?.reply ?? null, error: null, loading: true });
+    if (current) {
+      if (current.loading || current.updatedAt === project.updated_at) return;
+      if (current.error !== null && Date.now() < current.retryAt) return;
+    }
+    this.set(project.id, {
+      updatedAt: project.updated_at,
+      requests: current?.requests ?? null,
+      reply: current?.reply ?? null,
+      error: null,
+      loading: true,
+      failures: current?.failures ?? 0,
+      retryAt: 0,
+    });
     void this.load(project);
   }
 
@@ -64,15 +84,18 @@ class RequestStore {
         .map((m) => ({ id: m.id, text: requestTitle(promptText(m)).trim(), created_at: m.created_at, ...(m.session_id ? { session_id: m.session_id } : {}) }))
         .filter((r) => r.text)
         .reverse();
-      this.set(project.id, { updatedAt: project.updated_at, requests, reply: latestReply(messages), error: null, loading: false });
+      this.set(project.id, { updatedAt: project.updated_at, requests, reply: latestReply(messages), error: null, loading: false, failures: 0, retryAt: 0 });
     } catch (e) {
       const prev = this.entries.get(project.id);
+      const failures = (prev?.failures ?? 0) + 1;
       this.set(project.id, {
         updatedAt: "",
         requests: prev?.requests ?? null,
         reply: prev?.reply ?? null,
         error: errorMessage(e),
         loading: false,
+        failures,
+        retryAt: Date.now() + retryDelay(failures),
       });
     }
   }
@@ -97,7 +120,9 @@ export function useAllRequests(projects: ProjectSummary[] | null): Map<string, {
   const store = useRequestStore();
   const version = useSyncExternalStore(store.subscribe, store.version);
   useEffect(() => {
-    for (const p of projects ?? []) store.ensure(p);
+    for (const p of projects ?? []) {
+      if (p.status !== "unavailable") store.ensure(p);
+    }
   }, [projects, store]);
   return useMemo(() => {
     void version;

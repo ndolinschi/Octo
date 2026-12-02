@@ -76,7 +76,7 @@ export function ProjectWorkspace(props: { agentId: string | null; sessionId?: st
         <Files>
           <ChatSlotsProvider value={CHAT_SLOTS}>
             <Suspense fallback={null}>
-              <ProjectStatus />
+              {!phone && <ProjectStatus />}
               <ProjectRunsFeed />
             </Suspense>
             {phone && (

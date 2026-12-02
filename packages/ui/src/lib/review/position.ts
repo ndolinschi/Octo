@@ -13,12 +13,21 @@ export const COMMENT_CONTEXT = 3;
 export function commentableRuns(hunks: readonly DiffHunk[], side: Side): LineRun[] {
   const runs: LineRun[] = [];
   for (const h of hunks) {
-    const changed = h.lines.flatMap((l, i) => (l.type === "context" ? [] : [i]));
+    const changed: number[] = [];
+    for (let i = 0; i < h.lines.length; i++) {
+      if (h.lines[i]?.type !== "context") changed.push(i);
+    }
+    if (changed.length === 0) continue;
+    let ptr = 0;
     let run: LineRun | null = null;
-    for (const [i, l] of h.lines.entries()) {
+    for (let i = 0; i < h.lines.length; i++) {
+      const l = h.lines[i];
+      if (!l) continue;
+      while (ptr < changed.length && (changed[ptr] ?? 0) < i - COMMENT_CONTEXT) ptr++;
+      const c = changed[ptr];
+      const near = c !== undefined && c <= i + COMMENT_CONTEXT;
       const line = side === "new" ? l.new : l.old;
       const onSide = side === "new" ? l.type !== "del" : l.type !== "add";
-      const near = changed.some((c) => Math.abs(c - i) <= COMMENT_CONTEXT);
       if (onSide && near && line !== undefined) {
         if (run && line === run.end + 1) run.end = line;
         else {

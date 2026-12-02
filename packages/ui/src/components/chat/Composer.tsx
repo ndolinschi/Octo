@@ -203,6 +203,8 @@ const ComposerView = forwardRef<ComposerHandle, ComposerProps>(function Composer
   const historyRef = useRef<PromptHistoryState>(INITIAL_HISTORY);
   const slashListId = useId();
   const listId = useId();
+  const labelId = useId();
+  const inputId = props.floating ? "octo-composer-float" : "octo-composer";
   const slots = useChatSlots();
   const phone = usePhone();
   // G5: Stop answers at once ("Stopping…", here and on the turn's live row) and says what is true if the turn takes long.
@@ -252,7 +254,7 @@ const ComposerView = forwardRef<ComposerHandle, ComposerProps>(function Composer
 
   const disabled = props.disabledReason !== null;
   const pendingComments = props.comments?.count ?? 0;
-  const hasContent = text.trim().length > 0 || attach.files.length > 0 || pics.images.length > 0 || pendingComments > 0;
+  const hasContent = text.trim().length > 0 || attach.files.length > 0 || pics.ready.length > 0 || pendingComments > 0;
   const canSend = !disabled && !sending && !pics.busy && hasContent;
   // P2-6: the harness refuses a body over 1 MiB; the size shows near the limit and a longer message is not sent.
   // Counted in a deferred render, off the keystroke (a pass over a 2.4 MB text is ~20 ms).
@@ -295,65 +297,99 @@ const ComposerView = forwardRef<ComposerHandle, ComposerProps>(function Composer
     attach.clear();
     pics.clear();
   };
+  const submittingRef = useRef(false);
   // Addition 9: `/new <text>` goes to a new session (with its mentions and images); this one gets nothing and keeps working.
-  const runNew = async (args: string, kept: string) => {
+  const executeNew = async (args: string, kept: string) => {
     setSlash(null);
     setStarted(null);
     setError(null);
     setText("");
-    const result = await startNew(withAttachments(args, attach.files), pics.ready);
-    if (result && "failed" in result) {
-      setText(kept);
-      setError(result.failed);
-      return;
-    }
-    attach.clear();
-    pics.clear();
-    if (result) setStarted(result.started);
-  };
-  const submit = async () => {
-    if (!canSend) return;
-    // An Octo command typed out in full runs here; an agent's is sent as typed (B11).
-    const octo = text.trimStart().startsWith("/")
-      ? await import("../../lib/slashCommands").then((m) => m.octoCommandFor(text, slashCommands, disabledSlash))
-      : null;
-    if (octo?.command.name === "new") return runNew(octo.args, text);
-    setStarted(null);
-    if (octo && attach.files.length === 0) {
-      setText("");
-      setSlash(null);
-      await runOcto(octo.command.name, octo.args);
-      return;
-    }
-    // P2-6: a message over the harness's body limit is not sent (a short one never waits for the check).
-    const message = outgoing();
-    const check = mayNearLimit(message) ? await loadSizer().catch(() => null) : null;
-    const big = check?.messageSize(message);
-    setRefused(check && big?.over ? check.tooLongText(big.bytes) : null);
-    if (big?.over) return;
-    if (props.running && !props.serverQueue) return queue();
-    setSending(true);
-    // Cleared when the send settles, which the bridge's send timeout bounds.
-    const timer = window.setTimeout(() => setSlow(true), SENDING_NOTICE_MS);
-    setError(null);
-    setErrorCode(null);
-    setErrorFields(null);
     try {
-      // Images only: the harness wants some text with them.
-      const body = outgoing() || (pics.ready.length ? "See the attached image." : "");
-      await props.onSend(body, pics.ready.length ? { attachments: pics.ready } : undefined);
-      setText("");
+      const result = await startNew(withAttachments(args, attach.files), pics.ready);
+      if (result && "failed" in result) {
+        setText(kept);
+        setError(result.failed);
+        return;
+      }
       attach.clear();
       pics.clear();
+      if (result) setStarted(result.started);
     } catch (e) {
-      // The draft stays in the box (and the chips on the row) so the person can fix it and send again.
+      setText(kept);
       setError(errorMessage(e));
-      setErrorCode(errorCodeOf(e));
-      setErrorFields(structuredError(e));
+    }
+  };
+  const runNew = async (args: string, kept: string) => {
+    if (submittingRef.current) return;
+    submittingRef.current = true;
+    try {
+      await executeNew(args, kept);
     } finally {
-      window.clearTimeout(timer);
-      setSending(false);
-      setSlow(false);
+      submittingRef.current = false;
+    }
+  };
+  const submit = async () => {
+    if (!canSend || submittingRef.current) return;
+    submittingRef.current = true;
+    try {
+      // An Octo command typed out in full runs here; an agent's is sent as typed (B11).
+      let octo = null;
+      if (text.trimStart().startsWith("/")) {
+        try {
+          octo = await import("../../lib/slashCommands").then((m) => m.octoCommandFor(text, slashCommands, disabledSlash));
+        } catch (e) {
+          setError(errorMessage(e));
+          setErrorCode(errorCodeOf(e));
+          setErrorFields(structuredError(e));
+          return;
+        }
+      }
+      if (octo?.command.name === "new") {
+        await executeNew(octo.args, text);
+        return;
+      }
+      setStarted(null);
+      if (octo && attach.files.length === 0) {
+        setText("");
+        setSlash(null);
+        await runOcto(octo.command.name, octo.args);
+        return;
+      }
+      // P2-6: a message over the harness's body limit is not sent (a short one never waits for the check).
+      const message = outgoing();
+      const check = mayNearLimit(message) ? await loadSizer().catch(() => null) : null;
+      const big = check?.messageSize(message);
+      setRefused(check && big?.over ? check.tooLongText(big.bytes) : null);
+      if (big?.over) return;
+      if (props.running && !props.serverQueue) {
+        queue();
+        return;
+      }
+      setSending(true);
+      // Cleared when the send settles, which the bridge's send timeout bounds.
+      const timer = window.setTimeout(() => setSlow(true), SENDING_NOTICE_MS);
+      setError(null);
+      setErrorCode(null);
+      setErrorFields(null);
+      try {
+        // Images only: the harness wants some text with them.
+        const body = outgoing() || (pics.ready.length ? "See the attached image." : "");
+        await props.onSend(body, pics.ready.length ? { attachments: pics.ready } : undefined);
+        setText("");
+        attach.clear();
+        pics.clear();
+      } catch (e) {
+        // The draft stays in the box (and the chips on the row) so the person can fix it and send again.
+        setError(errorMessage(e));
+        setErrorCode(errorCodeOf(e));
+        setErrorFields(structuredError(e));
+      } finally {
+        window.clearTimeout(timer);
+        setSending(false);
+        setSlow(false);
+      }
+    } finally {
+      submittingRef.current = false;
     }
   };
 
@@ -698,7 +734,7 @@ const ComposerView = forwardRef<ComposerHandle, ComposerProps>(function Composer
               />
             </Suspense>
           )}
-          <label htmlFor={props.floating ? "octo-composer-float" : "octo-composer"} className="sr-only">
+          <label id={labelId} htmlFor={inputId} className="sr-only">
             Message Octo
           </label>
           {/* C6: the top padding sits outside the scrolling text, so a long prompt never scrolls it away. */}
@@ -708,7 +744,9 @@ const ComposerView = forwardRef<ComposerHandle, ComposerProps>(function Composer
                 <ComposerHighlight text={text} area={area} commands={commandNames} onActiveChange={setHighlightActive} />
               </Suspense>
               <textarea
-                id={props.floating ? "octo-composer-float" : "octo-composer"}
+                id={inputId}
+                aria-labelledby={labelId}
+                data-composer-input
                 ref={area}
                 rows={1}
                 value={text}
@@ -721,7 +759,7 @@ const ComposerView = forwardRef<ComposerHandle, ComposerProps>(function Composer
                   setPastingLong(false);
                   syncTrigger(e.target.value, e.target.selectionStart);
                 }}
-                onSelect={(e) => inlineOpen && syncTrigger(e.currentTarget.value, e.currentTarget.selectionStart)}
+                onSelect={(e) => (inlineOpen || slash !== null) && syncTrigger(e.currentTarget.value, e.currentTarget.selectionStart)}
                 onKeyDown={onKeyDown}
                 onPaste={(e) => {
                   if (!longWord && plainShaping(e.clipboardData.getData("text/plain"))) flushSync(() => setPastingLong(true));

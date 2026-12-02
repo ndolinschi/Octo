@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -230,4 +231,58 @@ func TestProtectedDataDirAllowsManagedWorktreesAndReviewCheckouts(t *testing.T) 
 			t.Errorf("Resolve(revDir, %q) succeeded, want refusal", rel)
 		}
 	}
+}
+
+func TestGlobFilesSkipsProtectedDir(t *testing.T) {
+	ctx := context.Background()
+	for _, withGit := range []bool{false, true} {
+		name := "plain"
+		if withGit {
+			name = "git"
+		}
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			data := filepath.Join(root, "octo-data")
+			if err := os.MkdirAll(data, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			for _, secret := range []string{"api-token", "harness.env"} {
+				if err := os.WriteFile(filepath.Join(data, secret), []byte(secretToken+"\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.WriteFile(filepath.Join(root, "ok.txt"), []byte("hello\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if withGit {
+				if _, err := runGitForTest(root, "init", "-b", "main"); err != nil {
+					t.Skip("git not available")
+				}
+			}
+			ProtectDir(data)
+
+			got, _, err := GlobFiles(ctx, root, root, "**/*", 100)
+			if err != nil {
+				t.Fatalf("GlobFiles: %v", err)
+			}
+			foundOK := false
+			for _, f := range got {
+				if f == "ok.txt" {
+					foundOK = true
+				}
+				if strings.Contains(f, "api-token") || strings.Contains(f, "harness.env") || strings.HasPrefix(f, "octo-data/") {
+					t.Fatalf("GlobFiles leaked protected file %q (all=%v)", f, got)
+				}
+			}
+			if !foundOK {
+				t.Fatalf("GlobFiles missed ok.txt: %v", got)
+			}
+		})
+	}
+}
+
+func runGitForTest(dir string, args ...string) ([]byte, error) {
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	return cmd.CombinedOutput()
 }

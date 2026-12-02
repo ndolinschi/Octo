@@ -6,12 +6,29 @@ import { moveInList } from "./focus";
 
 export function useCopy(timeoutMs = COPY_FEEDBACK_MS): [boolean, (text: string) => void] {
   const [copied, setCopied] = useState(false);
+  const timer = useRef<number | null>(null);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      if (timer.current !== null) {
+        window.clearTimeout(timer.current);
+        timer.current = null;
+      }
+    };
+  }, []);
   const copy = useCallback(
     (text: string) => {
       void navigator.clipboard?.writeText(text).then(
         () => {
+          if (!mounted.current) return;
           setCopied(true);
-          window.setTimeout(() => setCopied(false), timeoutMs);
+          if (timer.current !== null) window.clearTimeout(timer.current);
+          timer.current = window.setTimeout(() => {
+            timer.current = null;
+            setCopied(false);
+          }, timeoutMs);
         },
         () => undefined,
       );

@@ -100,9 +100,20 @@ export function Projects({
     }
     return out;
   }, [items, sessions, filter, all]);
-  const shown = groups.reduce((n, g) => n + g.rows.length + g.sessions.length, 0);
-  const total = items.length + (sessions?.length ?? 0);
-  const rest = (filter ? items.filter((x) => x.triage === filter).length + (sessions ?? []).filter((x) => x.triage === filter).length : total) - shown;
+  const shownRows = groups.reduce((n, g) => n + g.rows.length, 0);
+  const shownSessions = groups.reduce((n, g) => n + g.sessions.length, 0);
+  const shown = shownRows + shownSessions;
+  const totalRows = filter ? items.filter((x) => x.triage === filter).length : items.length;
+  const totalSessions = filter ? (sessions ?? []).filter((x) => x.triage === filter).length : (sessions?.length ?? 0);
+  const restRows = totalRows - shownRows;
+  const restSessions = totalSessions - shownSessions;
+  const rest = restRows + restSessions;
+  const moreLabel =
+    restSessions === 0
+      ? `${rest} more ${rest === 1 ? "project" : "projects"}`
+      : restRows === 0
+        ? `${rest} more ${rest === 1 ? "session" : "sessions"}`
+        : `Show ${rest} more`;
 
   const startNewSession = () => {
     const targetId = items[0]?.project.id ?? data.projects?.[0]?.id;
@@ -134,7 +145,9 @@ export function Projects({
         <div ref={list} role="group" aria-label="Projects" className="flex flex-col gap-2">
           {data.projects === null && <SkeletonList count={3} size="lg" twoLine />}
           {filter && shown === 0 && (
-            <p className="flex h-ctl-lg items-center px-2 text-sm text-fg-3">No projects {filter === "idle" ? "are idle" : `in ${TRIAGE_LABEL[filter]}`}.</p>
+            <p className="flex h-ctl-lg items-center px-2 text-sm text-fg-3">
+              {filter === "idle" ? "No projects are idle." : `${sessions !== null ? "No sessions" : "No projects"} in ${TRIAGE_LABEL[filter]}.`}
+            </p>
           )}
           {groups.map((g) => (
             <div key={g.triage} role="group" aria-label={TRIAGE_LABEL[g.triage]} className="flex flex-col">
@@ -182,7 +195,7 @@ export function Projects({
         </Button>
         {(rest > 0 || (all && !filter)) && (
           <Button variant="quiet" size="sm" aria-expanded={all} onClick={() => setAll((v) => !v)} className="ml-auto">
-            {all ? "Show fewer" : `${rest} more ${rest === 1 ? "project" : "projects"}`}
+            {all ? "Show fewer" : moreLabel}
           </Button>
         )}
       </div>

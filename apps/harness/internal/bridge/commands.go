@@ -39,6 +39,9 @@ func writeCommandErr(w http.ResponseWriter, err error) {
 			commands.KindNotFound: http.StatusNotFound,
 			commands.KindConflict: http.StatusConflict,
 		}[ce.Kind]
+		if status == 0 {
+			status = http.StatusInternalServerError
+		}
 		if ce.User != nil {
 			writeProblem(w, status, ce.User)
 			return
@@ -64,6 +67,9 @@ func (s *Server) runCommand(w http.ResponseWriter, r *http.Request) {
 		WorkspaceID string `json:"workspace_id"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody)).Decode(&in); err != nil && !errors.Is(err, io.EOF) {
+		if writeMaxBytesErr(w, err) {
+			return
+		}
 		writeError(w, http.StatusBadRequest, "invalid_request", "invalid JSON body: "+err.Error())
 		return
 	}
@@ -131,7 +137,11 @@ func (s *Server) stopRun(w http.ResponseWriter, r *http.Request) {
 		Force bool `json:"force"`
 	}
 	if r.Body != nil {
-		_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody)).Decode(&in)
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody)).Decode(&in); err != nil && !errors.Is(err, io.EOF) {
+			if writeMaxBytesErr(w, err) {
+				return
+			}
+		}
 	}
 	run, err := s.commands.StopWith(r.Context(), r.PathValue("pid"), r.PathValue("rid"), force || in.Force)
 	if err != nil {

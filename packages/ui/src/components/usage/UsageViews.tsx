@@ -1,7 +1,9 @@
 import { useMemo } from "react";
 import type { UsageReport } from "@octo/agent-client";
 import { cn } from "../../lib/cn";
+import { CLOCK_MINUTE_MS } from "../../lib/constants";
 import { formatTokens } from "../../lib/format";
+import { useNow } from "../../lib/hooks";
 import { useDelayedLoading } from "../../lib/hooksMore";
 import { budgetState } from "../../lib/modelsMore";
 import { roleText } from "../../lib/orchestrator";
@@ -90,9 +92,9 @@ export function UsageSummaryStrip({ load, view }: { load: Load<UsageData>; view:
 
         {showBudget && (
           <div className="flex min-w-0 flex-col gap-0.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="truncate text-xs text-fg-3">Project budget</span>
-              <Button variant="link" tone="quiet" size="xs" onClick={openBudgetSettings}>
+            <div className="flex min-w-0 items-center justify-between gap-2">
+              <span className="min-w-0 truncate text-xs text-fg-3">Project budget</span>
+              <Button variant="link" tone="quiet" size="xs" className="shrink-0" onClick={openBudgetSettings}>
                 {budget ? "Edit" : "Set budget"}
               </Button>
             </div>
@@ -134,14 +136,35 @@ export function UsageSummaryStrip({ load, view }: { load: Load<UsageData>; view:
 }
 
 /** Loading / error / empty, in one place for the views. */
-function UsageState({ load, empty, first, children }: { load: Load<UsageData>; empty: boolean; first: string; children: React.ReactNode }) {
+function UsageState({
+  load,
+  empty,
+  first,
+  onRetry,
+  children,
+}: {
+  load: Load<UsageData>;
+  empty: boolean;
+  first: string;
+  onRetry: () => void;
+  children: React.ReactNode;
+}) {
   // Re-test 4: a slow answer shows the table's own shape (real row height); a fast one shows nothing until the rows come.
   const slow = useDelayedLoading(load.status === "loading");
   if (load.status === "loading") return slow ? <UsageTableSkeleton first={first} rows={4} /> : null;
   if (load.status === "error")
     return (
-      <Notice form="block" tone="error" title="Couldn't read usage">
-        {load.message}. Check that Octo&apos;s local service is running, then reopen this tab.
+      <Notice
+        form="block"
+        tone="error"
+        title="Couldn't read usage"
+        actions={
+          <Button size="sm" onClick={onRetry}>
+            Retry
+          </Button>
+        }
+      >
+        {load.message}. Check that Octo&apos;s local service is running, then try again.
       </Notice>
     );
   // The tab shows its one empty state itself (`usageEmpty`, P1); here an empty report draws nothing.
@@ -160,7 +183,7 @@ export function usageEmpty(load: Load<UsageData>, segment: "model" | "agent" | "
 const countNote = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 /** By model (decision 86 a): one row per model; with `roles` the roles that ran on each model sit under it. */
-export function UsageByModel({ load, view }: { load: Load<UsageData>; view: UsageView }) {
+export function UsageByModel({ load, view, onRetry }: { load: Load<UsageData>; view: UsageView; onRetry: () => void }) {
   const { name } = useModelNames();
   const { state } = useProject();
   const data = load.status === "ok" ? load.value : null;
@@ -177,7 +200,7 @@ export function UsageByModel({ load, view }: { load: Load<UsageData>; view: Usag
     return { rows: rows.map((r) => ({ ...r, nested: r.roles })), unplaced };
   }, [data, name, state.agents, view.roles, view.scope]);
   return (
-    <UsageState load={load} first="Model" empty={!data || !hasUsage(data.models)}>
+    <UsageState load={load} first="Model" empty={!data || !hasUsage(data.models)} onRetry={onRetry}>
       <UsageTable
         first="Model"
         label={`Tokens per model, ${periodText(view.period).toLowerCase()}`}
@@ -196,7 +219,7 @@ export function UsageByModel({ load, view }: { load: Load<UsageData>; view: Usag
 }
 
 /** By agent (one project: rows merged by role) or By project (all projects). */
-export function UsageByAgent({ load, view }: { load: Load<UsageData>; view: UsageView }) {
+export function UsageByAgent({ load, view, onRetry }: { load: Load<UsageData>; view: UsageView; onRetry: () => void }) {
   const data = load.status === "ok" ? load.value : null;
   const rows = useMemo(() => {
     if (!data) return [];
@@ -204,7 +227,7 @@ export function UsageByAgent({ load, view }: { load: Load<UsageData>; view: Usag
   }, [data, view.scope]);
   const first = view.scope === "project" ? "Agent" : "Project";
   return (
-    <UsageState load={load} first={first} empty={!data || !hasUsage(data.breakdown)}>
+    <UsageState load={load} first={first} empty={!data || !hasUsage(data.breakdown)} onRetry={onRetry}>
       <UsageTable
         first={first}
         label={`Tokens per ${first.toLowerCase()}`}
@@ -216,7 +239,8 @@ export function UsageByAgent({ load, view }: { load: Load<UsageData>; view: Usag
 }
 
 /** By day: the daily chart over the period, and the days that have usage, newest first. */
-export function UsageByDay({ load, view, now }: { load: Load<UsageData>; view: UsageView; now: number }) {
+export function UsageByDay({ load, view, shown, onRetry }: { load: Load<UsageData>; view: UsageView; shown: boolean; onRetry: () => void }) {
+  const now = useNow(false, CLOCK_MINUTE_MS, !shown);
   const data = load.status === "ok" ? load.value : null;
   const first = data?.days.buckets.map((b) => b.key).sort()[0] ?? null;
   const span = chartDays(view.period, first, now);
@@ -225,9 +249,9 @@ export function UsageByDay({ load, view, now }: { load: Load<UsageData>; view: U
   const multiDay = view.period !== "today" && view.period !== "session";
   const activeDays = daysWithData(days);
   return (
-    <UsageState load={load} first="Day" empty={!data || !hasUsage(data.days)}>
+    <UsageState load={load} first="Day" empty={!data || !hasUsage(data.days)} onRetry={onRetry}>
       {(activeDays >= 2 || multiDay) && (
-        <section aria-label="Tokens per day" className="px-2">
+        <section aria-label="Tokens per day" className="min-w-0 px-2">
           {activeDays >= 2 ? (
             <DayBars
               label={`Tokens per day, last ${span} days`}

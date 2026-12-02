@@ -1,5 +1,6 @@
 import { Info } from "lucide-react";
 import { lazy, memo, Suspense, type ReactNode } from "react";
+import { cn } from "../../lib/cn";
 import { focusSoon } from "../../lib/focus";
 import { PANEL_COLUMN } from "../../lib/panelColumn";
 import { usePhone } from "../../lib/phone";
@@ -35,10 +36,9 @@ function BotSectionFallback({ section }: { section: BotTabSection }) {
       name={`bot-${section}`}
       title={meta.label}
       lead={phone ? undefined : <IconButton icon={Info} size="sm" label={meta.purpose} className="text-fg-3" />}
-      {...(section === "routines" ? {} : { column: "measure" as const })}
     >
       <PanelBody>
-        <div className={PANEL_COLUMN}>
+        <div className={cn("mx-auto", PANEL_COLUMN)}>
           <SkeletonList count={4} size="md" twoLine />
         </div>
       </PanelBody>
@@ -62,7 +62,7 @@ export const BotTabView = memo(function BotTabView(props: BotTabViewProps) {
     }
     return (
       <PanelBody>
-        <div className={PANEL_COLUMN}>
+        <div className={cn("mx-auto", PANEL_COLUMN)}>
           <SkeletonList count={4} size="md" />
         </div>
       </PanelBody>
@@ -128,11 +128,15 @@ export const BotTabView = memo(function BotTabView(props: BotTabViewProps) {
             onEditRoutineInChat={(prompt) => {
               onPrefillChat?.(bot.session_id, prompt);
               onFocusChat?.();
-              focusSoon(
-                () =>
-                  document.querySelector<HTMLElement>(`[data-bot-tab="${bot.id}"]:not([data-bot-section]) textarea`) ??
-                  document.getElementById("octo-composer"),
-              );
+              focusSoon(() => {
+                for (const el of document.querySelectorAll<HTMLElement>("[data-bot-tab]:not([data-bot-section])")) {
+                  if (el.getAttribute("data-bot-tab") === bot.id) {
+                    const ta = el.querySelector<HTMLElement>("textarea");
+                    if (ta) return ta;
+                  }
+                }
+                return document.getElementById("octo-composer");
+              });
             }}
           />
         </Suspense>

@@ -11,6 +11,7 @@ import { useApp } from "../../state/app";
 import { useCode } from "../../state/code";
 import { useProject } from "../../state/project";
 import { useSessionScope } from "../../state/session";
+import { toolTab } from "../../state/workspace/layout";
 import { useWorkspace } from "../../state/workspace/WorkspaceProvider";
 import { sessionTitle } from "../../lib/sessions/tree";
 import { fileIcon } from "../primitives/fileIcons";
@@ -18,7 +19,7 @@ import { Glyph } from "../primitives/Glyph";
 import { ProviderMark } from "../primitives/ProviderMark";
 import { GLYPH } from "../primitives/glyphs";
 import { Button } from "../primitives/Button";
-import { INFO_ROW, MoreRow } from "../primitives/InfoList";
+import { INFO_ROW } from "../primitives/InfoList";
 import { ListRow } from "../primitives/ListRow";
 import { Notice } from "../primitives/Notice";
 import { Panel, PanelBody } from "../primitives/Panel";
@@ -42,6 +43,7 @@ import { PANEL_COLUMN } from "../../lib/panelColumn";
 const PAGE = 8;
 /** Outputs of the latest request shown before "Show more" (decision 38). */
 const OUTPUTS = 5;
+const DETAILS_TAB = toolTab("details");
 /** B7: the tiers by the one name Settings uses ("Fast tier"), so a person sees the same words in both places. */
 const TIERS = [
   ["orchestrator", "Session"],
@@ -122,10 +124,9 @@ export function DetailsPanel() {
             )}
           </>
         }
-        column="measure"
       >
         <PanelBody fade>
-          <div ref={rows} className={cn("flex flex-col gap-4", PANEL_COLUMN)}>
+          <div ref={rows} className={cn("mx-auto flex flex-col gap-4", PANEL_COLUMN)}>
             <Folders
               folders={folders}
               workspaceTag={workspaceTag}
@@ -440,7 +441,8 @@ function Activity() {
   const scope = useSessionScope();
   const ws = useWorkspace();
   const [all, setAll] = useState(false);
-  const now = useNow(true, CLOCK_MINUTE_MS);
+  const visible = ws.isVisible(DETAILS_TAB);
+  const now = useNow(true, CLOCK_MINUTE_MS, !visible);
   const sid = scope?.sessionId ?? null;
   const rootId = project?.orchestrator_agent_id;
   const agents = useMemo(
@@ -475,7 +477,16 @@ function Activity() {
           onClick={(e) => ws.openAgent(a.id, { otherSide: e.altKey })}
         />
       ))}
-      {agents.length > PAGE && <MoreRow slot label={all ? "Show fewer" : `Show all (${agents.length})`} expanded={all} onClick={() => setAll((x) => !x)} />}
+      {agents.length > PAGE && (
+        <ListRow
+          size="md"
+          tone="quiet"
+          leading={<span />}
+          title={all ? "Show fewer" : `Show all (${agents.length})`}
+          expanded={all}
+          onClick={() => setAll((x) => !x)}
+        />
+      )}
     </InfoSection>
   );
 }
@@ -489,7 +500,9 @@ function Outputs(props: { extraFolders: readonly { label: string; path: string }
   const writes = useWrittenFiles(props.extraFolders);
   const code = useCode();
   const { project, state } = useProject();
-  const now = useNow(true, CLOCK_MINUTE_MS);
+  const ws = useWorkspace();
+  const visible = ws.isVisible(DETAILS_TAB);
+  const now = useNow(true, CLOCK_MINUTE_MS, !visible);
   const [all, setAll] = useState(false);
   const [more, setMore] = useState(false);
   const [open, setOpen] = useState<Record<string, boolean>>({});
@@ -549,7 +562,14 @@ function Outputs(props: { extraFolders: readonly { label: string; path: string }
           )}
           {(more ? latest : latest.slice(0, OUTPUTS)).map(row)}
           {latest.length > OUTPUTS && (
-            <MoreRow slot label={more ? "Show fewer" : `Show ${latest.length - OUTPUTS} more`} expanded={more} onClick={() => setMore((x) => !x)} />
+            <ListRow
+              size="md"
+              tone="quiet"
+              leading={<span />}
+              title={more ? "Show fewer" : `Show ${latest.length - OUTPUTS} more`}
+              expanded={more}
+              onClick={() => setMore((x) => !x)}
+            />
           )}
           {commandsRan && (
             <p data-outputs-note className="px-2 pt-1 text-xs text-fg-3">
@@ -570,9 +590,11 @@ function Outputs(props: { extraFolders: readonly { label: string; path: string }
               </div>
               {shown.map(row)}
               {g.files.length > PAGE && (
-                <MoreRow
-                  slot
-                  label={open[g.label] ? "Show fewer" : `Show ${g.files.length - PAGE} more`}
+                <ListRow
+                  size="md"
+                  tone="quiet"
+                  leading={<span />}
+                  title={open[g.label] ? "Show fewer" : `Show ${g.files.length - PAGE} more`}
                   expanded={Boolean(open[g.label])}
                   onClick={() => setOpen((o) => ({ ...o, [g.label]: !o[g.label] }))}
                 />

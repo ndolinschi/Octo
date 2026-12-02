@@ -24,12 +24,7 @@ import type { SearchState } from "./useMemorySearch";
 export function SearchResults(props: { state: SearchState; query: string; canOpenMessage: boolean; onOpen(target: HitTarget): void }) {
   const now = useNow(false, CLOCK_MINUTE_MS);
   const { state, query } = props;
-  if (state.status === "idle")
-    return (
-      <div className="h-full px-pane">
-        <PanelEmpty>Type two letters or more to search requests, knowledge, files and notes.</PanelEmpty>
-      </div>
-    );
+  if (state.status === "idle") return <PanelEmpty title="Search memory">Type two letters or more to search requests, knowledge, files and notes.</PanelEmpty>;
   if (state.status === "loading")
     return (
       <div className="px-pane pt-1">
@@ -38,11 +33,7 @@ export function SearchResults(props: { state: SearchState; query: string; canOpe
     );
   if (state.status === "error") return <MemoryError message={state.message} />;
   if (state.count === 0) {
-    return (
-      <div className="h-full px-pane">
-        <PanelEmpty>{emptyText(query, state.message)}. Try one word.</PanelEmpty>
-      </div>
-    );
+    return <PanelEmpty title={emptyText(query, state.message)}>Try one word.</PanelEmpty>;
   }
   return (
     <ScrollArea className="h-full min-h-0 px-pane pt-1 pb-4">

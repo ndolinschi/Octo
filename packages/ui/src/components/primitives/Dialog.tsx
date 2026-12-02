@@ -89,11 +89,11 @@ export function Dialog(props: {
       >
         <div className={cn("flex shrink-0 items-start gap-3 px-4 pt-4 pb-3 sm:px-5", edges.top && "shadow-[inset_0_-1px_0_var(--octo-line)]")}>
           <div className="min-w-0 flex-1 pt-0.5">
-            <h2 id={titleId} className="text-heading text-fg">
+            <h2 id={titleId} className="text-heading break-words text-fg">
               {props.title}
             </h2>
             {props.description && (
-              <p id={descId} className="mt-1 text-sm text-fg-2">
+              <p id={descId} className="mt-1 text-sm break-words text-fg-2">
                 {props.description}
               </p>
             )}

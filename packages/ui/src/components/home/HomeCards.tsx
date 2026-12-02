@@ -27,7 +27,7 @@ export function TeamCard({ projects, agents }: { projects: ProjectSummary[] | nu
   const running = useMemo(() => (agents ?? []).flatMap(({ project, agents: list }) => runningAgents(list).map((a) => ({ project, agent: a }))), [agents]);
   const now = useNow(running.length > 0);
   // NEW-3: an agent that waits for an approval or an answer says so instead of looking busy.
-  const waits = useAgentWaits(projects);
+  const waits = useAgentWaits(running.length > 0 ? projects : null);
   const list = useRef<HTMLDivElement>(null);
   useRowKeys(list);
   useRovingRows(list);

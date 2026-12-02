@@ -24,7 +24,7 @@ import { useOverview } from "./useOverview";
  * list (needs you, working, then the rest) and "Agents at work" while an agent runs. Nothing here only reports a number
  * (decision 75); numbers live in Usage.
  */
-export function Home({ onNewProject, unseen }: { onNewProject(): void; onSearch(): void; unseen: Set<string> }) {
+export function Home({ onNewProject, unseen }: { onNewProject(): void; unseen: Set<string> }) {
   const { theme, backdrop } = useApp();
   // 11d: the window's title names the screen.
   useEffect(() => {
@@ -50,8 +50,11 @@ export function Home({ onNewProject, unseen }: { onNewProject(): void; onSearch(
     () =>
       (data.projects ?? []).flatMap((p) => {
         const s = data.orchestrators.get(p.id) ?? ({ kind: "idle", at: p.updated_at } as const);
-        // With sessions, a project shows as a row only in Idle: when none of its sessions is in another group.
-        if (sessions) return sessions.some((x) => x.session.project_id === p.id) ? [] : [{ project: p, state: s, triage: "idle" as const }];
+        // With sessions, a project shows as a row only when none of its sessions is in another group (preserving needs-you/unavailable projects in Needs).
+        if (sessions) {
+          if (sessions.some((x) => x.session.project_id === p.id)) return [];
+          return [{ project: p, state: s, triage: s.kind === "needs" ? ("needs" as const) : ("idle" as const) }];
+        }
         return [{ project: p, state: s, triage: triageOf(s, unseen.has(p.id)) }];
       }),
     [data.projects, data.orchestrators, unseen, sessions],
@@ -69,7 +72,12 @@ export function Home({ onNewProject, unseen }: { onNewProject(): void; onSearch(
             {/* Polish step 2 (F5): one left edge at 16px inside the column — the heading's text, the tiles' glyphs, the cards'
                 captions and glyphs (card 8 + row 8) — instead of a centred heading over left-aligned rows. */}
             <h1 id="home-title" data-page-title tabIndex={-1} className="px-4 text-display text-fg focus-visible:shadow-none">
-              {count > 0 && <span className="octo-lead block tabular-nums">{count === 1 ? "1 project" : `${count} projects`}</span>}
+              {count > 0 && (
+                <span className="octo-lead block tabular-nums">
+                  {count === 1 ? "1 project" : `${count} projects`}
+                  {sessions && sessions.length > 0 ? ` · ${sessions.length} active ${sessions.length === 1 ? "session" : "sessions"}` : ""}
+                </span>
+              )}
               What should we work on?
             </h1>
             <TriageRow items={[...triaged, ...(sessions ?? [])]} loading={data.projects === null} value={filter} onChange={setFilter} />

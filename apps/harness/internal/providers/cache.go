@@ -67,6 +67,7 @@ type cache struct {
 	now func() time.Time
 
 	mu        sync.Mutex
+	writeMu   sync.Mutex
 	agents    map[string]advertised
 	lastWrite time.Time
 }
@@ -183,18 +184,22 @@ func (c *cache) update(agentID string, fn func(old advertised) (next advertised,
 	next, changed, force := fn(c.agents[agentID])
 	c.agents[agentID] = next
 	write := changed || force || c.now().Sub(c.lastWrite) >= rewriteEvery
-	var snap cacheFile
 	if write && c.dir != "" {
-		snap = cacheFile{Version: 1, Agents: make(map[string]advertised, len(c.agents))}
-		for id, a := range c.agents {
-			snap.Agents[id] = a
-		}
 		c.lastWrite = c.now()
 	}
 	c.mu.Unlock()
 
 	if write && c.dir != "" {
-		if err := writeCache(c.dir, snap); err != nil {
+		c.writeMu.Lock()
+		c.mu.Lock()
+		snap := cacheFile{Version: 1, Agents: make(map[string]advertised, len(c.agents))}
+		for id, a := range c.agents {
+			snap.Agents[id] = a
+		}
+		c.mu.Unlock()
+		err := writeCache(c.dir, snap)
+		c.writeMu.Unlock()
+		if err != nil {
 			slog.Warn("cannot write the advertised-models cache", "err", err)
 		}
 	}

@@ -52,6 +52,9 @@ func writeReviewErr(w http.ResponseWriter, err error) {
 			review.KindUpstream:    http.StatusBadGateway,
 			review.KindUnsupported: http.StatusUnsupportedMediaType,
 		}[re.Kind]
+		if status == 0 {
+			status = http.StatusInternalServerError
+		}
 		body := errorBody(re.Code, re.Catalogue())
 		if len(re.Repos) > 0 {
 			body["repos"] = re.Repos

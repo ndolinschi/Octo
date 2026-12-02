@@ -100,9 +100,25 @@ export function FloatingComposer({ onHeight, rest = false }: { onHeight?(px: num
     return list[list.length - 1] ?? null;
   }, [messages, running, state.lastTurn?.status]);
   // This session's agents only (decision 96: another session's work is not this composer's).
-  const agentsRunning = state.agentOrder.filter(
-    (id) => id !== orchestratorId && state.agents[id]?.status === "running" && (!orchestratorId || ancestorsOf(state, id).some((a) => a.id === orchestratorId)),
-  ).length;
+  const agentsRunning = useMemo(
+    () =>
+      state.agentOrder.filter(
+        (id) =>
+          id !== orchestratorId && state.agents[id]?.status === "running" && (!orchestratorId || ancestorsOf(state, id).some((a) => a.id === orchestratorId)),
+      ).length,
+    [state, orchestratorId],
+  );
+  const totalComments = composer.commentCount + composer.designNoteCount;
+  const comments = useMemo(
+    () =>
+      totalComments > 0
+        ? {
+            count: totalComments,
+            render: (open: boolean, setOpen: (open: boolean) => void) => <CommentsControl open={open} onOpenChange={setOpen} />,
+          }
+        : undefined,
+    [totalComments],
+  );
 
   let turn: React.ReactNode = null;
   if (last?.state === "working") {
@@ -165,18 +181,7 @@ export function FloatingComposer({ onHeight, rest = false }: { onHeight?(px: num
         <p role="status" className="sr-only">
           {last?.state === "working" ? "Working" : last?.state === "failed" ? "Request failed" : last?.state === "done" ? "Done" : ""}
         </p>
-        <Composer
-          {...composer}
-          floating
-          comments={
-            composer.commentCount + composer.designNoteCount > 0
-              ? {
-                  count: composer.commentCount + composer.designNoteCount,
-                  render: (open: boolean, setOpen: (open: boolean) => void) => <CommentsControl open={open} onOpenChange={setOpen} />,
-                }
-              : undefined
-          }
-        />
+        <Composer {...composer} floating comments={comments} />
       </div>
     </div>
   );

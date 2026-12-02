@@ -160,9 +160,10 @@ function Shell() {
   const [statusStart, setStatusStart] = useState<HTMLElement | null>(null);
   const [statusEnd, setStatusEnd] = useState<HTMLElement | null>(null);
   // DOM slots filled through portals from the lazy `BotsProvider` so Bots state stays out of the entry bundle without suspending Shell.
-  const [settingsSlot, setSettingsSlot] = useState<HTMLDivElement | null>(null);
   const [botsInlineSlot, setBotsInlineSlot] = useState<HTMLDivElement | null>(null);
   const [botsDrawerSlot, setBotsDrawerSlot] = useState<HTMLDivElement | null>(null);
+  const closeDrawer = useCallback(() => setDrawerOpen(false), []);
+  const closePalette = useCallback(() => paletteGate.close(paletteState.id), [paletteState.id]);
   const sidebarOpen = drawerMode ? drawerOpen : inlineOpen;
 
   // P1-4: the route alone says which project is shown and sent to. An id the list lacks is looked up (list and project)
@@ -343,7 +344,7 @@ function Shell() {
   else if (shown.projectId === null && projects && !loading)
     main = (
       <Suspense fallback={null}>
-        <Home unseen={unseen} onNewProject={newProject} onSearch={openPalette} />
+        <Home unseen={unseen} onNewProject={newProject} />
       </Suspense>
     );
 
@@ -358,8 +359,7 @@ function Shell() {
           agentRoute={route.agentId !== null}
           unseen={unseen}
           canCreate={health === "online"}
-          onNewProject={newProject}
-          onPick={() => setDrawerOpen(false)}
+          onPick={closeDrawer}
         />
       </Suspense>
     );
@@ -372,7 +372,7 @@ function Shell() {
     // Direction 7: the phone opens the list of sections (`#/settings/`), the desktop its first section.
     onSettings: () => openSettings(phone ? "" : undefined),
     // Picking a project closes the drawer even when it is the one already open (the route does not change then).
-    onPick: () => setDrawerOpen(false),
+    onPick: closeDrawer,
     tree,
   };
 
@@ -410,7 +410,19 @@ function Shell() {
           {/* Decision 67: the top row is the window's, 40px across it: the controls float over its left corner and, with a project
             open, the tab strips of the dock groups are the row. Home and Settings have the bare row (and Settings its title). */}
           <TitleBar {...(settings !== null ? { title: "Settings" } : {})} />
-          {settings !== null && <div ref={setSettingsSlot} className="min-h-0 flex-1 pt-bar" />}
+          {settings !== null && (
+            <div className="min-h-0 flex-1 pt-bar">
+              <Suspense fallback={null}>
+                <SettingsPage
+                  section={settings}
+                  onBack={() => (window.location.hash = beforeSettings.current)}
+                  connect={setConnectTarget}
+                  restart={host.restart}
+                  projectId={openProject}
+                />
+              </Suspense>
+            </div>
+          )}
           <div className="flex min-h-0 flex-1" hidden={settings !== null}>
             {!drawerMode && inlineOpen && (
               <div className="flex h-full shrink-0 pt-bar">
@@ -474,7 +486,7 @@ function Shell() {
               )}
             </main>
           </div>
-          <StatusBar home={shown.projectId === null && settings === null && botRoute === null} startRef={setStatusStart} endRef={setStatusEnd} />
+          {!phone && <StatusBar home={shown.projectId === null && settings === null && botRoute === null} startRef={setStatusStart} endRef={setStatusEnd} />}
           {phone && (
             <Suspense fallback={null}>
               <PhoneChrome projectShown={(workspace && shown.projectId !== null) || botShown} />
@@ -482,7 +494,7 @@ function Shell() {
           )}
           <Presence show={drawerShown}>
             <Suspense fallback={null}>
-              <SidebarDrawer onClose={() => setDrawerOpen(false)} opener={drawerOpener}>
+              <SidebarDrawer onClose={closeDrawer} opener={drawerOpener}>
                 <Sidebar {...sidebarProps} bots={<div ref={setBotsDrawerSlot} className="contents" />} />
               </SidebarDrawer>
             </Suspense>
@@ -506,7 +518,7 @@ function Shell() {
                 openProjectId={known ? route.projectId : null}
                 actions={actions}
                 settingsIndex={loadSettingsIndex}
-                onClose={() => paletteGate.close(paletteState.id)}
+                onClose={closePalette}
               />
             </Suspense>
           </Presence>
@@ -518,23 +530,9 @@ function Shell() {
             <BotsHost
               activeBotId={botRoute?.botId ?? null}
               botRouteActive={botRoute !== null}
-              onPick={() => setDrawerOpen(false)}
+              onPick={closeDrawer}
               inlineSlot={botsInlineSlot}
               drawerSlot={botsDrawerSlot}
-              settingsSlot={settingsSlot}
-              settingsNode={
-                settings !== null ? (
-                  <Suspense fallback={null}>
-                    <SettingsPage
-                      section={settings}
-                      onBack={() => (window.location.hash = beforeSettings.current)}
-                      connect={setConnectTarget}
-                      restart={host.restart}
-                      projectId={openProject}
-                    />
-                  </Suspense>
-                ) : null
-              }
             />
           </Suspense>
           <Presence show={pending}>

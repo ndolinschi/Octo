@@ -1,7 +1,7 @@
 import type { MoveToWorktreeInput, NewSessionInput, ProjectSession, SessionMessageResult } from "@octo/agent-client";
 import { useCallback, useMemo, useState } from "react";
 import { useLatest } from "../../lib/hooks";
-import { deleteSessionCleanly } from "../../lib/sessions/deleteSession";
+import { archiveSessionCleanly, deleteSessionCleanly } from "../../lib/sessions/deleteSession";
 import { failureText } from "../../lib/sessions/model";
 import { useApp } from "../../state/app";
 import { useProject } from "../../state/project";
@@ -63,16 +63,26 @@ export function useSessionActions() {
           if (session.default ?? session.current) applySession({ kind: "current", id: session.id, previous: currentId.current ?? "" });
           return session;
         }),
-      /** Makes a main session the default: where unaddressed messages go (decision 96; "Resume" before parallel sessions). */
-      makeDefault: (sid: string) =>
-        run("resume", async () => {
-          const session = await bridge.setDefaultSession(projectId, sid);
-          applySession({ kind: "upsert", session });
-          if (currentId.current !== sid) applySession({ kind: "current", id: sid, previous: currentId.current ?? "" });
-          return session;
-        }),
       rename: (sid: string, title: string) => changed("rename", () => need(bridge.patchSession).call(bridge, projectId, sid, { title })),
-      archive: (sid: string, archived: boolean) => changed("archive", () => need(bridge.patchSession).call(bridge, projectId, sid, { archived })),
+      archive: (sid: string, archived: boolean) =>
+        run("archive", async () => {
+          const patch = need(bridge.patchSession);
+          if (!archived) {
+            const session = await patch.call(bridge, projectId, sid, { archived: false });
+            applySession({ kind: "upsert", session });
+            return session;
+          }
+          const target = listRef.current.find((s) => s.id === sid);
+          if (!target) {
+            const session = await patch.call(bridge, projectId, sid, { archived: true });
+            applySession({ kind: "upsert", session });
+            return session;
+          }
+          const res = await archiveSessionCleanly(bridge, projectId, target, listRef.current);
+          if (res.replacementId) applySession({ kind: "current", id: res.replacementId, previous: sid });
+          applySession({ kind: "upsert", session: res.session });
+          return res.session;
+        }),
       remove: (sid: string) =>
         run("delete", async () => {
           const target = listRef.current.find((s) => s.id === sid) ?? { id: sid, kind: "main" as const, state: "idle" as const };

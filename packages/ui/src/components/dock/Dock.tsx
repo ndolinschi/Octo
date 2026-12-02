@@ -51,16 +51,20 @@ export function Dock() {
     const root = ref.current;
     if (!root) return;
     const rr = root.getBoundingClientRect();
+    const updates: { el: HTMLElement; left: number; top: number; width: number; height: number }[] = [];
     for (const panelEl of panelEls.current.values()) {
       if (panelEl.hidden) continue;
       const gid = panelEl.dataset.panelGroup;
       const body = gid ? sections.current.get(gid)?.querySelector<HTMLElement>("[data-dock-body]") : null;
       if (!body) continue;
       const r = body.getBoundingClientRect();
-      panelEl.style.left = `${r.left - rr.left}px`;
-      panelEl.style.top = `${r.top - rr.top}px`;
-      panelEl.style.width = `${r.width}px`;
-      panelEl.style.height = `${r.height}px`;
+      updates.push({ el: panelEl, left: r.left - rr.left, top: r.top - rr.top, width: r.width, height: r.height });
+    }
+    for (const u of updates) {
+      u.el.style.left = `${u.left}px`;
+      u.el.style.top = `${u.top}px`;
+      u.el.style.width = `${u.width}px`;
+      u.el.style.height = `${u.height}px`;
     }
   }, []);
 
@@ -332,12 +336,7 @@ const GroupView = memo(function GroupView(props: {
         />
       )}
       <div className={cn(panelClass, "relative flex-1")}>
-        {hasBackdrop && (
-          <>
-            {appBackdrop !== "off" && <StreakLayer preset={STREAK_EMPTY} theme={theme} mono={appBackdrop === "mono"} />}
-            <div aria-hidden className="octo-streak-topfade pointer-events-none absolute inset-x-0 top-0" />
-          </>
-        )}
+        {hasBackdrop && appBackdrop !== "off" && <StreakLayer preset={STREAK_EMPTY} theme={theme} mono={appBackdrop === "mono"} />}
         <div data-dock-body className="relative min-h-0 flex-1" />
       </div>
     </section>

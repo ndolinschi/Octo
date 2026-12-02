@@ -1,6 +1,7 @@
 import { ChevronDown } from "lucide-react";
-import { lazy, Suspense, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { cn } from "../../lib/cn";
+import { useLatest } from "../../lib/hooks";
 import { FIELD } from "../../lib/controls";
 import { middleTruncate } from "../../lib/format";
 import { canRun, chipLabel, chipParts } from "../../lib/providers/providers";
@@ -34,17 +35,28 @@ registerWarm("model", panelPart.fetch);
 export function ModelPicker(props: ModelPickerProps) {
   const { bridge } = useApp();
   const providers = useProviders(bridge);
-  const [open, setOpenState] = useState(false);
+  const [open, setOpen] = useState(false);
   const [served, setServed] = useState(props.openRequest?.n ?? 0);
   if (props.openRequest && props.openRequest.n !== served) {
     setServed(props.openRequest.n);
-    setOpenState(true);
+    setOpen(true);
   }
+  const onOpenChangeRef = useLatest(props.onOpenChange);
+  const reportedOpen = useRef(false);
+  useEffect(() => {
+    if (reportedOpen.current === open) return;
+    reportedOpen.current = open;
+    onOpenChangeRef.current?.(open);
+  }, [open, onOpenChangeRef]);
+  useEffect(
+    () => () => {
+      if (!reportedOpen.current) return;
+      reportedOpen.current = false;
+      onOpenChangeRef.current?.(false);
+    },
+    [onOpenChangeRef],
+  );
   const button = useRef<HTMLButtonElement>(null);
-  const setOpen = (next: boolean) => {
-    setOpenState(next);
-    props.onOpenChange?.(next);
-  };
   const list = providers.status === "ready" || providers.status === "error" ? providers.list : null;
   const label = props.children ?? chipLabel(props.value, list);
   const text = typeof label === "string" ? label : chipLabel(props.value, list);

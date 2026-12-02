@@ -1,4 +1,5 @@
 import { useEffect, type RefObject } from "react";
+import { useLatest } from "../../lib/hooks";
 
 /**
  * One rule for every popup (`Menu`, `Popover` and so `Select`, `Picker`, the model list, the "+" menu): scrolling closes it
@@ -54,6 +55,7 @@ const spotOf = (el: Element | null): Spot | null => {
  * again then (the anchor may have hopped, as Monaco's input does on a right click).
  */
 export function useCloseOnScroll(open: boolean, popup: RefObject<HTMLElement | null>, anchor: () => Element | null, onClose: () => void): void {
+  const close = useLatest(onClose);
   useEffect(() => {
     if (!open) return;
     const pick = () => {
@@ -78,11 +80,11 @@ export function useCloseOnScroll(open: boolean, popup: RefObject<HTMLElement | n
       }
       // A scroll of a box the anchor is not in cannot have moved it (a reflow aside): it neither closes nor re-bases.
       if (a && t instanceof Node && t !== document && !t.contains(a)) return;
-      if (closesOnScroll({ inside, from, now: spotOf(a) })) onClose();
+      if (closesOnScroll({ inside, from, now: spotOf(a) })) close.current();
     };
     document.addEventListener("scroll", scrolled, true);
     return () => document.removeEventListener("scroll", scrolled, true);
     // `anchor` is read afresh on each event and is not a dependency.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, popup, onClose]);
+  }, [open, popup, close]);
 }

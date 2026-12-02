@@ -58,7 +58,6 @@ export type SessionTreeProps = {
   agentRoute: boolean;
   unseen: ReadonlySet<string>;
   canCreate: boolean;
-  onNewProject(): void;
   /** A row was picked (closes the drawer). */
   onPick(): void;
 };
@@ -220,30 +219,39 @@ export function SessionTree(props: SessionTreeProps) {
 
   const tabFlags = useTabFlags();
   // The rows in screen order, for the keyboard (each row's main element has `id` = its key).
-  const keyRows: (KeyRow & { session?: GlobalSession })[] = [];
-  const projectRows = (ordered ?? []).map((p) => {
-    const sessions = index.byProject.get(p.id) ?? [];
-    const active = p.id === props.activeProjectId;
-    const open = isOpen(
-      stored,
-      p.id,
-      active,
-      sessions.some((s) => !s.archived && isLive(s)),
-    );
-    const { shown, hidden } = treeSessions(sessions, showAll.has(p.id), active ? currentSession : null);
-    const showMore = hidden > 0 && (!showAll.has(p.id) || shown.length < TREE_ALL || tabFlags.sessions);
-    keyRows.push({ id: rowId("p", p.id), level: 1, open, title: p.name });
-    if (open) {
-      for (const s of shown) keyRows.push({ id: rowId("s", s.id), level: 2, title: sessionTitle(s), session: s });
-      if (showMore) keyRows.push({ id: rowId("m", p.id), level: 2, title: "Show all" });
+  const projectRows = useMemo(() => {
+    if (props.mode !== "tree") return [];
+    return (ordered ?? []).map((p) => {
+      const sessions = index.byProject.get(p.id) ?? [];
+      const active = p.id === props.activeProjectId;
+      const open = isOpen(
+        stored,
+        p.id,
+        active,
+        sessions.some((s) => !s.archived && isLive(s)),
+      );
+      const { shown, hidden } = treeSessions(sessions, showAll.has(p.id), active ? currentSession : null);
+      const showMore = hidden > 0 && (!showAll.has(p.id) || shown.length < TREE_ALL || tabFlags.sessions);
+      return { p, sessions, active, open, shown, hidden, showMore };
+    });
+  }, [props.mode, ordered, index.byProject, props.activeProjectId, stored, showAll, currentSession, tabFlags.sessions]);
+
+  const keyRows = useMemo<(KeyRow & { session?: GlobalSession })[]>(() => {
+    const rows: (KeyRow & { session?: GlobalSession })[] = [];
+    if (props.mode === "sessions") {
+      for (const s of flat) rows.push({ id: rowId("s", s.id), level: 2, title: sessionTitle(s), session: s });
+      for (const p of unrepresented) rows.push({ id: rowId("p", p.id), level: 1, open: false, title: p.name });
+      return rows;
     }
-    return { p, sessions, active, open, shown, hidden, showMore };
-  });
-  if (props.mode === "sessions") {
-    keyRows.length = 0;
-    for (const s of flat) keyRows.push({ id: rowId("s", s.id), level: 2, title: sessionTitle(s), session: s });
-    for (const p of unrepresented) keyRows.push({ id: rowId("p", p.id), level: 1, open: false, title: p.name });
-  }
+    for (const { p, open, shown, showMore } of projectRows) {
+      rows.push({ id: rowId("p", p.id), level: 1, open, title: p.name });
+      if (open) {
+        for (const s of shown) rows.push({ id: rowId("s", s.id), level: 2, title: sessionTitle(s), session: s });
+        if (showMore) rows.push({ id: rowId("m", p.id), level: 2, title: "Show all" });
+      }
+    }
+    return rows;
+  }, [props.mode, flat, unrepresented, projectRows]);
 
   const onKeyDown = (e: KeyboardEvent<HTMLUListElement>) => {
     if (e.target instanceof HTMLInputElement || e.altKey || e.ctrlKey || e.metaKey) return;
@@ -255,8 +263,10 @@ export function SessionTree(props: SessionTreeProps) {
     if (row?.session && menuKey) return openMenu(row.session, e, focused);
     const project = menuKey && row?.level === 1 && !row.session ? ordered?.find((p) => rowId("p", p.id) === row.id) : undefined;
     if (project) return openProjectMenu(project, row?.open === true, props.mode !== "sessions", e, focused);
+    if (props.mode === "sessions" && (e.key === "ArrowLeft" || e.key === "ArrowRight")) return;
     const move = treeKey(e.key, props.mode === "sessions" ? keyRows.map((r) => ({ ...r, level: 1 as const, open: false })) : keyRows, at);
     if (!move) return;
+    if ("toggle" in move && props.mode === "sessions") return;
     e.preventDefault();
     if ("toggle" in move) toggle(move.toggle.replace(/^tree-p-/, ""), move.open);
     else document.getElementById(keyRows[move.focus]?.id ?? "")?.focus();
@@ -669,7 +679,7 @@ function RenameRow(props: { initial: string; inTree: boolean; leading: ReactNode
     <div className={cn("flex h-ctl-sm items-center gap-2 pr-1 touch:h-ctl-lg", props.inTree ? "pl-6" : "pl-2")}>
       {props.leading}
       <TextField
-        className="-ml-1.5 pl-1.25"
+        className="-ml-1.5 pl-1.5"
         // eslint-disable-next-line jsx-a11y/no-autofocus -- the person just chose Rename: the field is what they asked for
         autoFocus
         aria-label="Session title"

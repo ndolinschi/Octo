@@ -140,8 +140,10 @@ export type WorkspaceValue = {
   openTerminal(options?: { folder?: string; newTab?: boolean; group?: string; terminalId?: string; sessionId?: string | null }): TabId;
   /** The session a terminal tab was opened from (null when unscoped or restored without one). */
   terminalSessionId(terminalId: string): string | null;
-  /** The session an instance tab (`file:*`, `terminal:*`, `browser:*`, `run:*`) was opened from. */
+  /** The session an instance tab (`file:*`, `terminal:*`, `browser:*`, `tool:browser`, `run:*`) was opened from. */
   tabSessionId(tab: TabId): string | null;
+  /** Clears a tab's pinned session binding (e.g. when a terminal switches back to the main checkout). */
+  unbindTabSession(tab: TabId): void;
   /** Opens (or focuses) the "Run: name" tab of a project command beside the conversation (decision 68). */
   openRun(name: string): void;
   /** One session in a tab of its own, beside the tab it was opened from (two sessions side by side). */
@@ -325,19 +327,28 @@ export function WorkspaceProvider({
   const maxRef = useRef<string | null>(null);
   const [runStatuses, setRunStatuses] = useState<WorkspaceValue["runStatuses"]>({});
   const [tabSessions, setTabSessions] = useState<Readonly<Record<string, string>>>(() => loadPref(PREFS.tabSessions(projectId), TAB_SESSIONS_CODEC));
-  const bindTabSession = useCallback(
-    (tab: TabId, sid: string | null | undefined, options?: { force?: boolean }) => {
-      if (!sid) return;
-      setTabSessions((prev) => {
-        if (!options?.force && prev[tab]) return prev;
-        if (prev[tab] === sid) return prev;
-        const next = { ...prev, [tab]: sid };
-        writePref(PREFS.tabSessions(projectId), TAB_SESSIONS_CODEC.stringify(next));
-        return next;
-      });
-    },
-    [projectId],
-  );
+  const tabSessionsInit = useRef(true);
+  useEffect(() => {
+    if (tabSessionsInit.current) {
+      tabSessionsInit.current = false;
+      return;
+    }
+    writePref(PREFS.tabSessions(projectId), TAB_SESSIONS_CODEC.stringify(tabSessions));
+  }, [projectId, tabSessions]);
+  const bindTabSession = useCallback((tab: TabId, sid: string | null | undefined, options?: { force?: boolean }) => {
+    if (!sid) return;
+    setTabSessions((prev) => {
+      if (!options?.force && prev[tab]) return prev;
+      if (prev[tab] === sid) return prev;
+      return { ...prev, [tab]: sid };
+    });
+  }, []);
+  const unbindTabSession = useCallback((tab: TabId) => {
+    setTabSessions((prev) => {
+      if (prev[tab] === undefined) return prev;
+      return Object.fromEntries(Object.entries(prev).filter(([k]) => k !== tab));
+    });
+  }, []);
 
   useEffect(() => () => closeTabPicker(projectId), [projectId]);
 
@@ -487,9 +498,7 @@ export function WorkspaceProvider({
         const closed = new Set<string>(tabs);
         setTabSessions((prev) => {
           if (!tabs.some((t) => prev[t] !== undefined)) return prev;
-          const next = Object.fromEntries(Object.entries(prev).filter(([k]) => !closed.has(k)));
-          writePref(PREFS.tabSessions(projectId), TAB_SESSIONS_CODEC.stringify(next));
-          return next;
+          return Object.fromEntries(Object.entries(prev).filter(([k]) => !closed.has(k)));
         });
       }
       setClosedTabs((stack) => pushClosed(stack, entries));
@@ -719,11 +728,11 @@ export function WorkspaceProvider({
       openTool: (tool) => {
         if (!toolEnabled(tool)) return;
         const tab = L.toolTab(tool);
-        if (tool === "terminal" && !L.groupOf(layoutRef.current, tab)) {
+        if ((tool === "terminal" || tool === "browser") && !L.groupOf(layoutRef.current, tab)) {
           const sid = focusedSessionRef.current;
           if (sid) {
             bindTabSession(tab, sid);
-            updateTerminalTabState(projectId, "default", { sessionId: sid });
+            if (tool === "terminal") updateTerminalTabState(projectId, "default", { sessionId: sid });
           }
         }
         // Decision 35: the opened tool takes focus (the header button that opened it may re-mount in another strip).
@@ -738,7 +747,7 @@ export function WorkspaceProvider({
       // A file needs room: a side group sized for a tool widens to half the row.
       openFileTab: (key, where) => {
         const tab = L.fileTab(key);
-        bindTabSession(tab, (where?.replace ? tabSessions[where.replace] : undefined) ?? focusedSessionRef.current);
+        bindTabSession(tab, focusedSessionRef.current);
         focusFileSoon(key);
         // Decision 35: until the (lazy) file view and its editor are in, the new tab's button holds focus, so it never
         // falls to the page when the row that opened the file goes away with its panel.
@@ -795,6 +804,7 @@ export function WorkspaceProvider({
         return tabSessions[tab] ?? getTerminalTabState(projectId, terminalId).sessionId ?? null;
       },
       tabSessionId: (tab) => tabSessions[tab] ?? null,
+      unbindTabSession,
       openRun: (name) => {
         const tab = L.runTab(name);
         bindTabSession(tab, focusedSessionRef.current);
@@ -856,18 +866,20 @@ export function WorkspaceProvider({
         if (r?.kind === "session" && r.sessionId === effectiveChatRef.current) {
           return commit(L.activate(layoutRef.current, L.CHAT));
         }
-        if (r && (r.kind === "file" || r.kind === "terminal" || r.kind === "browser" || r.kind === "run" || (r.kind === "tool" && r.tool === "terminal"))) {
+        if (
+          r &&
+          (r.kind === "file" ||
+            r.kind === "terminal" ||
+            r.kind === "browser" ||
+            r.kind === "run" ||
+            (r.kind === "tool" && (r.tool === "terminal" || r.tool === "browser")))
+        ) {
           bindTabSession(tab, focusedSessionRef.current);
         }
         commit(L.open(layoutRef.current, tab, { group: groupId }));
       },
       dropTab: (tab) => {
-        setTabSessions((prev) => {
-          if (prev[tab] === undefined) return prev;
-          const next = Object.fromEntries(Object.entries(prev).filter(([k]) => k !== tab));
-          writePref(PREFS.tabSessions(projectId), TAB_SESSIONS_CODEC.stringify(next));
-          return next;
-        });
+        unbindTabSession(tab);
         commit(L.close(layoutRef.current, [tab]));
       },
       closeBotTabs: (botId) => {
@@ -1082,6 +1094,7 @@ export function WorkspaceProvider({
     runStatuses,
     tabSessions,
     bindTabSession,
+    unbindTabSession,
     focusedSessionRef,
     memory,
     closing,

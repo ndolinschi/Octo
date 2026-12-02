@@ -19,7 +19,7 @@ export type ImageSink = {
   bridge: Bridge;
   projectId: string;
   count: RefObject<number>;
-  urls: RefObject<Set<string>>;
+  urls: RefObject<Map<string, string>>;
   setImages: Dispatch<SetStateAction<ImageChip[]>>;
   setNote(note: string | null): void;
   patch(id: string, change: Partial<ImageChip>): void;
@@ -39,19 +39,24 @@ export function addImages(files: readonly File[], sink: ImageSink): void {
   for (const file of files.slice(0, take)) {
     const id = `img${(nextId += 1)}`;
     const url = URL.createObjectURL(file);
-    urls.current.add(url);
+    urls.current.set(id, url);
     setImages((cur) => [...cur, { id, name: file.name || "image", bytes: file.size, url, state: "working" }]);
     void (async () => {
       try {
         const { prepare } = await import("./prepareImage");
         const { blob, name } = await prepare(file);
+        if (!urls.current.has(id)) return;
         const shown = URL.createObjectURL(blob);
-        urls.current.add(shown);
+        const prev = urls.current.get(id);
+        urls.current.set(id, shown);
+        if (prev && prev !== shown) URL.revokeObjectURL(prev);
         patch(id, { url: shown, bytes: blob.size, name });
         if (!bridge.uploadAttachment) throw new Error("This version of Octo's local service cannot take images");
         const att = await bridge.uploadAttachment(projectId, new Uint8Array(await blob.arrayBuffer()), { name });
+        if (!urls.current.has(id)) return;
         patch(id, { state: "ready", attachmentId: att.id });
       } catch (e) {
+        if (!urls.current.has(id)) return;
         patch(id, { state: "failed", problem: errorMessage(e) });
       }
     })();

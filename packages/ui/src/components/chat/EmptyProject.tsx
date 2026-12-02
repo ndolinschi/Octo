@@ -22,7 +22,10 @@ export function EmptyTitle({ project, agent }: { project: Project; agent: Agent 
     list && model && !noKey && !failing && !canRun(list, model)
       ? `${chipLabel(model, list)} can't run yet: its provider is not connected. Pick another model below, or connect one in Settings.`
       : null;
-  const noFolder = project.folders.length === 0 ? "No folder is chosen, so agents have nothing to work in. Choose one with the folder button below." : null;
+  const noFolder =
+    project.id !== "__bots__" && project.folders.length === 0
+      ? "No folder is chosen, so agents have nothing to work in. Choose one with the folder button below."
+      : null;
   return (
     // Balance pass: on the composer's text edge, like Home's one left edge (F5): no centred heading over the left-aligned composer.
     // The edge is the shell's 2px (`p-0.5`) and the text's 12px (`px-3`), so heading, notices and prompt start on one line.

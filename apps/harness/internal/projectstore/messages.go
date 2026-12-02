@@ -89,10 +89,6 @@ func (d *DB) HasMessages(ctx context.Context, agentID string) (bool, error) {
 // LiveMessages is Messages without what a clear left behind: the messages of
 // the agent's current conversation, the ones requests are built from.
 func (d *DB) LiveMessages(ctx context.Context, agentID string) ([]Message, error) {
-	all, err := d.Messages(ctx, agentID)
-	if err != nil {
-		return nil, err
-	}
 	upto, err := d.LatestClearUpto(ctx, agentID)
 	if err != nil {
 		return nil, err
@@ -101,13 +97,39 @@ func (d *DB) LiveMessages(ctx context.Context, agentID string) ([]Message, error
 	if err != nil {
 		return nil, err
 	}
-	out := all[:0:0]
-	for _, m := range all {
-		if m.ID > upto && (sid == "" || m.SessionID == sid) {
-			out = append(out, m)
-		}
+	var rows *sql.Rows
+	if sid != "" {
+		rows, err = d.sql.QueryContext(ctx,
+			`SELECT id, role, content_json, created_at, stopped, command, session_id, tool_ms
+			 FROM messages
+			 WHERE agent_id = ? AND id > ? AND session_id = ? AND rewound_at IS NULL
+			 ORDER BY id`, agentID, upto, sid)
+	} else {
+		rows, err = d.sql.QueryContext(ctx,
+			`SELECT id, role, content_json, created_at, stopped, command, session_id, tool_ms
+			 FROM messages
+			 WHERE agent_id = ? AND id > ? AND rewound_at IS NULL
+			 ORDER BY id`, agentID, upto)
 	}
-	return out, nil
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return scanMessages(rows, agentID)
+}
+
+// MessagesForSession returns the non-rewound messages of agentID stored in sessionID, oldest first.
+func (d *DB) MessagesForSession(ctx context.Context, agentID, sessionID string) ([]Message, error) {
+	rows, err := d.sql.QueryContext(ctx,
+		`SELECT id, role, content_json, created_at, stopped, command, session_id, tool_ms
+		 FROM messages
+		 WHERE agent_id = ? AND session_id = ? AND rewound_at IS NULL
+		 ORDER BY id`, agentID, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return scanMessages(rows, agentID)
 }
 
 func (d *DB) Messages(ctx context.Context, agentID string) ([]Message, error) {
@@ -117,6 +139,10 @@ func (d *DB) Messages(ctx context.Context, agentID string) ([]Message, error) {
 		return nil, err
 	}
 	defer rows.Close()
+	return scanMessages(rows, agentID)
+}
+
+func scanMessages(rows *sql.Rows, agentID string) ([]Message, error) {
 	out := []Message{}
 	for rows.Next() {
 		var id int64

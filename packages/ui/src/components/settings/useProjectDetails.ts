@@ -1,5 +1,5 @@
 import type { Project, ProjectInput } from "@octo/agent-client";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { errorMessage } from "../../lib/format";
 import { useApp } from "../../state/app";
 
@@ -16,12 +16,17 @@ export function useProjectDetails(): { details: ProjectDetails; update(id: strin
   const { bridge, projects } = useApp();
   const [details, setDetails] = useState<ProjectDetails>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
-  const ids = (projects ?? [])
-    .slice()
-    .sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at))
-    .slice(0, MAX_PROJECTS)
-    .map((p) => p.id)
-    .join("\n");
+  const ids = useMemo(
+    () =>
+      (projects ?? [])
+        .slice()
+        .sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at))
+        .slice(0, MAX_PROJECTS)
+        .map((p) => p.id)
+        .sort()
+        .join("\n"),
+    [projects],
+  );
   const total = projects?.length ?? 0;
   const known = projects !== null;
 

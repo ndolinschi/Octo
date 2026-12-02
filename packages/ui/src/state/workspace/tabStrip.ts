@@ -9,8 +9,8 @@ export const TAB_MAX = 200;
  * the title with the ellipsis, and the active tab's close place — never the one-letter "F" a pinned button could squeeze out.
  */
 export const TAB_MIN = 96;
-/** The close button's place after the title (16 + the 8px inset). */
-export const TAB_CLOSE_ROOM = 24;
+/** The close button's net extra width after the title (16px icon + 6px margin − 2px narrower button end padding). */
+export const TAB_CLOSE_ROOM = 20;
 export const TAB_GAP = 4;
 
 /**

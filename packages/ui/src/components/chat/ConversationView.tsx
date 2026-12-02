@@ -265,7 +265,7 @@ function ConversationBody({ agentId, tab = CHAT, rewindRef }: { agentId: string;
   const watched = ws ? ws.watched === tab : true;
 
   const empty = showStarters;
-  const showProjectBar = empty && !!projects?.length;
+  const showProjectBar = empty && project.id !== "__bots__" && !!projects?.length;
   const commentsSlot = notesSlot(composerProps.commentCount + composerProps.designNoteCount);
 
   // One tree for both layouts (contract v6 decision 13, v6.2 race fix): the header, the middle (the empty

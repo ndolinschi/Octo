@@ -62,14 +62,37 @@ function useApprovals({ projectId, bridge, synced, initial, orchestratorId }: Id
   useEffect(() => {
     let alive = true;
     void bridge.listApprovals?.(projectId).then(
-      (list) => alive && setSeen((s) => list.reduce(upsert, s)),
+      (list) => {
+        if (!alive) return;
+        const liveIds = new Set(list.map((x) => x.id));
+        const now = Date.now();
+        const missing = seenRef.current.filter((x) => !liveIds.has(x.id) && !resolvedRef.current[x.id]);
+        if (missing.length > 0) {
+          setResolved((r) => {
+            let next: Record<string, Resolution> | null = null;
+            for (const a of missing) {
+              if (r[a.id]) continue;
+              const cause = resolutionCause("deny", {
+                local: local.current[a.id],
+                now,
+                deadline: approvalDeadline(a.created_at),
+                turnStopped: false,
+              });
+              next ??= { ...r };
+              next[a.id] = cause;
+            }
+            return next ?? r;
+          });
+        }
+        setSeen((s) => list.reduce(upsert, s));
+      },
       // Not loaded: new requests still arrive as events; a reload of the window lists the open ones again.
       () => undefined,
     );
     return () => {
       alive = false;
     };
-  }, [bridge, projectId, synced]);
+  }, [bridge, projectId, synced, seenRef, resolvedRef]);
 
   useV7Events((e) => {
     if (shouldPruneCompleted(e, orchestratorId)) {
@@ -106,19 +129,36 @@ function useApprovals({ projectId, bridge, synced, initial, orchestratorId }: Id
 function useForms({ projectId, bridge, synced, initial, orchestratorId }: Ids<InputRequest>) {
   const [seen, setSeen] = useState<InputRequest[]>(() => [...initial]);
   const [answered, setAnswered] = useState<Record<string, AnsweredInput>>({});
+  const seenRef = useLatest(seen);
   const answeredRef = useLatest(answered);
 
   useEffect(() => {
     let alive = true;
     void bridge.listInputs?.(projectId).then(
-      (list) => alive && setSeen((s) => list.reduce(upsert, s)),
+      (list) => {
+        if (!alive) return;
+        const liveIds = new Set(list.map((x) => x.id));
+        const missing = seenRef.current.filter((x) => !liveIds.has(x.id) && !answeredRef.current[x.id]);
+        if (missing.length > 0) {
+          setAnswered((a) => {
+            let next: Record<string, AnsweredInput> | null = null;
+            for (const req of missing) {
+              if (a[req.id]) continue;
+              next ??= { ...a };
+              next[req.id] = { status: "cancelled", provided: [], values: {} };
+            }
+            return next ?? a;
+          });
+        }
+        setSeen((s) => list.reduce(upsert, s));
+      },
       // Not loaded: new forms still arrive as events.
       () => undefined,
     );
     return () => {
       alive = false;
     };
-  }, [bridge, projectId, synced]);
+  }, [bridge, projectId, synced, seenRef, answeredRef]);
 
   useV7Events((e) => {
     if (shouldPruneCompleted(e, orchestratorId)) {
@@ -158,7 +198,7 @@ export function ApprovalsSlot(props: ApprovalsSlotProps) {
 function Live({ onOpenAgent }: ApprovalsSlotProps) {
   const { bridge } = useApp();
   const { projectId, project, synced, update, state } = useProject();
-  const name = (label: string) => agentDisplayName(label, project?.name);
+  const name = useCallback((label: string) => agentDisplayName(label, project?.name), [project?.name]);
   const orchestratorId = project?.orchestrator_agent_id;
   const approvals = useApprovals({ projectId, bridge, synced, initial: state.approvals, orchestratorId });
   const forms = useForms({ projectId, bridge, synced, initial: state.inputs, orchestratorId });
@@ -184,7 +224,8 @@ function Live({ onOpenAgent }: ApprovalsSlotProps) {
         seg.kind === "group" ? (
           <ApprovalGroup
             key={seg.items[0]?.id}
-            approvals={seg.items.map((a) => ({ ...a, agent_label: name(a.agent_label) }))}
+            approvals={seg.items}
+            formatAgentLabel={name}
             memoryMode={memoryMode}
             onSetAutoMemory={setAutoMemory}
             onResolve={resolve}
@@ -194,7 +235,8 @@ function Live({ onOpenAgent }: ApprovalsSlotProps) {
         ) : (
           <ApprovalCard
             key={seg.item.approval.id}
-            approval={{ ...seg.item.approval, agent_label: name(seg.item.approval.agent_label) }}
+            approval={seg.item.approval}
+            agentLabel={name(seg.item.approval.agent_label)}
             resolution={seg.item.resolution}
             focusOnArrival={seg.item.approval.id === newest}
             memoryMode={memoryMode}
@@ -208,7 +250,8 @@ function Live({ onOpenAgent }: ApprovalsSlotProps) {
       {forms.forms.map((request) => (
         <InputFormCard
           key={request.id}
-          request={{ ...request, agent_label: name(request.agent_label) }}
+          request={request}
+          agentLabel={name(request.agent_label)}
           answered={forms.answered[request.id] ?? null}
           onSubmit={submit}
           onAnswered={forms.markAnswered}

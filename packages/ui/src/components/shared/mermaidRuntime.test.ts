@@ -65,6 +65,32 @@ test("sanitizeMermaidSvg strips protocol-relative and obfuscated URIs on image/u
   assert.match(clean, /background:none/);
 });
 
+test("sanitizeMermaidSvg strips foreignObject, animate, set, and data:image/svg+xml URIs", () => {
+  const dirty = [
+    '<svg xmlns="http://www.w3.org/2000/svg">',
+    '<foreignObject width="100" height="50"><div xmlns="http://www.w3.org/1999/xhtml"><img src="x" onerror="alert(1)"/></div></foreignObject>',
+    '<foreignObject width="10" height="10"/>',
+    '<animate attributeName="href" to="javascript:alert(1)" />',
+    '<animate attributeName="x" from="0" to="10"></animate>',
+    '<set attributeName="onbegin" to="alert(2)"/>',
+    '<set attributeName="href" to="javascript:alert(3)"></set>',
+    '<a href="data:image/svg+xml,<svg onload=alert(4)>"><text>Bad link</text></a>',
+    '<a xlink:href="data&#58;image/svg+xml;base64,PHN2Zy8+"><text>Obfuscated</text></a>',
+    '<g style="background:url(data:image/svg+xml,<svg/>)"><text>Safe label</text></g>',
+    "</svg>",
+  ].join("\n");
+
+  const clean = sanitizeMermaidSvg(dirty);
+  assert.doesNotMatch(clean, /foreignobject/i);
+  assert.doesNotMatch(clean, /<animate\b/i);
+  assert.doesNotMatch(clean, /<set\b/i);
+  assert.doesNotMatch(clean, /data:image\/svg\+xml/i);
+  assert.doesNotMatch(clean, /data&#58;image\/svg\+xml/i);
+  assert.doesNotMatch(clean, /alert\(/);
+  assert.match(clean, /<text>Safe label<\/text>/);
+  assert.match(clean, /background:none/);
+});
+
 test("cssColorToHex normalizes hex, rgb/rgba, CSS Color 4 space syntax, percentages, and fallbacks", () => {
   assert.equal(cssColorToHex("#abc"), "#aabbcc");
   assert.equal(cssColorToHex("#1a2B3c"), "#1a2b3c");

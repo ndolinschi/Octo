@@ -9,7 +9,6 @@ import { useOptionalCode } from "../../state/code";
 import { useHost } from "../../state/host";
 import { useProject } from "../../state/project";
 import { onTerminalCommand, takeTerminalCommand } from "../../state/terminalRun";
-import { domId } from "../../state/workspace/ids";
 import type { TabId } from "../../state/workspace/layout";
 import { MOD, useOptionalWorkspace } from "../../state/workspace/WorkspaceProvider";
 import { Button } from "../primitives/Button";
@@ -82,11 +81,12 @@ export default function TerminalTab(props: { tab: TabId; terminalId: string }) {
     (nextFolder?: string, nextWorkspaceId?: string | null) => {
       const { cols, rows } = surface.resetForRestart();
       entry.clearHistory();
+      if (nextWorkspaceId === null) ws?.unbindTabSession(props.tab);
       const targetWs = nextWorkspaceId !== undefined ? nextWorkspaceId : (snap.workspaceId ?? null);
       entry.start(bridge, cols, rows, nextFolder ?? (snap.folder || defaultFolder), targetWs);
       surface.focus();
     },
-    [bridge, defaultFolder, entry, snap.folder, snap.workspaceId, surface],
+    [bridge, defaultFolder, entry, props.tab, snap.folder, snap.workspaceId, surface, ws],
   );
 
   const clearScreen = useCallback(() => {
@@ -158,7 +158,6 @@ export default function TerminalTab(props: { tab: TabId; terminalId: string }) {
 
   return (
     <div
-      id={`${domId(props.tab)}-panel`}
       data-terminal-tab
       tabIndex={-1}
       onMouseDown={(e) => {
@@ -265,7 +264,7 @@ export default function TerminalTab(props: { tab: TabId; terminalId: string }) {
             Add a folder to this project to open an interactive shell in it.
           </PanelEmpty>
         ) : (
-          <div data-terminal-screen onClick={() => surface.focus()} className="min-h-0 flex-1 overflow-hidden p-2">
+          <div data-terminal-screen onClick={() => surface.focus()} className="h-full min-h-0 overflow-hidden p-2">
             <div ref={hostRef} data-audit-ignore className="h-full w-full" />
           </div>
         )}

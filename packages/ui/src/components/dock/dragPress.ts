@@ -1,3 +1,4 @@
+import { tabButton } from "../../state/workspace/ids";
 import { parseTabId, type TabId } from "../../state/workspace/layout";
 import { clampLeft, insertionIndex, narrowStripDropTarget, toMoveIndex, type Slot } from "../../state/workspace/tabStrip";
 import type { DropTarget, WorkspaceValue } from "../../state/workspace/WorkspaceProvider";
@@ -142,9 +143,7 @@ export function trackPress(p: Press, ws: WorkspaceValue, tab: TabId, label: stri
   const begin = () => {
     dragging = true;
     snaps = snapshot();
-    const live = wrapper.isConnected
-      ? wrapper
-      : (document.querySelector<HTMLElement>(`[role="tab"][data-tab-id="${CSS.escape(tab)}"]`)?.closest<HTMLElement>("[data-tab-wrapper]") ?? wrapper);
+    const live = wrapper.isConnected ? wrapper : (tabButton(document, tab)?.closest<HTMLElement>("[data-tab-wrapper]") ?? wrapper);
     const before = own;
     own = live.getBoundingClientRect();
     grab = Math.max(4, Math.min(own.width - 4, grab + (before.left - own.left)));

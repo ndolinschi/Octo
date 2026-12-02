@@ -28,6 +28,8 @@ const DIFF_LAYOUTS: readonly { id: ReviewDiffLayout; label: string; title: strin
 export function DiffPane(props: {
   file: ReviewFile;
   diff: DiffLoad;
+  /** Precomputed texts for `diff.hunks` when the caller already computed them (avoids running `hunksToTexts` twice). */
+  texts?: { before: string; after: string };
   onRetry(): void;
   theme: import("../../lib/theme").Theme;
   loadMonaco(): Promise<ReviewMonaco>;
@@ -162,7 +164,8 @@ export function DiffPane(props: {
 
 function Body(props: Omit<Parameters<typeof DiffPane>[0], "diff"> & { diff: ReviewFileDiff }) {
   const { file: f, diff } = props;
-  const texts = useMemo(() => hunksToTexts(diff.hunks), [diff.hunks]);
+  const computedTexts = useMemo(() => (props.texts ? null : hunksToTexts(diff.hunks)), [props.texts, diff.hunks]);
+  const texts = props.texts ?? computedTexts ?? { before: "", after: "" };
   const runs = useMemo(() => runsOf(diff.hunks), [diff.hunks]);
   if (f.image) {
     return <ImageDiff file={f} rawUrl={props.rawUrl} />;

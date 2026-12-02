@@ -113,7 +113,7 @@ export function useTerminalSurface(opts: {
       const mo = new MutationObserver(() => {
         term.options.theme = readXtermTheme();
       });
-      mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "class", "style"] });
+      mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
 
       if (container.offsetParent !== null) term.focus();
 

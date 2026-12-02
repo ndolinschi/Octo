@@ -21,10 +21,14 @@ export function StickyPrompt(props: { text: string; author: string | null; onHei
     const el = root.current;
     if (!el) return;
     const report = () => onHeight.current(el.getBoundingClientRect().height);
+    const reset = () => onHeight.current(0);
     report();
     const ro = new ResizeObserver(report);
     ro.observe(el);
-    return () => ro.disconnect();
+    return () => {
+      ro.disconnect();
+      reset();
+    };
   }, [onHeight]);
   const [expanded, setExpanded] = useState(false);
   const [clamped, setClamped] = useState(false);
@@ -51,7 +55,9 @@ export function StickyPrompt(props: { text: string; author: string | null; onHei
         className={cn(
           "wrap-anywhere whitespace-pre-wrap",
           // No `block` here: line-clamp sets its own display (flow-root) and `block` would cancel it.
-          expanded ? "block max-h-[40vh] overflow-y-auto overscroll-contain" : "line-clamp-3 phone:line-clamp-1 [@media(max-height:640px)]:line-clamp-1",
+          expanded
+            ? "block max-h-[calc(var(--octo-vvh,100dvh)*0.4)] overflow-y-auto overscroll-contain"
+            : "line-clamp-3 phone:line-clamp-1 [@media(max-height:640px)]:line-clamp-1",
         )}
       >
         {props.text}

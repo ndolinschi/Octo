@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { commandRuns, writtenFiles, type WrittenFile } from "../../lib/toolsMore";
-import { useActivity, useActivityVersion } from "../../state/activity";
+import { useActivity } from "../../state/activity";
 import { useProject } from "../../state/project";
 import { useSessionScope } from "../../state/session";
 import { agentsInSession, filterMessagesForSession } from "./sessionDetails";
@@ -47,7 +47,7 @@ export function useWrittenFiles(extraFolders: readonly { label: string; path: st
   const sid = scope?.sessionId ?? null;
   const rootId = project?.orchestrator_agent_id ?? "";
   const activity = useActivity();
-  const version = useActivityVersion(activity);
+  const [fileTick, setFileTick] = useState(0);
   const scopeKey = `${projectId}:${sid ?? ""}`;
   const [loaded, setLoaded] = useState<{ key: string; writes: Writes } | null>(null);
   const agents = useMemo(() => agentsInSession(state.agents, state.agentOrder, sid, rootId), [state.agentOrder, state.agents, sid, rootId]);
@@ -61,7 +61,16 @@ export function useWrittenFiles(extraFolders: readonly { label: string; path: st
     [projectFolders, foldersKey],
   );
 
-  useEffect(() => onEvent((e) => e.type === "file.changed" && e.source === "agent" && activity.invalidate(projectId)), [onEvent, activity, projectId]);
+  useEffect(
+    () =>
+      onEvent((e) => {
+        if (e.type === "file.changed" && e.source === "agent") {
+          activity.invalidate(projectId);
+          setFileTick((n) => n + 1);
+        }
+      }),
+    [onEvent, activity, projectId],
+  );
 
   useEffect(() => {
     if (!searchFolders) return;
@@ -83,7 +92,7 @@ export function useWrittenFiles(extraFolders: readonly { label: string; path: st
     };
     // `stamp` stands for `agents`, `scopeKey`, and `sid`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [stamp, version, searchFolders, activity, projectId]);
+  }, [stamp, fileTick, searchFolders, activity, projectId]);
 
   return loaded?.key === scopeKey ? loaded.writes : null;
 }

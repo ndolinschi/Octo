@@ -136,7 +136,8 @@ func (s *Service) createWorktreeForProject(ctx context.Context, db *projectstore
 		return projectstore.Workspace{}, of(KindConflict, usererr.WorktreeUnavailable("no folders attached to the project"))
 	}
 	wid := projectstore.NewID("wrk")
-	type createdWT struct{ repo, path string }
+	wtBase := filepath.Join(db.Dir(), "worktrees", wid)
+	type createdWT struct{ repo, path, branch string }
 	type repoWT struct {
 		wtRoot     string
 		repoRoot   string
@@ -148,6 +149,9 @@ func (s *Service) createWorktreeForProject(ctx context.Context, db *projectstore
 	cleanup := func() {
 		for _, c := range created {
 			_ = gitx.WorktreeRemove(context.Background(), c.repo, c.path)
+			if c.branch != "" {
+				_ = gitx.DeleteBranch(context.Background(), c.repo, c.branch)
+			}
 		}
 	}
 	wf := make([]projectstore.WorkspaceFolder, 0, len(folders))
@@ -187,12 +191,21 @@ func (s *Service) createWorktreeForProject(ctx context.Context, db *projectstore
 				cleanup()
 				return projectstore.Workspace{}, of(KindConflict, usererr.SessionWorktreeFailed(err.Error()))
 			}
-			wtRoot := filepath.Join(db.Dir(), "worktrees", wid, f.Label)
+			if !validFolderLabel(f.Label) {
+				cleanup()
+				return projectstore.Workspace{}, of(KindInvalid, usererr.FolderLabelInvalid(f.Label))
+			}
+			wtRoot := filepath.Join(wtBase, f.Label)
+			relWT, relErr := filepath.Rel(wtBase, wtRoot)
+			if relErr != nil || relWT == "." || relWT == ".." || strings.HasPrefix(relWT, ".."+string(filepath.Separator)) || strings.ContainsRune(relWT, filepath.Separator) {
+				cleanup()
+				return projectstore.Workspace{}, of(KindInvalid, usererr.FolderLabelInvalid(f.Label))
+			}
 			if err := gitx.WorktreeAddBranch(ctx, repoRoot, wtRoot, branch, baseCommit); err != nil {
 				cleanup()
 				return projectstore.Workspace{}, of(KindConflict, usererr.SessionWorktreeFailed(err.Error()))
 			}
-			created = append(created, createdWT{repo: repoRoot, path: wtRoot})
+			created = append(created, createdWT{repo: repoRoot, path: wtRoot, branch: branch})
 			if carry {
 				if err := gitx.CarryWorkingTreeChanges(ctx, repoRoot, wtRoot); err != nil {
 					cleanup()

@@ -82,7 +82,7 @@ export function UsageSection({ projectId }: { projectId: string | null }) {
       {!below && slow && usageSettled && <SkeletonList count={2} size="lg" twoLine />}
       {/* B (b): the table and the row groups take the same column, so Usage has one left and one right edge. */}
       <div hidden={!below} className="flex flex-col gap-6">
-        <ApiLimitsGroup onSettled={setLimitsSettled} />
+        <ApiLimitsGroup visible={below} onSettled={setLimitsSettled} />
         <SettingsGroup label="Project budgets" id={anchorProjectId === null ? "row-budget" : undefined} footer={budgetFooter}>
           {details.status === "loading" && <SkeletonList count={1} size="lg" twoLine />}
           {details.status === "error" && (
@@ -152,9 +152,9 @@ function ProjectBudgetRow({
     <SettingsRow
       {...(rowId !== undefined ? { rowId } : {})}
       title={
-        <span className="inline-flex items-center gap-2">
-          <span>{p.name}</span>
-          {current && <span className="rounded-xs bg-active px-1.5 py-0.5 text-xs font-normal text-fg-2">Current</span>}
+        <span className="inline-flex min-w-0 items-center gap-2">
+          <span className="min-w-0 truncate">{p.name}</span>
+          {current && <span className="shrink-0 rounded-xs bg-active px-1.5 py-0.5 text-xs font-normal text-fg-2">Current</span>}
         </span>
       }
       htmlFor={id}
@@ -221,12 +221,13 @@ function ProjectBudgetRow({
   );
 }
 
-function ApiLimitsGroup({ onSettled }: { onSettled(settled: boolean): void }) {
+function ApiLimitsGroup({ visible, onSettled }: { visible: boolean; onSettled(settled: boolean): void }) {
   const { bridge } = useApp();
   const [load, setLoad] = useState<LimitsLoad>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
   const pageVisible = usePageVisible();
-  const now = useNow(true, undefined, !pageVisible);
+  const hasLimits = load.status === "ready" && load.limits.length > 0;
+  const now = useNow(true, undefined, !pageVisible || !visible || !hasLimits);
   useEffect(() => {
     let live = true;
     bridge.getLimits().then(

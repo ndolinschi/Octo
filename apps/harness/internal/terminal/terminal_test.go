@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/ndolinschi/Octo/apps/harness/internal/proctree"
 )
 
 func readUntil(t *testing.T, ch <-chan []byte, needle string, timeout time.Duration) string {
@@ -116,5 +118,86 @@ func TestMaxPerProjectAndClose(t *testing.T) {
 	}
 	if _, err := mgr.Get("prj_limit", s1.ID); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("expected ErrNotFound after Close, got %v", err)
+	}
+}
+
+func TestNormalExitCleansUpSessionAndLedger(t *testing.T) {
+	ctx := context.Background()
+	ledgerDir := t.TempDir()
+	ledger := proctree.OpenLedger(ledgerDir)
+	mgr := NewManager(Options{
+		MaxPerProject: 2,
+		IdleTimeout:   60 * time.Millisecond,
+		Children:      ledger,
+	})
+	defer func() { _ = mgr.Shutdown(ctx) }()
+
+	sess, err := mgr.Start(ctx, "prj_exit", Spec{
+		Command: "/bin/sh",
+		Args:    []string{"-c", "echo bye; exit 0"},
+		Dir:     t.TempDir(),
+	})
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	ch, release, err := sess.Subscribe()
+	if err != nil {
+		t.Fatalf("Subscribe: %v", err)
+	}
+	for range ch {
+	}
+	release()
+
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if _, err := mgr.Get("prj_exit", sess.ID); errors.Is(err, ErrNotFound) {
+			break
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	if _, err := mgr.Get("prj_exit", sess.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("exited session leaked in Manager: err=%v", err)
+	}
+	if got := proctree.OpenLedger(ledgerDir).Reap(time.Second); len(got) != 0 {
+		t.Fatalf("exited session leaked in proctree.Ledger: %v", got)
+	}
+}
+
+func TestReplayCompactsInPlace(t *testing.T) {
+	s := &Session{}
+	// Fill past replayCap so backing capacity stabilizes.
+	chunkA := []byte(strings.Repeat("a", 16<<10))
+	for range 5 {
+		s.deliver(chunkA)
+	}
+	if len(s.replay) != replayCap {
+		t.Fatalf("len(replay) = %d, want %d", len(s.replay), replayCap)
+	}
+	basePtr := &s.replay[0]
+	baseCap := cap(s.replay)
+
+	// Subsequent chunks past replayCap must reuse the existing backing array.
+	chunkB := []byte(strings.Repeat("b", 8<<10))
+	for range 10 {
+		s.deliver(chunkB)
+		if len(s.replay) != replayCap {
+			t.Fatalf("len(replay) = %d, want %d", len(s.replay), replayCap)
+		}
+		if &s.replay[0] != basePtr || cap(s.replay) != baseCap {
+			t.Fatalf("replay reallocated: cap %d -> %d", baseCap, cap(s.replay))
+		}
+	}
+	if got := string(s.replay); got != strings.Repeat("b", replayCap) {
+		t.Fatalf("replay tail mismatch after compaction")
+	}
+
+	// Oversized single chunk (>= replayCap) keeps exact tail without growing cap.
+	huge := append([]byte(strings.Repeat("x", replayCap)), []byte(strings.Repeat("z", replayCap))...)
+	s.deliver(huge)
+	if len(s.replay) != replayCap || cap(s.replay) != baseCap {
+		t.Fatalf("huge chunk changed replay len=%d cap=%d (want len=%d cap=%d)", len(s.replay), cap(s.replay), replayCap, baseCap)
+	}
+	if got := string(s.replay); got != strings.Repeat("z", replayCap) {
+		t.Fatalf("huge chunk tail mismatch")
 	}
 }

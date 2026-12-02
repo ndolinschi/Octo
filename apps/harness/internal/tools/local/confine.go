@@ -8,7 +8,13 @@ import (
 	"slices"
 	"strings"
 	"sync"
+
+	"github.com/ndolinschi/Octo/apps/harness/internal/gitx"
 )
+
+func init() {
+	gitx.SetProtectedPathCheck(IsProtectedFor)
+}
 
 // ErrProtectedDir reports that a resolved path falls inside a protected harness
 // data directory outside an authorized managed checkout root.
@@ -39,6 +45,48 @@ func ProtectDir(dir string) {
 	if real, err := filepath.EvalSymlinks(abs); err == nil && real != abs && !slices.Contains(protected, real) {
 		protected = append(protected, real)
 	}
+}
+
+// IsProtectedFor reports whether target is in or under a protected directory
+// that workspace is not authorized to access. Access is allowed only when
+// workspace itself is strictly inside a managed checkout root
+// (<protected>/projects/<pid>/worktrees/<wid>/<label>[/...] or
+// <protected>/projects/<pid>/review/<rid>[/...]) and target stays inside
+// workspace.
+func IsProtectedFor(workspace, target string) bool {
+	protectedMu.RLock()
+	hasProtected := len(protected) > 0
+	protectedMu.RUnlock()
+	if !hasProtected {
+		return false
+	}
+	absTarget, err := filepath.Abs(target)
+	if err != nil {
+		return false
+	}
+	absWorkspace := ""
+	if workspace != "" {
+		if aw, err := filepath.Abs(workspace); err == nil {
+			absWorkspace = aw
+		}
+	}
+	if isProtectedFor(absWorkspace, absTarget) {
+		return true
+	}
+	realTarget, err := resolveRealPath(absTarget)
+	if err != nil {
+		realTarget = absTarget
+	}
+	realWorkspace := absWorkspace
+	if absWorkspace != "" {
+		if rw, err := filepath.EvalSymlinks(absWorkspace); err == nil {
+			realWorkspace = rw
+		}
+	}
+	if realTarget != absTarget || realWorkspace != absWorkspace {
+		return isProtectedFor(realWorkspace, realTarget)
+	}
+	return false
 }
 
 // isProtectedFor reports whether target (an absolute path) is in or under a

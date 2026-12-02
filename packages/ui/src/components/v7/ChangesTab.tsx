@@ -1,4 +1,4 @@
-import type { TurnChanges } from "@octo/agent-client";
+import { sessionRoot, type TurnChanges } from "@octo/agent-client";
 import { useCallback, useMemo, useState } from "react";
 import { earlierRequestLabel } from "../../lib/v7/changes";
 import { useApp } from "../../state/app";
@@ -11,7 +11,10 @@ import { useV7Events } from "./useV7Events";
 
 const LABEL_MAX = 60;
 
-export type ChangesTabProps = Pick<ChangesViewProps, "loadMonaco" | "focusTurn" | "focusFile" | "onShowAll" | "onAddComment" | "commentsFor" | "onOpenFile"> & {
+export type ChangesTabProps = Pick<
+  ChangesViewProps,
+  "loadMonaco" | "focusTurn" | "focusFile" | "onShowAll" | "hideFocusBar" | "onAddComment" | "commentsFor" | "onOpenFile"
+> & {
   focusSeq?: number;
 };
 
@@ -47,8 +50,9 @@ function Live({ focusSeq = 0, ...props }: ChangesTabProps) {
     }),
     [bridge, projectId],
   );
-  const orchestratorId = project?.orchestrator_agent_id;
-  const messages = orchestratorId ? state.messages[orchestratorId] : undefined;
+  const scope = useSessionScope();
+  const rootId = (scope?.sessionId ? sessionRoot(state, scope.sessionId) : "") || project?.orchestrator_agent_id;
+  const messages = rootId ? state.messages[rootId] : undefined;
   // A turn is the id of the user message that started it: index its first words once so rendering every turn stays O(1).
   const turnLabels = useMemo(() => {
     const map = new Map<number, string>();

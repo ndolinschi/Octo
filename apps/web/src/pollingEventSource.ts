@@ -143,21 +143,21 @@ export function pollingEventSource(opts: PollingOptions): EventSourceCtor {
       this.abort.signal.addEventListener("abort", stop);
       const timer = setTimeout(stop, deadlineMs);
       one.signal.addEventListener("abort", () => clearTimeout(timer));
-      let res: Awaited<ReturnType<FetchFn>>;
       try {
-        res = await opts.fetch(url, { headers: { Authorization: `Bearer ${opts.token}` }, signal: one.signal });
+        const res = await opts.fetch(url, { headers: { Authorization: `Bearer ${opts.token}` }, signal: one.signal });
+        let body: unknown = null;
+        try {
+          body = await res.json();
+        } catch (err) {
+          if (one.signal.aborted) throw err;
+          body = null; // an unreadable answer counts as an empty poll; the next one tries again
+        }
+        return { status: res.status, body };
       } finally {
         clearTimeout(timer);
         this.abort.signal.removeEventListener("abort", stop);
         if (this.stepAbort === one) this.stepAbort = null;
       }
-      let body: unknown = null;
-      try {
-        body = await res.json();
-      } catch {
-        body = null; // an unreadable answer counts as an empty poll; the next one tries again
-      }
-      return { status: res.status, body };
     }
 
     private async backoffSleep(ms: number): Promise<void> {

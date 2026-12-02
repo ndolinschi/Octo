@@ -45,7 +45,8 @@
   padding-left: 24px;
 }
 /* The fenced block's card (a div around `pre`, 12px margin and padding in Markdown): tighter in a pane. */
-.octo-prose.octo-prose-compact > div:has(> pre) {
+.octo-prose.octo-prose-compact .octo-code-surface,
+.octo-prose.octo-prose-compact div:has(> pre) {
   margin: 8px 0;
 }
 .octo-prose.octo-prose-compact pre,
@@ -64,4 +65,12 @@
 }
 .octo-prose.octo-prose-compact .octo-table-frame {
   margin: 0 0 8px;
+}
+.octo-prose.octo-prose-compact > :is(.octo-code-surface, .octo-table-frame):first-child,
+.octo-prose.octo-prose-compact .octo-md-section > :is(.octo-code-surface, .octo-table-frame):first-child {
+  margin-top: 0;
+}
+.octo-prose.octo-prose-compact > :is(.octo-code-surface, .octo-table-frame):last-child,
+.octo-prose.octo-prose-compact .octo-md-section > :is(.octo-code-surface, .octo-table-frame):last-child {
+  margin-bottom: 0;
 }

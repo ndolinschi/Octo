@@ -30,8 +30,8 @@ export type PullListState = {
  * `reload()` asks the code host now.
  */
 export function usePullList(api: ReviewApi, folder: string, repo?: string) {
-  const key = `${folder}|${repo ?? ""}`;
-  const { onEvent } = useProject();
+  const { projectId, onEvent } = useProject();
+  const key = `${projectId}|${folder}|${repo ?? ""}`;
   const [state, setState] = useState<PullListState>(() => {
     const cached = cache.read(key);
     return { list: cached ?? null, open: [], loading: cached === undefined, settled: -1, stale: false, error: null };

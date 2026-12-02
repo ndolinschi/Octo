@@ -8,12 +8,15 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
+	"unicode"
 
 	"github.com/ndolinschi/Octo/apps/harness/internal/config"
 	"github.com/ndolinschi/Octo/apps/harness/internal/memory"
 	"github.com/ndolinschi/Octo/apps/harness/internal/plugins"
 	"github.com/ndolinschi/Octo/apps/harness/internal/projcfg"
 	"github.com/ndolinschi/Octo/apps/harness/internal/projectstore"
+	"github.com/ndolinschi/Octo/apps/harness/internal/usererr"
 )
 
 type FolderInput struct {
@@ -184,16 +187,44 @@ func resolveFolders(in []FolderInput) ([]projectstore.Folder, error) {
 			return nil, invalid("folder path %q is not an existing directory", f.Path)
 		}
 		label := f.Label
-		if label != "" && used[label] {
-			return nil, invalid("duplicate folder label %q", label)
-		}
 		if label == "" {
-			label = uniqueLabel(filepath.Base(clean), used)
+			base := filepath.Base(clean)
+			if !validFolderLabel(base) {
+				base = "folder"
+			}
+			label = uniqueLabel(base, used)
+		} else {
+			if !validFolderLabel(label) {
+				return nil, of(KindInvalid, usererr.FolderLabelInvalid(label))
+			}
+			if used[label] {
+				return nil, invalid("duplicate folder label %q", label)
+			}
 		}
 		used[label] = true
 		out = append(out, projectstore.Folder{Label: label, Path: clean})
 	}
 	return out, nil
+}
+
+// validFolderLabel reports whether label is a safe single path segment and not
+// reserved (such as "@review").
+func validFolderLabel(label string) bool {
+	if strings.TrimSpace(label) == "" || label != strings.TrimSpace(label) {
+		return false
+	}
+	if label == "." || label == ".." || label == ReviewFolder {
+		return false
+	}
+	if strings.ContainsAny(label, "/\\") {
+		return false
+	}
+	for _, r := range label {
+		if unicode.IsControl(r) {
+			return false
+		}
+	}
+	return true
 }
 
 func uniqueLabel(base string, used map[string]bool) string {

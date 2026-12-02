@@ -471,7 +471,7 @@ export function MemorySection({ projectId }: { projectId: string | null }) {
           return (
             <>
               {globalAutoMemoryOff && (
-                <div className="px-settings-inset py-2.5">
+                <div className="px-settings-inset py-2">
                   <Notice tone="info">
                     Global auto-memory prompts &amp; digests are currently off, so per-project auto-memory won&apos;t run until re-enabled above.
                   </Notice>
