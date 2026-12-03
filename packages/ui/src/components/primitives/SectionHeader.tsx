@@ -19,22 +19,25 @@ export function SectionHeader(props: {
   inset?: boolean;
   as?: "h2" | "h3" | "h4";
   /**
-   * `tight`: the caption rule of the side columns (sidebar, settings navigation) on a page: a 20px line, its `aside` laid
-   * over the line (a 24px quiet button overhangs it by 2px each way) so the gap under the caption is the caller's alone.
+   * - `tight`: settings/side-column 20px caption; an `aside` button overhangs by 2px each way.
+   * - `sidebar`: 24px (`h-ctl-xs`) sidebar section caption with 8px left inset (`pl-2`) and 4px right inset (`pr-1`)
+   *   so a 24px `IconButton size="xs"` fits with zero vertical overhang and aligns horizontally with `ListRow` trailing actions.
    */
-  line?: "tight";
+  line?: "tight" | "sidebar";
   id?: string;
   className?: string;
 }) {
   const Heading = props.as ?? "h2";
   const title = props.level === "title";
   const tight = props.line === "tight";
+  const sidebar = props.line === "sidebar";
   return (
     <div
+      data-side-caption={sidebar ? "" : undefined}
       className={cn(
         "flex items-center gap-2",
-        tight ? "h-5 [&>*:not(h2,h3,h4)]:-my-0.5" : "min-h-ctl-sm",
-        props.inset && "px-2",
+        sidebar ? "h-ctl-xs pr-1 pl-2" : tight ? "h-5 [&>*:not(h2,h3,h4)]:-my-0.5" : "min-h-ctl-sm",
+        !sidebar && props.inset && "px-2",
         title ? "text-heading text-fg" : "text-xs text-fg-3",
         props.className,
       )}

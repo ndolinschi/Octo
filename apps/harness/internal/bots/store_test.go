@@ -738,3 +738,69 @@ func assertRoutineIndexSQL(t *testing.T, db *sql.DB, name, cols string) {
 		t.Fatalf("index %s = %q, want columns %s", name, sqlText, cols)
 	}
 }
+
+func TestAvatarIconValid(t *testing.T) {
+	valid := []AvatarIcon{
+		IconOrb,
+		IconBlob,
+		IconSparkles,
+		"bottts-neutral:nova",
+		"shapes:prism_01",
+		"glass:aurora-2",
+		"thumbs:Spark99",
+		AvatarIcon("bottts-neutral:" + strings.Repeat("a", 48)),
+	}
+	for _, icon := range valid {
+		if !icon.Valid() {
+			t.Errorf("AvatarIcon(%q).Valid() = false, want true", icon)
+		}
+	}
+
+	invalid := []AvatarIcon{
+		"",
+		"unknown",
+		"bottts-neutral:",
+		"unknown-style:nova",
+		"bottts-neutral:bad seed",
+		"bottts-neutral:bad/seed",
+		"bottts-neutral:bad:seed",
+		AvatarIcon("bottts-neutral:" + strings.Repeat("a", 49)),
+	}
+	for _, icon := range invalid {
+		if icon.Valid() {
+			t.Errorf("AvatarIcon(%q).Valid() = true, want false", icon)
+		}
+	}
+}
+
+func TestBotDiceBearAvatarRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+
+	created, err := st.CreateBot(ctx, CreateBotInput{
+		Name:        "Avatar Bot",
+		Role:        RoleSpoke,
+		AvatarIcon:  "bottts-neutral:nova",
+		AvatarColor: ColorEmerald,
+	})
+	if err != nil {
+		t.Fatalf("CreateBot: %v", err)
+	}
+	if created.AvatarIcon != "bottts-neutral:nova" {
+		t.Fatalf("created.AvatarIcon = %q, want bottts-neutral:nova", created.AvatarIcon)
+	}
+
+	nextIcon := AvatarIcon("glass:aurora-2")
+	updated, err := st.UpdateBot(ctx, created.ID, UpdateBotInput{AvatarIcon: &nextIcon})
+	if err != nil {
+		t.Fatalf("UpdateBot(valid): %v", err)
+	}
+	if updated.AvatarIcon != nextIcon {
+		t.Fatalf("updated.AvatarIcon = %q, want %q", updated.AvatarIcon, nextIcon)
+	}
+
+	badIcon := AvatarIcon("unknown-style:bad")
+	if _, err := st.UpdateBot(ctx, created.ID, UpdateBotInput{AvatarIcon: &badIcon}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("UpdateBot(invalid) err = %v, want ErrInvalid", err)
+	}
+}

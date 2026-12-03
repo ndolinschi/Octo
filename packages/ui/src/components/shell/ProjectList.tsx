@@ -12,6 +12,7 @@ import { useNav } from "../../state/nav";
 import { useOrchestrators } from "../../state/orchestrators";
 import type { MenuItem } from "../primitives/Menu";
 import { Presence } from "../primitives/Presence";
+import { SectionHeader } from "../primitives/SectionHeader";
 import { SkeletonList } from "../primitives/Skeleton";
 import { ProjectItem } from "./ProjectItem";
 
@@ -81,11 +82,9 @@ export function ProjectList(props: { activeProjectId: string | null; unseen: Rea
   return (
     <>
       {(projects ? projects.length > 0 : health !== "offline") && (
-        // The section caption, as in the tree (`SessionTree`): on the rows' glyph column, 16px under the block above, a 20px line,
-        // 4px over the first row. "New project" is the row at the top of the sidebar: no second "+" here.
-        <div data-side-caption className="mt-4 mb-1 flex h-5 shrink-0 items-center pl-2">
-          <h2 className="text-xs text-fg-3">Projects</h2>
-        </div>
+        <SectionHeader line="sidebar" className="mt-4 mb-1 shrink-0">
+          Projects
+        </SectionHeader>
       )}
       <ul ref={list} className="min-h-0 flex-1 overflow-y-auto overscroll-contain fade-y">
         {projects === null && health !== "offline" && <SkeletonList count={3} size="lg" twoLine />}

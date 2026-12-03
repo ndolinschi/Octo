@@ -3,6 +3,7 @@ import { ChevronDown, ChevronRight, X } from "lucide-react";
 import { useId, useMemo, useState, type JSX, type SyntheticEvent } from "react";
 import { ACCESS_DETAIL, ACCESS_LABEL, ACCESS_MODES } from "../../lib/access";
 import { isUnattendedPolicy, UNATTENDED_POLICY_LABEL, UNATTENDED_POLICY_OPTIONS } from "../../lib/bots";
+import { DEFAULT_BOT_AVATAR_ICON } from "../../lib/botAvatar";
 import { errorMessage } from "../../lib/format";
 import { useApp } from "../../state/app";
 import { useBots } from "../../state/bots";
@@ -44,7 +45,7 @@ function BotEditorDialog(props: { onClose(): void; onSaved?: ((bot: Bot) => void
   const [templateId, setTemplateId] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [instructions, setInstructions] = useState("");
-  const [avatarIcon, setAvatarIcon] = useState<BotAvatarIcon>("blob");
+  const [avatarIcon, setAvatarIcon] = useState<BotAvatarIcon>(DEFAULT_BOT_AVATAR_ICON);
   const [avatarColor, setAvatarColor] = useState<BotAvatarColor>("violet");
   const [model, setModel] = useState("");
   const [accessMode, setAccessMode] = useState<AccessMode>("supervised");

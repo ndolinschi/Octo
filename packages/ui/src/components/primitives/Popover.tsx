@@ -9,6 +9,7 @@ const EDGE = 8;
 const GAP = 6;
 const FOCUSABLE = 'a[href],button:not([disabled]),textarea:not([disabled]),input:not([disabled]),select:not([disabled]),[tabindex]:not([tabindex="-1"])';
 const openStack: HTMLDivElement[] = [];
+const composerPopovers = new WeakMap<HTMLElement, number>();
 
 /**
  * A small non-modal panel anchored to the control that opened it (problems list, pending comments).
@@ -55,7 +56,7 @@ export function Popover(props: {
       const left = Math.min(Math.max(EDGE, align === "start" ? r.left : r.right - width), window.innerWidth - width - EDGE);
       const top = up ? Math.max(EDGE, v.top - gap - height) : Math.min(v.bottom + gap, window.innerHeight - height - EDGE);
       const origin = `${align === "start" ? "0%" : "100%"} ${up ? "100%" : "0%"}`;
-      setPos((prev) => (prev && prev.left === left && prev.top === top && prev.origin === origin ? prev : { left, top, origin }));
+      setPos((prev) => (prev?.left === left && prev.top === top && prev.origin === origin ? prev : { left, top, origin }));
     };
     place();
     const ro = new ResizeObserver(place);
@@ -64,14 +65,25 @@ export function Popover(props: {
   }, [open, anchor, side, align, edge, gap]);
 
   // Decision 56: while a popover of the composer is open, the "Jump to latest" button hides (it would sit under it).
+  // Scope and ref-count the attribute on the local conversation container rather than documentElement so opening or
+  // switching between dropdowns never forces a full-document WebKit restyle or drops the attribute prematurely.
   useEffect(() => {
-    if (!anchor.current?.closest("[data-composer]")) return;
-    const root = document.documentElement;
-    root.dataset.composerPopover = "";
+    if (!open) return;
+    const conv = anchor.current?.closest("[data-composer]")?.closest<HTMLElement>("[data-conv]");
+    if (!conv) return;
+    const next = (composerPopovers.get(conv) ?? 0) + 1;
+    composerPopovers.set(conv, next);
+    if (next === 1) conv.dataset.composerPopover = "";
     return () => {
-      delete root.dataset.composerPopover;
+      const left = (composerPopovers.get(conv) ?? 1) - 1;
+      if (left <= 0) {
+        composerPopovers.delete(conv);
+        delete conv.dataset.composerPopover;
+      } else {
+        composerPopovers.set(conv, left);
+      }
     };
-  }, [anchor]);
+  }, [open, anchor]);
 
   // Decision 95 b: focus lands where the arrow keys work. The field a popover marks `data-autofocus` wins, then any text
   // field (a `SearchField` does not carry the mark: the first *button* used to win, so keys did nothing until a click), then
@@ -185,7 +197,8 @@ export function Popover(props: {
       inert={!open}
       style={pos ? ({ left: pos.left, top: pos.top, "--octo-origin": pos.origin } as CSSProperties) : { left: 0, top: 0, visibility: "hidden" }}
       className={cn(
-        "octo-overlay fixed z-[60] flex max-h-[min(420px,calc(100dvh-24px))] max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-xl bg-overlay text-sm shadow-pop focus:outline-none focus-visible:shadow-pop forced-colors:border forced-colors:border-[CanvasText]",
+        pos && "octo-overlay",
+        "fixed z-[60] flex max-h-[min(420px,calc(100dvh-24px))] max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-xl bg-overlay text-sm shadow-pop focus:outline-none focus-visible:shadow-pop forced-colors:border forced-colors:border-[CanvasText]",
         props.className,
       )}
     >

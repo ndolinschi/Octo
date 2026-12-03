@@ -671,12 +671,9 @@
 [data-tree-level="2"] [data-row] {
   padding-left: 24px;
 }
-/* The title gives way to the actions instead of running under them: a tree project row has three (80px), a flat project row two (56px), a session one (32px). */
+/* The title gives way to the actions instead of running under them: a tree project row has three (80px), a session one (32px). */
 [data-tree-project]:is(:hover, :focus-within) [data-row] {
   padding-right: 80px;
-}
-[data-tree-project="flat"]:is(:hover, :focus-within) [data-row] {
-  padding-right: 56px;
 }
 [data-tree-row]:not([data-tree-project]):is(:hover, :focus-within) [data-row] {
   padding-right: 32px;
@@ -690,9 +687,6 @@
   }
   [data-tree-project] [data-row] {
     padding-right: 80px;
-  }
-  [data-tree-project="flat"] [data-row] {
-    padding-right: 48px;
   }
   [data-tree-row]:not([data-tree-project]) [data-row] {
     padding-right: 32px;
@@ -765,6 +759,9 @@
 .octo-overlay {
   animation: octo-overlay-in var(--motion-base) var(--ease-out-quint) both;
   transform-origin: var(--octo-origin, 50% 0);
+  transform: translate3d(0, 0, 0);
+  backface-visibility: hidden;
+  isolation: isolate;
 }
 .octo-overlay[data-state="closed"] {
   animation: octo-overlay-out var(--motion-fast) ease-out both;
@@ -824,14 +821,21 @@
 @keyframes octo-overlay-in {
   from {
     opacity: 0;
-    scale: 0.98;
-    translate: 0 4px;
+    transform: translate3d(0, 4px, 0) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
   }
 }
 @keyframes octo-overlay-out {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
   to {
     opacity: 0;
-    scale: 0.98;
+    transform: translate3d(0, 0, 0) scale(0.98);
   }
 }
 @keyframes octo-drawer-in {
@@ -1420,7 +1424,7 @@
 }
 
 /* Decision 56: no "Jump to latest" under an open composer popover. */
-:root[data-composer-popover] [data-jump-room] button {
+[data-conv][data-composer-popover] [data-jump-room] button {
   visibility: hidden;
 }
 

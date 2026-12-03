@@ -56,9 +56,23 @@ func (i AvatarIcon) Valid() bool {
 		IconBot, IconSparkles, IconTerminal, IconGlobe, IconShield,
 		IconMail, IconRadar, IconCPU, IconCode, IconBook:
 		return true
+	}
+	style, seed, ok := strings.Cut(string(i), ":")
+	if !ok || len(seed) == 0 || len(seed) > 48 {
+		return false
+	}
+	switch style {
+	case "bottts-neutral", "shapes", "glass", "thumbs":
 	default:
 		return false
 	}
+	for idx := 0; idx < len(seed); idx++ {
+		c := seed[idx]
+		if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-') {
+			return false
+		}
+	}
+	return true
 }
 
 type AvatarColor string

@@ -42,7 +42,7 @@ const g = (id: string, projectId: string, minutesAgo: number, over: Partial<Glob
   ...over,
 });
 
-test("flatSessions hides untouched empty default sessions so empty projects show as project rows instead of phantom New session entries", () => {
+test("flatSessions hides untouched empty default sessions instead of listing phantom New session entries", () => {
   const emptyDefault = g("s1", "test", 2, { default: true, current: true, project_name: "Test Project" });
   const emptyOther = g("s2", "test", 1, { project_name: "Test Project" });
   const emptySecondaryProject = g("s3", "other", 10, { default: true, project_name: "Other" });
