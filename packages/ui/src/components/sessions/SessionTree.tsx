@@ -37,6 +37,7 @@ import type { MenuItem } from "../primitives/Menu";
 import { MiddleText } from "../primitives/MiddleText";
 import { Notice } from "../primitives/Notice";
 import { Presence } from "../primitives/Presence";
+import { SectionHeader } from "../primitives/SectionHeader";
 import { SkeletonList } from "../primitives/Skeleton";
 import { StateGlyph } from "../primitives/StateGlyph";
 import { TextField } from "../primitives/TextField";
@@ -62,7 +63,7 @@ export type SessionTreeProps = {
   onPick(): void;
 };
 
-type MenuAt = ({ session: GlobalSession } | { project: ProjectSummary; open: boolean; expandable: boolean; anchor: HTMLElement | null }) & {
+type MenuAt = ({ session: GlobalSession } | { project: ProjectSummary; open: boolean; anchor: HTMLElement | null }) & {
   x: number;
   y: number;
 };
@@ -81,7 +82,7 @@ export function SessionTree(props: SessionTreeProps) {
   const nav = useNav();
   const now = useNow(true, CLOCK_SIDEBAR_MS);
   const index = useSessionIndex(projects);
-  const orchestrators = useOrchestrators(projects);
+  const orchestrators = useOrchestrators(props.mode === "tree" ? projects : null);
   const acp = useAcpNames();
   const pinnedProjectIds = usePinnedProjects();
   const pinnedProjects = useMemo(() => new Set(pinnedProjectIds), [pinnedProjectIds]);
@@ -118,15 +119,9 @@ export function SessionTree(props: SessionTreeProps) {
   // Decision F3: what needs the person is pinned on top; both groups keep the stable order by start.
   const pinned = useMemo(() => pinNeedsYou(flatSessions(index.all)), [index.all]);
   const flat = useMemo(() => [...pinned.needs, ...pinned.rest], [pinned]);
-  const oneProject = useMemo(() => new Set(flat.map((s) => s.project_id)).size <= 1, [flat]);
   const loading = projects === null && health !== "offline";
   // The skeleton stays until the index has loaded: the list takes its final shape once, not empty → partial → whole.
   const sessionsLoading = props.mode === "sessions" && health !== "offline" && projects !== null && projects.length > 0 && !index.loaded;
-  const unrepresented = useMemo(() => {
-    if (props.mode !== "sessions" || loading || sessionsLoading || !index.loaded) return [];
-    const seen = new Set(flat.map((s) => s.project_id));
-    return (ordered ?? []).filter((p) => !seen.has(p.id));
-  }, [props.mode, loading, sessionsLoading, index.loaded, flat, ordered]);
 
   const toggle = (pid: string, open: boolean) => setStored((s) => ({ ...s, [pid]: open }));
   const act = async (call: () => Promise<unknown>) => {
@@ -183,9 +178,9 @@ export function SessionTree(props: SessionTreeProps) {
   const openMenu = (s: GlobalSession, e: MouseEvent | KeyboardEvent, el?: HTMLElement | null) => setMenu({ session: s, ...menuPoint(e, el) });
   // 11a / A6: a project row's menu (Shift+F10, the ContextMenu key, a right click, a long press on the phone): the "+" and the
   // chevron of the row, for the keyboard and for the phone (which shows the chevron only).
-  const openProjectMenu = (p: ProjectSummary, open: boolean, expandable: boolean, e: MouseEvent | KeyboardEvent, el?: HTMLElement | null) => {
+  const openProjectMenu = (p: ProjectSummary, open: boolean, e: MouseEvent | KeyboardEvent, el?: HTMLElement | null) => {
     const anchor = el ?? (e.currentTarget instanceof HTMLElement ? e.currentTarget : null);
-    setMenu({ project: p, open, expandable, anchor, ...menuPoint(e, anchor) });
+    setMenu({ project: p, open, anchor, ...menuPoint(e, anchor) });
   };
   const createSession = (projectId: string) => {
     void act(async () => {
@@ -196,7 +191,7 @@ export function SessionTree(props: SessionTreeProps) {
       props.onPick();
     });
   };
-  const projectMenuItems = (m: { project: ProjectSummary; open: boolean; expandable: boolean; anchor: HTMLElement | null }): MenuItem[] => [
+  const projectMenuItems = (m: { project: ProjectSummary; open: boolean; anchor: HTMLElement | null }): MenuItem[] => [
     {
       id: "new",
       label: "New session",
@@ -208,7 +203,7 @@ export function SessionTree(props: SessionTreeProps) {
       label: pinnedProjects.has(m.project.id) ? "Unpin project" : "Pin project",
       run: () => void togglePinnedProject(m.project.id),
     },
-    ...(m.expandable ? [{ id: "toggle", label: m.open ? "Hide sessions" : "Show sessions", run: () => toggle(m.project.id, !m.open) }] : []),
+    { id: "toggle", label: m.open ? "Hide sessions" : "Show sessions", run: () => toggle(m.project.id, !m.open) },
     ...(!device
       ? [
           { id: "sep-del", separator: true as const },
@@ -240,7 +235,6 @@ export function SessionTree(props: SessionTreeProps) {
     const rows: (KeyRow & { session?: GlobalSession })[] = [];
     if (props.mode === "sessions") {
       for (const s of flat) rows.push({ id: rowId("s", s.id), level: 2, title: sessionTitle(s), session: s });
-      for (const p of unrepresented) rows.push({ id: rowId("p", p.id), level: 1, open: false, title: p.name });
       return rows;
     }
     for (const { p, open, shown, showMore } of projectRows) {
@@ -251,7 +245,7 @@ export function SessionTree(props: SessionTreeProps) {
       }
     }
     return rows;
-  }, [props.mode, flat, unrepresented, projectRows]);
+  }, [props.mode, flat, projectRows]);
 
   const onKeyDown = (e: KeyboardEvent<HTMLUListElement>) => {
     if (e.target instanceof HTMLInputElement || e.altKey || e.ctrlKey || e.metaKey) return;
@@ -262,7 +256,7 @@ export function SessionTree(props: SessionTreeProps) {
     const focused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     if (row?.session && menuKey) return openMenu(row.session, e, focused);
     const project = menuKey && row?.level === 1 && !row.session ? ordered?.find((p) => rowId("p", p.id) === row.id) : undefined;
-    if (project) return openProjectMenu(project, row?.open === true, props.mode !== "sessions", e, focused);
+    if (project) return openProjectMenu(project, row?.open === true, e, focused);
     if (props.mode === "sessions" && (e.key === "ArrowLeft" || e.key === "ArrowRight")) return;
     const move = treeKey(e.key, props.mode === "sessions" ? keyRows.map((r) => ({ ...r, level: 1 as const, open: false })) : keyRows, at);
     if (!move) return;
@@ -307,8 +301,9 @@ export function SessionTree(props: SessionTreeProps) {
             title={
               <>
                 {sessionTitle(s)}
-                {(wsLabel || (s.default ?? s.current)) && (
+                {((!inTree && s.project_name) || wsLabel || (s.default ?? s.current)) && (
                   <span className="sr-only">
+                    {!inTree && s.project_name ? `, ${s.project_name}` : ""}
                     {wsLabel ? `, worktree ${wsLabel}` : ""}
                     {(s.default ?? s.current) ? ", default" : ""}
                   </span>
@@ -317,18 +312,18 @@ export function SessionTree(props: SessionTreeProps) {
             }
             // 7b: the tooltip names the agent that runs the session (the flat list adds its project and age).
             tip={[sessionTitle(s), tipDetail].filter(Boolean).join(" — ")}
-            // The flat list's meta is the project's name: it gives way before the title, keeps both ends of a long name, and is
-            // left out when every listed session is in one project.
+            // The flat list's meta is always the project's name so project context never disappears: it gives way before the
+            // title and keeps both ends of a long identifier.
             metaYields={!inTree}
             meta={
-              inTree || wsLabel || !oneProject ? (
+              inTree || wsLabel || s.project_name ? (
                 <span aria-hidden data-tree-meta className="flex min-w-0 items-center justify-end gap-1 tabular-nums">
                   {wsLabel && <Glyph icon={GitBranch} size={14} className="shrink-0 text-fg-3" />}
                   {inTree ? (
                     <span className="min-w-0 truncate">{meta}</span>
                   ) : (
                     // A name of words reads from its start ("Billing w…"); one long identifier keeps its end ("pro…system").
-                    !oneProject && <MiddleText text={s.project_name} {...(/\s/.test(s.project_name) ? { split: null } : {})} />
+                    s.project_name && <MiddleText text={s.project_name} {...(/\s/.test(s.project_name) ? { split: null } : {})} />
                   )}
                 </span>
               ) : undefined
@@ -356,22 +351,28 @@ export function SessionTree(props: SessionTreeProps) {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {(projects ? projects.length > 0 : health !== "offline") && (
-        // The section caption (one rule for both side columns): on the rows' glyph column (8 inset), a 20px line 16px under the
-        // block above and 4px over its first row. "New project" is the row at the top, so the caption has no "+" of its own;
-        // the flat Sessions list keeps "New session", its glyph's right edge on the rows' meta edge.
-        <div data-side-caption className="mt-4 mb-1 flex h-5 shrink-0 items-center pr-0.5 pl-2">
-          <h2 className="text-xs text-fg-3">{props.mode === "sessions" ? "Sessions" : "Projects"}</h2>
-          {props.mode === "sessions" && (
-            <NewButton
-              label="New session"
-              disabled={!props.canCreate || !projects?.length}
-              onClick={() => {
-                const targetId = props.activeProjectId ?? ordered?.[0]?.id;
-                if (targetId) createSession(targetId);
-              }}
-            />
-          )}
-        </div>
+        <SectionHeader
+          line="sidebar"
+          className="mt-4 mb-1 shrink-0"
+          {...(props.mode === "sessions"
+            ? {
+                aside: (
+                  <IconButton
+                    icon={Plus}
+                    size="xs"
+                    label="New session"
+                    disabled={!props.canCreate || !projects?.length}
+                    onClick={() => {
+                      const targetId = props.activeProjectId ?? ordered?.[0]?.id;
+                      if (targetId) createSession(targetId);
+                    }}
+                  />
+                ),
+              }
+            : {})}
+        >
+          {props.mode === "sessions" ? "Sessions" : "Projects"}
+        </SectionHeader>
       )}
       {error && (
         <Notice tone="error" className="px-2 pb-1">
@@ -398,28 +399,10 @@ export function SessionTree(props: SessionTreeProps) {
               </>
             )}
             {!sessionsLoading && (pinned.needs.length > 0 ? pinned.rest : flat).map((s) => sessionRow(s, false))}
-            {!sessionsLoading && unrepresented.length > 0 && (
-              <>
-                <GroupCaption first={flat.length === 0}>Projects</GroupCaption>
-                {unrepresented.map((p) => (
-                  <li key={p.id} role="none" className="flex flex-col">
-                    <ProjectRow
-                      project={p}
-                      sessions={index.byProject.get(p.id) ?? []}
-                      active={p.id === props.activeProjectId}
-                      open={false}
-                      expandable={false}
-                      unseen={props.unseen.has(p.id) && p.id !== props.activeProjectId}
-                      state={orchestrators.get(p.id) ?? { kind: "idle", at: p.updated_at }}
-                      now={now}
-                      canCreate={props.canCreate}
-                      onOpen={props.onPick}
-                      onNew={() => createSession(p.id)}
-                      onMenu={(e) => openProjectMenu(p, false, false, e)}
-                    />
-                  </li>
-                ))}
-              </>
+            {!loading && !sessionsLoading && index.loaded && (projects?.length ?? 0) > 0 && flat.length === 0 && (
+              <li role="none" data-sessions-empty className="flex h-ctl-sm items-center px-2 text-xs text-fg-3">
+                No sessions yet
+              </li>
             )}
           </>
         ) : (
@@ -440,7 +423,7 @@ export function SessionTree(props: SessionTreeProps) {
                   props.onPick();
                 }}
                 onNew={() => createSession(p.id)}
-                onMenu={(e) => openProjectMenu(p, open, true, e)}
+                onMenu={(e) => openProjectMenu(p, open, e)}
               />
               {open && (shown.length > 0 || showMore) && (
                 <ul role="group" className="flex flex-col">
@@ -544,10 +527,6 @@ function GroupCaption(props: { first?: boolean; children: string }) {
   );
 }
 
-function NewButton(props: { label: string; disabled: boolean; onClick(): void }) {
-  return <IconButton icon={Plus} size="sm" label={props.label} disabled={props.disabled} className="-my-1 ml-auto" onClick={props.onClick} />;
-}
-
 /** The project's glyph from its sessions (needs you > failed > working > queued > idle), else its orchestrator's (no sessions known). */
 function projectGlyph(sessions: readonly GlobalSession[], state: OrchestratorState, unseen: boolean): GlyphState {
   const sum = projectSummary(sessions).glyph;
@@ -555,36 +534,34 @@ function projectGlyph(sessions: readonly GlobalSession[], state: OrchestratorSta
   return sum === "idle" && unseen ? "unseen" : sum;
 }
 
-/** A project row of the tree: glyph, name, meta ("2 running", or the time since its last activity); "+", "⋯" and (in tree mode) the chevron on hover. */
+/** A project row of the tree: glyph, name, meta ("2 running", or the time since its last activity); "+", "⋯" and the chevron on hover. */
 function ProjectRow(props: {
   project: ProjectSummary;
   sessions: readonly GlobalSession[];
   active: boolean;
   open: boolean;
-  expandable?: boolean;
   unseen: boolean;
   state: OrchestratorState;
   now: number;
   canCreate: boolean;
-  onToggle?(): void;
+  onToggle(): void;
   onOpen(): void;
   onNew(): void;
   onMenu(e: MouseEvent): void;
 }) {
   const phone = usePhone();
-  const expandable = props.expandable !== false;
   const { running } = projectSummary(props.sessions);
   const latest = mainSessions(props.sessions)[0];
   const lines = projectRowLines(props.state, props.now, props.project.updated_at);
   const meta = running > 1 ? `${running} running` : running === 1 ? null : latest ? formatRelative(latest.last_activity_at, props.now) : lines.meta;
   const glyph = projectGlyph(props.sessions, props.state, props.unseen);
   return (
-    <div data-tree-row data-tree-project={expandable ? "" : "flat"} role="none" className="group/r relative" onContextMenu={props.onMenu}>
+    <div data-tree-row data-tree-project="" role="none" className="group/r relative" onContextMenu={props.onMenu}>
       <ListRow
         role="treeitem"
         aria-haspopup="menu"
         level={1}
-        {...(expandable ? { expanded: props.open } : {})}
+        expanded={props.open}
         id={rowId("p", props.project.id)}
         size="md"
         href={hrefFor(props.project.id)}
@@ -600,7 +577,7 @@ function ProjectRow(props: {
         }
       />
       {/* The pointer's ways to these (the keyboard's: Shift+F10 on the row, ← / →): out of the tree's a11y. On the phone the
-          chevron alone in tree mode (or "⋯" in flat mode), a full 44px target. */}
+          chevron alone, a full 44px target. */}
       <span data-tree-actions role="none" className="absolute top-1 right-1 flex touch:top-2">
         {!phone && (
           <>
@@ -630,35 +607,18 @@ function ProjectRow(props: {
             />
           </>
         )}
-        {expandable ? (
-          <IconButton
-            icon={ChevronRight}
-            size={phone ? "lg" : "xs"}
-            tabIndex={-1}
-            aria-hidden="true"
-            label={props.open ? `Hide the sessions of ${props.project.name}` : `Show the sessions of ${props.project.name}`}
-            className={cn(props.open && "[&_svg]:rotate-90")}
-            onClick={(e) => {
-              e.stopPropagation();
-              props.onToggle?.();
-            }}
-          />
-        ) : (
-          phone && (
-            <IconButton
-              icon={Ellipsis}
-              size="lg"
-              tabIndex={-1}
-              aria-hidden="true"
-              label={`Actions for ${props.project.name}`}
-              aria-haspopup="menu"
-              onClick={(e) => {
-                e.stopPropagation();
-                props.onMenu(e);
-              }}
-            />
-          )
-        )}
+        <IconButton
+          icon={ChevronRight}
+          size={phone ? "lg" : "xs"}
+          tabIndex={-1}
+          aria-hidden="true"
+          label={props.open ? `Hide the sessions of ${props.project.name}` : `Show the sessions of ${props.project.name}`}
+          className={cn(props.open && "[&_svg]:rotate-90")}
+          onClick={(e) => {
+            e.stopPropagation();
+            props.onToggle();
+          }}
+        />
       </span>
     </div>
   );

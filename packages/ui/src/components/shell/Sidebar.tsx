@@ -72,7 +72,7 @@ export function Sidebar(props: {
     <nav
       ref={nav}
       aria-label="Projects"
-      className="relative flex h-full w-sidebar shrink-0 flex-col bg-window pl-gutter phone:min-h-0 phone:w-full phone:flex-1 phone:bg-transparent phone:pl-0"
+      className="relative flex h-full w-sidebar shrink-0 flex-col bg-window pl-gutter [--row-surface:var(--octo-window)] phone:min-h-0 phone:w-full phone:flex-1 phone:bg-transparent phone:pl-0"
     >
       {!phone && (
         <Suspense fallback={null}>

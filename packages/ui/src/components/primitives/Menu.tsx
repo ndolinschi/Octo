@@ -1,6 +1,6 @@
 import { Check, type LucideIcon } from "lucide-react";
 import { Glyph } from "./Glyph";
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "../../lib/cn";
 import { usePresence } from "./Presence";
@@ -57,45 +57,64 @@ export function Menu(props: {
   const opener = useRef<HTMLElement | null>(null);
   const state = usePresence();
   const open = state === "open";
-  const [pos, setPos] = useState({ left: props.x, top: props.y });
+  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
   const actions = props.items.filter(isAction);
   const enabled = actions.filter((a) => !a.disabled);
 
   // Keep the menu inside the viewport; flip towards the pointer where it would overflow.
+  // Measure layout size (`offsetWidth`/`offsetHeight`), not the scaled bounding rect, and observe resizes instead of
+  // depending on `props.items` array identity so parent re-renders never cause position jitter.
   useLayoutEffect(() => {
+    if (!open) return;
     const el = ref.current;
     if (!el) return;
-    const { width, height } = el.getBoundingClientRect();
-    const flipX = props.alignEnd || props.x + width + EDGE > window.innerWidth;
-    const canFlipY = props.y - height >= EDGE;
-    const flipY = props.above ? canFlipY : props.y + height + EDGE > window.innerHeight && canFlipY;
-    const rawLeft = flipX ? props.x - width : props.x;
-    const rawTop = flipY ? props.y - height : props.y;
-    setPos({
-      left: Math.min(Math.max(EDGE, rawLeft), Math.max(EDGE, window.innerWidth - width - EDGE)),
-      top: Math.min(Math.max(EDGE, rawTop), Math.max(EDGE, window.innerHeight - height - EDGE)),
-    });
-  }, [props.x, props.y, props.above, props.alignEnd, props.items]);
+    const place = () => {
+      const width = el.offsetWidth;
+      const height = el.offsetHeight;
+      const flipX = props.alignEnd || props.x + width + EDGE > window.innerWidth;
+      const canFlipY = props.y - height >= EDGE;
+      const flipY = props.above ? canFlipY : props.y + height + EDGE > window.innerHeight && canFlipY;
+      const rawLeft = flipX ? props.x - width : props.x;
+      const rawTop = flipY ? props.y - height : props.y;
+      const left = Math.min(Math.max(EDGE, rawLeft), Math.max(EDGE, window.innerWidth - width - EDGE));
+      const top = Math.min(Math.max(EDGE, rawTop), Math.max(EDGE, window.innerHeight - height - EDGE));
+      setPos((prev) => (prev?.left === left && prev.top === top ? prev : { left, top }));
+    };
+    place();
+    const ro = new ResizeObserver(place);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [open, props.x, props.y, props.above, props.alignEnd]);
 
   // Focus goes back to the opener unless the chosen item already moved it somewhere else (a rename field, a dialog):
   // only while it is still in a menu (this one, also when React has already let go of its ref) or on nothing.
-  const restore = () => {
+  const restore = useCallback(() => {
     const o = opener.current;
     opener.current = null;
     const at = document.activeElement;
     const kept = at !== null && at !== document.body && at.closest('[role="menu"]') === null;
-    if (o?.isConnected && !kept) o.focus();
-  };
-
-  useEffect(() => {
-    opener.current = document.activeElement as HTMLElement | null;
-    (ref.current?.querySelector<HTMLElement>(`${ITEM}[aria-checked="true"]`) ?? ref.current?.querySelector<HTMLElement>(ITEM))?.focus();
-    return restore;
+    if (o?.isConnected && !kept) o.focus({ preventScroll: true });
   }, []);
 
   useEffect(() => {
-    if (!open) restore();
-  }, [open]);
+    opener.current = document.activeElement as HTMLElement | null;
+    return restore;
+  }, [restore]);
+
+  const focusMoved = useRef(false);
+  useEffect(() => {
+    if (!open) {
+      focusMoved.current = false;
+      restore();
+      return;
+    }
+    opener.current ??= document.activeElement as HTMLElement | null;
+    if (pos === null || focusMoved.current) return;
+    focusMoved.current = true;
+    (ref.current?.querySelector<HTMLElement>(`${ITEM}[aria-checked="true"]`) ?? ref.current?.querySelector<HTMLElement>(ITEM))?.focus({
+      preventScroll: true,
+    });
+  }, [open, pos, restore]);
 
   useEffect(() => {
     if (!open) return;
@@ -138,7 +157,7 @@ export function Menu(props: {
     const ids = list.map((el) => el.dataset.id ?? "");
     const at = list.find((el) => el === document.activeElement)?.dataset.id ?? null;
     const to = popupTarget(key, ids, at);
-    list.find((el) => el.dataset.id === to)?.focus();
+    list.find((el) => el.dataset.id === to)?.focus({ preventScroll: true });
   };
 
   const onKeyDown = (e: KeyboardEvent) => {
@@ -156,7 +175,7 @@ export function Menu(props: {
       if (hit)
         items()
           .find((el) => el.dataset.id === hit.id)
-          ?.focus();
+          ?.focus({ preventScroll: true });
     }
   };
 
@@ -177,8 +196,15 @@ export function Menu(props: {
       inert={!open}
       onKeyDown={onKeyDown}
       onContextMenu={(e) => e.preventDefault()}
-      style={{ left: pos.left, top: pos.top, "--octo-origin": `${props.x - pos.left}px ${props.y - pos.top}px` } as CSSProperties}
-      className="octo-overlay fixed z-[60] max-h-[calc(100dvh-24px)] max-w-[calc(100vw-24px)] min-w-[200px] overflow-y-auto overscroll-contain rounded-xl bg-overlay p-1 text-sm shadow-pop forced-colors:border forced-colors:border-[CanvasText]"
+      style={
+        pos
+          ? ({ left: pos.left, top: pos.top, "--octo-origin": `${props.x - pos.left}px ${props.y - pos.top}px` } as CSSProperties)
+          : { left: 0, top: 0, visibility: "hidden" }
+      }
+      className={cn(
+        pos && "octo-overlay",
+        "fixed z-[60] max-h-[calc(100dvh-24px)] max-w-[calc(100vw-24px)] min-w-[200px] overflow-y-auto overscroll-contain rounded-xl bg-overlay p-1 text-sm shadow-pop forced-colors:border forced-colors:border-[CanvasText]",
+      )}
     >
       {props.items.map((item) =>
         isAction(item) ? (
@@ -199,7 +225,7 @@ export function Menu(props: {
               }
             }}
             onPointerMove={(e) => {
-              if (gate.current(e) && !item.disabled) e.currentTarget.focus();
+              if (gate.current(e) && !item.disabled) e.currentTarget.focus({ preventScroll: true });
             }}
             className={cn(
               // Radius 8 = menu radius (12) − its padding (4).

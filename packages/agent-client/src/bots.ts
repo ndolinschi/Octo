@@ -7,7 +7,10 @@ import type { AccessMode, Approval, ConversationMarker, InputRequest, Message, P
 
 export type BotRole = "hub" | "spoke";
 
+export type BotAvatarStyle = "bottts-neutral" | "shapes" | "glass" | "thumbs";
+
 export type BotAvatarIcon =
+  | `${BotAvatarStyle}:${string}`
   | "orb"
   | "blob"
   | "splat"

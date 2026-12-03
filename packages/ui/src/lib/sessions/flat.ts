@@ -5,9 +5,9 @@ import { visibleSessions } from "./treeRows";
 
 /**
  * Sessions shown in the flat "Sessions" sidebar view: every non-archived main session with activity.
- * Projects without session activity are shown as clean project rows by `SessionTree` instead of phantom
- * "New session" entries, so deleting the last session of a project removes it cleanly. Newest start first,
- * then id: a stable order, so rows never swap places under the pointer as activity moves.
+ * Untouched empty default sessions are omitted so deleting the last session leaves a clean empty state
+ * instead of phantom "New session" entries. Newest start first, then id: a stable order, so rows never
+ * swap places under the pointer as activity moves.
  */
 export function flatSessions(list: readonly GlobalSession[], _activeSessionId: string | null = null): GlobalSession[] {
   return list.filter((s) => s.kind === "main" && !s.archived && hasSessionMessages(s)).sort(byStarted);

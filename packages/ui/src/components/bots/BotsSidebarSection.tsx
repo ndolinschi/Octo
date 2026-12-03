@@ -135,8 +135,7 @@ export const BotsSidebarSection = memo(function BotsSidebarSection(props: BotsSi
   return (
     <section data-sidebar-bots aria-label="Bots" className="flex min-h-0 flex-col">
       <SectionHeader
-        inset
-        line="tight"
+        line="sidebar"
         className="mt-4 mb-1 shrink-0"
         aside={<IconButton icon={Plus} size="xs" label="New bot" disabled={offline} onClick={openEditor} />}
       >
