@@ -103,15 +103,26 @@ func (p *process) kill() {
 	killGroup(p.cmd)
 }
 
-// closeAndWait ends stdin, gives the process a moment to exit on its own,
-// then kills it. It returns once the process is reaped.
+func (p *process) waitExit(d time.Duration) bool {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-p.exited:
+		return true
+	case <-t.C:
+		return false
+	}
+}
+
+// closeAndWait ends stdin, gives the process a moment to exit on its own, sends
+// SIGTERM with another grace window when the platform supports it, then kills
+// the process group. It returns once the process is reaped.
 func (p *process) closeAndWait(grace time.Duration) {
 	if err := p.stdin.Close(); err != nil {
 		slog.Debug("acp: close stdin", "err", err)
 	}
-	select {
-	case <-p.exited:
-	case <-time.After(grace):
+	if !p.waitExit(grace) && termGroup(p.cmd) {
+		p.waitExit(grace)
 	}
 	p.kill()
 	<-p.exited

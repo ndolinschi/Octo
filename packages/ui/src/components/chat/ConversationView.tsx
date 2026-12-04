@@ -7,7 +7,8 @@ import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRe
 import { cn } from "../../lib/cn";
 import { readyLazy } from "../../lib/readyLazy";
 import { CLOCK_MINUTE_MS } from "../../lib/constants";
-import { useNow, useStickToBottom } from "../../lib/hooks";
+import { useNow } from "../../lib/hooks";
+import { useStickToBottom } from "../../lib/useStickToBottom";
 import { useChatSlots } from "../../state/chatSlots";
 import { useProject } from "../../state/project";
 import { CHAT, type TabId } from "../../state/workspace/layout";
@@ -27,7 +28,7 @@ const StartFailure = lazy(() => import("./StartFailure").then((m) => ({ default:
 /** A sub-agent's header loads with the first Agent tab (its own chunk). */
 const AgentHeader = lazy(() => import("./AgentHeader").then((m) => ({ default: m.AgentHeader })));
 import { requestTitle } from "../../lib/comments";
-import { buildTurns, promptText, requestSummaries } from "../../lib/transcript";
+import { buildTurns, isUserPrompt, promptText, requestSummaries } from "../../lib/transcript";
 import { CommentsControl } from "./CommentsControlLazy";
 import { Composer, type ComposerHandle, type ComposerProps } from "./Composer";
 const InlineNotes = lazy(() => import("./InlineNotes").then((m) => ({ default: m.InlineNotes })));
@@ -148,17 +149,17 @@ function ConversationBody({ agentId, tab = CHAT, rewindRef }: { agentId: string;
   useLayoutEffect(() => {
     setScrolledTop((scroll.ref.current?.scrollTop ?? 0) > 2);
   }, [messages, shown, scroll.ref]);
-  const promptCount = useMemo(() => messages?.filter((m) => m.role === "user").length ?? 0, [messages]);
+  const promptCount = useMemo(() => messages?.filter(isUserPrompt).length ?? 0, [messages]);
   // Sending always shows the sent message and follows from there: a reader who had scrolled up goes down to it (rule:
   // `scroll-on-send.mjs`). The first load of the transcript and a rewind (fewer requests) do not count as sending.
-  const seenPrompts = useRef<number | null>(null);
+  const seenPrompts = useRef<{ agentId: string; count: number } | null>(null);
   const { scrollToBottom } = scroll;
   useLayoutEffect(() => {
     if (!isOrchestrator || messages === undefined) return;
     const before = seenPrompts.current;
-    seenPrompts.current = promptCount;
-    if (before !== null && promptCount > before) scrollToBottom(true);
-  }, [isOrchestrator, messages, promptCount, scrollToBottom]);
+    seenPrompts.current = { agentId, count: promptCount };
+    if (before !== null && before.agentId === agentId && promptCount > before.count) scrollToBottom(true);
+  }, [isOrchestrator, agentId, messages, promptCount, scrollToBottom]);
   const lastTurnStatus = isOrchestrator ? (state.lastTurn?.status ?? null) : null;
   const requests = useMemo(
     () => (isOrchestrator && messages ? requestSummaries(buildTurns(messages), agent?.status === "running", lastTurnStatus) : []),
@@ -171,7 +172,7 @@ function ConversationBody({ agentId, tab = CHAT, rewindRef }: { agentId: string;
       rewindRef.current = undefined;
     };
   }, [rewindRef, newestRequest]);
-  useViewTurn(scroll.ref, projectId, isOrchestrator, promptCount);
+  useViewTurn(scroll.ref, projectId, isOrchestrator, requests.length);
   useTurnRequests({
     root: scroll.ref,
     projectId,
@@ -217,6 +218,7 @@ function ConversationBody({ agentId, tab = CHAT, rewindRef }: { agentId: string;
   const restored = useRef(false);
   const cancelRestore = useRef(() => {});
   useEffect(() => () => cancelRestore.current(), []);
+  const { release, snapshot } = scroll;
   useLayoutEffect(() => {
     const el = scroll.ref.current;
     if (restored.current || !el || messages === undefined) return;
@@ -225,25 +227,22 @@ function ConversationBody({ agentId, tab = CHAT, rewindRef }: { agentId: string;
     // same commit after this render (a moved tab).
     const at = memory?.get(spot, SCROLL_MEMORY) ?? spotStore.stored;
     if (at && !at.atBottom) {
-      scroll.release();
+      release(at.top);
       // After a reload the transcript is still short: wait until the saved offset exists, or the clamp reads as "at the end".
-      cancelRestore.current = restoreScroll(el, at.top, scroll.release);
+      cancelRestore.current = restoreScroll(el, at.top, () => release(at.top));
     }
-  }, [messages, memory, spot, scroll, spotStore.stored]);
+  }, [messages, memory, spot, scroll.ref, release, spotStore.stored]);
   // Opening a file narrows the conversation and the text re-wraps: keep the reader's place (decision 60). The scroller only
   // exists once there are messages, so the tracker is bound again when that changes.
   useScrollAnchor(scroll.ref, "article, article :is(p, li, pre, h1, h2, h3, h4, blockquote, tr)", messages === undefined ? 0 : messages.length === 0 ? 1 : 2);
-  // Saved on unmount from the scroller as it is then — it may have appeared after mount (a project that started
-  // empty: decision 36), so the element is read at cleanup, before the DOM goes.
+  // Saved on unmount from the declared scroll position — it may have appeared after mount (a project that started
+  // empty: decision 36), so snapshot reads it at cleanup, before the DOM goes.
   useLayoutEffect(() => {
-    const ref = scroll.ref;
     return () => {
-      const el = ref.current;
-      // A view with nothing to scroll (the loading state of a reload) knows nothing about the reader: do not let it hide the saved spot.
-      if (el && memory && el.scrollHeight > el.clientHeight)
-        memory.set(spot, SCROLL_MEMORY, { top: el.scrollTop, atBottom: el.scrollHeight - el.scrollTop - el.clientHeight <= 2 });
+      const snap = snapshot();
+      if (snap && memory) memory.set(spot, SCROLL_MEMORY, snap);
     };
-  }, [memory, spot, scroll.ref]);
+  }, [memory, spot, snapshot]);
 
   // A14: a first load that fails says so, with Retry, while it is retried with backoff. (The project itself failing is
   // `ProjectWorkspace`'s notice.)
@@ -322,7 +321,7 @@ function ConversationBody({ agentId, tab = CHAT, rewindRef }: { agentId: string;
             ref={scroll.ref}
             onScroll={(e) => {
               scroll.onScroll();
-              spotStore.onScroll(e.currentTarget);
+              spotStore.onScroll(e.currentTarget, scroll.snapshot()?.atBottom);
               stuck.onScroll();
               setScrolledTop(e.currentTarget.scrollTop > 2);
             }}

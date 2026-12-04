@@ -10,8 +10,8 @@ export type ButtonVariant = "primary" | "secondary" | "quiet" | "link" | "danger
 
 const VARIANT: Record<ButtonVariant, string> = {
   // 6d: forced colours drop the fill, so the filled button gets the system's button border there (it read as plain text).
-  primary: "bg-primary text-primary-fg font-medium hover:opacity-90 disabled:bg-active disabled:text-fg-3 disabled:opacity-100 forced-colors:border",
-  secondary: "border border-line-strong text-fg hover:bg-hover disabled:text-fg-3",
+  primary: "bg-primary text-primary-fg font-medium hover:opacity-92 disabled:bg-active disabled:text-fg-3 disabled:opacity-100 forced-colors:border",
+  secondary: "border border-line-strong text-fg hover:border-line-hover hover:bg-hover disabled:text-fg-3",
   quiet: "text-fg-2 hover:bg-hover hover:text-fg disabled:text-fg-3",
   // An opaque surface for a control that floats over content (the composer's status chips): it must not show text through it.
   float: "bg-overlay text-fg shadow-float octo-ring-float hover:bg-raised disabled:text-fg-3 forced-colors:border forced-colors:border-[CanvasText]",

@@ -71,7 +71,13 @@ export const SETTINGS_INDEX: readonly IndexedRow[] = [
     description: "The background service that keeps projects and runs agents",
     keywords: "harness connection bridge url offline retry",
   },
-  { section: "appearance", id: "theme", title: "Theme", description: "Dark, light, or follow the system", keywords: "dark light mode colour color" },
+  {
+    section: "appearance",
+    id: "theme",
+    title: "Theme",
+    description: "Dark, light, or follow the system",
+    keywords: "dark light mode colour color cursor grok build tui obsidian black",
+  },
   {
     section: "appearance",
     id: "backdrop",

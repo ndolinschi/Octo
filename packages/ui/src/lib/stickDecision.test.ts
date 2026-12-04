@@ -1,12 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { isScrollKey, READER_INPUT_MS, stickDecision } from "./stickDecision";
+import { isScrollKey, READER_INPUT_MS, scrollKeyDir, stickDecision } from "./stickDecision";
 
 const base = { end: false, following: true, movedUp: true, distance: 92, page: 740, sinceInput: Number.POSITIVE_INFINITY };
 
-test("at the end the view follows", () => {
+test("at the end the view follows unless the reader just initiated an upward gesture", () => {
   assert.equal(stickDecision({ ...base, end: true }), "follow");
   assert.equal(stickDecision({ ...base, end: true, following: false }), "follow");
+  assert.equal(stickDecision({ ...base, end: true, following: false, releasedUp: true }), "let-go");
+  assert.equal(stickDecision({ ...base, end: true, following: true, releasedUp: true }), "let-go");
+  assert.equal(stickDecision({ ...base, end: true, following: false, releasedUp: false }), "follow");
 });
 
 test("WebKit moving scrollTop up by itself (no input) puts a following view back at the end", () => {
@@ -37,4 +40,7 @@ test("a view that is not following stays let go", () => {
 test("scroll keys", () => {
   for (const k of ["PageUp", "Home", "ArrowUp", " "]) assert.ok(isScrollKey(k));
   for (const k of ["a", "Enter", "Escape"]) assert.ok(!isScrollKey(k));
+  for (const k of ["PageUp", "Home", "ArrowUp"]) assert.equal(scrollKeyDir(k), -1);
+  for (const k of ["PageDown", "End", "ArrowDown", " "]) assert.equal(scrollKeyDir(k), 1);
+  for (const k of ["Tab", "a", "Enter", "Escape"]) assert.equal(scrollKeyDir(k), 0);
 });

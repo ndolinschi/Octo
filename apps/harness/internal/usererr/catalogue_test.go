@@ -31,6 +31,7 @@ func samples() map[string]*Error {
 		"AgentLaunchRejected":    AgentLaunchRejected("Antigravity", "agy", "unexpected argument 'acp'", "Update agy."),
 		"AgentTooOld":            AgentTooOld("Antigravity", "1.4.12", "1.5.0", "curl -fsSL https://antigravity.google/cli/install.sh | bash", long),
 		"AgentExitedDuringStart": AgentExitedDuringStart("Claude Code", long),
+		"AgentCacheDamaged":      AgentCacheDamaged("Claude Code", "rm -rf '/Users/me/.npm/_npx/d820eb7d96bc2600'", long),
 		"AgentTimedOut":          AgentTimedOut("Claude Code", long),
 		"AgentRefusedToolServer": AgentRefusedToolServer("Claude Code", "method not supported"),
 		"AgentModelRejected":     AgentModelRejected("GitHub Copilot", "gpt-9", []string{"gpt-5", "gpt-4"}, long),

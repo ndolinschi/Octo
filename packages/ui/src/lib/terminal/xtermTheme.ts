@@ -7,15 +7,15 @@ function cssVar(style: CSSStyleDeclaration, name: string, fallback: string): str
 
 export function readXtermTheme(): ITheme {
   if (typeof document === "undefined") {
-    return { background: "#171717", foreground: "#f0f0f0" };
+    return { background: "#121212", foreground: "#f5f5f5" };
   }
   const root = document.documentElement;
   const style = getComputedStyle(root);
   const light = root.getAttribute("data-theme") === "light";
 
-  const background = cssVar(style, "--octo-panel", light ? "#ffffff" : "#171717");
-  const foreground = cssVar(style, "--octo-fg", light ? "#171717" : "#f0f0f0");
-  const selectionBackground = cssVar(style, "--octo-selection", light ? "rgba(37, 99, 235, 0.2)" : "rgba(92, 157, 255, 0.32)");
+  const background = cssVar(style, "--octo-panel", light ? "#ffffff" : "#121212");
+  const foreground = cssVar(style, "--octo-fg", light ? "#171717" : "#f5f5f5");
+  const selectionBackground = cssVar(style, "--octo-selection", light ? "rgba(37, 99, 235, 0.2)" : "rgba(255, 255, 255, 0.18)");
 
   if (light) {
     return {
@@ -49,21 +49,21 @@ export function readXtermTheme(): ITheme {
     cursor: foreground,
     cursorAccent: background,
     selectionBackground,
-    black: "#262626",
-    red: cssVar(style, "--octo-err", "#f6847e"),
-    green: cssVar(style, "--octo-ok", "#5fbf7f"),
-    yellow: cssVar(style, "--octo-warn", "#d8b07a"),
-    blue: cssVar(style, "--octo-accent", "#5c9dff"),
-    magenta: "#c792ea",
-    cyan: "#5fb3b3",
-    white: cssVar(style, "--octo-fg-2", "#c6c6c6"),
-    brightBlack: "#767676",
-    brightRed: "#ff9b96",
-    brightGreen: "#7ad699",
-    brightYellow: "#ebca96",
-    brightBlue: "#82b4ff",
-    brightMagenta: "#ddb3ff",
-    brightCyan: "#7fd4d4",
+    black: "#181818",
+    red: cssVar(style, "--octo-err", "#fc6b83"),
+    green: cssVar(style, "--octo-ok", "#70b489"),
+    yellow: cssVar(style, "--octo-warn", "#f1b467"),
+    blue: "#7aa2f7",
+    magenta: "#bb9af7",
+    cyan: "#88c0d0",
+    white: cssVar(style, "--octo-fg-2", "#b8b8b8"),
+    brightBlack: "#787878",
+    brightRed: "#ff90a3",
+    brightGreen: "#9ece6a",
+    brightYellow: "#f5c985",
+    brightBlue: "#93adff",
+    brightMagenta: "#d2b8ff",
+    brightCyan: "#9dd4e2",
     brightWhite: "#ffffff",
   };
 }

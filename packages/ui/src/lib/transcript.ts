@@ -1,4 +1,5 @@
 import type { ContentBlock, Message } from "@octo/agent-client";
+import { promptSource } from "./promptSource";
 import { harnessTool, SPAWN_TOOL } from "./toolName";
 
 export type ToolUse = Extract<ContentBlock, { type: "tool_use" }>;
@@ -21,6 +22,16 @@ function userText(message: Message): string | null {
 
 export function promptText(message: Message): string {
   return userText(message) ?? "";
+}
+
+/**
+ * True for a prompt the person sent (excludes `tool_result` rows, which are also stored with
+ * `role: "user"`, and automated harness prompts such as sub-agent reports, routines, handoffs, and Autopilot).
+ */
+export function isUserPrompt(message: Message): boolean {
+  if (message.role !== "user") return false;
+  if (message.command === "report" || promptSource(message.command) !== null) return false;
+  return message.content.some((b) => b.type === "text" || b.type === "image");
 }
 
 export function buildTurns(messages: Message[]): Turn[] {

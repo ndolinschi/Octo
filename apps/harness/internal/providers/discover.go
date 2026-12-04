@@ -28,7 +28,7 @@ type Discovery struct {
 	InUse func(agentID string) bool
 	// Live returns the models the agent's live session advertised, when it has one.
 	Live func(agentID string) (models []ModelInfo, current string, ok bool)
-	// Timeout bounds one discovery (default 20 s).
+	// Timeout bounds one discovery (default 20 s, 90 s for npx adapters).
 	Timeout time.Duration
 	// MinInterval is the least time between two automatic discoveries of one
 	// agent, failures included (default one hour). RefreshModels ignores it.
@@ -36,13 +36,17 @@ type Discovery struct {
 }
 
 const (
-	defaultDiscoveryTimeout = 20 * time.Second
-	defaultDiscoveryEvery   = time.Hour
+	defaultDiscoveryTimeout    = 20 * time.Second
+	defaultNPXDiscoveryTimeout = 90 * time.Second
+	defaultDiscoveryEvery      = time.Hour
 )
 
-func (d *Discovery) timeout() time.Duration {
+func (d *Discovery) timeoutFor(a plugins.Agent) time.Duration {
 	if d.Timeout > 0 {
 		return d.Timeout
+	}
+	if acp.IsNPXCommand(a.Command) {
+		return defaultNPXDiscoveryTimeout
 	}
 	return defaultDiscoveryTimeout
 }
@@ -298,14 +302,15 @@ func (s *Service) discover(ctx context.Context, a plugins.Agent, force bool) {
 		return
 	}
 
-	rctx, cancel := context.WithTimeout(ctx, d.timeout())
+	timeout := d.timeoutFor(a)
+	rctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	errText := s.runDiscovery(rctx, a)
 	if ctx.Err() != nil {
 		return // the caller went away: nothing was learned, nothing is recorded
 	}
 	if rctx.Err() != nil && errText != "" {
-		errText = fmt.Sprintf("timed out after %s", d.timeout())
+		errText = fmt.Sprintf("timed out after %s", timeout)
 	}
 	if errText != "" {
 		slog.Info("agent model discovery failed", "agent", a.ID, "err", errText)

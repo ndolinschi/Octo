@@ -131,6 +131,9 @@ func acpFailure(ag plugins.Agent, starting bool, err error) error {
 	if u := launchRejection(ag, err); u != nil {
 		return u
 	}
+	if u := cacheDamaged(ag, err); u != nil {
+		return u
+	}
 	var me *acp.ModelError
 	if errors.As(err, &me) {
 		offers := me.Offers
@@ -158,6 +161,9 @@ func acpFailure(ag plugins.Agent, starting bool, err error) error {
 func startFailure(t acpTarget, err error) error {
 	ag := t.agent
 	if u := launchRejection(ag, err); u != nil {
+		return u
+	}
+	if u := cacheDamaged(ag, err); u != nil {
 		return u
 	}
 	if _, limit := rpcLimit(ag, err); t.requested && len(ag.ModelArg) > 0 && !isAuthFailure(err) && !limit {

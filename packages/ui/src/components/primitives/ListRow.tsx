@@ -3,6 +3,11 @@ import { cn } from "../../lib/cn";
 import { emptyNode, nodeText, rowHeight, selectionAria, type RowSize } from "../../lib/listRow";
 import { MiddleText } from "./MiddleText";
 
+type RowInset = "sm" | "md" | "lg";
+const INSET_MAIN: Record<RowInset, string> = { sm: "px-2", md: "px-settings-inset", lg: "px-4" };
+const INSET_CTL: Record<RowInset, string> = { sm: "pl-2", md: "pl-3", lg: "pl-4" };
+const INSET_END: Record<RowInset, string> = { sm: "pr-1", md: "pr-2", lg: "pr-3" };
+
 /**
  * A row of any list (decision 90): sidebar and settings nav, file and pull-request lists, pickers, tool rows, memory and
  * queue lists. Replaces `INFO_ROW_BUTTON`, memory's `ListRow`, `FileRow`, `PullRow`, `NavRow` and the 21 hand-written
@@ -43,6 +48,7 @@ export function ListRow(props: {
   /** The trailing actions show at all times, not on hover/focus (the one action a row needs: Retry on a failed row). */
   trailingShown?: boolean;
   size?: RowSize;
+  inset?: RowInset;
   selected?: boolean;
   active?: boolean;
   disabled?: boolean;
@@ -66,7 +72,7 @@ export function ListRow(props: {
   "aria-describedby"?: string;
   [data: `data-${string}`]: string | number | boolean | undefined;
 }) {
-  const { selected = false, active = false, disabled = false } = props;
+  const { selected = false, active = false, disabled = false, inset = "sm" } = props;
   const twoLine = props.description !== undefined;
   const interactive = props.onClick !== undefined || props.href !== undefined;
   const ids = useId();
@@ -92,7 +98,8 @@ export function ListRow(props: {
     ...(props.level === undefined ? {} : { "aria-level": props.level }),
   };
   const main = cn(
-    "flex min-w-0 flex-1 items-center gap-2 self-stretch rounded-[inherit] px-2 text-left text-sm",
+    "flex min-w-0 flex-1 items-center gap-2 self-stretch rounded-[inherit] text-left text-sm",
+    INSET_MAIN[inset],
     interactive && "press-row focus-inset",
     disabled && "pointer-events-none",
   );
@@ -174,7 +181,7 @@ export function ListRow(props: {
         props.className,
       )}
     >
-      {props.control !== undefined && <span className="flex shrink-0 items-center pl-2">{props.control}</span>}
+      {props.control !== undefined && <span className={cn("flex shrink-0 items-center", INSET_CTL[inset])}>{props.control}</span>}
       {props.href !== undefined ? (
         <a id={props.id} href={props.href} role={props.role} data-row title={props.tip} onClick={props.onClick} className={main} {...aria}>
           {body}
@@ -189,7 +196,7 @@ export function ListRow(props: {
         </div>
       )}
       {props.trailing !== undefined && (
-        <span className={cn("flex shrink-0 items-center gap-0.5 pr-1", !props.trailingShown && "octo-row-actions")}>{props.trailing}</span>
+        <span className={cn("flex shrink-0 items-center gap-0.5", INSET_END[inset], !props.trailingShown && "octo-row-actions")}>{props.trailing}</span>
       )}
     </div>
   );

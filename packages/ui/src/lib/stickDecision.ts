@@ -1,13 +1,21 @@
-/** The pure part of `useStickToBottom` (`hooks.ts`): what a scroll event means for a view that follows new content. */
+/** The pure part of `useStickToBottom` (`useStickToBottom.ts`): what a scroll event means for a view that follows new content. */
 
 /** How long after the reader's own input (wheel, touch, a scroll key, the scrollbar) a scroll counts as theirs. */
 export const READER_INPUT_MS = 1000;
 
 /** Keys that scroll the focused scroller (outside a text field), or move focus into view (Tab). */
-const SCROLL_KEYS = new Set(["PageUp", "PageDown", "Home", "End", "ArrowUp", "ArrowDown", " ", "Tab"]);
+const UP_KEYS = new Set(["PageUp", "Home", "ArrowUp"]);
+const DOWN_KEYS = new Set(["PageDown", "End", "ArrowDown", " "]);
+const SCROLL_KEYS = new Set([...UP_KEYS, ...DOWN_KEYS, "Tab"]);
 
 export function isScrollKey(key: string): boolean {
   return SCROLL_KEYS.has(key);
+}
+
+export function scrollKeyDir(key: string): -1 | 1 | 0 {
+  if (UP_KEYS.has(key)) return -1;
+  if (DOWN_KEYS.has(key)) return 1;
+  return 0;
 }
 
 /**
@@ -28,8 +36,10 @@ export function stickDecision(o: {
   page: number;
   /** ms since the reader's last input inside the scroller (Infinity: none). */
   sinceInput: number;
+  /** Reader just initiated an upward gesture/key and has not scrolled back down. */
+  releasedUp?: boolean;
 }): "follow" | "repin" | "let-go" {
-  if (o.end) return "follow";
+  if (o.end) return o.releasedUp ? "let-go" : "follow";
   if (!o.following) return "let-go";
   const reader = o.sinceInput <= READER_INPUT_MS || o.distance >= o.page * 0.9;
   return o.movedUp && reader ? "let-go" : "repin";

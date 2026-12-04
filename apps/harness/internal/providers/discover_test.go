@@ -562,3 +562,24 @@ func TestDiscoverySkipsExperimentalAgentsOnStartup(t *testing.T) {
 		t.Fatalf("models = %+v", p.Models)
 	}
 }
+
+func TestDiscoveryTimeoutOverrideAppliesToNPX(t *testing.T) {
+	if testing.Short() {
+		t.Skip("uses sleep")
+	}
+	dir := t.TempDir()
+	npxPath := filepath.Join(dir, "npx")
+	if err := os.WriteFile(npxPath, []byte("#!/bin/sh\nsleep 30\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	r := newDiscRig(t, &providers.Discovery{Timeout: 300 * time.Millisecond}, func(string) []plugins.Agent {
+		a := agent("claude-code", nil)
+		a.Command, a.Args = npxPath, []string{"-y", "@agentclientprotocol/claude-agent-acp"}
+		return []plugins.Agent{a}
+	})
+	start := time.Now()
+	p, _ := r.svc.RefreshModels(context.Background(), "claude-code")
+	if p.ModelsProblem == nil || p.ModelsProblem.Details != "timed out after 300ms" || time.Since(start) > 10*time.Second {
+		t.Fatalf("error = %q after %v", p.ModelsError, time.Since(start))
+	}
+}

@@ -10,7 +10,11 @@ type Padding = "none" | "sm" | "md" | "lg";
  * card inside a panel needed an outline to be seen at all). `code` is a recessed block. Inside a raised card a code block takes
  * the panel's tone (`octo-in-card` in styles.css), so a block in a card is a tone, never an outline of its own.
  */
-const SURFACE: Record<Surface, string> = { raised: "octo-in-card bg-raised", panel: "octo-in-card bg-raised", code: "bg-code-bg" };
+const SURFACE: Record<Surface, string> = {
+  raised: "octo-in-card bg-raised shadow-card",
+  panel: "octo-in-card bg-raised shadow-card",
+  code: "bg-code-bg shadow-card",
+};
 const PAD: Record<Padding, string> = { none: "", sm: "p-2", md: "p-card", lg: "p-4" };
 const SLOT_PAD: Record<Padding, string> = { none: "px-card", sm: "px-2", md: "px-card", lg: "px-4" };
 

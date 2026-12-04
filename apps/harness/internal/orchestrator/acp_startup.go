@@ -4,6 +4,7 @@ import (
 	"errors"
 	"path/filepath"
 	"regexp"
+	goruntime "runtime"
 	"strings"
 
 	"github.com/ndolinschi/Octo/apps/harness/internal/acp"
@@ -41,4 +42,22 @@ func launchRejection(ag plugins.Agent, err error) *usererr.Error {
 	cli := filepath.Base(ag.Command)
 	cmd := strings.Join(append([]string{cli}, ag.ArgsFor("")...), " ")
 	return usererr.AgentLaunchRejected(ag.Label, cli, "`"+cmd+"`: "+first, ag.StartHint).Caused(err)
+}
+
+// cacheDamaged recognises an npx-launched adapter that exited during initialize
+// because of a damaged _npx cache directory and provides a copyable cleanup command.
+func cacheDamaged(ag plugins.Agent, err error) *usererr.Error {
+	text := err.Error()
+	if !strings.Contains(text, "acp initialize") || !strings.Contains(text, "agent exited") {
+		return nil
+	}
+	dir, ok := acp.CorruptNPXCacheDir(text)
+	if !ok {
+		return nil
+	}
+	cmd := "rm -rf '" + strings.ReplaceAll(dir, `'`, `'\''`) + "'"
+	if goruntime.GOOS == "windows" {
+		cmd = `rmdir /s /q "` + strings.ReplaceAll(dir, `"`, `""`) + `"`
+	}
+	return usererr.AgentCacheDamaged(ag.Label, cmd, text).Caused(err)
 }

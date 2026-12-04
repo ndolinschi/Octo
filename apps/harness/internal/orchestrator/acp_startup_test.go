@@ -66,6 +66,22 @@ func TestStartHintLeadsTheHint(t *testing.T) {
 	}
 }
 
+func TestDamagedNPXCacheIsExplained(t *testing.T) {
+	ag := plugins.Agent{ID: "claude-code", Label: "Claude Code", Launch: plugins.Launch{Command: "npx", Args: []string{"-y", "@agentclientprotocol/claude-agent-acp"}}}
+	err := &testErr{`acp initialize: acp: connection closed: agent exited: exit status 190 (stderr: npm error code ENOTEMPTY npm error syscall rename npm error path /Users/ndolinschi/.npm/_npx/d820eb7d96bc2600/node_modules/@anthropic-ai/claude-agent-sdk-darwin-arm64 npm error dest /Users/ndolinschi/.npm/_npx/d820eb7d96bc2600/node_modules/@anthropic-ai/.claude-agent-sdk-darwin-arm64-47tnJ7xb npm error errno -66 npm error ENOTEMPTY: directory not empty, rename '/Users/ndolinschi/.npm/_npx/d820eb7d96bc2600/node_modules/@anthropic-ai/claude-agent-sdk-darwin-arm64' -> '/Users/ndolinschi/.npm/_npx/d820eb7d96bc2600/node_modules/@anthropic-ai/.claude-agent-sdk-darwin-arm64-47tnJ7xb')`}
+	got := describe(startFailure(acpTarget{agent: ag}, err))
+	wantCmd := "rm -rf '/Users/ndolinschi/.npm/_npx/d820eb7d96bc2600'"
+	if goruntime.GOOS == "windows" {
+		wantCmd = `rmdir /s /q "/Users/ndolinschi/.npm/_npx/d820eb7d96bc2600"`
+	}
+	if got.Code != usererr.CodeAgentExitedOnStart ||
+		got.Message != "Claude Code could not finish installing its adapter." ||
+		got.Command != wantCmd ||
+		got.Action != usererr.ActionRetry {
+		t.Fatalf("got %+v", got)
+	}
+}
+
 type testErr struct{ s string }
 
 func (e *testErr) Error() string { return e.s }

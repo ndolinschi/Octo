@@ -24,7 +24,7 @@ export function PhoneComposerSheet(props: {
         {props.chips && (
           <>
             <h3 className="flex h-ctl-sm items-center px-2 pt-2 text-xs text-fg-3">This message</h3>
-            <div className="flex flex-wrap gap-2 px-1 pb-2">{props.chips}</div>
+            <div className="flex flex-wrap gap-2 pb-2">{props.chips}</div>
           </>
         )}
         {props.sendTo?.map((t) => (

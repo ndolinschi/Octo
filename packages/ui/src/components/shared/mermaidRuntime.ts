@@ -457,24 +457,24 @@ export function useDocumentThemeKey(): string {
 
 function buildThemeVariables(): Record<string, string | boolean> {
   if (typeof document === "undefined" || typeof window === "undefined") {
-    return { darkMode: true, background: "#1d1d1d", primaryColor: "#232323", primaryTextColor: "#f0f0f0", lineColor: "#a2a2a2" };
+    return { darkMode: true, background: "#0e0e0e", primaryColor: "#1a1a1a", primaryTextColor: "#f5f5f5", lineColor: "#989898" };
   }
   const root = document.documentElement;
   const isLight = root.getAttribute("data-theme") === "light";
   const cs = window.getComputedStyle(root);
   const read = (token: string, fallback: string, backdrop?: string) => cssColorToHex(cs.getPropertyValue(token), fallback, backdrop);
 
-  const codeBg = read("--octo-code-bg", isLight ? "#efefef" : "#1d1d1d");
-  const panel = read("--octo-panel", isLight ? "#ffffff" : "#171717");
-  const raised = read("--octo-raised", isLight ? "#f3f3f3" : "#232323");
-  const fg = read("--octo-fg", isLight ? "#1a1a1a" : "#f0f0f0");
-  const fg2 = read("--octo-fg-2", isLight ? "#424242" : "#c6c6c6");
-  const fg3 = read("--octo-fg-3", isLight ? "#5e5e5e" : "#a2a2a2");
-  const lineStrong = read("--octo-line-strong", isLight ? "#d0d0d0" : "#3f3f3f", codeBg);
-  const accent = read("--octo-accent", isLight ? "#0a66e0" : "#5c9dff");
-  const ok = read("--octo-ok", isLight ? "#17703d" : "#5fbf7f");
-  const err = read("--octo-err", isLight ? "#b42a23" : "#f6847e");
-  const warn = read("--octo-warn", isLight ? "#8a5512" : "#d8b07a");
+  const codeBg = read("--octo-code-bg", isLight ? "#efefef" : "#0e0e0e");
+  const panel = read("--octo-panel", isLight ? "#ffffff" : "#121212");
+  const raised = read("--octo-raised", isLight ? "#f3f3f3" : "#1a1a1a");
+  const fg = read("--octo-fg", isLight ? "#1a1a1a" : "#f5f5f5");
+  const fg2 = read("--octo-fg-2", isLight ? "#424242" : "#b8b8b8");
+  const fg3 = read("--octo-fg-3", isLight ? "#5e5e5e" : "#989898");
+  const lineStrong = read("--octo-line-strong", isLight ? "#d0d0d0" : "#333333", codeBg);
+  const accent = read("--octo-accent", isLight ? "#0a66e0" : "#d4d4d4");
+  const ok = read("--octo-ok", isLight ? "#17703d" : "#70b489");
+  const err = read("--octo-err", isLight ? "#b42a23" : "#fc6b83");
+  const warn = read("--octo-warn", isLight ? "#8a5512" : "#f1b467");
 
   return {
     darkMode: !isLight,
