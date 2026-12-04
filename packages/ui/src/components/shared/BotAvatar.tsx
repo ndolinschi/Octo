@@ -124,7 +124,7 @@ export const BotAvatarPicker = memo(function BotAvatarPicker(props: {
       <div className="grid size-12 shrink-0 place-items-center rounded-lg bg-raised ring-1 ring-line">
         <BotAvatar icon={props.icon} color={activeColor} size={40} />
       </div>
-      <div className="flex min-w-0 flex-1 flex-col gap-2.5">
+      <div className="flex min-w-0 flex-1 flex-col gap-2">
         <div className="flex flex-wrap items-center gap-1.5">
           <Segmented
             size="xs"

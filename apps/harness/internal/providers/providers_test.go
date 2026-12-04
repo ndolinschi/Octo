@@ -424,3 +424,72 @@ func TestAnExperimentalAgentIsNeverSuggested(t *testing.T) {
 		t.Fatalf("suggested = %q, want acp:zed", got)
 	}
 }
+
+func TestManifestModelsPreferAdvertisedLabels(t *testing.T) {
+	r := newRig(t, agent("claude-code", func(a *plugins.Agent) {
+		a.Models = []string{"opus", "sonnet", "haiku"}
+		a.ModelLabels = map[string]string{"opus": "Opus", "sonnet": "Sonnet", "haiku": "Haiku"}
+	}))
+	labelOf := func(p providers.Provider, id string) (providers.Model, bool) {
+		for _, m := range p.Models {
+			if m.ID == id {
+				return m, true
+			}
+		}
+		return providers.Model{}, false
+	}
+	before := byID(t, r.svc.Snapshot(), "claude-code")
+	for id, want := range map[string]string{"opus": "Opus", "sonnet": "Sonnet", "haiku": "Haiku"} {
+		m, ok := labelOf(before, id)
+		if !ok || m.Label != want || m.Source != providers.SourceManifest {
+			t.Fatalf("before %s = %+v (ok=%v), want label=%q manifest", id, m, ok, want)
+		}
+	}
+
+	r.svc.RecordModels("claude-code", []providers.ModelInfo{
+		{ID: "sonnet", Label: "Sonnet 5.5"},
+		{ID: "opus", Label: "Opus 5.5"},
+		{ID: "haiku", Label: "Haiku 5.5"},
+		{ID: "fable", Label: "Fable 5.2"},
+	}, "sonnet")
+
+	checkUpdated := func(p providers.Provider) {
+		t.Helper()
+		for id, want := range map[string]string{"opus": "Opus 5.5", "sonnet": "Sonnet 5.5", "haiku": "Haiku 5.5"} {
+			m, ok := labelOf(p, id)
+			if !ok || m.Label != want || m.Source != providers.SourceManifest || m.Stale {
+				t.Fatalf("model %s = %+v (ok=%v), want label=%q manifest non-stale", id, m, ok, want)
+			}
+		}
+		if f, ok := labelOf(p, "fable"); !ok || f.Label != "Fable 5.2" || f.Source != providers.SourceAdvertised {
+			t.Fatalf("fable = %+v (ok=%v)", f, ok)
+		}
+		if p.DefaultModel != "sonnet" {
+			t.Fatalf("default_model = %q, want sonnet", p.DefaultModel)
+		}
+	}
+	checkUpdated(byID(t, r.svc.Snapshot(), "claude-code"))
+
+	// Survives restart through agent-models.json sanitize/load.
+	r.rebuild()
+	checkUpdated(byID(t, r.svc.Snapshot(), "claude-code"))
+
+	// A later session advertising bare id for opus falls back to the manifest label,
+	// while sonnet updates to its new advertised label and triggers an update event.
+	r.svc.Refresh()
+	prevEvents := len(r.events())
+	r.svc.RecordModels("claude-code", []providers.ModelInfo{
+		{ID: "opus", Label: "opus"},
+		{ID: "sonnet", Label: "Sonnet 5.6"},
+	}, "sonnet")
+	if len(r.events()) != prevEvents+1 {
+		t.Fatalf("events = %v, want one more after label update", r.events())
+	}
+	later := byID(t, r.svc.Snapshot(), "claude-code")
+	if m, _ := labelOf(later, "opus"); m.Label != "Opus" {
+		t.Fatalf("opus fallback = %+v, want label Opus", m)
+	}
+	if m, _ := labelOf(later, "sonnet"); m.Label != "Sonnet 5.6" {
+		t.Fatalf("sonnet update = %+v, want label Sonnet 5.6", m)
+	}
+}

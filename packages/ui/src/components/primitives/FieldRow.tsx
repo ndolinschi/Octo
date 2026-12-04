@@ -17,7 +17,7 @@ export function FieldRow(props: { fields: readonly FieldRowField[]; hint?: React
   const perHint = props.fields.some((f) => Boolean(f.hint));
   const span = perHint ? "row-span-3" : "row-span-2";
   return (
-    <div data-field-row className={cn("grid grid-cols-1 gap-x-3 gap-y-1.5", COLS[cols], props.className)}>
+    <div data-field-row className={cn("grid grid-cols-1 gap-x-3 gap-y-3", COLS[cols], props.className)}>
       {props.fields.map((f) => (
         <div key={f.id} className={cn(span, "grid min-w-0 grid-rows-subgrid gap-y-1.5")}>
           <label htmlFor={f.id} className="self-end text-sm leading-5 text-fg-2">
@@ -30,7 +30,7 @@ export function FieldRow(props: { fields: readonly FieldRowField[]; hint?: React
         </div>
       ))}
       {(props.hint || props.status) && (
-        <div className="col-span-full flex flex-col gap-1 pt-1 text-xs text-fg-3">
+        <div className="col-span-full flex flex-col gap-1 text-xs text-fg-3">
           {props.hint && <p>{props.hint}</p>}
           {props.status}
         </div>

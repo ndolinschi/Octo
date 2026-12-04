@@ -60,6 +60,7 @@ the bridge writes them (`writeProblem`, `writeError`, `errorBody`). `writeError(
 | `AgentLaunchRejected` | "<Agent> did not start the way Octo asked." (`update_agent`) |
 | `AgentTooOld` | "<Agent> <version> is too old for Octo; it needs <min> or newer." Hint "Update it, then check again."; command: the install line (running the installer again updates); code `agent_too_old` (`recheck_provider`). From the manifest's `version` check, before anything starts the agent (2026-11-15, Antigravity). |
 | `AgentExitedDuringStart` | "<Agent> stopped while starting." (`retry`) |
+| `AgentCacheDamaged` | "<Agent> could not finish installing its adapter." (command: cache cleanup command, action `retry`; emitted when an `npx` cache error like `ENOTEMPTY` cannot be cleared automatically) |
 | `AgentTimedOut` | "<Agent> did not answer in time." (`retry`) |
 | `AgentRefusedToolServer` | "<Agent> could not use Octo's tools this time; the request ran without delegation and notes." (`update_agent`) |
 | `AgentModelRejected` | "<Agent> does not offer the model <model>." (`open_settings`) |

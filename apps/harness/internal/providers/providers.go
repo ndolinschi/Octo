@@ -533,9 +533,11 @@ func (s *Service) agentProvider(a plugins.Agent) Provider {
 // agentModels is the manifest's models, then those a models command printed,
 // then those the agent advertised in earlier sessions, then the names the user
 // typed; a model is listed once, under the first source that has it. An
-// advertised model carries seen_at, and stale when the agent's latest session
-// did not advertise it (a manifest alias is the CLI's own name and is not
-// expected in its list, so it is never flagged).
+// advertised or command display name overrides the static manifest ModelLabels
+// fallback so updated alias versions (e.g. "Sonnet 5.5") appear. An advertised
+// model carries seen_at, and stale when the agent's latest session did not
+// advertise it (a manifest alias is the CLI's own name and is not expected in
+// its list, so it is never flagged).
 func agentModels(a plugins.Agent, adv advertised) []Model {
 	out := []Model{}
 	index := map[string]int{}
@@ -550,7 +552,11 @@ func agentModels(a plugins.Agent, adv advertised) []Model {
 		out = append(out, Model{ID: id, Label: label, Source: source})
 	}
 	for _, id := range a.Models {
-		add(id, a.ModelLabels[id], SourceManifest)
+		label := adv.Labels[id]
+		if label == "" {
+			label = a.ModelLabels[id]
+		}
+		add(id, label, SourceManifest)
 	}
 	for _, id := range adv.Cmd {
 		add(id, adv.Labels[id], SourceCommand)

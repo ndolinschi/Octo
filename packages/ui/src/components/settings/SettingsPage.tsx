@@ -199,15 +199,15 @@ export function SettingsPage(props: {
                     {SECTIONS.map((x) =>
                       sectionLocked(device, x.id) ? (
                         // Remote access: what this device may not change stays listed, disabled, with where to change it.
-                        <ListRow key={x.id} size="lg" title={x.label} description={ON_YOUR_COMPUTER} disabled className="px-4" />
+                        <ListRow key={x.id} size="lg" inset="lg" title={x.label} description={ON_YOUR_COMPUTER} disabled />
                       ) : (
                         <ListRow
                           key={x.id}
                           size="lg"
+                          inset="lg"
                           title={x.label}
                           trailing={<Glyph icon={ChevronRight} size={16} className="text-fg-3" />}
                           trailingShown
-                          className="px-4"
                           onClick={() => {
                             markFromList();
                             window.location.hash = settingsHref(x.id);
@@ -323,7 +323,7 @@ function Results({
                 {results
                   .filter((r) => r.section === s.id)
                   .map((r) => (
-                    <ListRow key={r.id} size="lg" title={r.title} description={r.description} className="px-settings-inset" onClick={() => onOpen(r)} />
+                    <ListRow key={r.id} size="lg" inset="md" title={r.title} description={r.description} onClick={() => onOpen(r)} />
                   ))}
               </ListFrame>
             </section>

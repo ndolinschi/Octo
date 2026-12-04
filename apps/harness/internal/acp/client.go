@@ -72,6 +72,13 @@ func Start(ctx context.Context, spec Spec) (*Client, error) {
 	if spec.Name == "" {
 		spec.Name = spec.Command
 	}
+	if pkg, ok := npxPackageKey(spec.Command, spec.Args); ok {
+		return startNPX(ctx, spec, pkg)
+	}
+	return startOnce(ctx, spec, initTimeout)
+}
+
+func startOnce(ctx context.Context, spec Spec, handshakeTimeout time.Duration) (*Client, error) {
 	p, err := startProcess(spec)
 	if err != nil {
 		return nil, err
@@ -86,15 +93,15 @@ func Start(ctx context.Context, spec Spec) (*Client, error) {
 		}
 		return &ExitError{err: fmt.Errorf("%w: %s", ErrClosed, msg), StderrFirst: p.stderr.first()}
 	})
-	if err := c.initialize(ctx); err != nil {
+	if err := c.initialize(ctx, handshakeTimeout); err != nil {
 		c.Close()
 		return nil, err
 	}
 	return c, nil
 }
 
-func (c *Client) initialize(ctx context.Context) error {
-	ctx, cancel := context.WithTimeout(ctx, initTimeout)
+func (c *Client) initialize(ctx context.Context, timeout time.Duration) error {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	var res initializeResult
 	err := c.conn.call(ctx, methodInitialize, initializeParams{

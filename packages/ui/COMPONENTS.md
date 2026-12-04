@@ -174,31 +174,30 @@ by `@theme inline`; everything else is in `@theme`.
 
 ### Themes
 
-Six palettes on `:root[data-theme]`: the default dark (also when no theme is set), `light`, and four dark ones named after
-other tools (`cursor`, `claude`, `codex`, `opencode`). The `dark:` variant means "any theme but light".
+Eight palettes on `:root[data-theme]`: the default `dark` (pure jet black; also used when no theme is set), `light`, and six dark palettes (`cursor`, `grok`, `grok-tui`, `claude`, `codex`, `opencode`). The `dark:` variant means "any theme but light".
 
 ### Colour roles
 
 | Token (Tailwind name) | Role | Dark default | Light |
 | --- | --- | --- | --- |
-| `window` | The window behind the panels | `#0b0b0b` | `#f5f5f5` |
-| `panel` | A panel (card on the window) | `#171717` | `#ffffff` |
-| `raised` | A box on a panel; the chosen tab | `#232323` | `#f3f3f3` |
-| `overlay` | Menus, popovers, dialogs | `#262626` | `#ffffff` |
-| `code-bg` | Code blocks | `#1d1d1d` | `#f3f3f3` |
-| `hover`, `active` | Hover fill; the selected row or tab (clearly above hover) | white 5%, 12% | black 3.5%, 6.5% |
-| `line`, `line-strong`, `panel-edge` | Hairlines; a stronger line; a panel's edge | white 8%, 14%, 5% | black 9%, 14%, 6% |
-| `field-edge`, `input-border` | A text field's edge at rest; strong edges (checkbox, composer focus) | white 14%, `#7a7a7a` | black 14%, `#8a8a8a` |
-| `seg-track`, `seg-on` | Segmented track and chosen segment | white 6%, 12% | black 5%, white |
-| `fg`, `fg-2`, `fg-3` | Text: primary, secondary, dim | `#f0f0f0`, `#c6c6c6`, `#a2a2a2` | `#1a1a1a`, `#424242`, `#5e5e5e` |
-| `accent` | Activity: running, unseen | `#5c9dff` | `#0a66e0` |
-| `link` | Links | `#6fa8ff` | `#0a5fd1` |
-| `ok`, `err`, `warn` | Done, failed, attention (glyph and text only) | `#5fbf7f`, `#f6847e`, `#d8b07a` | `#17703d`, `#b42a23`, `#8a5512` |
-| `primary`, `primary-fg` | The one filled button | `#ececec` on `#141414` | `#1a1a1a` on white |
+| `window` | The window behind the panels | `#090909` | `#f5f5f5` |
+| `panel` | A panel (card on the window) | `#121212` | `#ffffff` |
+| `raised` | A box on a panel; the chosen tab | `#1a1a1a` | `#f3f3f3` |
+| `overlay` | Menus, popovers, dialogs | `#222222` | `#ffffff` |
+| `code-bg` | Code blocks | `#0e0e0e` | `#efefef` |
+| `hover`, `active` | Hover fill; the selected row or tab (clearly above hover) | white 4.5%, 9.5% | black 3.5%, 6.5% |
+| `line`, `line-strong`, `line-hover`, `panel-edge` | Hairlines; a stronger line; hover border; a panel's edge | white 8%, 14%, 22%, 8% | black 9%, 14%, 22%, 6% |
+| `field-edge`, `input-border` | A text field's edge at rest; strong edges (checkbox, composer focus) | white 13%, `#858585` | black 14%, `#828282` |
+| `seg-track`, `seg-on` | Segmented track and chosen segment | white 5.5%, 11% | black 5%, white |
+| `fg`, `fg-2`, `fg-3` | Text: primary, secondary, dim | `#f5f5f5`, `#b8b8b8`, `#989898` | `#1a1a1a`, `#424242`, `#5e5e5e` |
+| `accent` | Activity: running, unseen | `#d4d4d4` | `#0a66e0` |
+| `link` | Links | `#eaa83e` | `#0a5fd1` |
+| `ok`, `err`, `warn` | Done, failed, attention (glyph and text only) | `#70b489`, `#fc6b83`, `#f1b467` | `#17703d`, `#b42a23`, `#8a5512` |
+| `primary`, `primary-fg` | The one filled button | `#f5f5f5` on `#090909` | `#1a1a1a` on white |
 | `focus`, `scrim`, `mark`, `drop`, `drop-edge` | Focus ring; overlay scrim; search-match tint; drop target | | |
 | `--octo-ctx-*` | One hue per context part (messages, tool results, summary, notes, tools, system, other; decision 38) | | |
 
-Shadows: `shadow-pop` (overlays), `shadow-panel`, `shadow-float`, `shadow-tab`, `shadow-seg`.
+Shadows: `shadow-card` (dark-only inset card hairline), `shadow-pop` (overlays), `shadow-panel`, `shadow-float`, `shadow-tab`, `shadow-seg`.
 
 ### Spacing
 

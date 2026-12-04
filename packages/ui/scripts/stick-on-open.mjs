@@ -119,6 +119,69 @@ const watch = (page) => page.on("pageerror", (e) => !isAbortedImport(e.message) 
 }
 
 {
+  // Tool calls (`role: "user"` tool_result messages) + streaming must not snap a scrolled-up reader to the bottom.
+  const ctx = await newContext(browser, { viewport: { width: 1440, height: 900 } });
+  await prep(ctx);
+  const page = await ctx.newPage();
+  watch(page);
+  await page.goto(`${BASE}/?demo=1#/p/prj_000t`).catch((e) => fail(String(e).split("\n")[0]));
+  await page
+    .waitForFunction(() => document.querySelectorAll("section[data-turn-key]").length > 50, null, { timeout: 20000 })
+    .catch(() => fail("Stress test did not load for tools check"));
+  await page.waitForTimeout(1500);
+  const box = await page.evaluate(() => {
+    const s = [...document.querySelectorAll(".overflow-y-auto")].find((e) => e.querySelector("section[data-turn-key]"));
+    const r = s.getBoundingClientRect();
+    return [r.left + r.width / 2, r.top + r.height / 2];
+  });
+  const STATE = (anchorKey) => {
+    const s = [...document.querySelectorAll(".overflow-y-auto")].find((e) => e.querySelector("section[data-turn-key]") && e.clientHeight > 0);
+    if (!s) return null;
+    const sr = s.getBoundingClientRect();
+    const el = anchorKey
+      ? s.querySelector(`section[data-turn-key="${anchorKey}"]`)
+      : [...s.querySelectorAll("section[data-turn-key]")].find((t) => t.getBoundingClientRect().top >= sr.top && t.getBoundingClientRect().top < sr.bottom);
+    return {
+      top: Math.round(s.scrollTop),
+      gap: Math.round(s.scrollHeight - s.clientHeight - s.scrollTop),
+      anchorKey: el?.dataset.turnKey ?? null,
+      anchorY: el ? Math.round(el.getBoundingClientRect().top - sr.top) : null,
+    };
+  };
+  const jump = page.getByRole("button", { name: "Jump to latest" }).filter({ visible: true });
+  const composer = page.locator("#octo-composer:visible, #octo-composer-float:visible").first();
+  await composer.click();
+  await composer.fill("live activity");
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(700);
+  const sent = await page.evaluate(STATE, null);
+  check(sent !== null && sent.gap <= 2, `tools: ${sent?.gap}px from the end after sending (want ≤ 2)`);
+  await page.mouse.move(box[0], box[1]);
+  await page.mouse.wheel(0, -900);
+  await page.waitForTimeout(800);
+  const before = await page.evaluate(STATE, null);
+  check(before !== null && before.gap > 400, `tools: ${before?.gap}px from the end after wheeling up (want > 400)`);
+  await page
+    .waitForFunction(() => document.body.innerText.includes("All three steps are done"), null, { timeout: 15000 })
+    .catch(() => fail("live activity turn did not finish within 15s"));
+  await page.waitForTimeout(400);
+  const after = await page.evaluate(STATE, before?.anchorKey ?? null);
+  check(after !== null && after.gap > 400, `tools: ${after?.gap}px from the end after tool calls + streaming (want > 400: snapped to bottom!)`);
+  check(
+    before !== null && after !== null && before.anchorY !== null && after.anchorY !== null && Math.abs(after.anchorY - before.anchorY) <= 4,
+    `tools: visible turn ${before?.anchorKey} moved from y=${before?.anchorY} to y=${after?.anchorY} while reading during tool calls (want ≤ 4px drift)`,
+  );
+  check((await jump.count()) > 0, "tools: Jump to latest disappeared while reading during tool calls");
+  if ((await jump.count()) > 0) {
+    await jump.first().click();
+    await page.waitForTimeout(1500);
+    const back = await page.evaluate(STATE, null);
+    check(back !== null && back.gap <= 2, `tools: ${back?.gap}px from the end after clicking Jump to latest`);
+  }
+  await ctx.close();
+}
+
+{
   const ctx = await newContext(browser, { ...PHONE });
   await prep(ctx);
   const page = await ctx.newPage();

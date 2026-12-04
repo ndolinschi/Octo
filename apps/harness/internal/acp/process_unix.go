@@ -9,6 +9,13 @@ import (
 
 func setProcessGroup(cmd *exec.Cmd) { cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true} }
 
+func termGroup(cmd *exec.Cmd) bool {
+	if cmd.Process == nil {
+		return false
+	}
+	return syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM) == nil
+}
+
 func killGroup(cmd *exec.Cmd) {
 	if cmd.Process == nil {
 		return

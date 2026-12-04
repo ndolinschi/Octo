@@ -9,149 +9,237 @@
 :root,
 :root:not([data-theme="light"]) {
   color-scheme: dark;
-  /* Polish trial T4: three tones about 4 % lightness apart (window 4 %, panel 9 %, raised 13.5 %), neutral hue. */
-  --octo-window: #0b0b0b;
-  --octo-panel: #171717;
-  --octo-raised: #232323;
-  --octo-overlay: #282828;
-  --octo-code-bg: #1d1d1d;
-  --octo-hover: rgb(255 255 255 / 0.05);
-  --octo-hover-in-card: rgb(255 255 255 / 0.08);
+  /* Pure jet-black hierarchy inspired by Grok Build glass & terminal surfaces (zero blue cast). */
+  --octo-window: #090909;
+  --octo-panel: #121212;
+  --octo-raised: #1a1a1a;
+  --octo-overlay: #222222;
+  --octo-code-bg: #0e0e0e;
+  --octo-hover: rgb(255 255 255 / 0.045);
+  --octo-hover-in-card: rgb(255 255 255 / 0.075);
   /* Selected rows/tabs sit clearly above hover (v6.1 review: 0.05 vs 0.09 read as two selections). */
-  --octo-active: rgb(255 255 255 / 0.12);
+  --octo-active: rgb(255 255 255 / 0.095);
   --octo-line: rgb(255 255 255 / 0.08);
   --octo-line-strong: rgb(255 255 255 / 0.14);
-  --octo-panel-edge: rgb(255 255 255 / 0.05);
+  --octo-line-hover: rgb(255 255 255 / 0.22);
+  --octo-panel-edge: rgb(255 255 255 / 0.08);
   --octo-panel-highlight: rgb(255 255 255 / 0.04);
-  --octo-input-border: #828282; /* ≥ 3.2:1 on raised and on selected rows across all dark themes */
+  --octo-input-border: #858585; /* ≥ 3.2:1 on raised and on selected rows across all dark themes */
   /* T3: a text field's edge at rest is a hairline no brighter than a card's; focus turns it `fg` (decision 90c).
      `input-border` stays for the small boxes that need a strong edge to be seen (checkbox) and the composer's focus. */
-  --octo-field-edge: rgb(255 255 255 / 0.14);
+  --octo-field-edge: rgb(255 255 255 / 0.13);
   /* Polish step 3, C4: a segmented control reads as a control at rest: a recessed track (a tint, no outline) and the chosen
      segment one step up. */
-  --octo-seg-track: rgb(255 255 255 / 0.06);
-  --octo-seg-on: rgb(255 255 255 / 0.12);
-  --octo-fg: #f0f0f0;
-  --octo-fg-2: #c6c6c6;
-  --octo-fg-3: #a2a2a2;
-  --octo-accent: #5c9dff;
-  --octo-link: #6fa8ff;
-  --octo-ok: #5fbf7f;
-  --octo-err: #f6847e;
-  --octo-warn: #d8b07a;
-  --octo-primary: #ececec;
-  --octo-primary-fg: #141414;
-  --octo-focus: rgb(255 255 255 / 0.6);
-  --octo-scrim: rgb(0 0 0 / 0.55);
-  --octo-shadow-pop: 0 0 0 1px rgb(255 255 255 / 0.11), inset 0 1px 0 rgb(255 255 255 / 0.05), 0 16px 40px -12px rgb(0 0 0 / 0.72);
+  --octo-seg-track: rgb(255 255 255 / 0.055);
+  --octo-seg-on: rgb(255 255 255 / 0.11);
+  --octo-fg: #f5f5f5;
+  --octo-fg-2: #b8b8b8;
+  --octo-fg-3: #989898;
+  --octo-accent: #d4d4d4;
+  --octo-link: #eaa83e;
+  --octo-ok: #70b489;
+  --octo-err: #fc6b83;
+  --octo-warn: #f1b467;
+  --octo-primary: #f5f5f5;
+  --octo-primary-fg: #090909;
+  --octo-focus: rgb(255 255 255 / 0.52);
+  --octo-scrim: rgb(0 0 0 / 0.68);
+  --octo-shadow-card: inset 0 0 0 1px rgb(255 255 255 / 0.07);
+  --octo-shadow-pop:
+    0 0 0 1px rgb(255 255 255 / 0.12), inset 0 1px 0 rgb(255 255 255 / 0.045), 0 20px 48px -12px rgb(0 0 0 / 0.88), 0 4px 12px -2px rgb(0 0 0 / 0.6);
   --octo-shadow-panel: inset 0 1px 0 var(--octo-panel-highlight);
-  --octo-shadow-float: 0 0 0 1px rgb(255 255 255 / 0.1), inset 0 1px 0 rgb(255 255 255 / 0.05), 0 8px 24px -8px rgb(0 0 0 / 0.72);
+  --octo-shadow-float: 0 0 0 1px rgb(255 255 255 / 0.12), inset 0 1px 0 rgb(255 255 255 / 0.045), 0 10px 28px -8px rgb(0 0 0 / 0.84);
   --octo-tab-active: var(--octo-raised);
   --octo-shadow-tab: inset 0 0 0 1px var(--octo-panel-edge), inset 0 1px 0 var(--octo-panel-highlight);
   --octo-shadow-seg: 0 0 #0000;
-  --octo-drop: rgb(92 157 255 / 0.1);
-  --octo-drop-edge: rgb(92 157 255 / 0.45);
-  --octo-selection: rgb(92 157 255 / 0.32);
+  --octo-drop: rgb(255 255 255 / 0.08);
+  --octo-drop-edge: rgb(255 255 255 / 0.36);
+  --octo-selection: rgb(255 255 255 / 0.18);
   /* Polish step 5, P7 (B33): a search match, a highlighter tint in the theme's warn hue. */
   --octo-mark: color-mix(in srgb, var(--octo-warn) 30%, transparent);
-  --octo-comment-line: rgb(92 157 255 / 0.08);
+  --octo-comment-line: rgb(255 255 255 / 0.06);
   /* Context meter parts (decision 38): one hue per part, legend swatches and the 3px bar only. */
-  --octo-ctx-messages: #5c9dff;
-  --octo-ctx-tool_results: #9a8cff;
-  --octo-ctx-summary: #4fb8b0;
-  --octo-ctx-notes: #d8b07a;
-  --octo-ctx-tools: #8a8a8a;
-  --octo-ctx-system: #5e5e5e;
-  --octo-ctx-other: #474747;
+  --octo-ctx-messages: #d4d4d4;
+  --octo-ctx-tool_results: #a48cf0;
+  --octo-ctx-summary: #70b489;
+  --octo-ctx-notes: #f1b467;
+  --octo-ctx-tools: #858585;
+  --octo-ctx-system: #585858;
+  --octo-ctx-other: #3e3e3e;
   /* Optional per-session tab tints (Settings → Appearance → "Session tab tints"; off by default). */
-  --octo-session-tint-0: #5c9dff;
-  --octo-session-tint-1: #9a8cff;
-  --octo-session-tint-2: #4fb8b0;
-  --octo-session-tint-3: #d8b07a;
-  --octo-session-tint-4: #e08298;
-  --octo-session-tint-5: #5fbf7f;
-  --octo-session-tint-6: #7c93e6;
-  --octo-session-tint-7: #c99a64;
+  --octo-session-tint-0: #eaa83e;
+  --octo-session-tint-1: #a48cf0;
+  --octo-session-tint-2: #70b489;
+  --octo-session-tint-3: #88c0d0;
+  --octo-session-tint-4: #fc6b83;
+  --octo-session-tint-5: #9ece6a;
+  --octo-session-tint-6: #ff9554;
+  --octo-session-tint-7: #c9a678;
 }
 
-/* Cursor: cool charcoal-slate surfaces with electric blue accents. */
+/* Cursor: neutral warm carbon black (hsl(30 5% ...), zero blue) with warm gold accents. */
 :root[data-theme="cursor"] {
-  --octo-window: #111113;
-  --octo-panel: #18181b;
-  --octo-raised: #212126;
-  --octo-overlay: #26262c;
-  --octo-code-bg: #1b1b1f;
-  --octo-panel-edge: rgb(215 220 255 / 0.06);
-  --octo-panel-highlight: rgb(225 230 255 / 0.045);
-  --octo-fg: #ededf0;
-  --octo-fg-2: #bdbdc8;
-  --octo-fg-3: #9d9daa;
-  --octo-accent: #4da3ff;
-  --octo-link: #6bb5ff;
-  --octo-ok: #4ec9b0;
-  --octo-err: #f17878;
-  --octo-warn: #e5b567;
-  --octo-primary: #ededf0;
-  --octo-primary-fg: #141416;
-  --octo-shadow-pop: 0 0 0 1px rgb(215 220 255 / 0.11), inset 0 1px 0 rgb(225 230 255 / 0.05), 0 16px 40px -12px rgb(0 0 0 / 0.74);
-  --octo-shadow-float: 0 0 0 1px rgb(215 220 255 / 0.1), inset 0 1px 0 rgb(225 230 255 / 0.05), 0 8px 24px -8px rgb(0 0 0 / 0.74);
-  --octo-drop: rgb(77 163 255 / 0.11);
-  --octo-drop-edge: rgb(77 163 255 / 0.45);
-  --octo-selection: rgb(77 163 255 / 0.3);
-  --octo-comment-line: rgb(77 163 255 / 0.08);
-  --octo-ctx-messages: #4da3ff;
+  --octo-window: #0b0a09;
+  --octo-panel: #131211;
+  --octo-raised: #1b1a18;
+  --octo-overlay: #22211f;
+  --octo-code-bg: #0f0e0d;
+  --octo-line: rgb(255 250 245 / 0.08);
+  --octo-line-strong: rgb(255 250 245 / 0.14);
+  --octo-line-hover: rgb(255 250 245 / 0.22);
+  --octo-panel-edge: rgb(255 250 245 / 0.08);
+  --octo-panel-highlight: rgb(255 250 245 / 0.04);
+  --octo-field-edge: rgb(255 250 245 / 0.13);
+  --octo-input-border: #8a8680;
+  --octo-fg: #fcfcfc;
+  --octo-fg-2: #bcb8b2;
+  --octo-fg-3: #9c9790;
+  --octo-accent: #eaa83e;
+  --octo-link: #f2bd66;
+  --octo-ok: #4fbf7f;
+  --octo-err: #fc6b83;
+  --octo-warn: #f1b467;
+  --octo-primary: #fcfcfc;
+  --octo-primary-fg: #0b0a09;
+  --octo-focus: rgb(255 250 245 / 0.54);
+  --octo-shadow-card: inset 0 0 0 1px rgb(255 250 245 / 0.075);
+  --octo-shadow-pop:
+    0 0 0 1px rgb(255 250 245 / 0.13), inset 0 1px 0 rgb(255 250 245 / 0.05), 0 20px 48px -12px rgb(0 0 0 / 0.88), 0 4px 12px -2px rgb(0 0 0 / 0.6);
+  --octo-shadow-float: 0 0 0 1px rgb(255 250 245 / 0.12), inset 0 1px 0 rgb(255 250 245 / 0.045), 0 10px 28px -8px rgb(0 0 0 / 0.86);
+  --octo-drop: rgb(234 168 62 / 0.11);
+  --octo-drop-edge: rgb(234 168 62 / 0.45);
+  --octo-selection: rgb(234 168 62 / 0.24);
+  --octo-comment-line: rgb(234 168 62 / 0.08);
+  --octo-ctx-messages: #eaa83e;
 }
 
-/* Claude Code: warm espresso-charcoal surfaces with terracotta-amber accents. */
+/* Grok Build: obsidian black canvas from grok.com/news/cursor-is-now-grok-build with sunset orange accents. */
+:root[data-theme="grok"] {
+  --octo-window: #0a0a0a;
+  --octo-panel: #131211;
+  --octo-raised: #1a1918;
+  --octo-overlay: #22211f;
+  --octo-code-bg: #0e0d0c;
+  --octo-line: rgb(255 255 255 / 0.08);
+  --octo-line-strong: rgb(255 255 255 / 0.14);
+  --octo-line-hover: rgb(255 255 255 / 0.22);
+  --octo-panel-edge: rgb(255 255 255 / 0.08);
+  --octo-panel-highlight: rgb(255 255 255 / 0.04);
+  --octo-field-edge: rgb(255 255 255 / 0.13);
+  --octo-input-border: #878582;
+  --octo-fg: #fcfcfc;
+  --octo-fg-2: #b9b6b2;
+  --octo-fg-3: #9a9793;
+  --octo-accent: #ff7a2e;
+  --octo-link: #ff9554;
+  --octo-ok: #4fbf7f;
+  --octo-err: #fc6b83;
+  --octo-warn: #f1b467;
+  --octo-primary: #fcfcfc;
+  --octo-primary-fg: #0a0a0a;
+  --octo-focus: rgb(255 255 255 / 0.54);
+  --octo-drop: rgb(255 122 46 / 0.12);
+  --octo-drop-edge: rgb(255 122 46 / 0.45);
+  --octo-selection: rgb(255 122 46 / 0.25);
+  --octo-comment-line: rgb(255 122 46 / 0.09);
+  --octo-ctx-messages: #ff7a2e;
+}
+
+/* Grok TUI: pitch terminal black from `.dark .gc-tui` with phosphor green accents. */
+:root[data-theme="grok-tui"] {
+  --octo-window: #070707;
+  --octo-panel: #111111;
+  --octo-raised: #191919;
+  --octo-overlay: #222222;
+  --octo-code-bg: #0b0b0b;
+  --octo-line: rgb(255 255 255 / 0.08);
+  --octo-line-strong: rgb(255 255 255 / 0.14);
+  --octo-line-hover: rgb(255 255 255 / 0.22);
+  --octo-panel-edge: rgb(255 255 255 / 0.08);
+  --octo-panel-highlight: rgb(255 255 255 / 0.04);
+  --octo-field-edge: rgb(255 255 255 / 0.13);
+  --octo-input-border: #858585;
+  --octo-fg: #f0f0f0;
+  --octo-fg-2: #bababa;
+  --octo-fg-3: #979797;
+  --octo-accent: #9ece6a;
+  --octo-link: #b4dc88;
+  --octo-ok: #9ece6a;
+  --octo-err: #f7768e;
+  --octo-warn: #e0af68;
+  --octo-primary: #f0f0f0;
+  --octo-primary-fg: #070707;
+  --octo-focus: rgb(255 255 255 / 0.52);
+  --octo-drop: rgb(158 206 106 / 0.11);
+  --octo-drop-edge: rgb(158 206 106 / 0.45);
+  --octo-selection: rgb(158 206 106 / 0.24);
+  --octo-comment-line: rgb(158 206 106 / 0.08);
+  --octo-ctx-messages: #9ece6a;
+  --octo-ctx-tool_results: #bb9af7;
+  --octo-ctx-summary: #1abc9c;
+  --octo-ctx-notes: #e0af68;
+}
+
+/* Claude Code: deeper warm espresso black surfaces with terracotta-amber accents. */
 :root[data-theme="claude"] {
-  --octo-window: #141311;
-  --octo-panel: #1c1a17;
-  --octo-raised: #26231f;
-  --octo-overlay: #2b2823;
-  --octo-code-bg: #1f1d1a;
-  --octo-panel-edge: rgb(255 240 220 / 0.06);
-  --octo-panel-highlight: rgb(255 242 225 / 0.045);
+  --octo-window: #0d0c0a;
+  --octo-panel: #151311;
+  --octo-raised: #1e1b18;
+  --octo-overlay: #25221e;
+  --octo-code-bg: #11100e;
+  --octo-line: rgb(255 242 225 / 0.08);
+  --octo-line-strong: rgb(255 242 225 / 0.14);
+  --octo-line-hover: rgb(255 242 225 / 0.22);
+  --octo-panel-edge: rgb(255 242 225 / 0.08);
+  --octo-panel-highlight: rgb(255 242 225 / 0.04);
+  --octo-field-edge: rgb(255 242 225 / 0.13);
+  --octo-input-border: #8c857b;
   --octo-fg: #f2efe9;
-  --octo-fg-2: #cac3b8;
-  --octo-fg-3: #ada497;
-  --octo-accent: #d97757;
-  --octo-link: #e58d70;
+  --octo-fg-2: #c6bfb4;
+  --octo-fg-3: #a0988c;
+  --octo-accent: #e08060;
+  --octo-link: #ea9678;
   --octo-ok: #68b87d;
   --octo-err: #eb7a72;
   --octo-warn: #e0a960;
   --octo-primary: #f2efe9;
-  --octo-primary-fg: #171512;
-  --octo-shadow-pop: 0 0 0 1px rgb(255 240 220 / 0.11), inset 0 1px 0 rgb(255 242 225 / 0.05), 0 16px 40px -12px rgb(0 0 0 / 0.74);
-  --octo-shadow-float: 0 0 0 1px rgb(255 240 220 / 0.1), inset 0 1px 0 rgb(255 242 225 / 0.05), 0 8px 24px -8px rgb(0 0 0 / 0.74);
-  --octo-drop: rgb(217 119 87 / 0.12);
-  --octo-drop-edge: rgb(217 119 87 / 0.45);
-  --octo-selection: rgb(217 119 87 / 0.28);
-  --octo-comment-line: rgb(217 119 87 / 0.09);
-  --octo-ctx-messages: #d97757;
+  --octo-primary-fg: #0d0c0a;
+  --octo-shadow-pop: 0 0 0 1px rgb(255 242 225 / 0.11), inset 0 1px 0 rgb(255 242 225 / 0.045), 0 16px 40px -12px rgb(0 0 0 / 0.8);
+  --octo-shadow-float: 0 0 0 1px rgb(255 242 225 / 0.1), inset 0 1px 0 rgb(255 242 225 / 0.045), 0 8px 24px -8px rgb(0 0 0 / 0.8);
+  --octo-drop: rgb(224 128 96 / 0.12);
+  --octo-drop-edge: rgb(224 128 96 / 0.45);
+  --octo-selection: rgb(224 128 96 / 0.28);
+  --octo-comment-line: rgb(224 128 96 / 0.09);
+  --octo-ctx-messages: #e08060;
   --octo-ctx-notes: #e0a960;
 }
 
-/* Codex: deep ink-slate surfaces with emerald-mint accents. */
+/* Codex: neutral carbon black surfaces (zero blue cast) with emerald-mint accents. */
 :root[data-theme="codex"] {
-  --octo-window: #0d0f12;
-  --octo-panel: #14171c;
-  --octo-raised: #1d2128;
-  --octo-overlay: #22272f;
-  --octo-code-bg: #171a20;
-  --octo-panel-edge: rgb(210 230 255 / 0.06);
-  --octo-panel-highlight: rgb(220 238 255 / 0.045);
-  --octo-fg: #eef1f6;
-  --octo-fg-2: #bcc5d2;
-  --octo-fg-3: #98a3b3;
+  --octo-window: #090a0a;
+  --octo-panel: #121414;
+  --octo-raised: #1a1d1c;
+  --octo-overlay: #212524;
+  --octo-code-bg: #0e0f0f;
+  --octo-line: rgb(235 245 240 / 0.08);
+  --octo-line-strong: rgb(235 245 240 / 0.14);
+  --octo-line-hover: rgb(235 245 240 / 0.22);
+  --octo-panel-edge: rgb(235 245 240 / 0.08);
+  --octo-panel-highlight: rgb(235 245 240 / 0.04);
+  --octo-field-edge: rgb(235 245 240 / 0.13);
+  --octo-input-border: #848d89;
+  --octo-fg: #f0f2f1;
+  --octo-fg-2: #b9c1bd;
+  --octo-fg-3: #949e99;
   --octo-accent: #38b889;
   --octo-link: #52c99d;
   --octo-ok: #4cc38a;
   --octo-err: #f07b78;
   --octo-warn: #dfb064;
-  --octo-primary: #eef1f6;
-  --octo-primary-fg: #0f1216;
-  --octo-shadow-pop: 0 0 0 1px rgb(210 230 255 / 0.11), inset 0 1px 0 rgb(220 238 255 / 0.05), 0 16px 40px -12px rgb(0 0 0 / 0.74);
-  --octo-shadow-float: 0 0 0 1px rgb(210 230 255 / 0.1), inset 0 1px 0 rgb(220 238 255 / 0.05), 0 8px 24px -8px rgb(0 0 0 / 0.74);
+  --octo-primary: #f0f2f1;
+  --octo-primary-fg: #090a0a;
+  --octo-shadow-pop: 0 0 0 1px rgb(235 245 240 / 0.11), inset 0 1px 0 rgb(235 245 240 / 0.045), 0 16px 40px -12px rgb(0 0 0 / 0.82);
+  --octo-shadow-float: 0 0 0 1px rgb(235 245 240 / 0.1), inset 0 1px 0 rgb(235 245 240 / 0.045), 0 8px 24px -8px rgb(0 0 0 / 0.82);
   --octo-drop: rgb(56 184 137 / 0.11);
   --octo-drop-edge: rgb(56 184 137 / 0.45);
   --octo-selection: rgb(56 184 137 / 0.28);
@@ -160,32 +248,37 @@
   --octo-ctx-summary: #52c99d;
 }
 
-/* OpenCode: midnight graphite surfaces with violet-indigo accents. */
+/* OpenCode: pitch obsidian graphite surfaces with soft violet accents. */
 :root[data-theme="opencode"] {
-  --octo-window: #0b0b0e;
-  --octo-panel: #131318;
-  --octo-raised: #1c1c24;
-  --octo-overlay: #22222b;
-  --octo-code-bg: #17171d;
-  --octo-panel-edge: rgb(225 220 255 / 0.06);
-  --octo-panel-highlight: rgb(232 228 255 / 0.045);
-  --octo-fg: #ececf2;
-  --octo-fg-2: #c0c0cd;
-  --octo-fg-3: #9c9dad;
-  --octo-accent: #9b8aff;
-  --octo-link: #b0a3ff;
+  --octo-window: #09090a;
+  --octo-panel: #121215;
+  --octo-raised: #1a1a1f;
+  --octo-overlay: #222228;
+  --octo-code-bg: #0e0e10;
+  --octo-line: rgb(240 238 255 / 0.08);
+  --octo-line-strong: rgb(240 238 255 / 0.14);
+  --octo-line-hover: rgb(240 238 255 / 0.22);
+  --octo-panel-edge: rgb(240 238 255 / 0.08);
+  --octo-panel-highlight: rgb(240 238 255 / 0.04);
+  --octo-field-edge: rgb(240 238 255 / 0.13);
+  --octo-input-border: #858594;
+  --octo-fg: #f0f0f5;
+  --octo-fg-2: #bcbcc8;
+  --octo-fg-3: #9797a6;
+  --octo-accent: #a48cf0;
+  --octo-link: #b8a4f8;
   --octo-ok: #5dc286;
   --octo-err: #f27c85;
   --octo-warn: #e3b368;
-  --octo-primary: #ececf2;
-  --octo-primary-fg: #111116;
-  --octo-shadow-pop: 0 0 0 1px rgb(225 220 255 / 0.11), inset 0 1px 0 rgb(232 228 255 / 0.05), 0 16px 40px -12px rgb(0 0 0 / 0.74);
-  --octo-shadow-float: 0 0 0 1px rgb(225 220 255 / 0.1), inset 0 1px 0 rgb(232 228 255 / 0.05), 0 8px 24px -8px rgb(0 0 0 / 0.74);
-  --octo-drop: rgb(155 138 255 / 0.12);
-  --octo-drop-edge: rgb(155 138 255 / 0.45);
-  --octo-selection: rgb(155 138 255 / 0.28);
-  --octo-comment-line: rgb(155 138 255 / 0.09);
-  --octo-ctx-messages: #9b8aff;
+  --octo-primary: #f0f0f5;
+  --octo-primary-fg: #09090a;
+  --octo-shadow-pop: 0 0 0 1px rgb(240 238 255 / 0.11), inset 0 1px 0 rgb(240 238 255 / 0.045), 0 16px 40px -12px rgb(0 0 0 / 0.82);
+  --octo-shadow-float: 0 0 0 1px rgb(240 238 255 / 0.1), inset 0 1px 0 rgb(240 238 255 / 0.045), 0 8px 24px -8px rgb(0 0 0 / 0.82);
+  --octo-drop: rgb(164 140 240 / 0.12);
+  --octo-drop-edge: rgb(164 140 240 / 0.45);
+  --octo-selection: rgb(164 140 240 / 0.28);
+  --octo-comment-line: rgb(164 140 240 / 0.09);
+  --octo-ctx-messages: #a48cf0;
   --octo-ctx-tool_results: #c084fc;
 }
 
@@ -203,6 +296,7 @@
   --octo-active: rgb(0 0 0 / 0.065);
   --octo-line: rgb(0 0 0 / 0.09);
   --octo-line-strong: rgb(0 0 0 / 0.14);
+  --octo-line-hover: rgb(0 0 0 / 0.22);
   --octo-panel-edge: rgb(0 0 0 / 0.06);
   --octo-panel-highlight: rgb(255 255 255 / 0);
   --octo-input-border: #828282; /* ≥ 3.3:1 on white panels and on selected rows (#eeeeee) */
@@ -221,6 +315,7 @@
   --octo-primary-fg: #ffffff;
   --octo-focus: rgb(0 0 0 / 0.55);
   --octo-scrim: rgb(0 0 0 / 0.2);
+  --octo-shadow-card: 0 0 #0000;
   --octo-shadow-pop: 0 0 0 1px rgb(0 0 0 / 0.06), 0 2px 4px rgb(0 0 0 / 0.04), 0 16px 40px -12px rgb(0 0 0 / 0.18);
   --octo-shadow-panel: 0 1px 2px rgb(0 0 0 / 0.04);
   --octo-shadow-float: 0 0 0 1px rgb(0 0 0 / 0.08), 0 8px 24px -8px rgb(0 0 0 / 0.18);
@@ -296,6 +391,7 @@
   --color-mark: var(--octo-mark);
   --color-line: var(--octo-line);
   --color-line-strong: var(--octo-line-strong);
+  --color-line-hover: var(--octo-line-hover);
   --color-input-border: var(--octo-input-border);
   --color-field-edge: var(--octo-field-edge);
   --color-seg-track: var(--octo-seg-track);
@@ -312,6 +408,7 @@
   --color-primary: var(--octo-primary);
   --color-primary-fg: var(--octo-primary-fg);
   --color-scrim: var(--octo-scrim);
+  --shadow-card: var(--octo-shadow-card);
   --shadow-pop: var(--octo-shadow-pop);
   --shadow-panel: var(--octo-shadow-panel);
   --shadow-float: var(--octo-shadow-float);
@@ -610,7 +707,7 @@
    tone and a hairline. Inside a card the card is the outline and the tone tells the block apart, so the hairline goes: one
    outline per level. */
 .octo-code-surface {
-  border: 1px solid color-mix(in oklab, var(--octo-line) 70%, transparent);
+  border: 1px solid var(--octo-line);
   border-radius: var(--radius-md);
   background-color: var(--octo-code-bg);
 }
@@ -1063,6 +1160,7 @@
   padding: 2px 4px;
   border-radius: 4px;
   background: var(--octo-active);
+  box-shadow: inset 0 0 0 1px var(--octo-line);
   overflow-wrap: anywhere;
 }
 /* A file named in prose (decision 19): the inline-code chip with the file glyph; link colour on hover. */
@@ -1205,7 +1303,25 @@
    colour when the highlighter's token colours arrive. */
 :root,
 :root:not([data-theme="light"]) {
-  --octo-code-text: #d8d8d8;
+  --octo-code-text: #e6e6e6;
+}
+:root[data-theme="cursor"] {
+  --octo-code-text: #eae6e0;
+}
+:root[data-theme="grok"] {
+  --octo-code-text: #ebe8e4;
+}
+:root[data-theme="grok-tui"] {
+  --octo-code-text: #e4e4e4;
+}
+:root[data-theme="claude"] {
+  --octo-code-text: #e2ddd4;
+}
+:root[data-theme="codex"] {
+  --octo-code-text: #dde3e0;
+}
+:root[data-theme="opencode"] {
+  --octo-code-text: #e0dff0;
 }
 :root[data-theme="light"] {
   --octo-code-text: #262626;
@@ -1431,9 +1547,12 @@
 /* composer — decision 62: one container (radius 14, raised, a hairline that brightens on focus), 15px text. */
 .octo-composer {
   border-radius: var(--radius-xl);
-  outline: 1px solid var(--octo-line);
+  outline: 1px solid var(--octo-line-strong);
   outline-offset: -1px;
   transition: outline-color var(--motion-fast);
+}
+.octo-composer:not([data-floating]):hover:not(:focus-within) {
+  outline-color: var(--octo-line-hover);
 }
 .octo-composer:focus-within {
   outline-color: var(--octo-input-border);

@@ -642,7 +642,7 @@ export function CommandPalette(props: {
         data-state={state}
         className="octo-overlay relative flex max-h-[72vh] w-full max-w-[640px] flex-col overflow-hidden rounded-xl border border-panel-edge bg-overlay shadow-pop forced-colors:border forced-colors:border-[CanvasText]"
       >
-        <div className="flex shrink-0 items-center pr-2">
+        <div className={cn("flex shrink-0 items-center pr-2", filesOnly && "border-b border-line")}>
           <SearchField
             variant="header"
             className="min-w-0 flex-1 border-b-0!"
@@ -705,7 +705,7 @@ export function CommandPalette(props: {
           id={`${baseId}-list`}
           role="listbox"
           aria-label="Results"
-          className="octo-popup-fade min-h-0 flex-1 overflow-y-auto overscroll-contain p-1.5"
+          className="octo-popup-fade min-h-0 flex-1 overflow-y-auto overscroll-contain p-1"
         >
           {groups.map((g, gi) => {
             const offset = groupOffsets[gi] ?? 0;

@@ -25,3 +25,14 @@ test("actions shown at all times stay in the flow; a row without actions is no h
   assert.doesNotMatch(html({ title: "vite", meta: "1m", trailing: actions, trailingShown: true }), /octo-row-(host|actions)/);
   assert.doesNotMatch(html({ title: "vite", meta: "1m" }), /octo-row-host/);
 });
+
+test("inset controls inner row padding and trailing alignment without stacking on the outer wrapper", () => {
+  const sm = html({ title: "Row", onClick: () => {} });
+  const md = html({ title: "Row", inset: "md", onClick: () => {} });
+  const lg = html({ title: "Row", inset: "lg", trailing: actions, onClick: () => {} });
+  assert.match(sm, /<button[^>]*class="[^"]*\bpx-2\b/);
+  assert.match(md, /<button[^>]*class="[^"]*\bpx-settings-inset\b/);
+  assert.doesNotMatch(md, /^<div[^>]*\bpx-settings-inset\b/);
+  assert.match(lg, /<button[^>]*class="[^"]*\bpx-4\b/);
+  assert.match(lg, /<span class="[^"]*\bpr-3\b[^"]*"><button type="button">Stop/);
+});

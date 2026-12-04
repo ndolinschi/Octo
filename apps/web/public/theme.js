@@ -6,18 +6,18 @@
   function stored() {
     try {
       var v = window.localStorage.getItem("octo.theme");
-      return v === "light" || v === "dark" || v === "cursor" || v === "claude" || v === "codex" || v === "opencode" ? v : null;
+      return v === "light" || v === "dark" || v === "cursor" || v === "grok" || v === "grok-tui" || v === "claude" || v === "codex" || v === "opencode" ? v : null;
     } catch (e) {
       return null;
     }
   }
-  var colors = { light: "#f5f5f5", dark: "#0b0b0b", cursor: "#111113", claude: "#141311", codex: "#0d0f12", opencode: "#0b0b0e" };
+  var colors = { light: "#f5f5f5", dark: "#090909", cursor: "#0b0a09", grok: "#0a0a0a", "grok-tui": "#070707", claude: "#0d0c0a", codex: "#090a0a", opencode: "#09090a" };
   var mq = window.matchMedia ? window.matchMedia("(prefers-color-scheme: light)") : null;
   function apply() {
     var theme = stored() || (mq && mq.matches ? "light" : "dark");
     root.setAttribute("data-theme", theme);
     var meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute("content", colors[theme] || "#0b0b0b");
+    if (meta) meta.setAttribute("content", colors[theme] || "#090909");
   }
   apply();
   if (mq && mq.addEventListener) mq.addEventListener("change", apply);

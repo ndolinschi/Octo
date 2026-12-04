@@ -9,13 +9,15 @@
     <!-- First paint, before any CSS or script bundle: the window colour of the chosen theme (same values as
          --octo-window in packages/ui). Without JS, the media queries follow the system. -->
     <style>
-      html { background: #0a0a0a; color-scheme: dark; }
-      @media (prefers-color-scheme: light) { html { background: #ececec; color-scheme: light; } }
-      html[data-theme="dark"] { background: #0b0b0b; color-scheme: dark; }
-      html[data-theme="cursor"] { background: #111113; color-scheme: dark; }
-      html[data-theme="claude"] { background: #141311; color-scheme: dark; }
-      html[data-theme="codex"] { background: #0d0f12; color-scheme: dark; }
-      html[data-theme="opencode"] { background: #0b0b0e; color-scheme: dark; }
+      html { background: #090909; color-scheme: dark; }
+      @media (prefers-color-scheme: light) { html { background: #f5f5f5; color-scheme: light; } }
+      html[data-theme="dark"] { background: #090909; color-scheme: dark; }
+      html[data-theme="cursor"] { background: #0b0a09; color-scheme: dark; }
+      html[data-theme="grok"] { background: #0a0a0a; color-scheme: dark; }
+      html[data-theme="grok-tui"] { background: #070707; color-scheme: dark; }
+      html[data-theme="claude"] { background: #0d0c0a; color-scheme: dark; }
+      html[data-theme="codex"] { background: #090a0a; color-scheme: dark; }
+      html[data-theme="opencode"] { background: #09090a; color-scheme: dark; }
       html[data-theme="light"] { background: #f5f5f5; color-scheme: light; }
     </style>
     <!-- A file, not an inline script: the app's Content-Security-Policy (tauri.conf.json) allows scripts from the app only. -->

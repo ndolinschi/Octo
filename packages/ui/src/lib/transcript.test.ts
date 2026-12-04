@@ -3,7 +3,7 @@ import type { ContentBlock, Message } from "@octo/agent-client";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { SPAWN_TOOL } from "./tools";
-import { buildTurns, promptText, requestSummaries, showRail } from "./transcript";
+import { buildTurns, isUserPrompt, promptText, requestSummaries, showRail } from "./transcript";
 import { latestReply } from "./latestReply";
 import {
   turnDurationMs,
@@ -347,4 +347,16 @@ test("keepsEmptyTurn (R5-3): a turn stopped or failed before writing anything ke
   assert.equal(keepsEmptyTurn(turnHead("failed", 9_000)), true);
   assert.equal(keepsEmptyTurn(turnHead("completed", 9_000)), false);
   assert.equal(keepsEmptyTurn(null), false);
+});
+
+test("isUserPrompt identifies person-sent prompts and excludes tool results and automated prompts", () => {
+  assert.equal(isUserPrompt(user("hello", T(0))), true);
+  assert.equal(isUserPrompt({ ...user("/compact", T(1)), command: "compact" }), true);
+  assert.equal(isUserPrompt({ ...user("/plan", T(2)), command: "plan" }), true);
+  assert.equal(isUserPrompt(msg("user", [{ type: "image", attachment_id: "att_1", media_type: "image/png", width: 100, height: 100 }], T(3))), true);
+  assert.equal(isUserPrompt(msg("user", [result("t1")], T(4))), false);
+  for (const command of ["report", "autopilot", "routine", "handoff"]) {
+    assert.equal(isUserPrompt({ ...user("automated note", T(5)), command }), false);
+  }
+  assert.equal(isUserPrompt(msg("assistant", [text("hi")], T(6))), false);
 });

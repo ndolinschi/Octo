@@ -78,6 +78,15 @@ func AgentExitedDuringStart(label, details string) *Error {
 	}
 }
 
+// AgentCacheDamaged: an npx-launched adapter failed because its npm package
+// cache directory is damaged and could not be cleared automatically.
+func AgentCacheDamaged(label, command, details string) *Error {
+	return &Error{
+		Code: CodeAgentExitedOnStart, Message: label + " could not finish installing its adapter.",
+		Hint: "Clear the damaged package cache folder, then try again.", Command: command, Action: ActionRetry, Details: clip(details),
+	}
+}
+
 // AgentTimedOut: the agent did not answer in time.
 func AgentTimedOut(label, details string) *Error {
 	return &Error{

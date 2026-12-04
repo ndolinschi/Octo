@@ -20,6 +20,8 @@ function fakeStorage(initial: Record<string, string>) {
 test("theme: values stored since v6 load; anything else is system", () => {
   assert.equal(themeCodec.parse("dark"), "dark");
   assert.equal(themeCodec.parse("cursor"), "cursor");
+  assert.equal(themeCodec.parse("grok"), "grok");
+  assert.equal(themeCodec.parse("grok-tui"), "grok-tui");
   assert.equal(themeCodec.parse("claude"), "claude");
   assert.equal(themeCodec.parse("codex"), "codex");
   assert.equal(themeCodec.parse("opencode"), "opencode");

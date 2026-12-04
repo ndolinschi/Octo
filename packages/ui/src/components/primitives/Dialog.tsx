@@ -87,7 +87,7 @@ export function Dialog(props: {
           SHEET_PANEL,
         )}
       >
-        <div className={cn("flex shrink-0 items-start gap-3 px-4 pt-4 pb-3 sm:px-5", edges.top && "shadow-[inset_0_-1px_0_var(--octo-line)]")}>
+        <div className={cn("flex shrink-0 items-start gap-3 px-4 pt-4 pb-3 sm:px-5 sm:pt-5", edges.top && "shadow-[inset_0_-1px_0_var(--octo-line)]")}>
           <div className="min-w-0 flex-1 pt-0.5">
             <h2 id={titleId} className="text-heading break-words text-fg">
               {props.title}
@@ -106,7 +106,7 @@ export function Dialog(props: {
           data-dialog-body
           className={cn(
             "min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 empty:hidden sm:px-5",
-            reading ? "fade-y pb-6" : props.footer ? "pb-3" : "pb-4",
+            reading ? "fade-y pb-6" : props.footer ? "pb-3" : "pb-4 sm:pb-5",
           )}
         >
           {props.children}
@@ -114,7 +114,7 @@ export function Dialog(props: {
         {props.footer && (
           <div
             className={cn(
-              "flex shrink-0 flex-wrap items-center justify-end gap-2 px-4 pt-3 pb-4 max-[420px]:flex-col-reverse max-[420px]:flex-nowrap max-[420px]:items-stretch sm:px-5",
+              "flex shrink-0 flex-wrap items-center justify-end gap-2 px-4 pt-3 pb-4 max-[420px]:flex-col-reverse max-[420px]:flex-nowrap max-[420px]:items-stretch sm:px-5 sm:pb-5",
               edges.bottom && "shadow-[inset_0_1px_0_var(--octo-line)]",
             )}
           >

@@ -5,7 +5,7 @@
   function stored() {
     try {
       var v = window.localStorage.getItem("octo.theme");
-      return v === "light" || v === "dark" || v === "cursor" || v === "claude" || v === "codex" || v === "opencode" ? v : null;
+      return v === "light" || v === "dark" || v === "cursor" || v === "grok" || v === "grok-tui" || v === "claude" || v === "codex" || v === "opencode" ? v : null;
     } catch (e) {
       return null;
     }

@@ -9,11 +9,12 @@ const SAVE_MS = 250;
  * survives a tab moving). Returns the position stored for this conversation when it mounted, or `undefined`.
  * Call `onScroll(scroller)` from the scroller's scroll handler.
  */
-export function useScrollSpot(projectId: string, key: string): { stored: ScrollSpot | undefined; onScroll(el: HTMLElement): void } {
+export function useScrollSpot(projectId: string, key: string): { stored: ScrollSpot | undefined; onScroll(el: HTMLElement, atBottom?: boolean): void } {
   // Read once per conversation, not per render: later saves go to storage only, the in-memory memory wins after that.
   const stored = useMemo(() => loadSpot(projectId, key), [projectId, key]);
   const timer = useRef<number | undefined>(undefined);
   const scroller = useRef<HTMLElement | null>(null);
+  const followRef = useRef<boolean | undefined>(undefined);
 
   const flush = useLatest(() => {
     window.clearTimeout(timer.current);
@@ -21,7 +22,7 @@ export function useScrollSpot(projectId: string, key: string): { stored: ScrollS
     const el = scroller.current;
     // Hidden (a background tab) the scroller reports 0: that says nothing about the reader.
     if (!el || el.clientHeight === 0) return;
-    saveSpot(projectId, key, { top: el.scrollTop, atBottom: el.scrollHeight - el.scrollTop - el.clientHeight <= 2 });
+    saveSpot(projectId, key, { top: el.scrollTop, atBottom: followRef.current ?? el.scrollHeight - el.scrollTop - el.clientHeight <= 2 });
   });
 
   useEffect(() => {
@@ -37,8 +38,9 @@ export function useScrollSpot(projectId: string, key: string): { stored: ScrollS
 
   return {
     stored,
-    onScroll: (el) => {
+    onScroll: (el, atBottom) => {
       scroller.current = el;
+      followRef.current = atBottom;
       window.clearTimeout(timer.current);
       timer.current = window.setTimeout(() => flush.current(), SAVE_MS);
     },

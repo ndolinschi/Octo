@@ -100,7 +100,7 @@ export function UsagePanel() {
           <PanelEmpty title="No usage in this range">Tokens appear here after a request or an agent gets a model response.</PanelEmpty>
         ) : (
           <PanelBody fade>
-            <div className={cn("@container/usage mx-auto flex flex-col gap-3 pt-1", PANEL_COLUMN)}>
+            <div className={cn("@container/usage mx-auto flex flex-col gap-3", PANEL_COLUMN)}>
               {showFilters && <UsageSummaryStrip load={reports} view={view} />}
               {view.segment === "model" && <UsageByModel load={reports} view={view} onRetry={retry} />}
               {view.segment === "agent" && <UsageByAgent load={reports} view={view} onRetry={retry} />}

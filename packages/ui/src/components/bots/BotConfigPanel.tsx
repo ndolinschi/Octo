@@ -294,12 +294,12 @@ function BotConfigForm(props: { bot: Bot; views?: ReactNode; onDeleted?: (() => 
         className="@container flex h-full min-h-0 flex-1 flex-col"
       >
         <PanelBody fade className="min-h-0 flex-1">
-          <div data-bot-config-panel className={cn("mx-auto flex flex-col gap-5 pt-2 pb-4", PANEL_COLUMN)}>
+          <div data-bot-config-panel className={cn("mx-auto flex flex-col gap-5", PANEL_COLUMN)}>
             <section className="flex flex-col gap-1">
-              <SectionHeader inset line="tight">
+              <SectionHeader line="tight" className="px-card">
                 Identity
               </SectionHeader>
-              <Card surface="raised" padding="lg">
+              <Card surface="raised" padding="md">
                 <div className="flex flex-col gap-4">
                   <Field label="Avatar" hint="Choose a shape and color shown in the sidebar and tabs.">
                     <BotAvatarPicker icon={avatarIcon} color={avatarColor} onChangeIcon={setAvatarIcon} onChangeColor={setAvatarColor} />
@@ -321,10 +321,10 @@ function BotConfigForm(props: { bot: Bot; views?: ReactNode; onDeleted?: (() => 
             </section>
 
             <section className="flex flex-col gap-1">
-              <SectionHeader inset line="tight">
+              <SectionHeader line="tight" className="px-card">
                 Execution
               </SectionHeader>
-              <Card surface="raised" padding="lg">
+              <Card surface="raised" padding="md">
                 <div className="flex flex-col gap-4">
                   <Field label="Model" hint="Leave empty to inherit Octo's default orchestrator model.">
                     <div className="flex items-center gap-2">
@@ -387,7 +387,7 @@ function BotConfigForm(props: { bot: Bot; views?: ReactNode; onDeleted?: (() => 
             </section>
 
             <section className="flex flex-col gap-1">
-              <SectionHeader inset line="tight">
+              <SectionHeader line="tight" className="px-card">
                 Role &amp; sidebar
               </SectionHeader>
               <ListFrame>
@@ -423,7 +423,7 @@ function BotConfigForm(props: { bot: Bot; views?: ReactNode; onDeleted?: (() => 
             </section>
 
             <section className="flex flex-col gap-1">
-              <SectionHeader inset line="tight">
+              <SectionHeader line="tight" className="px-card">
                 Linked projects
               </SectionHeader>
               <Card surface="raised" padding="md">
@@ -446,7 +446,7 @@ function BotConfigForm(props: { bot: Bot; views?: ReactNode; onDeleted?: (() => 
             </section>
 
             <section className="flex flex-col gap-1">
-              <SectionHeader inset line="tight">
+              <SectionHeader line="tight" className="px-card">
                 Workspace
               </SectionHeader>
               <ListFrame>
@@ -502,7 +502,7 @@ function BotConfigForm(props: { bot: Bot; views?: ReactNode; onDeleted?: (() => 
 
         {dirty && (
           <div data-bot-config-dirty className="shrink-0 border-t border-line bg-panel px-pane py-2">
-            <FormActions className={cn("mx-auto px-2", PANEL_COLUMN)}>
+            <FormActions className={cn("mx-auto px-card", PANEL_COLUMN)}>
               <span className="mr-auto text-xs text-fg-2">Unsaved changes</span>
               <Button variant="quiet" size="sm" disabled={saving} onClick={resetDraft}>
                 Discard

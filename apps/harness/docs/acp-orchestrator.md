@@ -153,6 +153,8 @@ is the owner's manual checklist (Antigravity block), not kept in the public tree
 
 When the agent process exits during `initialize` and its stderr is an argument or usage error (`unexpected argument`, `unknown option|command|flag`, `unrecognized`, `Usage:`), the turn fails with `<Label> did not start in agent mode: its command \`<cmd args>\` was rejected ("<first stderr line, at most 200 characters, redacted>").` and the hint says the version may not support the Agent Client Protocol or uses a different flag, with the manifest's optional `startHint` first (antigravity: update `agy`). The raw `acp initialize: acp: connection closed` chain is never shown.
 
+Adapters launched through `npx` (such as `claude-code`, `codex`, and `pi`) serialize `Start` + `initialize` per package so concurrent sessions or model-discovery runs do not race on npm's `_npx` directory, allow `120 s` for `initialize`, send `SIGTERM` before `SIGKILL` when closing a process group, and automatically remove a damaged non-symlink `_npx/<16-hex>` cache entry (e.g. `ENOTEMPTY` / `ENOENT`) and retry once. If removal fails, the failure maps to `AgentCacheDamaged` with a copyable cleanup command.
+
 ### Changing an agent's launch arguments
 
 Built-in agents come from the embedded `subscription-agents` plugin. To change one, copy `apps/harness/plugins-examples/subscription-agents/` to `{data-dir}/plugins/subscription-agents/` (a plugin directory of the same name replaces the built-in one), edit `plugin.json` and restart the harness. For example, an agent whose CLI wants `serve --stdio` instead of `acp`:

@@ -109,7 +109,8 @@ function TriageRow(props: { items: { triage: Triage }[]; loading: boolean; value
             <Card padding="none">
               <ListRow
                 size="lg"
-                className="px-2 @max-[420px]/home:gap-1.5 @max-[420px]/home:px-1.5"
+                inset="lg"
+                className="[&>button]:@max-[420px]/home:gap-1.5 [&>button]:@max-[420px]/home:px-3"
                 selected={on}
                 // Polish step 2 (F5): a tile with nothing in it is wholly quiet — words, count and glyph.
                 tone={quiet ? "quiet" : "default"}
