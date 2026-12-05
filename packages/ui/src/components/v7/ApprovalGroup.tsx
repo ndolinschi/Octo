@@ -51,8 +51,15 @@ export function ApprovalGroup(props: {
   );
   // The group's countdown is the one that runs out first.
   const timeout = props.timeoutMs ?? APPROVAL_TIMEOUT_MS;
-  const deadline = (a: Approval) => approvalDeadline(a.created_at, timeout) ?? Infinity;
-  const first = [...approvals].sort((a, b) => deadline(a) - deadline(b))[0];
+  let first: Approval | undefined;
+  let firstDeadline = Infinity;
+  for (const a of approvals) {
+    const d = approvalDeadline(a.created_at, timeout) ?? Infinity;
+    if (first === undefined || d < firstDeadline) {
+      first = a;
+      firstDeadline = d;
+    }
+  }
   const left = useApprovalLeft(first?.created_at ?? null, props.timeoutMs, true);
 
   const allowAll = async () => {

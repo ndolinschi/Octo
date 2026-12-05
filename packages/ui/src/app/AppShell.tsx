@@ -13,7 +13,6 @@ import { useUnseen } from "../lib/seen";
 import { useApp } from "../state/app";
 import { useHost } from "../state/host";
 import { NavProvider, useNav } from "../state/nav";
-import { ProjectProvider } from "../state/project";
 import { useHasBotTabs } from "../state/botTabs";
 import { ShellContext } from "../state/shell";
 import { useTabFlags } from "../state/tabFlags";
@@ -396,9 +395,7 @@ function Shell() {
   const renderBotCard = useCallback((children: ReactNode) => <Panel className="flex-1">{children}</Panel>, []);
   const renderBotWorkspace = useCallback(
     (hostProjectId: string, sessionId: string) => (
-      <ProjectProvider key={hostProjectId} projectId={hostProjectId}>
-        <ProjectWorkspace agentId={null} sessionId={sessionId} onLost={NOOP_LOST} />
-      </ProjectProvider>
+      <ProjectWorkspace key={hostProjectId} projectId={hostProjectId} agentId={null} sessionId={sessionId} onLost={NOOP_LOST} />
     ),
     [],
   );
@@ -456,23 +453,27 @@ function Shell() {
                   <BotRouteWorkspace botId={botRoute.botId} onOpenSettings={openBotsSettings} renderCard={renderBotCard} renderWorkspace={renderBotWorkspace} />
                 </Suspense>
               ) : workspace && shown.projectId ? (
-                <ProjectProvider key={shown.projectId} projectId={shown.projectId}>
-                  {demo && tabFlags.memory && window.location.hash.endsWith("/memory") ? (
-                    <Suspense fallback={null}>
-                      <MemoryRoute />
-                    </Suspense>
-                  ) : (
-                    <Suspense
-                      fallback={
-                        <Panel className="flex-1">
-                          <MainSkeleton />
-                        </Panel>
-                      }
-                    >
-                      <ProjectWorkspace agentId={shown.agentId} sessionId={shown.sessionId} onLost={onProjectLost} />
-                    </Suspense>
-                  )}
-                </ProjectProvider>
+                demo && tabFlags.memory && window.location.hash.endsWith("/memory") ? (
+                  <Suspense fallback={null}>
+                    <MemoryRoute key={shown.projectId} projectId={shown.projectId} />
+                  </Suspense>
+                ) : (
+                  <Suspense
+                    fallback={
+                      <Panel className="flex-1">
+                        <MainSkeleton />
+                      </Panel>
+                    }
+                  >
+                    <ProjectWorkspace
+                      key={shown.projectId}
+                      projectId={shown.projectId}
+                      agentId={shown.agentId}
+                      sessionId={shown.sessionId}
+                      onLost={onProjectLost}
+                    />
+                  </Suspense>
+                )
               ) : (
                 <Panel className="flex-1" data-switching={loading}>
                   {/* Until the projects are in (or the route's project is found), lines instead of an empty card. */}

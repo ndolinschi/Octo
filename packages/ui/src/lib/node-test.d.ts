@@ -33,3 +33,7 @@ declare module "node:assert/strict" {
 declare module "node:fs" {
   export function readFileSync(path: URL | string, encoding: "utf8"): string;
 }
+
+declare module "node:module" {
+  export function register(specifier: string, parentURL?: string | URL): void;
+}

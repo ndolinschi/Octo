@@ -13,9 +13,12 @@ const KIND_CLASS: Record<HighlightKind, string> = {
 /** Fast pre-check: `composerSpans` can only match `@` mentions, `/commands`, `#` headings, or `<tags>`. */
 const MAY_HIGHLIGHT = /[@/#<]/;
 
-function syncLayer(ta: HTMLTextAreaElement, el: HTMLDivElement): void {
+function syncWidth(ta: HTMLTextAreaElement, el: HTMLDivElement): void {
   const width = `${ta.clientWidth}px`;
   if (el.style.width !== width) el.style.width = width;
+}
+
+function syncScroll(ta: HTMLTextAreaElement, el: HTMLDivElement): void {
   if (el.scrollTop !== ta.scrollTop) el.scrollTop = ta.scrollTop;
   if (el.scrollLeft !== ta.scrollLeft) el.scrollLeft = ta.scrollLeft;
 }
@@ -71,19 +74,24 @@ export const ComposerHighlight = memo(function ComposerHighlight({
   }, [active, onActiveChange]);
   useEffect(() => () => onActiveChange?.(false), [onActiveChange]);
 
-  // Match the textarea's exact inner text width (`clientWidth`, excluding its scrollbar gutter) and scroll offset on scroll
-  // and resize; initial and per-edit sync runs in the span-commit effect below so activation never reads/writes layout twice.
+  // Match the textarea's exact inner text width (`clientWidth`, excluding its scrollbar gutter) on activation & resize,
+  // and keep scroll offsets synchronized on scroll & edit without re-reading `clientWidth` per keystroke.
   useLayoutEffect(() => {
     if (!active) return;
     const ta = area.current;
     const el = layer.current;
     if (!ta || !el) return;
-    const sync = () => syncLayer(ta, el);
-    ta.addEventListener("scroll", sync, { passive: true });
-    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(sync);
+    syncWidth(ta, el);
+    const onScroll = () => syncScroll(ta, el);
+    const onResize = () => {
+      syncWidth(ta, el);
+      syncScroll(ta, el);
+    };
+    ta.addEventListener("scroll", onScroll, { passive: true });
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(onResize);
     ro?.observe(ta);
     return () => {
-      ta.removeEventListener("scroll", sync);
+      ta.removeEventListener("scroll", onScroll);
       ro?.disconnect();
     };
   }, [area, active]);
@@ -93,7 +101,7 @@ export const ComposerHighlight = memo(function ComposerHighlight({
     const ta = area.current;
     const el = layer.current;
     if (!ta || !el) return;
-    syncLayer(ta, el);
+    syncScroll(ta, el);
   }, [area, active, spans]);
 
   if (!spans) return null;

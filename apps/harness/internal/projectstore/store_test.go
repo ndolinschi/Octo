@@ -298,4 +298,11 @@ func TestOpenSQLitePragmas(t *testing.T) {
 	if syncMode != 1 {
 		t.Fatalf("synchronous = %d, want 1 (NORMAL)", syncMode)
 	}
+	var cacheSize int
+	if err := db.sql.QueryRow(`PRAGMA cache_size`).Scan(&cacheSize); err != nil {
+		t.Fatalf("PRAGMA cache_size: %v", err)
+	}
+	if cacheSize != -16000 {
+		t.Fatalf("cache_size = %d, want -16000", cacheSize)
+	}
 }

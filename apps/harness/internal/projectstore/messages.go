@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"strings"
 )
 
 // Message is a stored turn. Content is the normalized view of Raw.
@@ -64,10 +65,10 @@ func (d *DB) AppendMessageCommand(ctx context.Context, agentID, role string, con
 			}
 		}
 	}
-	if err := tx.Commit(); err != nil {
+	if err := touchTx(ctx, tx, now); err != nil {
 		return Message{}, err
 	}
-	if err := d.Touch(ctx); err != nil {
+	if err := tx.Commit(); err != nil {
 		return Message{}, err
 	}
 	m := newMessage(id, agentID, role, contentJSON, now)
@@ -86,14 +87,41 @@ func (d *DB) HasMessages(ctx context.Context, agentID string) (bool, error) {
 	return exists == 1, err
 }
 
-// LiveMessages is Messages without what a clear left behind: the messages of
-// the agent's current conversation, the ones requests are built from.
-func (d *DB) LiveMessages(ctx context.Context, agentID string) ([]Message, error) {
-	upto, err := d.LatestClearUpto(ctx, agentID)
+// FilterRootMessageIDs returns the subset of ids that belong to a root agent
+// (parent_id IS NULL), in a single batched query without loading content_json.
+func (d *DB) FilterRootMessageIDs(ctx context.Context, ids []int64) (map[int64]bool, error) {
+	out := make(map[int64]bool, len(ids))
+	if len(ids) == 0 {
+		return out, nil
+	}
+	args := make([]any, len(ids))
+	for i, id := range ids {
+		args[i] = id
+	}
+	q := `SELECT m.id FROM messages m JOIN agents a ON a.id = m.agent_id WHERE m.id IN (?` + strings.Repeat(`,?`, len(ids)-1) + `) AND a.parent_id IS NULL`
+	rows, err := d.sql.QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out[id] = true
+	}
+	return out, rows.Err()
+}
+
+// LiveMessages is Messages without what a clear left behind: the messages of
+// the agent's current conversation, the ones requests are built from.
+func (d *DB) LiveMessages(ctx context.Context, agentID string) ([]Message, error) {
 	sid, err := d.scopeSession(ctx, agentID)
+	if err != nil {
+		return nil, err
+	}
+	upto, err := d.latestClearUptoForSession(ctx, agentID, sid)
 	if err != nil {
 		return nil, err
 	}
@@ -146,12 +174,13 @@ func scanMessages(rows *sql.Rows, agentID string) ([]Message, error) {
 	out := []Message{}
 	for rows.Next() {
 		var id int64
-		var role, content, created, command, sid, toolMs string
+		var role, created, command, sid, toolMs string
+		var raw []byte
 		var stopped bool
-		if err := rows.Scan(&id, &role, &content, &created, &stopped, &command, &sid, &toolMs); err != nil {
+		if err := rows.Scan(&id, &role, &raw, &created, &stopped, &command, &sid, &toolMs); err != nil {
 			return nil, err
 		}
-		m := newMessage(id, agentID, role, []byte(content), created)
+		m := newMessage(id, agentID, role, raw, created)
 		m.Stopped, m.Command, m.SessionID = stopped, command, sid
 		applyToolMs(m.Content, toolMs)
 		out = append(out, m)

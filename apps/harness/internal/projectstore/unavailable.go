@@ -108,8 +108,8 @@ func asUnavailable(id, path string, err error) error {
 
 // Unavailable is the recorded reason project id cannot be opened, or nil.
 func (s *Store) Unavailable(id string) *UnavailableError {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	return s.bad[id]
 }
 

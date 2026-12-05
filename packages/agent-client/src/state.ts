@@ -166,25 +166,151 @@ function omitKey<T>(record: Record<string, T>, key: string): Record<string, T> {
 
 function omitKeys<T>(record: Record<string, T>, keys: ReadonlySet<string>): Record<string, T> {
   if (keys.size === 0) return record;
-  const out: Record<string, T> = {};
   let changed = false;
-  for (const [k, v] of Object.entries(record)) {
-    if (keys.has(k)) changed = true;
-    else out[k] = v;
+  for (const k of keys) {
+    if (k in record) {
+      changed = true;
+      break;
+    }
   }
-  return changed ? out : record;
+  if (!changed) return record;
+  const out: Record<string, T> = {};
+  for (const k in record) {
+    if (!keys.has(k)) {
+      const v = record[k];
+      if (v !== undefined) out[k] = v;
+    }
+  }
+  return out;
 }
 
 function capRecord<T>(record: Record<string, T>, max: number): Record<string, T> {
-  if (Object.keys(record).length <= max) return record;
-  const entries = Object.entries(record);
-  return Object.fromEntries(entries.slice(entries.length - max));
+  let count = 0;
+  for (const k in record) {
+    if (Object.prototype.hasOwnProperty.call(record, k)) count += 1;
+  }
+  if (count <= max) return record;
+  let skip = count - max;
+  const out: Record<string, T> = {};
+  for (const k in record) {
+    if (!Object.prototype.hasOwnProperty.call(record, k)) continue;
+    if (skip > 0) {
+      skip -= 1;
+      continue;
+    }
+    const v = record[k];
+    if (v !== undefined) out[k] = v;
+  }
+  return out;
+}
+
+function setAndCapRecord<T>(record: Record<string, T>, key: string, value: T, max: number): Record<string, T> {
+  const existing = key in record;
+  let count = 0;
+  for (const k in record) {
+    if (Object.prototype.hasOwnProperty.call(record, k)) count += 1;
+  }
+  if (existing) {
+    return count <= max ? { ...record, [key]: value } : capRecord({ ...record, [key]: value }, max);
+  }
+  if (count < max) return { ...record, [key]: value };
+  let skip = count + 1 - max;
+  const out: Record<string, T> = {};
+  for (const k in record) {
+    if (!Object.prototype.hasOwnProperty.call(record, k)) continue;
+    if (skip > 0) {
+      skip -= 1;
+      continue;
+    }
+    const v = record[k];
+    if (v !== undefined) out[k] = v;
+  }
+  out[key] = value;
+  return out;
 }
 
 function capNumRecord<T>(record: Record<number, T>, max: number): Record<number, T> {
-  if (Object.keys(record).length <= max) return record;
-  const entries = Object.entries(record);
-  return Object.fromEntries(entries.slice(entries.length - max));
+  let count = 0;
+  for (const k in record) {
+    if (Object.prototype.hasOwnProperty.call(record, k)) count += 1;
+  }
+  if (count <= max) return record;
+  let skip = count - max;
+  const out: Record<number, T> = {};
+  for (const k in record) {
+    if (!Object.prototype.hasOwnProperty.call(record, k)) continue;
+    if (skip > 0) {
+      skip -= 1;
+      continue;
+    }
+    const n = Number(k);
+    const v = record[n];
+    if (v !== undefined) out[n] = v;
+  }
+  return out;
+}
+
+function setAndCapNumRecord<T>(record: Record<number, T>, key: number, value: T, max: number): Record<number, T> {
+  const existing = key in record;
+  let count = 0;
+  let minKey = Infinity;
+  for (const k in record) {
+    if (!Object.prototype.hasOwnProperty.call(record, k)) continue;
+    count += 1;
+    const n = Number(k);
+    if (n < minKey) minKey = n;
+  }
+  if (existing) {
+    return count <= max ? { ...record, [key]: value } : capNumRecord({ ...record, [key]: value }, max);
+  }
+  if (count < max) return { ...record, [key]: value };
+  if (key < minKey) return record;
+  let skip = count + 1 - max;
+  const out: Record<number, T> = {};
+  let placed = false;
+  for (const k in record) {
+    if (!Object.prototype.hasOwnProperty.call(record, k)) continue;
+    const n = Number(k);
+    if (!placed && key < n) {
+      if (skip > 0) skip -= 1;
+      else out[key] = value;
+      placed = true;
+    }
+    if (skip > 0) {
+      skip -= 1;
+      continue;
+    }
+    const v = record[n];
+    if (v !== undefined) out[n] = v;
+  }
+  if (!placed) out[key] = value;
+  return out;
+}
+
+function filterRecord<T>(record: Record<string, T>, pred: (key: string) => boolean): Record<string, T> {
+  let drop = false;
+  for (const k in record) {
+    if (Object.prototype.hasOwnProperty.call(record, k) && !pred(k)) {
+      drop = true;
+      break;
+    }
+  }
+  if (!drop) return record;
+  const out: Record<string, T> = {};
+  for (const k in record) {
+    if (Object.prototype.hasOwnProperty.call(record, k) && pred(k)) {
+      const v = record[k];
+      if (v !== undefined) out[k] = v;
+    }
+  }
+  return out;
+}
+
+function isEmptyRecord(record: Record<string, unknown>): boolean {
+  for (const k in record) {
+    if (Object.prototype.hasOwnProperty.call(record, k)) return false;
+  }
+  return true;
 }
 
 function upsertAgent(state: ProjectState, agent: Agent): ProjectState {
@@ -200,7 +326,63 @@ function upsertAgent(state: ProjectState, agent: Agent): ProjectState {
   };
 }
 
+/** Binary search on ascending-id Message list; returns index >= 0 if found, else `~insertAt`. */
+function findMessageSlot(list: readonly Message[], id: number): number {
+  const len = list.length;
+  if (len === 0) return -1;
+  const last = list[len - 1];
+  if (last !== undefined) {
+    if (id > last.id) return ~len;
+    if (id === last.id) return len - 1;
+  }
+  let lo = 0;
+  let hi = len - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >>> 1;
+    const m = list[mid];
+    if (!m) break;
+    if (m.id === id) return mid;
+    if (m.id < id) lo = mid + 1;
+    else hi = mid - 1;
+  }
+  return ~lo;
+}
+
+function isStrictlySortedMessages(list: readonly Message[]): boolean {
+  for (let i = 1; i < list.length; i++) {
+    const prev = list[i - 1];
+    const cur = list[i];
+    if (prev !== undefined && cur !== undefined && cur.id <= prev.id) return false;
+  }
+  return true;
+}
+
 function mergeMessages(existing: Message[], incoming: Message[]): Message[] {
+  if (incoming.length === 0) return existing;
+  if (incoming.length === 1) {
+    const msg = incoming[0];
+    if (!msg) return existing;
+    if (existing.length === 0) return [msg];
+    const slot = findMessageSlot(existing, msg.id);
+    if (slot >= 0) {
+      const next = existing.slice();
+      next[slot] = msg;
+      return next;
+    }
+    const idx = ~slot;
+    if (idx === existing.length) return [...existing, msg];
+    const next = existing.slice();
+    next.splice(idx, 0, msg);
+    return next;
+  }
+  if (isStrictlySortedMessages(incoming)) {
+    if (existing.length === 0) return incoming.slice();
+    const lastExisting = existing[existing.length - 1];
+    const firstIncoming = incoming[0];
+    if (lastExisting !== undefined && firstIncoming !== undefined && firstIncoming.id > lastExisting.id) {
+      return existing.concat(incoming);
+    }
+  }
   const byId = new Map<number, Message>();
   for (const m of existing) byId.set(m.id, m);
   for (const m of incoming) byId.set(m.id, m);
@@ -208,11 +390,27 @@ function mergeMessages(existing: Message[], incoming: Message[]): Message[] {
 }
 
 function addMessage(state: ProjectState, message: Message): ProjectState {
-  const list = state.messages[message.agent_id] ?? [];
-  const last = list[list.length - 1];
-  const next = last === undefined || message.id > last.id ? [...list, message] : list.some((m) => m.id === message.id) ? list : mergeMessages(list, [message]);
+  const list = state.messages[message.agent_id];
+  let next: Message[];
+  if (!list || list.length === 0) {
+    next = [message];
+  } else {
+    const slot = findMessageSlot(list, message.id);
+    if (slot >= 0) {
+      next = list;
+    } else {
+      const idx = ~slot;
+      if (idx === list.length) {
+        next = [...list, message];
+      } else {
+        next = list.slice();
+        next.splice(idx, 0, message);
+      }
+    }
+  }
   const streaming = message.role === "assistant" ? omitKey(state.streaming, message.agent_id) : state.streaming;
-  return { ...state, messages: { ...state.messages, [message.agent_id]: next }, streaming };
+  if (next === list && streaming === state.streaming) return state;
+  return { ...state, messages: next === list ? state.messages : { ...state.messages, [message.agent_id]: next }, streaming };
 }
 
 function mergeCompactions(existing: CompactionMarker[], incoming: CompactionMarker[]): CompactionMarker[] {
@@ -264,19 +462,20 @@ function withSessionNeeds(
   needs: readonly { session_id: string; needs_you: boolean; approvals: number; inputs: number }[],
 ): SessionsState {
   const by = new Map(needs.map((n) => [n.session_id, n]));
-  let changed = false;
-  const list = sessions.list.map((s) => {
-    if (s.kind !== "main") return s;
+  let list: ProjectSession[] | null = null;
+  for (let i = 0; i < sessions.list.length; i++) {
+    const s = sessions.list[i];
+    if (s?.kind !== "main") continue;
     const n = by.get(s.id);
     const needsYou = n?.needs_you ?? false;
     const state = s.state === "working" && needsYou ? "waiting" : s.state === "waiting" && !needsYou ? "working" : s.state;
     const approvals = n?.approvals ?? 0;
     const inputs = n?.inputs ?? 0;
-    if (state === s.state && (s.needs_you ?? false) === needsYou && (s.pending_approvals ?? 0) === approvals && (s.pending_inputs ?? 0) === inputs) return s;
-    changed = true;
-    return { ...s, state, needs_you: needsYou, pending_approvals: approvals, pending_inputs: inputs };
-  });
-  return changed ? { ...sessions, list } : sessions;
+    if (state === s.state && (s.needs_you ?? false) === needsYou && (s.pending_approvals ?? 0) === approvals && (s.pending_inputs ?? 0) === inputs) continue;
+    list ??= sessions.list.slice();
+    list[i] = { ...s, state, needs_you: needsYou, pending_approvals: approvals, pending_inputs: inputs };
+  }
+  return list ? { ...sessions, list } : sessions;
 }
 
 function withSlice(sessions: SessionsState, sid: string | null | undefined, fn: (slice: SessionSlice) => SessionSlice): SessionsState {
@@ -295,17 +494,33 @@ function withDefault(sessions: SessionsState, sid: string): SessionsState {
 
 /** The main session an agent works in: its own `session_id`, else its root's. */
 export function agentSession(state: ProjectState, agentId: string): string | null {
-  const seen = new Set<string>();
-  let id: string | null = agentId;
-  while (id !== null && !seen.has(id)) {
-    seen.add(id);
-    const a: Agent | undefined = state.agents[id];
-    if (!a) break;
-    if (a.session_id) return a.session_id;
-    id = a.parent_id;
+  const first = state.agents[agentId];
+  if (first) {
+    if (first.session_id) return first.session_id;
+    let id: string | null = first.parent_id;
+    if (id !== null && id !== agentId) {
+      const second = state.agents[id];
+      if (second) {
+        if (second.session_id) return second.session_id;
+        id = second.parent_id;
+        if (id !== null && id !== agentId && id !== second.id) {
+          const seen = new Set<string>([agentId, second.id]);
+          while (id !== null && !seen.has(id)) {
+            seen.add(id);
+            const a: Agent | undefined = state.agents[id];
+            if (!a) break;
+            if (a.session_id) return a.session_id;
+            id = a.parent_id;
+          }
+        }
+      }
+    }
   }
-  const owner = Object.entries(state.sessions.byId).find(([, x]) => x.rootAgentId === agentId);
-  return owner?.[0] ?? null;
+  const byId = state.sessions.byId;
+  for (const sid in byId) {
+    if (byId[sid]?.rootAgentId === agentId) return sid;
+  }
+  return null;
 }
 
 /**
@@ -318,12 +533,19 @@ function turnFinished(state: ProjectState, event: Extract<BridgeEvent, { type: "
   const sid = event.session_id ?? null;
   const root = event.agent_id ?? (sid !== null ? state.sessions.byId[sid]?.rootAgentId : undefined) ?? undefined;
   const request = sid !== null && !root ? null : lastRequestId(state, root || undefined);
-  const outcomes = (prev: Record<number, TurnOutcome>) => (request === null ? prev : capNumRecord({ ...prev, [request]: outcome }, MAX_TURN_OUTCOMES));
+  const outcomes = (prev: Record<number, TurnOutcome>) => (request === null ? prev : setAndCapNumRecord(prev, request, outcome, MAX_TURN_OUTCOMES));
   if (sid === null) {
-    return { ...state, streaming: {}, activeTools: {}, thinking: {}, activity: {}, lastTurn: outcome, turnOutcomes: outcomes(state.turnOutcomes) };
+    return {
+      ...state,
+      streaming: isEmptyRecord(state.streaming) ? state.streaming : {},
+      activeTools: isEmptyRecord(state.activeTools) ? state.activeTools : {},
+      thinking: isEmptyRecord(state.thinking) ? state.thinking : {},
+      activity: isEmptyRecord(state.activity) ? state.activity : {},
+      lastTurn: outcome,
+      turnOutcomes: outcomes(state.turnOutcomes),
+    };
   }
-  const mine = (id: string) => agentSession(state, id) === sid || id === root;
-  const keep = <T>(record: Record<string, T>) => Object.fromEntries(Object.entries(record).filter(([id]) => !mine(id)));
+  const keep = <T>(record: Record<string, T>) => filterRecord(record, (id) => agentSession(state, id) !== sid && id !== root);
   const sessions = withSlice(state.sessions, sid, (x) => ({
     ...x,
     ...(root ? { rootAgentId: root } : {}),
@@ -350,10 +572,16 @@ function reduce(state: ProjectState, event: BridgeEvent): ProjectState {
     case "message.created":
       return addMessage(state, event.message);
     case "message.updated": {
-      const list = state.messages[event.message.agent_id] ?? [];
-      const next = list.some((m) => m.id === event.message.id)
-        ? list.map((m) => (m.id === event.message.id ? event.message : m))
-        : mergeMessages(list, [event.message]);
+      const list = state.messages[event.message.agent_id];
+      let next: Message[];
+      if (!list || list.length === 0) {
+        next = [event.message];
+      } else {
+        const slot = findMessageSlot(list, event.message.id);
+        next = list.slice();
+        if (slot >= 0) next[slot] = event.message;
+        else next.splice(~slot, 0, event.message);
+      }
       return { ...state, messages: { ...state.messages, [event.message.agent_id]: next } };
     }
     case "message.delta":
@@ -455,7 +683,7 @@ function reduce(state: ProjectState, event: BridgeEvent): ProjectState {
     case "change.recorded": {
       const list = state.changes[event.turn_id] ?? [];
       if (list.some((c) => c.id === event.change.id)) return state;
-      return { ...state, changes: capNumRecord({ ...state.changes, [event.turn_id]: [...list, event.change] }, MAX_CHANGES_TURNS) };
+      return { ...state, changes: setAndCapNumRecord(state.changes, event.turn_id, [...list, event.change], MAX_CHANGES_TURNS) };
     }
     case "approval.requested":
       if (state.approvals.some((a) => a.id === event.approval.id)) return state;
@@ -510,8 +738,10 @@ function reduce(state: ProjectState, event: BridgeEvent): ProjectState {
       return {
         ...state,
         inputs: state.inputs.filter((i) => i.id !== event.id),
-        answeredInputs: capRecord(
-          { ...state.answeredInputs, [event.id]: { status: event.status, provided: event.provided, values: event.values } },
+        answeredInputs: setAndCapRecord(
+          state.answeredInputs,
+          event.id,
+          { status: event.status, provided: event.provided, values: event.values },
           MAX_ANSWERED_INPUTS,
         ),
       };
@@ -571,17 +801,358 @@ export function applyStreamEvent(state: ProjectState, event: BridgeEvent): Proje
   if (event.seq > 0) {
     if (event.seq === 1 && state.lastSeq > 1) {
       const next = reduce(state, event);
-      return { ...next, lastSeq: 1 };
+      if (next === state) return { ...state, lastSeq: 1 };
+      next.lastSeq = 1;
+      return next;
     }
     if (event.seq <= state.lastSeq) return state;
   }
   const next = reduce(state, event);
-  return { ...next, lastSeq: Math.max(next.lastSeq, event.seq) };
+  const lastSeq = Math.max(next.lastSeq, event.seq);
+  if (lastSeq === next.lastSeq) return next;
+  if (next === state) return { ...state, lastSeq };
+  next.lastSeq = lastSeq;
+  return next;
 }
 
 export function applyEvent(state: ProjectState, event: BridgeEvent): ProjectState {
   const next = reduce(state, event);
-  return { ...next, lastSeq: Math.max(next.lastSeq, event.seq) };
+  const lastSeq = Math.max(next.lastSeq, event.seq);
+  if (lastSeq === next.lastSeq) return next;
+  if (next === state) return { ...state, lastSeq };
+  next.lastSeq = lastSeq;
+  return next;
+}
+
+/**
+ * Applies a batch of events in order while coalescing consecutive mutations onto a single shallow-cloned draft,
+ * yielding the exact same observable state as `events.reduce(applyEvent, state)` without intermediate clones.
+ */
+export function applyEvents(state: ProjectState, events: readonly BridgeEvent[]): ProjectState {
+  const len = events.length;
+  if (len === 0) return state;
+  const first = events[0];
+  if (len === 1 && first) return applyEvent(state, first);
+
+  let draft: ProjectState = { ...state };
+  let maxSeq = state.lastSeq;
+  let mutated = false;
+
+  let clonedAgents = false;
+  let clonedAgentOrder = false;
+  let clonedMessages = false;
+  const ownedMsgs = new Set<string>();
+  let clonedStreaming = false;
+  let clonedThinking = false;
+  let clonedActivity = false;
+  let clonedPlan = false;
+  let clonedActiveTools = false;
+  const ownedTools = new Set<string>();
+  let clonedSide = false;
+  let clonedSidePending = false;
+
+  for (const event of events) {
+    if (event.seq > maxSeq) maxSeq = event.seq;
+    switch (event.type) {
+      case "message.delta": {
+        if (!clonedStreaming) {
+          draft.streaming = { ...draft.streaming };
+          clonedStreaming = true;
+        }
+        draft.streaming[event.agent_id] = (draft.streaming[event.agent_id] ?? "") + event.text;
+        mutated = true;
+        break;
+      }
+      case "message.thinking_delta": {
+        if (!clonedThinking) {
+          draft.thinking = { ...draft.thinking };
+          clonedThinking = true;
+        }
+        draft.thinking[event.agent_id] = (draft.thinking[event.agent_id] ?? "") + event.text;
+        mutated = true;
+        break;
+      }
+      case "agent.activity": {
+        if (!clonedActivity) {
+          draft.activity = { ...draft.activity };
+          clonedActivity = true;
+        }
+        const { kind, label, tool_use_id } = event;
+        draft.activity[event.agent_id] = tool_use_id === undefined ? { kind, label } : { kind, label, tool_use_id };
+        mutated = true;
+        break;
+      }
+      case "tool.started": {
+        const agentId = event.agent_id;
+        if (!clonedActiveTools) {
+          draft.activeTools = { ...draft.activeTools };
+          clonedActiveTools = true;
+        }
+        let tools = draft.activeTools[agentId];
+        if (!ownedTools.has(agentId)) {
+          tools = { ...tools };
+          draft.activeTools[agentId] = tools;
+          ownedTools.add(agentId);
+        }
+        if (tools) tools[event.tool_use_id] = event.started_at ? { name: event.name, started_at: event.started_at } : { name: event.name };
+        mutated = true;
+        break;
+      }
+      case "tool.updated": {
+        const agentId = event.agent_id;
+        const existingTools = draft.activeTools[agentId];
+        const known = existingTools?.[event.tool_use_id];
+        if (!known) break;
+        if (!clonedActiveTools) {
+          draft.activeTools = { ...draft.activeTools };
+          clonedActiveTools = true;
+        }
+        let tools = existingTools;
+        if (!ownedTools.has(agentId)) {
+          tools = { ...existingTools };
+          draft.activeTools[agentId] = tools;
+          ownedTools.add(agentId);
+        }
+        const merged: ActiveTool = { ...known };
+        if (event.status !== undefined) merged.status = event.status;
+        if (event.title !== undefined) merged.title = event.title;
+        if (event.locations !== undefined) merged.locations = event.locations;
+        if (event.summary !== undefined) merged.summary = event.summary;
+        tools[event.tool_use_id] = merged;
+        mutated = true;
+        break;
+      }
+      case "tool.finished": {
+        const agentId = event.agent_id;
+        const existingTools = draft.activeTools[agentId];
+        if (existingTools && event.tool_use_id in existingTools) {
+          if (!clonedActiveTools) {
+            draft.activeTools = { ...draft.activeTools };
+            clonedActiveTools = true;
+          }
+          let tools = existingTools;
+          if (!ownedTools.has(agentId)) {
+            tools = { ...existingTools };
+            draft.activeTools[agentId] = tools;
+            ownedTools.add(agentId);
+          }
+          Reflect.deleteProperty(tools, event.tool_use_id);
+          mutated = true;
+        } else if (!(agentId in draft.activeTools)) {
+          if (!clonedActiveTools) {
+            draft.activeTools = { ...draft.activeTools };
+            clonedActiveTools = true;
+          }
+          draft.activeTools[agentId] = {};
+          ownedTools.add(agentId);
+          mutated = true;
+        }
+        break;
+      }
+      case "message.created": {
+        const msg = event.message;
+        const agentId = msg.agent_id;
+        const curList = draft.messages[agentId];
+        if (!curList || curList.length === 0) {
+          if (!clonedMessages) {
+            draft.messages = { ...draft.messages };
+            clonedMessages = true;
+          }
+          draft.messages[agentId] = [msg];
+          ownedMsgs.add(agentId);
+          mutated = true;
+        } else {
+          const slot = findMessageSlot(curList, msg.id);
+          if (slot < 0) {
+            const idx = ~slot;
+            if (!clonedMessages) {
+              draft.messages = { ...draft.messages };
+              clonedMessages = true;
+            }
+            let list = curList;
+            if (!ownedMsgs.has(agentId)) {
+              list = curList.slice();
+              draft.messages[agentId] = list;
+              ownedMsgs.add(agentId);
+            }
+            if (idx === list.length) list.push(msg);
+            else list.splice(idx, 0, msg);
+            mutated = true;
+          }
+        }
+        if (msg.role === "assistant" && agentId in draft.streaming) {
+          if (!clonedStreaming) {
+            draft.streaming = { ...draft.streaming };
+            clonedStreaming = true;
+          }
+          Reflect.deleteProperty(draft.streaming, agentId);
+          mutated = true;
+        }
+        break;
+      }
+      case "message.updated": {
+        const msg = event.message;
+        const agentId = msg.agent_id;
+        const curList = draft.messages[agentId];
+        if (!clonedMessages) {
+          draft.messages = { ...draft.messages };
+          clonedMessages = true;
+        }
+        if (!curList || curList.length === 0) {
+          draft.messages[agentId] = [msg];
+          ownedMsgs.add(agentId);
+        } else {
+          let list = curList;
+          if (!ownedMsgs.has(agentId)) {
+            list = curList.slice();
+            draft.messages[agentId] = list;
+            ownedMsgs.add(agentId);
+          }
+          const slot = findMessageSlot(list, msg.id);
+          if (slot >= 0) list[slot] = msg;
+          else list.splice(~slot, 0, msg);
+        }
+        mutated = true;
+        break;
+      }
+      case "agent.created":
+      case "agent.updated": {
+        const agent = event.agent;
+        const known = agent.id in draft.agents;
+        if (!clonedAgents) {
+          draft.agents = { ...draft.agents };
+          clonedAgents = true;
+        }
+        draft.agents[agent.id] = agent;
+        if (!known) {
+          if (!clonedAgentOrder) {
+            draft.agentOrder = draft.agentOrder.slice();
+            clonedAgentOrder = true;
+          }
+          draft.agentOrder.push(agent.id);
+        }
+        if (agent.plan !== undefined) {
+          if (agent.plan && agent.plan.length > 0) {
+            if (!clonedPlan) {
+              draft.plan = { ...draft.plan };
+              clonedPlan = true;
+            }
+            draft.plan[agent.id] = agent.plan;
+          } else if (agent.id in draft.plan) {
+            if (!clonedPlan) {
+              draft.plan = { ...draft.plan };
+              clonedPlan = true;
+            }
+            Reflect.deleteProperty(draft.plan, agent.id);
+          }
+        }
+        mutated = true;
+        break;
+      }
+      case "agent.plan": {
+        if (!clonedPlan) {
+          draft.plan = { ...draft.plan };
+          clonedPlan = true;
+        }
+        draft.plan[event.agent_id] = event.entries;
+        mutated = true;
+        break;
+      }
+      case "side.delta": {
+        if (!clonedSide) {
+          draft.side = { ...draft.side };
+          clonedSide = true;
+        }
+        const cur = draft.side.pending;
+        if (cur?.side_id === event.side_id) {
+          if (!clonedSidePending) {
+            draft.side.pending = { ...cur, text: cur.text + event.text };
+            clonedSidePending = true;
+          } else {
+            cur.text += event.text;
+          }
+        } else {
+          draft.side.pending = { side_id: event.side_id, text: event.text };
+          clonedSidePending = true;
+        }
+        mutated = true;
+        break;
+      }
+      case "side.thinking": {
+        if (!clonedSide) {
+          draft.side = { ...draft.side };
+          clonedSide = true;
+        }
+        const cur = draft.side.pending;
+        if (cur?.side_id === event.side_id) {
+          if (!clonedSidePending) {
+            draft.side.pending = { ...cur, thinking: (cur.thinking ?? "") + event.text };
+            clonedSidePending = true;
+          } else {
+            cur.thinking = (cur.thinking ?? "") + event.text;
+          }
+        } else {
+          draft.side.pending = { side_id: event.side_id, text: "", thinking: event.text };
+          clonedSidePending = true;
+        }
+        mutated = true;
+        break;
+      }
+      case "side.activity": {
+        if (!clonedSide) {
+          draft.side = { ...draft.side };
+          clonedSide = true;
+        }
+        const activity: { kind: string; label: string; tool_use_id?: string } = { kind: event.kind, label: event.label };
+        if (event.tool_use_id !== undefined) activity.tool_use_id = event.tool_use_id;
+        const cur = draft.side.pending;
+        if (cur?.side_id === event.side_id) {
+          if (!clonedSidePending) {
+            draft.side.pending = { ...cur, activity };
+            clonedSidePending = true;
+          } else {
+            cur.activity = activity;
+          }
+        } else {
+          draft.side.pending = { side_id: event.side_id, text: "", activity };
+          clonedSidePending = true;
+        }
+        mutated = true;
+        break;
+      }
+      default: {
+        const prev = draft;
+        const next = reduce(draft, event);
+        if (next !== prev) {
+          mutated = true;
+          if (next.agents !== prev.agents) clonedAgents = false;
+          if (next.agentOrder !== prev.agentOrder) clonedAgentOrder = false;
+          if (next.messages !== prev.messages) {
+            clonedMessages = false;
+            ownedMsgs.clear();
+          }
+          if (next.streaming !== prev.streaming) clonedStreaming = false;
+          if (next.thinking !== prev.thinking) clonedThinking = false;
+          if (next.activity !== prev.activity) clonedActivity = false;
+          if (next.plan !== prev.plan) clonedPlan = false;
+          if (next.activeTools !== prev.activeTools) {
+            clonedActiveTools = false;
+            ownedTools.clear();
+          }
+          if (next.side !== prev.side) {
+            clonedSide = false;
+            clonedSidePending = false;
+          }
+          draft = next;
+        }
+        break;
+      }
+    }
+  }
+
+  if (!mutated && maxSeq <= state.lastSeq) return state;
+  draft.lastSeq = maxSeq;
+  return draft;
 }
 
 export function withAgents(state: ProjectState, agents: Agent[]): ProjectState {
@@ -613,8 +1184,15 @@ export function withMessages(state: ProjectState, agentId: string, messages: Mes
  * them was missed and the stored messages now hold what they were showing. A running agent keeps them.
  */
 export function settleStreams(state: ProjectState): ProjectState {
-  const live = <T>(record: Record<string, T>) => Object.fromEntries(Object.entries(record).filter(([id]) => state.agents[id]?.status === "running"));
-  return { ...state, streaming: live(state.streaming), thinking: live(state.thinking), activeTools: live(state.activeTools), activity: live(state.activity) };
+  const live = <T>(record: Record<string, T>) => filterRecord(record, (id) => state.agents[id]?.status === "running");
+  const streaming = live(state.streaming);
+  const thinking = live(state.thinking);
+  const activeTools = live(state.activeTools);
+  const activity = live(state.activity);
+  if (streaming === state.streaming && thinking === state.thinking && activeTools === state.activeTools && activity === state.activity) {
+    return state;
+  }
+  return { ...state, streaming, thinking, activeTools, activity };
 }
 
 export function withCompactions(state: ProjectState, agentId: string, markers: CompactionMarker[]): ProjectState {

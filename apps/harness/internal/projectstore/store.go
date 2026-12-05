@@ -27,7 +27,7 @@ type Store struct {
 	reg *sql.DB
 
 	createMu sync.Mutex
-	mu       sync.Mutex
+	mu       sync.RWMutex
 	dbs      map[string]*DB
 	// bad holds the projects whose database cannot be opened (unavailable.go).
 	bad map[string]*UnavailableError
@@ -70,8 +70,9 @@ func Open(dataDir string) (*Store, error) {
 }
 
 // openSQLite opens one serialized connection: WAL with synchronous=NORMAL
-// (crash-safe in WAL mode without per-commit fsync stalls), busy timeout, and a
-// single writer so parallel agents never see SQLITE_BUSY from this process.
+// (crash-safe in WAL mode without per-commit fsync stalls), busy timeout,
+// 16 MiB page cache, and a single writer so parallel agents never see SQLITE_BUSY
+// from this process.
 func openSQLite(path string) (*sql.DB, error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
@@ -84,7 +85,7 @@ func openSQLite(path string) (*sql.DB, error) {
 	u := url.URL{
 		Scheme:   "file",
 		Path:     uriPath,
-		RawQuery: "_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=foreign_keys(1)",
+		RawQuery: "_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=foreign_keys(1)&_pragma=cache_size(-16000)",
 	}
 	db, err := sql.Open("sqlite", u.String())
 	if err != nil {
@@ -148,38 +149,50 @@ func (s *Store) CreateWithID(ctx context.Context, id string, in NewProject) (*DB
 	if err := os.MkdirAll(s.projectDir(id), privateDir); err != nil {
 		return nil, err
 	}
-	db, err := s.open(ctx, id)
+	db, err := s.openUnpublished(ctx, id)
 	if err != nil {
+		_ = os.RemoveAll(s.projectDir(id))
 		return nil, err
 	}
 	if err := db.init(ctx, in); err != nil {
-		s.drop(id)
+		_ = db.sql.Close()
 		_ = os.RemoveAll(s.projectDir(id))
 		return nil, err
 	}
+	s.mu.Lock()
 	_, err = s.reg.ExecContext(ctx, `INSERT INTO projects (id, name, created_at) VALUES (?, ?, ?)`, id, in.Name, Now())
 	if err != nil {
-		s.drop(id)
+		s.mu.Unlock()
+		_ = db.sql.Close()
 		_ = os.RemoveAll(s.projectDir(id))
 		return nil, err
 	}
+	delete(s.bad, id)
+	s.dbs[id] = db
+	s.mu.Unlock()
 	return db, nil
 }
 
 // Get returns the open database for a registered project.
 func (s *Store) Get(ctx context.Context, id string) (*DB, error) {
-	var found string
-	err := s.reg.QueryRowContext(ctx, `SELECT id FROM projects WHERE id = ?`, id).Scan(&found)
-	if err == sql.ErrNoRows {
-		return nil, ErrNotFound
-	}
-	if err != nil {
+	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	return s.open(ctx, id)
+	s.mu.RLock()
+	if db, ok := s.dbs[id]; ok {
+		s.mu.RUnlock()
+		return db, nil
+	}
+	if ue := s.bad[id]; ue != nil {
+		s.mu.RUnlock()
+		return nil, ue
+	}
+	s.mu.RUnlock()
+
+	return s.openRegistered(ctx, id)
 }
 
-func (s *Store) open(ctx context.Context, id string) (*DB, error) {
+func (s *Store) openRegistered(ctx context.Context, id string) (*DB, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if db, ok := s.dbs[id]; ok {
@@ -187,6 +200,14 @@ func (s *Store) open(ctx context.Context, id string) (*DB, error) {
 	}
 	if ue := s.bad[id]; ue != nil {
 		return nil, ue
+	}
+	var found string
+	err := s.reg.QueryRowContext(ctx, `SELECT id FROM projects WHERE id = ?`, id).Scan(&found)
+	if err == sql.ErrNoRows {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
 	}
 	path := filepath.Join(s.projectDir(id), "project.sqlite")
 	sdb, err := openSQLite(path)
@@ -199,6 +220,20 @@ func (s *Store) open(ctx context.Context, id string) (*DB, error) {
 		return nil, s.markBad(id, path, err)
 	}
 	s.dbs[id] = db
+	return db, nil
+}
+
+func (s *Store) openUnpublished(ctx context.Context, id string) (*DB, error) {
+	path := filepath.Join(s.projectDir(id), "project.sqlite")
+	sdb, err := openSQLite(path)
+	if err != nil {
+		return nil, err
+	}
+	db := &DB{id: id, sql: sdb, dir: s.projectDir(id)}
+	if err := db.migrate(ctx); err != nil {
+		_ = sdb.Close()
+		return nil, err
+	}
 	return db, nil
 }
 
@@ -251,15 +286,20 @@ func (s *Store) Has(ctx context.Context, id string) (bool, error) {
 
 // Delete removes the registry row and the project directory.
 func (s *Store) Delete(ctx context.Context, id string) error {
+	s.mu.Lock()
 	res, err := s.reg.ExecContext(ctx, `DELETE FROM projects WHERE id = ?`, id)
 	if err != nil {
+		s.mu.Unlock()
 		return err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
+		s.mu.Unlock()
 		return ErrNotFound
 	}
-	s.drop(id)
-	s.mu.Lock()
+	if db, ok := s.dbs[id]; ok {
+		_ = db.sql.Close()
+		delete(s.dbs, id)
+	}
 	delete(s.bad, id)
 	s.mu.Unlock()
 	dir := s.projectDir(id)

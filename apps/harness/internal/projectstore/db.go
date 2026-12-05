@@ -266,9 +266,87 @@ func (d *DB) UpdateInfo(ctx context.Context, patch InfoPatch) error {
 	return set.exec(ctx, d.sql, "project", "id = 1")
 }
 
+// SummarySnapshot holds the lightweight project, root-agent, and optional session summary fields needed by Service.List.
+type SummarySnapshot struct {
+	Name           string
+	Description    string
+	CreatedAt      string
+	UpdatedAt      string
+	AgentCount     int
+	RootRunning    bool
+	RootFailed     bool
+	SessionsTotal  int
+	SessionsQueued int
+	SessionsFailed int
+}
+
+// SummarySnapshot reads the project summary fields, total agent count, root
+// running/failed status flags, and (when withSessions is true) idle main-session
+// counts in a single query without reading instructions, models_json,
+// memory_json, or running usage subqueries.
+func (d *DB) SummarySnapshot(ctx context.Context, withSessions bool) (SummarySnapshot, error) {
+	var s SummarySnapshot
+	if withSessions {
+		err := d.sql.QueryRowContext(ctx, `SELECT p.name, p.description, p.created_at, p.updated_at,
+			ag.cnt, ag.running, ag.failed,
+			ss.total, ss.queued, ss.failed
+			FROM project p
+			CROSS JOIN (
+				SELECT COUNT(*) AS cnt,
+					COALESCE(MAX(CASE WHEN parent_id IS NULL AND status = 'running' THEN 1 ELSE 0 END), 0) AS running,
+					COALESCE(MAX(CASE WHEN parent_id IS NULL AND (status = 'failed' OR (error IS NOT NULL AND error != '' AND substr(error, 1, 8) != 'warning:')) THEN 1 ELSE 0 END), 0) AS failed
+				FROM agents WHERE rewound_at IS NULL
+			) ag
+			CROSS JOIN (
+				SELECT COUNT(*) AS total,
+					COALESCE(SUM(CASE WHEN s.queue_paused = 0 AND EXISTS(SELECT 1 FROM queue q WHERE q.session_id = s.id) THEN 1 ELSE 0 END), 0) AS queued,
+					COALESCE(SUM(CASE WHEN NOT (s.queue_paused = 0 AND EXISTS(SELECT 1 FROM queue q WHERE q.session_id = s.id))
+						AND (SELECT x.status FROM exchanges x WHERE x.session_id = s.id AND x.removed = 0 ORDER BY x.started_at DESC, x.rowid DESC LIMIT 1) = 'failed'
+						THEN 1 ELSE 0 END), 0) AS failed
+				FROM sessions s `+mainSummaryWhere+`
+			) ss
+			WHERE p.id = 1`).
+			Scan(&s.Name, &s.Description, &s.CreatedAt, &s.UpdatedAt, &s.AgentCount, &s.RootRunning, &s.RootFailed,
+				&s.SessionsTotal, &s.SessionsQueued, &s.SessionsFailed)
+		if err == sql.ErrNoRows {
+			return s, ErrNotFound
+		}
+		return s, err
+	}
+	err := d.sql.QueryRowContext(ctx, `SELECT p.name, p.description, p.created_at, p.updated_at,
+		ag.cnt, ag.running, ag.failed
+		FROM project p
+		CROSS JOIN (
+			SELECT COUNT(*) AS cnt,
+				COALESCE(MAX(CASE WHEN parent_id IS NULL AND status = 'running' THEN 1 ELSE 0 END), 0) AS running,
+				COALESCE(MAX(CASE WHEN parent_id IS NULL AND (status = 'failed' OR (error IS NOT NULL AND error != '' AND substr(error, 1, 8) != 'warning:')) THEN 1 ELSE 0 END), 0) AS failed
+			FROM agents WHERE rewound_at IS NULL
+		) ag
+		WHERE p.id = 1`).
+		Scan(&s.Name, &s.Description, &s.CreatedAt, &s.UpdatedAt, &s.AgentCount, &s.RootRunning, &s.RootFailed)
+	if err == sql.ErrNoRows {
+		return s, ErrNotFound
+	}
+	return s, err
+}
+
+// ProjectName returns only the project's name.
+func (d *DB) ProjectName(ctx context.Context) (string, error) {
+	var name string
+	err := d.sql.QueryRowContext(ctx, `SELECT name FROM project WHERE id = 1`).Scan(&name)
+	if err == sql.ErrNoRows {
+		return "", ErrNotFound
+	}
+	return name, err
+}
+
 // Touch records project activity.
 func (d *DB) Touch(ctx context.Context) error {
-	_, err := d.sql.ExecContext(ctx, `UPDATE project SET updated_at = ? WHERE id = 1`, Now())
+	return touchTx(ctx, d.sql, Now())
+}
+
+func touchTx(ctx context.Context, x execer, now string) error {
+	_, err := x.ExecContext(ctx, `UPDATE project SET updated_at = ? WHERE id = 1`, now)
 	return err
 }
 

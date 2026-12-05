@@ -170,22 +170,12 @@ func (s *Server) agentMessages(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, out)
 		return
 	}
-	msgs, err := s.svc.Messages(r.Context(), r.PathValue("pid"), r.PathValue("aid"))
+	out, err := s.svc.Transcript(r.Context(), r.PathValue("pid"), r.PathValue("aid"))
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
-	marks, err := s.svc.Compactions(r.Context(), r.PathValue("pid"), r.PathValue("aid"))
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-	convs, err := s.svc.Conversations(r.Context(), r.PathValue("pid"), r.PathValue("aid"))
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"messages": msgs, "compactions": marks, "conversations": convs})
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (s *Server) postMessage(w http.ResponseWriter, r *http.Request) {

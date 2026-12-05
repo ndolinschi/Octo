@@ -602,24 +602,84 @@ type SessionsSummary struct {
 
 // summarizeSessions counts the project's main sessions that are not archived by live state.
 func (s *Service) summarizeSessions(ctx context.Context, db *projectstore.DB) SessionsSummary {
+	var active bool
+	var approvals, inputs int
+	if s.turns != nil {
+		pid := db.ID()
+		active = s.turns.Active(pid)
+		approvals, inputs = s.turns.Attention(pid)
+	}
+	return s.summarizeSessionsWithState(ctx, db, active, approvals, inputs)
+}
+
+func (s *Service) summarizeSessionsWithState(ctx context.Context, db *projectstore.DB, projectActive bool, pendingApprovals, pendingInputs int) SessionsSummary {
 	var out SessionsSummary
-	list, err := db.ListSessions(ctx, projectstore.SessionFilter{Kind: projectstore.KindMain, Limit: -1})
+	st, isSessionTurns := s.turns.(SessionTurns)
+	if s.turns != nil && !isSessionTurns {
+		list, err := db.ListSessions(ctx, projectstore.SessionFilter{Kind: projectstore.KindMain, Limit: -1})
+		if err != nil {
+			return out
+		}
+		for _, i := range list {
+			v := s.turns.SessionView(ctx, db, i)
+			out.Total++
+			switch v.State {
+			case projectstore.SessionWorking, projectstore.SessionWaiting:
+				out.Running++
+			case projectstore.SessionQueued:
+				out.Queued++
+			case projectstore.SessionFailed:
+				out.Failed++
+			}
+			if v.NeedsYou {
+				out.NeedsYou++
+			}
+		}
+		return out
+	}
+	if !projectActive && pendingApprovals+pendingInputs == 0 {
+		total, queued, failed, err := db.SummarizeMainSessions(ctx)
+		if err != nil {
+			return out
+		}
+		out.Total, out.Queued, out.Failed = total, queued, failed
+		return out
+	}
+	rows, err := db.MainSessionStatuses(ctx)
 	if err != nil {
 		return out
 	}
-	for _, i := range list {
-		v := s.turns.SessionView(ctx, db, i)
-		out.Total++
-		switch v.State {
-		case projectstore.SessionWorking, projectstore.SessionWaiting:
-			out.Running++
-		case projectstore.SessionQueued:
-			out.Queued++
-		case projectstore.SessionFailed:
-			out.Failed++
+	pid := db.ID()
+	var needsSet map[string]bool
+	if pendingApprovals+pendingInputs > 0 {
+		needsSet = make(map[string]bool, pendingApprovals+pendingInputs)
+		if pendingApprovals > 0 {
+			for _, a := range s.turns.Approvals(pid) {
+				if a.SessionID != "" {
+					needsSet[a.SessionID] = true
+				}
+			}
 		}
-		if v.NeedsYou {
+		if pendingInputs > 0 {
+			for _, f := range s.turns.Inputs(pid) {
+				if f.SessionID != "" {
+					needsSet[f.SessionID] = true
+				}
+			}
+		}
+	}
+	for _, row := range rows {
+		out.Total++
+		if needsSet[row.ID] {
 			out.NeedsYou++
+		}
+		switch {
+		case projectActive && st.ActiveSession(pid, row.ID):
+			out.Running++
+		case row.Queued:
+			out.Queued++
+		case row.LastStatus == projectstore.ExchangeFailed:
+			out.Failed++
 		}
 	}
 	return out

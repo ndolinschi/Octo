@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Review, ReviewComment, ReviewFinding, ReviewGroup, ReviewThread } from "@octo/agent-client";
 import { cn } from "../../lib/cn";
 import { errorMessage } from "../../lib/format";
+import { useLatest } from "../../lib/hooks";
 import type { ReviewCommandsKit } from "../../lib/commands/kit";
 import type { ReviewApi } from "../../lib/review/api";
 import { blockAt, changeBlocks, hunksToTexts, stepChange, type ChangeBlock } from "../../lib/review/changes";
@@ -371,13 +372,21 @@ function Ready(props: {
   };
   useReviewKeys(root, onKey);
 
-  const threadActions: ThreadActions = {
-    reply: (t, body) => actions.addComment({ in_reply_to: t.id, body }),
-    deleteReply: (c) => void actions.deleteComment(c),
-    readOnly: review.state === "closed",
-  };
+  const actionsRef = useLatest(actions);
+  const toggleGroup = useCallback((g: ReviewGroup) => setOpened((o) => (o.has(g) ? new Set([...o].filter((x) => x !== g)) : new Set([...o, g]))), []);
+  const handleFileViewed = useCallback((p: string, v: boolean) => void actionsRef.current.setViewed(p, v), [actionsRef]);
+
+  const threadActions = useMemo<ThreadActions>(
+    () => ({
+      reply: (t, body) => actionsRef.current.addComment({ in_reply_to: t.id, body }),
+      deleteReply: (c) => void actionsRef.current.deleteComment(c),
+      readOnly: review.state === "closed",
+    }),
+    [actionsRef, review.state],
+  );
+  const threadById = useMemo(() => new Map(threadList.map((x) => [x.id, x])), [threadList]);
   const renderZone = (key: string) => {
-    const t = threadList.find((x) => x.id === key);
+    const t = threadById.get(key);
     // R2: a thread unfolded in the list above the diff is not drawn twice: its place in the code keeps one quiet line that says
     // where it is (the zone measures itself, so the code closes up). Folding it in the list brings the card back here.
     if (t && threadsOpen && currentThread === t.id)
@@ -454,14 +463,7 @@ function Ready(props: {
         {!narrow && file && (
           <div ref={filesCol} style={{ width: filesWidth }} className="relative flex shrink-0 flex-col border-r border-line">
             <div className="min-h-0 flex-1 overflow-y-auto">
-              <FileList
-                sections={shownSections}
-                selected={path}
-                opened={opened}
-                onToggleGroup={(g) => setOpened((o) => (o.has(g) ? new Set([...o].filter((x) => x !== g)) : new Set([...o, g])))}
-                onSelect={select}
-                onViewed={(p, v) => void actions.setViewed(p, v)}
-              />
+              <FileList sections={shownSections} selected={path} opened={opened} onToggleGroup={toggleGroup} onSelect={select} onViewed={handleFileViewed} />
             </div>
             <SidebarResizeHandle
               target={filesCol}

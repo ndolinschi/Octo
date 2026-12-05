@@ -11,6 +11,7 @@ import { useOptionalCode } from "../../state/code";
 import { useModelNames } from "../../state/modelNames";
 import { useAcpNames } from "../../state/models";
 import { useProject } from "../../state/project";
+import { useAgentActiveTools } from "../../state/streamStore";
 import { Button } from "../primitives/Button";
 import { IconButton } from "../primitives/IconButton";
 import { Notice } from "../primitives/Notice";
@@ -45,6 +46,7 @@ export function RunCardBody(props: {
     if (!header) ensureMessages(agentId);
   }, [agentId, ensureMessages, header]);
   const agent = state.agents[agentId];
+  const activeTools = useAgentActiveTools(agent?.status === "running" ? agentId : "");
   if (!agent) return null;
   const running = agent.status === "running";
   const wait = running ? agentWaiting(state, agentId) : null;
@@ -61,7 +63,7 @@ export function RunCardBody(props: {
       agent={agent}
       projectId={projectId}
       messages={header ? undefined : state.messages[agentId]}
-      tools={state.activeTools[agentId]}
+      tools={activeTools}
       plan={state.plan[agentId] ?? agent.plan ?? null}
       wait={wait}
       sessionId={state.sessions.list.find((s) => s.agent_id === agentId)?.id ?? null}

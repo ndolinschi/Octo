@@ -26,7 +26,8 @@ import { errorMessage } from "../lib/format";
 import { SUMMARY_DISAGREE_MS } from "../lib/constants";
 import { useLatest } from "../lib/hooks";
 import { createRequiredContext } from "../lib/context";
-import { keepLatest, projectSnapshots, type ProjectKept } from "./projectCache";
+import { keepLatest, projectSnapshots, type ProjectKept, type ProjectSnapshot } from "./projectCache";
+import { createStreamStore, StreamStoreProvider } from "./streamStore";
 
 export type SessionChange = { kind: "upsert"; session: ProjectSession } | { kind: "remove"; ids: string[] } | { kind: "current"; id: string; previous: string };
 
@@ -92,13 +93,34 @@ export function ProjectProvider({ projectId, children }: { projectId: string; ch
   // and `syncAll` below reads everything again, as after a reopened stream (A11).
   const [kept] = useState(() => projectSnapshots(bridge).get(projectId));
   const [state, dispatch] = useReducer(projectReducer, undefined, () => kept?.state ?? emptyProjectState());
+  const [streamStore] = useState(() => createStreamStore(kept?.state));
   const [project, setProject] = useState<Project | null>(kept?.project ?? null);
   const [live, setLive] = useState<LiveStatus>("connecting");
   const loaded = useRef(new Set<string>(kept?.loaded));
   const [reads] = useState<ProjectKept>(() => kept?.kept ?? { queues: new Map(), endings: new Map(), files: new Map() });
+  const stateRef = useLatest(state);
+  const snapshotRef = useRef<ProjectSnapshot | null>(null);
   useEffect(() => {
-    if (project) keepLatest(projectSnapshots(bridge), projectId, { project, state, loaded: loaded.current, kept: reads });
+    if (!project) return;
+    const snapshots = projectSnapshots(bridge);
+    const existing = snapshotRef.current;
+    if (existing && snapshots.get(projectId) === existing) {
+      existing.project = project;
+      existing.state = state;
+      return;
+    }
+    const entry: ProjectSnapshot = { project, state, loaded: loaded.current, kept: reads };
+    snapshotRef.current = entry;
+    keepLatest(snapshots, projectId, entry);
   }, [bridge, projectId, project, state, reads]);
+  const flushSnapshot = useLatest(() => {
+    const entry = snapshotRef.current;
+    if (!entry) return;
+    entry.state = streamStore.mergeIntoState(entry.state);
+    const snapshots = projectSnapshots(bridge);
+    if (snapshots.get(projectId) !== entry) keepLatest(snapshots, projectId, entry);
+  });
+  useEffect(() => () => flushSnapshot.current(), [flushSnapshot]);
   const observers = useRef(new Set<(event: BridgeEvent) => void>());
   const [steered, setSteered] = useState<readonly string[]>([]);
   const [synced, setSynced] = useState(0);
@@ -129,8 +151,10 @@ export function ProjectProvider({ projectId, children }: { projectId: string; ch
           bridge.getTranscript(projectId, agentId, scope?.sessionId === undefined ? undefined : { sessionId: scope.sessionId }),
         );
         // A resumed session's conversation replaces what the state held (ids of two sessions must not mix).
-        if (scope) dispatch({ type: "transcript", agentId, messages: transcript.messages, markers: transcript.compactions });
-        else {
+        if (scope) {
+          streamStore.clearStreaming(agentId);
+          dispatch({ type: "transcript", agentId, messages: transcript.messages, markers: transcript.compactions });
+        } else {
           dispatch({ type: "messages", agentId, messages: transcript.messages });
           if (transcript.compactions.length) dispatch({ type: "compactions", agentId, markers: transcript.compactions });
         }
@@ -140,11 +164,10 @@ export function ProjectProvider({ projectId, children }: { projectId: string; ch
         fail(agentId, e);
       }
     },
-    [bridge, projectId, fail, ok],
+    [bridge, projectId, fail, ok, streamStore],
   );
 
   const sessionsRef = useLatest(state.sessions);
-  const stateRef = useLatest(state);
   const orchestratorRef = useRef<string | null>(null);
   /** `session.current`: the conversation shows the new current session (resumed: only its messages; the newest: all, with markers). */
   const showSession = useCallback(
@@ -173,6 +196,8 @@ export function ProjectProvider({ projectId, children }: { projectId: string; ch
       setProject(p);
       orchestratorRef.current = p.orchestrator_agent_id;
       ok("");
+      streamStore.syncAgents(agents);
+      if (sessions) streamStore.syncSessions(sessions);
       dispatch({ type: "agents", agents });
       dispatch({ type: "notes", notes });
       if (sessions) dispatch({ type: "sessions", sessions });
@@ -193,12 +218,14 @@ export function ProjectProvider({ projectId, children }: { projectId: string; ch
         ...[...ids].map((id) => fetchMessages(id, id === p.orchestrator_agent_id && resumed !== undefined ? { sessionId: resumed } : undefined)),
       ]);
       // A11: what the stream missed is in the stored messages now; streamed text of a turn that ended goes.
+      const runningIds = new Set(agents.filter((a) => a.status === "running").map((a) => a.id));
+      streamStore.settle(runningIds);
       dispatch({ type: "settle" });
       setSynced((n) => n + 1);
     } catch (e) {
       fail("", e);
     }
-  }, [bridge, projectId, fetchMessages, fail, ok]);
+  }, [bridge, projectId, fetchMessages, fail, ok, streamStore]);
 
   const failing = Object.keys(loadFailures).length > 0;
   const attempt = useRef(0);
@@ -235,21 +262,29 @@ export function ProjectProvider({ projectId, children }: { projectId: string; ch
       "context.updated",
       "side.tool",
     ]);
-    // Coalesce high-frequency streaming deltas into one reducer pass per animation frame.
+    // Coalesce high-frequency streaming deltas into one `streamStore` batch per animation frame without touching `projectReducer`.
+    const scheduleFrame = typeof requestAnimationFrame === "function" ? requestAnimationFrame : (fn: () => void) => window.setTimeout(fn, 16);
+    const cancelFrame = typeof cancelAnimationFrame === "function" ? cancelAnimationFrame : (id: number) => window.clearTimeout(id);
     let pending: BridgeEvent[] = [];
     let raf = 0;
     const flush = () => {
       if (raf) {
-        cancelAnimationFrame(raf);
+        cancelFrame(raf);
         raf = 0;
       }
       if (!pending.length) return;
       const batch = pending;
       pending = [];
-      dispatch({ type: "events", events: batch });
+      streamStore.applyBatch(batch);
     };
     const isStreamDelta = (t: BridgeEvent["type"]) =>
-      t === "message.delta" || t === "message.thinking_delta" || t === "side.delta" || t === "side.thinking" || t === "agent.activity" || t === "tool.updated";
+      t === "message.delta" ||
+      t === "message.thinking_delta" ||
+      t === "side.delta" ||
+      t === "side.thinking" ||
+      t === "side.activity" ||
+      t === "agent.activity" ||
+      t === "tool.updated";
 
     const unsubscribe = bridge.subscribe(projectId, {
       onOpen: () => {
@@ -267,9 +302,10 @@ export function ProjectProvider({ projectId, children }: { projectId: string; ch
         if (!OBSERVER_ONLY.has(event.type)) {
           if (isStreamDelta(event.type)) {
             pending.push(event);
-            if (!raf) raf = requestAnimationFrame(flush);
+            if (!raf) raf = scheduleFrame(flush);
           } else {
             flush();
+            streamStore.syncEvent(event);
             dispatch({ type: "event", event });
           }
         }
@@ -277,6 +313,7 @@ export function ProjectProvider({ projectId, children }: { projectId: string; ch
         if (event.type === "message.steered") setSteered((s) => [...s, event.text]);
         if (event.type === "conversation.rewound") {
           const root = event.session_id ? sessionRoot(stateRef.current, event.session_id) : "";
+          streamStore.onRewound(root || undefined);
           dispatch({
             type: "rewound",
             messageId: event.message_id,
@@ -300,12 +337,12 @@ export function ProjectProvider({ projectId, children }: { projectId: string; ch
     });
     void syncAll();
     return () => {
-      if (raf) cancelAnimationFrame(raf);
+      if (raf) cancelFrame(raf);
       pending = [];
       unsubscribe();
     };
     // `epoch`: a new subscription (and a full re-read) when the polled summary and the stream disagree.
-  }, [bridge, projectId, syncAll, refreshProjects, refreshConfig, showSession, probe, epoch, stateRef]);
+  }, [bridge, projectId, syncAll, refreshProjects, refreshConfig, showSession, probe, epoch, stateRef, streamStore]);
 
   // The sidebar and Home read the open project's orchestrator state from its live agents (decision 23).
   const activity = useActivity();
@@ -401,8 +438,11 @@ export function ProjectProvider({ projectId, children }: { projectId: string; ch
     [bridge, projectId],
   );
   const applyRewind = useCallback<ProjectValue["applyRewind"]>(
-    (messageId, label, root) => dispatch({ type: "rewound", messageId, label, at: new Date().toISOString(), ...(root ? { root } : {}) }),
-    [],
+    (messageId, label, root) => {
+      streamStore.onRewound(root);
+      dispatch({ type: "rewound", messageId, label, at: new Date().toISOString(), ...(root ? { root } : {}) });
+    },
+    [streamStore],
   );
   const update = useCallback<ProjectValue["update"]>(
     async (patch) => {
@@ -438,28 +478,38 @@ export function ProjectProvider({ projectId, children }: { projectId: string; ch
   );
   const askSide = useCallback<ProjectValue["askSide"]>(
     async (text) => {
-      dispatch({ type: "sideAsked", started: await bridge.askSide(projectId, text) });
+      const started = await bridge.askSide(projectId, text);
+      streamStore.onSideAsked(started.side_id);
+      dispatch({ type: "sideAsked", started });
     },
-    [bridge, projectId],
+    [bridge, projectId, streamStore],
   );
   const loadSide = useCallback<ProjectValue["loadSide"]>(async () => {
     dispatch({ type: "side", messages: await bridge.listSide(projectId) });
   }, [bridge, projectId]);
   const clearSide = useCallback<ProjectValue["clearSide"]>(async () => {
     await bridge.clearSide(projectId);
+    streamStore.clearSidePending();
     dispatch({ type: "sideCleared" });
-  }, [bridge, projectId]);
+  }, [bridge, projectId, streamStore]);
   const applySession = useCallback<ProjectValue["applySession"]>(
     (change) => {
-      if (change.kind === "upsert") dispatch({ type: "event", event: { type: "session.updated", seq: 0, session: change.session } });
-      else if (change.kind === "remove")
-        for (const id of change.ids) dispatch({ type: "event", event: { type: "session.updated", seq: 0, session_id: id, deleted: true } });
-      else {
+      if (change.kind === "upsert") {
+        const ev: BridgeEvent = { type: "session.updated", seq: 0, session: change.session };
+        streamStore.syncEvent(ev);
+        dispatch({ type: "event", event: ev });
+      } else if (change.kind === "remove") {
+        for (const id of change.ids) {
+          const ev: BridgeEvent = { type: "session.updated", seq: 0, session_id: id, deleted: true };
+          streamStore.syncEvent(ev);
+          dispatch({ type: "event", event: ev });
+        }
+      } else {
         dispatch({ type: "event", event: { type: "session.current", seq: 0, session_id: change.id, previous_session_id: change.previous } });
         showSession(change.id);
       }
     },
-    [showSession],
+    [showSession, streamStore],
   );
   const onEvent = useCallback<ProjectValue["onEvent"]>((listener) => {
     observers.current.add(listener);
@@ -528,5 +578,9 @@ export function ProjectProvider({ projectId, children }: { projectId: string; ch
     ],
   );
 
-  return <ProjectContextProvider value={value}>{children}</ProjectContextProvider>;
+  return (
+    <StreamStoreProvider value={streamStore}>
+      <ProjectContextProvider value={value}>{children}</ProjectContextProvider>
+    </StreamStoreProvider>
+  );
 }

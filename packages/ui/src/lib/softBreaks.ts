@@ -23,12 +23,22 @@ export function readsAsLines(lines: readonly string[]): boolean {
 
 const textOf = (n: MdNode): string => (n.type === "text" || n.type === "inlineCode" ? (n.value ?? "") : (n.children ?? []).map(textOf).join(""));
 
+function hasNewline(n: MdNode): boolean {
+  if (n.type === "text" || n.type === "inlineCode") return Boolean(n.value?.includes("\n"));
+  const children = n.children;
+  if (!children) return false;
+  for (const c of children) {
+    if (hasNewline(c)) return true;
+  }
+  return false;
+}
+
 /** Splits each text node at its newlines into text and `break` nodes (inline code and nested emphasis included). */
 function splitBreaks(n: MdNode): void {
   if (!n.children) return;
   n.children = n.children.flatMap((c): MdNode[] => {
     if (c.type !== "text" || !c.value?.includes("\n")) {
-      splitBreaks(c);
+      if (c.children) splitBreaks(c);
       return [c];
     }
     return c.value.split("\n").flatMap((part, i, all) => {
@@ -43,11 +53,14 @@ function splitBreaks(n: MdNode): void {
 /** The pass over a whole tree: every paragraph whose newlines read as lines gets them as breaks. */
 export function softBreaks(tree: MdNode): void {
   if (tree.type === "paragraph") {
+    if (!hasNewline(tree)) return;
     const lines = textOf(tree).split("\n");
     if (lines.length > 1 && readsAsLines(lines)) splitBreaks(tree);
     return;
   }
-  tree.children?.forEach(softBreaks);
+  const children = tree.children;
+  if (!children) return;
+  for (const c of children) softBreaks(c);
 }
 
 /** The remark plugin. */

@@ -1,9 +1,10 @@
 import { GitBranch, RefreshCw, Search } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { refusalRepoChoices, repoMenu, type OpenReviewInput, type PullRequestFilter, type PullRequestRow, type ReviewSummary } from "@octo/agent-client";
 import { cn } from "../../lib/cn";
 import { errorMessage, timeAgo } from "../../lib/format";
+import { useLatest } from "../../lib/hooks";
 import { useRowKeys } from "../../lib/hooksMore";
 import { useQuietOpen } from "../../lib/quietFocus";
 import { useRovingRows } from "../../lib/rovingRows";
@@ -110,22 +111,27 @@ function Picker(props: {
     setError(null);
     setRefusal(null);
   };
-  const run = async (id: string, input: OpenReviewInput) => {
-    setOpening(id);
-    setError(null);
-    setRefusal(null);
-    try {
-      const r = await api.open({ ...(folder ? { folder } : {}), ...input });
-      props.onOpen(r.id);
-    } catch (e) {
-      const choices = refusalRepoChoices(e as { code?: string; repos?: never });
-      const text = errorMessage(e).replace(/\.$/, "");
-      if (choices.length > 0) setRefusal({ text, code: (e as { code: string }).code, choices, id, input, view });
-      else setError(`Could not open it: ${text}. Check the address, or try again.`);
-      setOpening(null);
-    }
-  };
-  const openRow = (r: PullRequestRow) => void run(`pr${r.number}`, { source: "github", pr: r.number, ...(r.repo ? { repo: r.repo } : {}) });
+  const viewRef = useLatest(view);
+  const onOpenRef = useLatest(props.onOpen);
+  const run = useCallback(
+    async (id: string, input: OpenReviewInput) => {
+      setOpening(id);
+      setError(null);
+      setRefusal(null);
+      try {
+        const r = await api.open({ ...(folder ? { folder } : {}), ...input });
+        onOpenRef.current(r.id);
+      } catch (e) {
+        const choices = refusalRepoChoices(e as { code?: string; repos?: never });
+        const text = errorMessage(e).replace(/\.$/, "");
+        if (choices.length > 0) setRefusal({ text, code: (e as { code: string }).code, choices, id, input, view: viewRef.current });
+        else setError(`Could not open it: ${text}. Check the address, or try again.`);
+        setOpening(null);
+      }
+    },
+    [api, folder, onOpenRef, viewRef],
+  );
+  const openRow = useCallback((r: PullRequestRow) => void run(`pr${r.number}`, { source: "github", pr: r.number, ...(r.repo ? { repo: r.repo } : {}) }), [run]);
   const choose = (key: string) => {
     if (!refusal) return;
     // ambiguous_pr: the number is in several repositories, open it in the chosen one. Otherwise list that repository.
@@ -143,8 +149,21 @@ function Picker(props: {
   const counts = useMemo(() => filterCounts(rows), [rows]);
   const shown = useMemo(() => visibleRows(rows, filter, query), [rows, filter, query]);
   const typed = parsePullInput(query);
-  const inRows = new Set(rows.map((r) => r.review?.id).filter((x): x is string => x !== undefined));
-  const resume = state.open.filter((r) => !inRows.has(r.id));
+  const resume = useMemo(() => {
+    const inRows = new Set(rows.map((r) => r.review?.id).filter((x): x is string => x !== undefined));
+    return state.open.filter((r) => !inRows.has(r.id));
+  }, [rows, state.open]);
+  const filterOptions = useMemo(
+    () =>
+      PULL_FILTERS.map((f) => ({
+        id: f.id,
+        // Until the list is in, the count is a figure-space placeholder of its width: the chips do not grow on arrival.
+        label: ready ? f.label : `${f.label}${"\u2007".repeat(f.id === "all" ? 2 : 1)}\u2008\u200a`,
+        ...(ready ? { count: counts[f.id] } : {}),
+      })),
+    [ready, counts],
+  );
+  const openResume = useCallback((id: string) => onOpenRef.current(id), [onOpenRef]);
 
   // Back from a review (B1 family): focus goes to that pull request's row, else the first row, never to the page.
   const back = useRef(props.returnTo ?? null);
@@ -264,12 +283,7 @@ function Picker(props: {
                 onChange={setFilter}
                 bare
                 className={cn(searchShown && "@max-[420px]:hidden")}
-                options={PULL_FILTERS.map((f) => ({
-                  id: f.id,
-                  // Until the list is in, the count is a figure-space placeholder of its width: the chips do not grow on arrival.
-                  label: ready ? f.label : `${f.label}${"\u2007".repeat(f.id === "all" ? 2 : 1)}\u2008\u200a`,
-                  ...(ready ? { count: counts[f.id] } : {}),
-                }))}
+                options={filterOptions}
               />
               {!searchShown && (
                 <IconButton
@@ -357,7 +371,7 @@ function Picker(props: {
                   <section aria-label="Reviews in progress" className="flex flex-col gap-1.5">
                     <SectionHeader inset>Reviews in progress</SectionHeader>
                     {resume.map((r) => (
-                      <OpenRow key={r.id} r={r} now={now} onOpen={() => props.onOpen(r.id)} />
+                      <OpenRow key={r.id} r={r} now={now} onOpen={openResume} />
                     ))}
                   </section>
                 </ScrollArea>
@@ -411,7 +425,7 @@ function Picker(props: {
                     <section aria-label="Reviews in progress" className="flex flex-col gap-1.5 pb-2">
                       <SectionHeader inset>Reviews in progress</SectionHeader>
                       {resume.map((r) => (
-                        <OpenRow key={r.id} r={r} now={now} onOpen={() => props.onOpen(r.id)} />
+                        <OpenRow key={r.id} r={r} now={now} onOpen={openResume} />
                       ))}
                     </section>
                   )}
@@ -423,7 +437,7 @@ function Picker(props: {
                         showRepo={menu?.rowsShowRepo === true}
                         now={now}
                         busy={opening === `pr${r.number}`}
-                        onOpen={() => openRow(r)}
+                        onOpen={openRow}
                       />
                     ))}
                 </div>
@@ -449,7 +463,19 @@ function Picker(props: {
 }
 
 /** R2 (polish step 6b): title, then one meta line led by the state word when it matters; time and line counts right-aligned. */
-function PullRow({ r, now, busy, showRepo, onOpen }: { r: PullRequestRow; now: number; busy: boolean; showRepo: boolean; onOpen(): void }) {
+const PullRow = memo(function PullRow({
+  r,
+  now,
+  busy,
+  showRepo,
+  onOpen,
+}: {
+  r: PullRequestRow;
+  now: number;
+  busy: boolean;
+  showRepo: boolean;
+  onOpen(r: PullRequestRow): void;
+}) {
   const { state, parts } = pullRowLine(r, { showRepo });
   const tone = state ? (state.tone === "warn" ? "text-warn" : state.tone === "strong" ? "text-fg-2" : "text-fg-3") : "";
   return (
@@ -475,12 +501,12 @@ function PullRow({ r, now, busy, showRepo, onOpen }: { r: PullRequestRow; now: n
           <Counts added={r.additions} removed={r.deletions} />
         </span>
       }
-      onClick={onOpen}
+      onClick={() => onOpen(r)}
     />
   );
-}
+});
 
-function OpenRow({ r, now, onOpen }: { r: ReviewSummary; now: number; onOpen(): void }) {
+const OpenRow = memo(function OpenRow({ r, now, onOpen }: { r: ReviewSummary; now: number; onOpen(id: string): void }) {
   return (
     <ListRow
       size="md"
@@ -493,10 +519,10 @@ function OpenRow({ r, now, onOpen }: { r: ReviewSummary; now: number; onOpen(): 
           {r.pending_comments > 0 ? plural(r.pending_comments, "pending comment") : "no comments yet"} · {timeAgo(r.last_used_at, now)}
         </>
       }
-      onClick={onOpen}
+      onClick={() => onOpen(r.id)}
     />
   );
-}
+});
 
 /** The list did not load and there is nothing in progress to show: the reason in words, Retry, and the raw text only in Details. */
 function ListFailed(props: { error: string; retrying: boolean; onRetry(): void }) {

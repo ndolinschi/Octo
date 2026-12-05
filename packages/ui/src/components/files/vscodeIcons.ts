@@ -33,20 +33,32 @@ function svgUrl(key: string, fallback: string): string {
   return url;
 }
 
+const MAX_ICON_NAME_CACHE = 4096;
+const fileIconCache = new Map<string, string>();
+const folderIconCache = new Map<string, string>();
+
 /** Returns a cached `data:image/svg+xml` URL for a file's vscode-icons glyph. */
 export function vscodeFileIcon(name: string): string {
   const base = name.slice(name.lastIndexOf("/") + 1);
+  const cached = fileIconCache.get(base);
+  if (cached !== undefined) return cached;
   let raw = getIconForFile(base);
   if (!raw || raw === "default_file.svg") {
     const lower = base.toLowerCase();
     if (lower !== base) raw = getIconForFile(lower);
   }
   const key = toKey(raw, DEFAULT_FILE_KEY);
-  return svgUrl(key, DEFAULT_FILE_KEY);
+  const url = svgUrl(key, DEFAULT_FILE_KEY);
+  if (fileIconCache.size >= MAX_ICON_NAME_CACHE) fileIconCache.clear();
+  fileIconCache.set(base, url);
+  return url;
 }
 
 /** Returns a cached `data:image/svg+xml` URL for a folder's vscode-icons glyph (open or closed). */
 export function vscodeFolderIcon(name: string, expanded: boolean): string {
+  const cacheKey = `${expanded ? 1 : 0}:${name}`;
+  const cached = folderIconCache.get(cacheKey);
+  if (cached !== undefined) return cached;
   const lookup = expanded ? getIconForOpenFolder : getIconForFolder;
   const defaultSvg = expanded ? "default_folder_opened.svg" : "default_folder.svg";
   const fallbackKey = expanded ? DEFAULT_FOLDER_OPEN_KEY : DEFAULT_FOLDER_KEY;
@@ -68,7 +80,10 @@ export function vscodeFolderIcon(name: string, expanded: boolean): string {
     }
   }
   const key = toKey(chosen, fallbackKey);
-  return svgUrl(key, fallbackKey);
+  const url = svgUrl(key, fallbackKey);
+  if (folderIconCache.size >= MAX_ICON_NAME_CACHE) folderIconCache.clear();
+  folderIconCache.set(cacheKey, url);
+  return url;
 }
 
 export type VscodeIconsApi = {

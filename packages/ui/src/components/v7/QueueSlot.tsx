@@ -52,10 +52,14 @@ function Live({ onCount }: QueueSlotProps) {
   });
   const count = queue.messages.length;
   // Decision 96: a message waiting for a slot says so, with how many of the project's sessions run now.
-  const running = Object.values(state.agents).filter((a) => a.parent_id === null && a.status === "running").length;
-  const waiting = queue.messages.some((m) => m.waiting_for === "slot")
-    ? `Waiting for a free slot (${running} ${running === 1 ? "session" : "sessions"} running)`
-    : null;
+  let waiting: string | null = null;
+  if (queue.messages.some((m) => m.waiting_for === "slot")) {
+    let running = 0;
+    for (const a of Object.values(state.agents)) {
+      if (a.parent_id === null && a.status === "running") running++;
+    }
+    waiting = `Waiting for a free slot (${running} ${running === 1 ? "session" : "sessions"} running)`;
+  }
   useEffect(() => onCount?.(count), [onCount, count]);
 
   return (

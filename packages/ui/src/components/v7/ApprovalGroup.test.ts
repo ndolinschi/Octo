@@ -63,3 +63,19 @@ test("a row's caption line is its Details disclosure, and the actions run allow,
     order,
   );
 });
+
+test("ApprovalGroup countdown tracks the earliest approval deadline regardless of list order", () => {
+  const now = Date.now();
+  const newer = new Date(now - 5_000).toISOString();
+  const older = new Date(now - 45_000).toISOString();
+  const html = renderToStaticMarkup(
+    createElement(ApprovalGroup, {
+      approvals: [approval("a", "Researcher", { created_at: newer }), approval("b", "Tester", { created_at: older })],
+      timeoutMs: 60_000,
+      onResolve: () => Promise.resolve(),
+      onResolved: () => undefined,
+    }),
+  );
+  // Oldest approval has ~15s left out of 60s (never > 20s).
+  assert.match(html, /Auto-deny in <\/span>0:1[45]/);
+});

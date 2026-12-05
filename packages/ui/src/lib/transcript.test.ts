@@ -360,3 +360,14 @@ test("isUserPrompt identifies person-sent prompts and excludes tool results and 
   }
   assert.equal(isUserPrompt(msg("assistant", [text("hi")], T(6))), false);
 });
+
+test("buildTurns caches by messages array reference and recomputes for new array references", () => {
+  const msgs = [user("one", T(0)), msg("assistant", [text("reply 1")], T(1))];
+  const first = buildTurns(msgs);
+  const second = buildTurns(msgs);
+  assert.equal(first, second);
+  const next = [...msgs, user("two", T(2)), msg("assistant", [text("reply 2")], T(3))];
+  const third = buildTurns(next);
+  assert.notEqual(third, first);
+  assert.equal(third.length, 2);
+});

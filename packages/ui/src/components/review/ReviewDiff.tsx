@@ -205,23 +205,31 @@ export function ReviewDiff(props: {
     const subs: Monaco.IDisposable[] = [];
     const attach = (side: Side, ed: Monaco.editor.ICodeEditor) => {
       const hover = ed.createDecorationsCollection([]);
+      let lastHoverLine: number | null = null;
       const runs = () => latest.current.runs[side];
       const ok = (line: number) => runs().some((r) => line >= r.start && line <= r.end);
       subs.push(
         ed.onMouseMove((e) => {
           const line = e.target.position?.lineNumber;
+          const next = line && ok(line) ? line : null;
+          if (next === lastHoverLine) return;
+          lastHoverLine = next;
           hover.set(
-            line && ok(line)
+            next !== null
               ? [
                   {
-                    range: new monaco.Range(line, 1, line, 1),
+                    range: new monaco.Range(next, 1, next, 1),
                     options: { glyphMarginClassName: "octo-v7-plus", glyphMarginHoverMessage: { value: "Comment on this line (c)" } },
                   },
                 ]
               : [],
           );
         }),
-        ed.onMouseLeave(() => hover.set([])),
+        ed.onMouseLeave(() => {
+          if (lastHoverLine === null) return;
+          lastHoverLine = null;
+          hover.set([]);
+        }),
         ed.onMouseDown((e) => {
           if (e.target.type !== monaco.editor.MouseTargetType.GUTTER_GLYPH_MARGIN) return;
           const line = e.target.position.lineNumber;
@@ -240,31 +248,41 @@ export function ReviewDiff(props: {
     return () => subs.forEach((s) => s.dispose());
   }, [mod, editor, latest]);
 
-  // Rails for pending comments, tint for findings.
+  // Rails for pending comments, tint for findings (persistent collections updated in place).
+  const railCols = useRef<{ mod: Monaco.editor.IEditorDecorationsCollection; orig: Monaco.editor.IEditorDecorationsCollection } | null>(null);
   useEffect(() => {
-    if (!mod || !editor) return;
-    const { monaco } = mod;
-    const make = (ed: Monaco.editor.ICodeEditor, side: Side) =>
-      ed.createDecorationsCollection([
-        ...props.commented
-          .filter((c) => c.side === side)
-          .map((c) => ({
-            range: new monaco.Range(c.start, 1, c.end, 1),
-            options: { isWholeLine: true, className: "octo-v7-commented", linesDecorationsClassName: "octo-v7-rail" },
-          })),
-        ...props.flagged
-          .filter((c) => c.side === side)
-          .map((c) => ({
-            range: new monaco.Range(c.start, 1, c.end, 1),
-            options: { isWholeLine: true, className: "octo-review-finding", linesDecorationsClassName: "octo-review-finding-rail" },
-          })),
-      ]);
-    const a = make(editor.getModifiedEditor(), "new");
-    const b = make(editor.getOriginalEditor(), "old");
-    return () => {
-      a.clear();
-      b.clear();
+    if (!editor) return;
+    const cols = {
+      mod: editor.getModifiedEditor().createDecorationsCollection([]),
+      orig: editor.getOriginalEditor().createDecorationsCollection([]),
     };
+    railCols.current = cols;
+    return () => {
+      cols.mod.clear();
+      cols.orig.clear();
+      railCols.current = null;
+    };
+  }, [editor]);
+  useEffect(() => {
+    const cols = railCols.current;
+    if (!mod || !cols) return;
+    const { monaco } = mod;
+    const build = (side: Side) => [
+      ...props.commented
+        .filter((c) => c.side === side)
+        .map((c) => ({
+          range: new monaco.Range(c.start, 1, c.end, 1),
+          options: { isWholeLine: true, className: "octo-v7-commented", linesDecorationsClassName: "octo-v7-rail" },
+        })),
+      ...props.flagged
+        .filter((c) => c.side === side)
+        .map((c) => ({
+          range: new monaco.Range(c.start, 1, c.end, 1),
+          options: { isWholeLine: true, className: "octo-review-finding", linesDecorationsClassName: "octo-review-finding-rail" },
+        })),
+    ];
+    cols.mod.set(build("new"));
+    cols.orig.set(build("old"));
   }, [mod, editor, props.commented, props.flagged, props.path, props.before, props.after]);
 
   // j / k: bring a change into view and select it, so a comment or suggestion starts from it.

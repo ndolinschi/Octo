@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNow } from "../../lib/hooks";
 import { useProject } from "../../state/project";
+import { useAgentActivity, useAgentHasStreaming, useAgentHasThinking, useStreamStore } from "../../state/streamStore";
 import { ActivityRow } from "./ActivityRow";
 import { activityLine, type ActivityLine as ActivityLineKind, labelParts, runningToolOf, showsActivityLine } from "./activity";
 import { useAnimationGate } from "./useAnimationGate";
@@ -30,31 +31,33 @@ export function ActivityLine({
   const localNow = useNow(nowProp === undefined && watched);
   const now = nowProp ?? localNow;
   const { state } = useProject();
+  const streamStore = useStreamStore();
+  const hasStreaming = useAgentHasStreaming(agentId);
+  const hasThinking = useAgentHasThinking(agentId);
+  const activity = useAgentActivity(agentId);
   const messages = state.messages[agentId];
-  const streaming = state.streaming[agentId] ?? "";
-  const thinking = state.thinking[agentId] ?? "";
-  const activity = state.activity[agentId];
   const waitingOn = state.agentOrder.flatMap((id) => {
     const a = state.agents[id];
     return a?.parent_id === agentId && a.status === "running" ? [a.role] : [];
   });
-  // Any change of these is a sign of life; ten quiet seconds are said (decision 55 e).
-  const signal = `${messages?.length ?? 0}|${streaming.length}|${thinking.length}|${activity?.kind}|${activity?.label}|${waitingOn.length}`;
+  // Any change of these (or agent stream version checked on the 1s clock tick) is a sign of life; ten quiet seconds are said (decision 55 e).
+  const streamVersion = streamStore.getAgentVersion(agentId);
+  const signal = `${messages?.length ?? 0}|${streamVersion}|${hasStreaming}|${hasThinking}|${activity?.kind}|${activity?.label}|${waitingOn.length}`;
   const seen = useRef({ signal, at: now });
   if (seen.current.signal !== signal) seen.current = { signal, at: now };
   const running = useMemo(() => (messages ? runningToolOf(messages) : null), [messages]);
   const line = activityLine({
     activity,
     runningTool: running,
-    writing: streaming.length > 0,
-    thinking: thinking.length > 0,
+    writing: hasStreaming,
+    thinking: hasThinking,
     waitingOn,
     quietMs: now - seen.current.at,
     agentName,
   });
   const ref = useRef<HTMLParagraphElement>(null);
   const paused = useAnimationGate(ref, watched);
-  if (!showsActivityLine(line, current, streaming.length > 0)) return null;
+  if (!showsActivityLine(line, current, hasStreaming)) return null;
   const parts = labelParts(line.label);
   const text = parts.map((p, i) =>
     p.code ? (

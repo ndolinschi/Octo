@@ -1,8 +1,10 @@
 package bridge
 
 import (
+	"bufio"
 	"github.com/ndolinschi/Octo/apps/harness/internal/accounts"
 	"log/slog"
+	"net"
 	"net/http"
 	"runtime/debug"
 	"slices"
@@ -123,7 +125,7 @@ func New(svc *project.Service, notes *project.Notes, files *project.Files, opts 
 	for _, o := range opts {
 		o(s)
 	}
-	return s.cors(s.recoverPanic(s.requireToken(s.routes())))
+	return s.cors(s.recoverPanic(s.requireToken(s.gzip(s.routes()))))
 }
 
 func (s *Server) routes() *http.ServeMux {
@@ -360,6 +362,13 @@ func (w *statusWriter) Flush() {
 	if f, ok := w.ResponseWriter.(http.Flusher); ok {
 		f.Flush()
 	}
+}
+
+func (w *statusWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	if hj, ok := w.ResponseWriter.(http.Hijacker); ok {
+		return hj.Hijack()
+	}
+	return nil, nil, http.ErrNotSupported
 }
 
 func (w *statusWriter) Unwrap() http.ResponseWriter {

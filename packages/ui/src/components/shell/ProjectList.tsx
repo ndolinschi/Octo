@@ -1,5 +1,5 @@
 import type { ProjectSummary } from "@octo/agent-client";
-import { lazy, Suspense, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
+import { lazy, Suspense, useCallback, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { CLOCK_SIDEBAR_MS } from "../../lib/constants";
 import { useNow, useScrollFade } from "../../lib/hooks";
 import { useRowKeys } from "../../lib/hooksMore";
@@ -40,19 +40,22 @@ export function ProjectList(props: { activeProjectId: string | null; unseen: Rea
   const [deleting, setDeleting] = useState<ProjectSummary | null>(null);
   // Stable order (newest project first by creation), so rows never jump under the pointer as
   // activity changes `updated_at`; activity shows as the dot instead.
-  const ordered = useMemo(
-    () => (projects ? [...projects].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at) || a.id.localeCompare(b.id)) : null),
-    [projects],
-  );
+  const ordered = useMemo(() => {
+    if (!projects) return null;
+    return projects
+      .map((p) => ({ p, ts: Date.parse(p.created_at) }))
+      .sort((a, b) => b.ts - a.ts || a.p.id.localeCompare(b.p.id))
+      .map((x) => x.p);
+  }, [projects]);
   const orchestrators = useOrchestrators(projects);
 
-  const openMenu = (project: ProjectSummary, e: MouseEvent<HTMLElement> | KeyboardEvent<HTMLElement>) => {
+  const openMenu = useCallback((project: ProjectSummary, e: MouseEvent<HTMLElement> | KeyboardEvent<HTMLElement>) => {
     e.preventDefault();
     const r = e.currentTarget.getBoundingClientRect();
     const x = "clientX" in e && e.clientX > 0 ? e.clientX : r.right;
     const y = "clientY" in e && e.clientY > 0 ? e.clientY : r.bottom;
     setMenu({ project, x, y });
-  };
+  }, []);
 
   const menuItems = (project: ProjectSummary): MenuItem[] => [
     {
@@ -96,7 +99,7 @@ export function ProjectList(props: { activeProjectId: string | null; unseen: Rea
             unseen={props.unseen.has(p.id)}
             state={orchestrators.get(p.id) ?? { kind: "idle", at: p.updated_at }}
             onPick={props.onPick}
-            onMenu={(e) => openMenu(p, e)}
+            onOpenMenu={openMenu}
             now={now}
           />
         ))}

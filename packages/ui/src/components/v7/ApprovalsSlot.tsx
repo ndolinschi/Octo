@@ -47,8 +47,17 @@ function segments(items: readonly ApprovalItem[]): Segment[] {
  */
 type Ids<T> = { projectId: string; bridge: Bridge; synced: number; initial: readonly T[]; orchestratorId: string | undefined };
 
-function upsert<T extends { id: string }>(list: readonly T[], item: T): T[] {
-  return list.some((x) => x.id === item.id) ? [...list] : [...list, item];
+function mergeSeen<T extends { id: string }>(prev: T[], incoming: readonly T[]): T[] {
+  if (incoming.length === 0) return prev;
+  const seen = new Set(prev.map((x) => x.id));
+  let added: T[] | null = null;
+  for (const item of incoming) {
+    if (seen.has(item.id)) continue;
+    seen.add(item.id);
+    added ??= [...prev];
+    added.push(item);
+  }
+  return added ?? prev;
 }
 
 /** Approvals seen this turn and how each ended; cards collapse to one line during the turn and clear when a new turn starts. */
@@ -84,7 +93,7 @@ function useApprovals({ projectId, bridge, synced, initial, orchestratorId }: Id
             return next ?? r;
           });
         }
-        setSeen((s) => list.reduce(upsert, s));
+        setSeen((s) => mergeSeen(s, list));
       },
       // Not loaded: new requests still arrive as events; a reload of the window lists the open ones again.
       () => undefined,
@@ -104,7 +113,7 @@ function useApprovals({ projectId, bridge, synced, initial, orchestratorId }: Id
       }
       return;
     }
-    if (e.type === "approval.requested") setSeen((s) => upsert(s, e.approval));
+    if (e.type === "approval.requested") setSeen((s) => mergeSeen(s, [e.approval]));
     if (e.type === "approval.resolved") {
       const a = seenRef.current.find((x) => x.id === e.id);
       const cause = resolutionCause(e.decision, {
@@ -150,7 +159,7 @@ function useForms({ projectId, bridge, synced, initial, orchestratorId }: Ids<In
             return next ?? a;
           });
         }
-        setSeen((s) => list.reduce(upsert, s));
+        setSeen((s) => mergeSeen(s, list));
       },
       // Not loaded: new forms still arrive as events.
       () => undefined,
@@ -169,7 +178,7 @@ function useForms({ projectId, bridge, synced, initial, orchestratorId }: Ids<In
       }
       return;
     }
-    if (e.type === "input.requested") setSeen((s) => upsert(s, e.input));
+    if (e.type === "input.requested") setSeen((s) => mergeSeen(s, [e.input]));
     if (e.type === "input.resolved") setAnswered((a) => ({ ...a, [e.id]: { status: e.status, provided: e.provided, values: e.values } }));
   });
 
@@ -216,7 +225,14 @@ function Live({ onOpenAgent }: ApprovalsSlotProps) {
   const submit = useCallback((id: string, answer: InputAnswer) => bridge.submitInput?.(projectId, id, answer) ?? Promise.resolve(), [bridge, projectId]);
   const replace = bridge.putSecret ? (name: string, value: string) => bridge.putSecret?.(projectId, name, value) ?? Promise.resolve() : undefined;
   if (!approvals.items.length && !forms.forms.length) return null;
-  const newest = [...approvals.items].reverse().find((i) => i.resolution === null)?.approval.id;
+  let newest: string | undefined;
+  for (let i = approvals.items.length - 1; i >= 0; i--) {
+    const item = approvals.items[i];
+    if (item && item.resolution === null) {
+      newest = item.approval.id;
+      break;
+    }
+  }
   return (
     // 7a: the cards' frames span the column's whole edge (the user bubble's and the composer's), so their glyph sits at 0.
     <div className="-mx-3 mt-4 flex flex-col gap-4" data-v7-slot="approvals">

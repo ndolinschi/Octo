@@ -1,7 +1,7 @@
 import type { ProjectSummary } from "@octo/agent-client";
 import { useEffect, useMemo, useState } from "react";
 import { orchestratorState, type OrchestratorState } from "../lib/orchestrator";
-import { useActivity, useActivityVersion } from "./activity";
+import { useActivity, useAgentsVersion } from "./activity";
 
 /** "Not known yet": an idle state that carries `pending` until the project's agents are in (the glyph slot shows a placeholder). */
 export type PendingState = Extract<OrchestratorState, { kind: "idle" }> & { pending: true };
@@ -19,7 +19,7 @@ export function isPending(s: OrchestratorState): s is PendingState {
  */
 export function useOrchestrators(projects: readonly ProjectSummary[] | null): Map<string, OrchestratorState> {
   const store = useActivity();
-  const version = useActivityVersion(store);
+  const version = useAgentsVersion(store);
   const [failed, setFailed] = useState<ReadonlySet<string>>(new Set());
   const last = lastResolved(store);
   const stamp = (projects ?? []).map((p) => `${p.id}:${p.updated_at}`).join(",");

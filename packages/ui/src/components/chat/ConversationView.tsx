@@ -11,6 +11,7 @@ import { useNow } from "../../lib/hooks";
 import { useStickToBottom } from "../../lib/useStickToBottom";
 import { useChatSlots } from "../../state/chatSlots";
 import { useProject } from "../../state/project";
+import { useAgentHasStreaming } from "../../state/streamStore";
 import { CHAT, type TabId } from "../../state/workspace/layout";
 import { useSessionScope } from "../../state/session";
 import { useOptionalWorkspace } from "../../state/workspace/WorkspaceProvider";
@@ -108,7 +109,7 @@ function ConversationBody({ agentId, tab = CHAT, rewindRef }: { agentId: string;
   const { project, state, running, ensureMessages, projectId, loadFailures, reload } = useProject();
   const agent = state.agents[agentId];
   const messages = state.messages[agentId];
-  const hasStreaming = (state.streaming[agentId]?.length ?? 0) > 0;
+  const hasStreaming = useAgentHasStreaming(agentId);
   const composer = useRef<ComposerHandle>(null);
   const isOrchestrator = agent?.parent_id === null;
   const composerProps = useOrchestratorComposer(tab);
@@ -149,7 +150,14 @@ function ConversationBody({ agentId, tab = CHAT, rewindRef }: { agentId: string;
   useLayoutEffect(() => {
     setScrolledTop((scroll.ref.current?.scrollTop ?? 0) > 2);
   }, [messages, shown, scroll.ref]);
-  const promptCount = useMemo(() => messages?.filter(isUserPrompt).length ?? 0, [messages]);
+  const promptCount = useMemo(() => {
+    if (!messages) return 0;
+    let count = 0;
+    for (const m of messages) {
+      if (isUserPrompt(m)) count++;
+    }
+    return count;
+  }, [messages]);
   // Sending always shows the sent message and follows from there: a reader who had scrolled up goes down to it (rule:
   // `scroll-on-send.mjs`). The first load of the transcript and a rewind (fewer requests) do not count as sending.
   const seenPrompts = useRef<{ agentId: string; count: number } | null>(null);
@@ -244,6 +252,14 @@ function ConversationBody({ agentId, tab = CHAT, rewindRef }: { agentId: string;
     };
   }, [memory, spot, snapshot]);
 
+  const stuckPrompt = useMemo(() => {
+    if (stuck.stuckId === null || !messages) return undefined;
+    for (const m of messages) {
+      if (m.id === stuck.stuckId) return m;
+    }
+    return undefined;
+  }, [messages, stuck.stuckId]);
+
   // A14: a first load that fails says so, with Retry, while it is retried with backoff. (The project itself failing is
   // `ProjectWorkspace`'s notice.)
   const failure = messages === undefined ? loadFailures[agentId] : undefined;
@@ -260,7 +276,6 @@ function ConversationBody({ agentId, tab = CHAT, rewindRef }: { agentId: string;
   const parent = agent.parent_id ? state.agents[agent.parent_id] : undefined;
   const loadedEmpty = messages !== undefined && messages.length === 0;
   const showStarters = isOrchestrator && loadedEmpty && !running;
-  const stuckPrompt = stuck.stuckId !== null ? messages?.find((m) => m.id === stuck.stuckId) : undefined;
   const watched = ws ? ws.watched === tab : true;
 
   const empty = showStarters;

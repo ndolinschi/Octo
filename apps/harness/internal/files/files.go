@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+	"unsafe"
 
 	"github.com/ndolinschi/Octo/apps/harness/internal/tools/local"
 )
@@ -48,10 +49,8 @@ type Entry struct {
 const MaxChain = 32
 
 // chain follows abs down while it holds exactly one entry (`.git` and protected dirs aside) and that entry is a real directory.
+// Caller has already verified abs is not protected.
 func chain(root, abs string) []string {
-	if local.IsProtectedFor(root, abs) {
-		return nil
-	}
 	var out []string
 	for len(out) < MaxChain {
 		name, ok := onlyChildDir(root, abs)
@@ -74,16 +73,28 @@ func onlyChildDir(root, abs string) (string, bool) {
 	var only os.DirEntry
 	n := 0
 	for {
-		ents, err := d.ReadDir(8)
+		ents, err := d.ReadDir(4)
 		for _, e := range ents {
-			if e.Name() == ".git" || local.IsProtectedFor(root, filepath.Join(abs, e.Name())) {
+			name := e.Name()
+			if name == ".git" {
 				continue
+			}
+			typ := e.Type()
+			// Only directories or non-regular entries (symlinks) can match a protected directory
+			// once abs itself has been verified unprotected.
+			if typ.IsDir() || !typ.IsRegular() {
+				if local.IsProtectedFor(root, filepath.Join(abs, name)) {
+					continue
+				}
 			}
 			n++
 			if n > 1 {
 				return "", false
 			}
 			only = e
+			if !typ.IsDir() {
+				return "", false
+			}
 		}
 		if err != nil {
 			break
@@ -142,54 +153,78 @@ func List(root, rel string) ([]Entry, error) {
 	if err != nil {
 		return nil, err
 	}
-	if fi, err := os.Stat(abs); err != nil || !fi.IsDir() {
+	dirF, err := os.Open(abs)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	fi, err := dirF.Stat()
+	if err != nil || !fi.IsDir() {
+		_ = dirF.Close()
 		if err == nil || errors.Is(err, fs.ErrNotExist) {
 			return nil, ErrNotFound
 		}
 		return nil, err
 	}
-	dirents, err := os.ReadDir(abs)
+	dirents, err := dirF.ReadDir(-1)
+	_ = dirF.Close()
 	if err != nil {
 		return nil, err
 	}
 	out := make([]Entry, 0, len(dirents))
 	for _, d := range dirents {
-		if d.Name() == ".git" {
-			continue
-		}
-		full := filepath.Join(abs, d.Name())
-		if local.IsProtectedFor(root, full) {
+		name := d.Name()
+		if name == ".git" {
 			continue
 		}
 		typ := d.Type()
+		entryPath := path.Join(clean, name)
 		if typ&os.ModeSymlink != 0 {
-			entryPath := path.Join(clean, d.Name())
+			// resolve already verifies both confinement and IsProtectedFor.
 			if _, _, err := resolve(root, entryPath); err != nil {
 				continue
 			}
-			fi, err := os.Stat(full)
+			fi, err := os.Stat(filepath.Join(abs, name))
 			if err != nil {
 				continue
 			}
-			e := Entry{Name: d.Name(), Path: entryPath, Type: "file", Size: fi.Size()}
+			e := Entry{Name: name, Path: entryPath, Type: "file", Size: fi.Size()}
 			if fi.IsDir() {
 				e.Type, e.Size = "dir", 0
 			}
 			out = append(out, e)
 			continue
 		}
-		e := Entry{Name: d.Name(), Path: path.Join(clean, d.Name()), Type: "file"}
 		if typ.IsDir() {
-			e.Type = "dir"
-			e.Chain = chain(root, full)
-		} else {
-			fi, err := d.Info()
-			if err != nil {
+			full := filepath.Join(abs, name)
+			if local.IsProtectedFor(root, full) {
 				continue
 			}
-			e.Size = fi.Size()
+			out = append(out, Entry{
+				Name:  name,
+				Path:  entryPath,
+				Type:  "dir",
+				Chain: chain(root, full),
+			})
+			continue
 		}
-		out = append(out, e)
+		if !typ.IsRegular() {
+			if local.IsProtectedFor(root, filepath.Join(abs, name)) {
+				continue
+			}
+		}
+		fi, err := d.Info()
+		if err != nil {
+			continue
+		}
+		out = append(out, Entry{
+			Name: name,
+			Path: entryPath,
+			Type: "file",
+			Size: fi.Size(),
+		})
 	}
 	slices.SortFunc(out, func(a, b Entry) int {
 		if (a.Type == "dir") != (b.Type == "dir") {
@@ -209,10 +244,14 @@ func Read(root, rel string) (string, Info, error) {
 	if err != nil {
 		return "", Info{}, err
 	}
-	if !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {
+	if bytes.IndexByte(data, 0) >= 0 || !utf8.Valid(data) {
 		return "", Info{}, ErrBinary
 	}
-	return string(data), info, nil
+	if len(data) == 0 {
+		return "", info, nil
+	}
+	// data was freshly allocated by ReadBytes and is exclusively owned here.
+	return unsafe.String(unsafe.SliceData(data), len(data)), info, nil
 }
 
 // ReadBytes returns any regular file's bytes and info, with the same path
@@ -245,13 +284,31 @@ func ReadBytes(root, rel string) ([]byte, Info, error) {
 	if size > 0 {
 		capHint = min(size+1, MaxReadBytes+1)
 	}
-	buf := bytes.NewBuffer(make([]byte, 0, capHint))
-	if _, err := io.Copy(buf, io.LimitReader(f, MaxReadBytes+1)); err != nil {
-		return nil, Info{}, err
-	}
-	data := buf.Bytes()
-	if len(data) > MaxReadBytes {
-		return nil, Info{}, ErrTooLarge
+	data := make([]byte, 0, capHint)
+	for {
+		if len(data) == cap(data) {
+			if len(data) > MaxReadBytes {
+				return nil, Info{}, ErrTooLarge
+			}
+			nextCap := min(max(cap(data)*2, 512), MaxReadBytes+1)
+			if nextCap <= cap(data) {
+				nextCap = MaxReadBytes + 1
+			}
+			grown := make([]byte, len(data), nextCap)
+			copy(grown, data)
+			data = grown
+		}
+		n, err := f.Read(data[len(data):cap(data)])
+		data = data[:len(data)+n]
+		if len(data) > MaxReadBytes {
+			return nil, Info{}, ErrTooLarge
+		}
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return nil, Info{}, err
+		}
 	}
 	return data, Info{Path: clean, Size: int64(len(data)), MTime: fi.ModTime()}, nil
 }

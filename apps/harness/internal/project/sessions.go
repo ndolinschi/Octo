@@ -220,28 +220,23 @@ func (s *Service) MessagesOfSession(ctx context.Context, pid, aid, sid string) (
 
 // filterMarkers adds the compaction markers inside a session's messages and the clear that started it.
 func (s *Service) filterMarkers(ctx context.Context, db *projectstore.DB, aid, sid string, out SessionMessages) (SessionMessages, error) {
-	have := map[int64]bool{}
+	have := make(map[int64]bool, len(out.Messages))
 	for _, m := range out.Messages {
 		have[m.ID] = true
 	}
-	comps, err := db.Compactions(ctx, aid)
+	all, err := db.AllCompactions(ctx, aid)
 	if err != nil {
 		return out, storeErr(err)
 	}
-	for _, c := range comps {
-		if have[c.UptoMessageID] {
+	for _, c := range all {
+		if c.Cleared {
+			if c.SessionID == sid {
+				out.Conversations = append(out.Conversations, Conversation{ConversationID: c.ConversationID, UptoMessageID: c.UptoMessageID, At: c.CreatedAt,
+					Label: clearLabel(c.Title), Title: c.Title, Summary: c.Summary, SummarySource: c.SummarySource})
+			}
+		} else if have[c.UptoMessageID] {
 			out.Compactions = append(out.Compactions, Compaction{UptoMessageID: c.UptoMessageID, At: c.CreatedAt, SummaryTokens: c.SummaryTokens(),
 				Label: "history compacted", Manual: c.Manual, MessageCount: c.MessageCount})
-		}
-	}
-	clears, err := db.Clears(ctx, aid)
-	if err != nil {
-		return out, storeErr(err)
-	}
-	for _, c := range clears {
-		if c.SessionID == sid {
-			out.Conversations = append(out.Conversations, Conversation{ConversationID: c.ConversationID, UptoMessageID: c.UptoMessageID, At: c.CreatedAt,
-				Label: clearLabel(c.Title), Title: c.Title, Summary: c.Summary, SummarySource: c.SummarySource})
 		}
 	}
 	return out, nil

@@ -2,7 +2,7 @@ import { retryDelay, type GlobalSession, type ProjectSummary } from "@octo/agent
 import { withDeadline } from "../lib/deadline";
 import { useEffect, useMemo, useState } from "react";
 import { useApp } from "./app";
-import { useActivity, useActivityVersion, type ActivityStore } from "./activity";
+import { useActivity, useSessionsVersion, type ActivityStore } from "./activity";
 
 /** The shared `listAllSessions` state per activity store (sidebar, Home, palette), notifying every mounted caller. */
 type StoreEntry = {
@@ -49,7 +49,7 @@ const byActivity = (a: GlobalSession, b: GlobalSession) =>
 export function useSessionIndex(projects: readonly ProjectSummary[] | null): SessionIndex {
   const { bridge } = useApp();
   const store = useActivity();
-  const version = useActivityVersion(store);
+  const version = useSessionsVersion(store);
   const [tick, setTick] = useState(0);
   const key = `${(projects ?? []).map((p) => `${p.id}:${p.updated_at}`).join(",")}#${store.sessionsRound}`;
 

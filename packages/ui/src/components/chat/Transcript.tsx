@@ -12,7 +12,7 @@ import { promptSource, promptSourceCopy } from "../../lib/promptSource";
 import { useCopy } from "../../lib/hooksMore";
 import { splitComments } from "../../lib/comments";
 import { splitDesignNotes } from "../../lib/browser/designNotes";
-import { buildTurns, promptText, type Turn, type TurnEnd } from "../../lib/transcript";
+import { buildTurns, promptText, type ToolUse, type Turn, type TurnEnd } from "../../lib/transcript";
 import { compactionSlots, keepsEmptyTurn, stepState, turnDurationMs, turnFailureText, turnHead, turnWarning, type StoredEnding } from "../../lib/turnEnding";
 import type { StoredEndingLookup } from "../../lib/storedEndings";
 import { useStopping } from "../../lib/stopping";
@@ -20,6 +20,7 @@ import { hasLongWord } from "../../lib/composerInput";
 import { useApp } from "../../state/app";
 import { useSessionScope } from "../../state/session";
 import { useProject } from "../../state/project";
+import { useAgentHasStreaming, useAgentHasThinking, useAgentStreaming, useAgentThinking } from "../../state/streamStore";
 import { Button } from "../primitives/Button";
 import { IconButton } from "../primitives/IconButton";
 import { useTurnLine } from "./useTurnLine";
@@ -65,6 +66,39 @@ import { proseClass } from "../primitives/Prose";
 import { ActivityLine, useBatched } from "./LiveActivity";
 import { ActivityRow } from "./ActivityRow";
 
+const EMPTY_STOPPED_IDS: ReadonlySet<number> = new Set();
+
+function itemMessageId(key: string): number {
+  const dot = key.indexOf(".");
+  return Number(dot < 0 ? key : key.slice(0, dot));
+}
+
+const promptLineHeights: { regular: number | null; compact: number | null; listening: boolean } = {
+  regular: null,
+  compact: null,
+  listening: false,
+};
+
+function promptLineHeight(el: HTMLElement, compact: boolean): number {
+  if (!promptLineHeights.listening && typeof window !== "undefined") {
+    promptLineHeights.listening = true;
+    const reset = () => {
+      promptLineHeights.regular = null;
+      promptLineHeights.compact = null;
+    };
+    window.addEventListener("resize", reset);
+    if ("fonts" in document && typeof document.fonts.addEventListener === "function") {
+      document.fonts.addEventListener("loadingdone", reset);
+    }
+  }
+  const key = compact ? "compact" : "regular";
+  const cached = promptLineHeights[key];
+  if (cached !== null) return cached;
+  const lh = parseFloat(getComputedStyle(el).lineHeight);
+  promptLineHeights[key] = lh;
+  return lh;
+}
+
 /** Memoised: the conversation re-renders on scroll (pinned prompt, jump button); the transcript need not. */
 export const Transcript = memo(function Transcript(props: {
   agent: Agent;
@@ -106,10 +140,15 @@ export const Transcript = memo(function Transcript(props: {
   // G5: the person pressed Stop and the harness has not ended the turn yet.
   const stopping = useStopping(projectId, projectRunning) !== null;
   // Isolate token-level streaming re-renders inside StreamingReply; Transcript only tracks whether a stream exists.
-  const hasStreaming = (state.streaming[agent.id]?.length ?? 0) > 0;
-  const thinking = state.thinking[agent.id] ?? "";
+  const hasStreaming = useAgentHasStreaming(agent.id);
   const plan = state.plan[agent.id] ?? null;
-  const stoppedIds = useMemo(() => new Set(messages.filter((m) => m.stopped).map((m) => m.id)), [messages]);
+  const stoppedIds = useMemo(() => {
+    let set: Set<number> | null = null;
+    for (const m of messages) {
+      if (m.stopped) (set ??= new Set()).add(m.id);
+    }
+    return set ?? EMPTY_STOPPED_IDS;
+  }, [messages]);
   const running = agent.status === "running";
   const turns = useMemo(() => buildTurns(messages), [messages]);
   // Only newly appended turns after initial transcript load get the subtle live-enter transition (never history loads or tab switches).
@@ -131,10 +170,18 @@ export const Transcript = memo(function Transcript(props: {
     [steered, turns],
   );
 
-  const ctx = useMemo<TranscriptCtx>(() => {
-    const results = new Map<string, ToolResult>();
-    for (const m of messages) for (const b of m.content) if (b.type === "tool_result") results.set(b.tool_use_id, b);
-    return {
+  const results = useMemo(() => {
+    const map = new Map<string, ToolResult>();
+    for (const m of messages) {
+      for (const b of m.content) {
+        if (b.type === "tool_result") map.set(b.tool_use_id, b);
+      }
+    }
+    return map;
+  }, [messages]);
+
+  const ctx = useMemo<TranscriptCtx>(
+    () => ({
       results,
       agentRunning: running,
       now,
@@ -142,15 +189,24 @@ export const Transcript = memo(function Transcript(props: {
       viewMode,
       onOpenSession: props.onOpenSession,
       revealNeeds: props.revealNeeds,
-    };
-  }, [messages, running, now, props.density, viewMode, props.onOpenSession, props.revealNeeds]);
+    }),
+    [results, running, now, props.density, viewMode, props.onOpenSession, props.revealNeeds],
+  );
 
   const isOrchestrator = agent.parent_id === null;
   const lastTurn = isOrchestrator ? state.lastTurn : null;
   const lastPrompt = turns[turns.length - 1]?.prompt ?? null;
   // B4: how each request ended as the harness stored it, so a stopped turn reads the same after a reload as it did live.
   // The sessions the conversation's messages were stored in (a transcript can show an earlier session's turns too).
-  const messageSessions = useMemo(() => [...new Set(messages.flatMap((m) => (m.session_id ? [m.session_id] : [])))].sort().join(" "), [messages]);
+  const messageSessions = useMemo(() => {
+    const seen = new Set<string>();
+    for (const m of messages) {
+      if (m.session_id) seen.add(m.session_id);
+    }
+    if (seen.size === 0) return "";
+    if (seen.size === 1) return seen.values().next().value ?? "";
+    return [...seen].sort().join(" ");
+  }, [messages]);
   const { lookup: storedEndingOf, settled: endingsSettled } = useStoredEndings(
     isOrchestrator && !running,
     `${turns.length}:${state.lastTurn?.status ?? ""}`,
@@ -259,7 +315,7 @@ export const Transcript = memo(function Transcript(props: {
             isOrchestrator && turn.prompt && needsSeparator(prev ? (prev.lastAt ?? prev.prompt?.created_at ?? null) : null, turn.prompt.created_at);
           // An earlier turn keeps its own ending (several can fail in a row); the newest one's is the banner below. A reply
           // cut by a stop is marked even when the ending was not seen live.
-          const cut = turn.items.some((it) => stoppedIds.has(Number(it.key.split(".")[0])));
+          const cut = stoppedIds.size > 0 && turn.items.some((it) => stoppedIds.has(itemMessageId(it.key)));
           const stored = isOrchestrator ? storedEndingOf(turn.prompt) : undefined;
           const ended: TurnOutcome | null =
             !isOrchestrator || last
@@ -317,7 +373,6 @@ export const Transcript = memo(function Transcript(props: {
                 watched={props.watched}
                 agentId={agent.id}
                 hasStreaming={last && hasStreaming}
-                thinking={last && running ? thinking : ""}
                 plan={last && running ? plan : null}
                 startedAt={started}
                 finishedAt={last ? agent.finished_at : null}
@@ -363,7 +418,6 @@ export const Transcript = memo(function Transcript(props: {
             watched={props.watched}
             agentId={agent.id}
             hasStreaming={hasStreaming}
-            thinking={thinking}
             plan={plan}
             startedAt={agent.started_at}
             now={now}
@@ -483,10 +537,17 @@ const UserPrompt = memo(function UserPrompt({
   useLayoutEffect(() => {
     const el = box.current;
     if (!el || expanded) return;
+    let lastW = -1;
+    let lastH = -1;
     const check = () => {
       // Hidden (a background tab): no box to measure; keep the shape it had.
-      if (el.clientHeight === 0) return;
-      const shape = { overflows: el.scrollHeight > el.clientHeight + 1, oneLine: el.clientHeight <= parseFloat(getComputedStyle(el).lineHeight) * 1.5 };
+      const h = el.clientHeight;
+      if (h === 0) return;
+      const w = el.clientWidth;
+      if (w === lastW && h === lastH) return;
+      lastW = w;
+      lastH = h;
+      const shape = { overflows: el.scrollHeight > h + 1, oneLine: h <= promptLineHeight(el, compact) * 1.5 };
       rememberPromptShape(text, shape);
       setOverflows(shape.overflows);
       setOneLine(shape.oneLine);
@@ -495,7 +556,7 @@ const UserPrompt = memo(function UserPrompt({
     const ro = new ResizeObserver(check);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [text, expanded]);
+  }, [text, expanded, compact]);
 
   const hasCards = comments.length > 0 || designNotes.length > 0;
 
@@ -570,11 +631,15 @@ const UserPrompt = memo(function UserPrompt({
 });
 
 const StreamingReply = memo(function StreamingReply({ agentId, className }: { agentId: string; className: string }) {
-  const { state } = useProject();
   // Decision 55 e: streamed text is coalesced smoothly onto display frames without re-rendering Transcript or earlier turns.
-  const text = useBatched(state.streaming[agentId] ?? "");
+  const text = useBatched(useAgentStreaming(agentId));
   if (!text) return null;
   return <Markdown text={text} className={className} streaming fileLinks />;
+});
+
+const LiveThinkingRow = memo(function LiveThinkingRow({ agentId, after }: { agentId: string; after: boolean }) {
+  const text = useAgentThinking(agentId);
+  return <ThinkingRow text={text} after={after} />;
 });
 
 const AssistantTurn = memo(function AssistantTurn(props: {
@@ -586,7 +651,6 @@ const AssistantTurn = memo(function AssistantTurn(props: {
   watched: boolean;
   agentId: string;
   hasStreaming: boolean;
-  thinking: string;
   plan: PlanEntry[] | null;
   startedAt: string | null;
   /** The agent's `finished_at`, for its latest turn: where a stopped or failed turn's time ends (B4). */
@@ -610,12 +674,26 @@ const AssistantTurn = memo(function AssistantTurn(props: {
   const compact = ctx.density === "compact";
   // Polish step 3, C1: a finished turn's tool rows fold under its "Worked for…" head; null = the default (open only when a step failed).
   const [stepsOpen, setStepsOpen] = useState<boolean | null>(null);
-  const empty = turn.items.length === 0 && !hasStreaming && !props.thinking;
+  const hasThinking = useAgentHasThinking(live ? props.agentId : "");
+  const empty = turn.items.length === 0 && !hasStreaming && !hasThinking;
   const start = props.startedAt ? Date.parse(props.startedAt) : null;
   const ms = turnDurationMs(start, { live, lastAt: turn.lastAt, finishedAt: props.finishedAt, stored: props.stored });
   const worked = ms !== null && ms >= 1000 ? ms : null;
   const ending = props.end ?? null;
-  const toolUses = turn.items.flatMap((item) => (item.kind === "tools" ? item.uses : []));
+  const toolUses: ToolUse[] = [];
+  let firstReply: string | null = null;
+  let replyParts: string[] | null = null;
+  for (const item of turn.items) {
+    if (item.kind === "tools") {
+      for (const u of item.uses) toolUses.push(u);
+    } else if (item.kind === "text") {
+      if (firstReply === null) firstReply = item.text;
+      else {
+        replyParts ??= [firstReply];
+        replyParts.push(item.text);
+      }
+    }
+  }
   // 3: a turn a restart interrupted (its stored exchange says so): the calls the interruption closed read "interrupted".
   const interrupted = props.stored?.interrupted === true && ending === "failed";
   const steps = toolUses.map((u) => stepState(ctx.results.get(u.id), ctx.agentRunning, ending, interrupted));
@@ -629,13 +707,13 @@ const AssistantTurn = memo(function AssistantTurn(props: {
   // R5-3: a turn stopped (or failed) before it wrote anything keeps its head after a reload ("Stopped after 9s"): the
   // harness stores no message for it, only its exchange, so without this the turn vanished and its duration with it.
   if (empty && !live && !keepsEmptyTurn(head)) return null;
-  const reply = turn.items.flatMap((item) => (item.kind === "text" ? [item.text] : [])).join("\n\n");
+  const reply = replyParts !== null ? replyParts.join("\n\n") : (firstReply ?? "");
   // The newest step row above, when it already says what the activity line would: a streaming thinking row (nothing after it), a running tool group.
   const lastItem = turn.items[turn.items.length - 1];
   const currentStep: "thinking" | "tool" | null = hasStreaming
     ? null
     : lastItem === undefined
-      ? props.thinking
+      ? hasThinking
         ? "thinking"
         : null
       : lastItem.kind === "tools" && lastItem.uses.some((u) => stepState(ctx.results.get(u.id), ctx.agentRunning, ending, interrupted) === "running")
@@ -669,7 +747,7 @@ const AssistantTurn = memo(function AssistantTurn(props: {
       )}
       <Suspense fallback={null}>
         {live && props.plan && <PlanList entries={props.plan} />}
-        {live && <ThinkingRow text={props.thinking} after={turn.items.length > 0 || hasStreaming} />}
+        {live && <LiveThinkingRow agentId={props.agentId} after={turn.items.length > 0 || hasStreaming} />}
       </Suspense>
       {turn.items.map((item) => {
         if (item.kind === "text") return <Markdown key={item.key} text={item.text} className={prose} fileLinks />;

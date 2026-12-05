@@ -1,6 +1,9 @@
 package projectstore
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"strings"
+)
 
 // ContentBlock is the API-facing block shape.
 type ContentBlock struct {
@@ -38,73 +41,111 @@ type rawBlock struct {
 	Height       int    `json:"height"`
 }
 
+func firstJSONByte(b []byte) byte {
+	for _, c := range b {
+		switch c {
+		case ' ', '\t', '\n', '\r':
+		default:
+			return c
+		}
+	}
+	return 0
+}
+
 // NormalizeContent converts stored SDK content JSON (a block array or a bare
 // string) into text / tool_use / tool_result blocks, dropping empty text and
 // block types the UI does not render.
 func NormalizeContent(raw []byte) []ContentBlock {
-	out := []ContentBlock{}
-	var asString string
-	if json.Unmarshal(raw, &asString) == nil {
-		return appendText(out, asString)
-	}
-	var blocks []rawBlock
-	if err := json.Unmarshal(raw, &blocks); err != nil {
-		return out
-	}
-	for _, b := range blocks {
-		switch b.Type {
-		case "text":
-			out = appendText(out, b.Text)
-		case "image":
-			if b.AttachmentID == "" {
-				continue
-			}
-			id, mt, w, h := b.AttachmentID, b.MediaType, b.Width, b.Height
-			blk := ContentBlock{Type: "image", AttachmentID: &id, MediaType: &mt, Width: &w, Height: &h}
-			if b.Name != "" {
-				name := b.Name
-				blk.Name = &name
-			}
-			out = append(out, blk)
-		case "tool_use":
-			in := b.Input
-			if len(in) == 0 {
-				in = json.RawMessage(`{}`)
-			}
-			id, name := b.ID, b.Name
-			out = append(out, ContentBlock{Type: "tool_use", ID: &id, Name: &name, Input: in})
-		case "tool_result":
-			id, text, isErr := b.ToolUseID, resultText(b.Content), b.IsError
-			out = append(out, ContentBlock{Type: "tool_result", ToolUseID: &id, Content: &text, IsError: &isErr})
+	switch firstJSONByte(raw) {
+	case '"':
+		var asString string
+		if json.Unmarshal(raw, &asString) == nil && asString != "" {
+			return []ContentBlock{{Type: "text", Text: &asString}}
 		}
-	}
-	return out
-}
-
-func appendText(out []ContentBlock, text string) []ContentBlock {
-	if text == "" {
+		return []ContentBlock{}
+	case '[':
+		var blocks []rawBlock
+		if json.Unmarshal(raw, &blocks) != nil || len(blocks) == 0 {
+			return []ContentBlock{}
+		}
+		out := make([]ContentBlock, 0, len(blocks))
+		for i := range blocks {
+			b := &blocks[i]
+			switch b.Type {
+			case "text":
+				if b.Text != "" {
+					text := b.Text
+					out = append(out, ContentBlock{Type: "text", Text: &text})
+				}
+			case "image":
+				if b.AttachmentID == "" {
+					continue
+				}
+				id, mt, w, h := b.AttachmentID, b.MediaType, b.Width, b.Height
+				blk := ContentBlock{Type: "image", AttachmentID: &id, MediaType: &mt, Width: &w, Height: &h}
+				if b.Name != "" {
+					name := b.Name
+					blk.Name = &name
+				}
+				out = append(out, blk)
+			case "tool_use":
+				in := b.Input
+				if len(in) == 0 {
+					in = json.RawMessage(`{}`)
+				}
+				id, name := b.ID, b.Name
+				out = append(out, ContentBlock{Type: "tool_use", ID: &id, Name: &name, Input: in})
+			case "tool_result":
+				id, text, isErr := b.ToolUseID, resultText(b.Content), b.IsError
+				out = append(out, ContentBlock{Type: "tool_result", ToolUseID: &id, Content: &text, IsError: &isErr})
+			}
+		}
 		return out
+	default:
+		return []ContentBlock{}
 	}
-	return append(out, ContentBlock{Type: "text", Text: &text})
 }
 
 func resultText(raw json.RawMessage) string {
-	var s string
-	if json.Unmarshal(raw, &s) == nil {
-		return s
-	}
-	var parts []struct {
-		Type string `json:"type"`
-		Text string `json:"text"`
-	}
-	if json.Unmarshal(raw, &parts) != nil {
+	switch firstJSONByte(raw) {
+	case '"':
+		var s string
+		if json.Unmarshal(raw, &s) == nil {
+			return s
+		}
+		return ""
+	case '[':
+		var parts []struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		}
+		if json.Unmarshal(raw, &parts) != nil || len(parts) == 0 {
+			return ""
+		}
+		if len(parts) == 1 {
+			if parts[0].Type == "text" {
+				return parts[0].Text
+			}
+			return ""
+		}
+		total := 0
+		for i := range parts {
+			if parts[i].Type == "text" {
+				total += len(parts[i].Text)
+			}
+		}
+		if total == 0 {
+			return ""
+		}
+		var sb strings.Builder
+		sb.Grow(total)
+		for i := range parts {
+			if parts[i].Type == "text" {
+				sb.WriteString(parts[i].Text)
+			}
+		}
+		return sb.String()
+	default:
 		return ""
 	}
-	var text string
-	for _, p := range parts {
-		if p.Type == "text" {
-			text += p.Text
-		}
-	}
-	return text
 }

@@ -1111,6 +1111,8 @@ export function WorkspaceProvider({
     widthRef,
   ]);
 
+  const valueRef = useLatest(value);
+
   /* ---------- routing ---------- */
 
   const agentsLoaded = project !== null && state.agentOrder.length > 0;
@@ -1150,14 +1152,14 @@ export function WorkspaceProvider({
       if (!sessionsKnown) return;
       handled.current = routeKey;
       const known = state.sessions.list.find((x) => x.id === routeSessionId);
-      if (known?.kind === "agent") return value.openSession(routeSessionId);
+      if (known?.kind === "agent") return valueRef.current.openSession(routeSessionId);
       const shownInChat = effectiveChatRef.current;
       if (routeSessionId === shownInChat || shownInChat === null || (!known && state.sessions.list.length === 0)) {
         setChatSession(routeSessionId);
         commit(L.activate(current, L.CHAT), { route: false });
         return;
       }
-      return value.openSession(routeSessionId);
+      return valueRef.current.openSession(routeSessionId);
     }
     if (!routeAgentId) {
       handled.current = routeKey;
@@ -1182,7 +1184,7 @@ export function WorkspaceProvider({
     commit,
     openAgent,
     setChatSession,
-    value,
+    valueRef,
   ]);
 
   /* ---------- ensure Chat and session:<id> / bot:<id> never duplicate the same session ---------- */
@@ -1205,16 +1207,16 @@ export function WorkspaceProvider({
     if (toolAsked.current) return;
     toolAsked.current = true;
     // The sidebar's session rows (and Memory) ask for the Sessions tab before this workspace mounted.
-    if (hasQueuedSession(projectId) && tabFlags.sessions) value.openTool("sessions");
+    if (hasQueuedSession(projectId) && tabFlags.sessions) valueRef.current.openTool("sessions");
     if (botsHost) {
       const botReq = nav.takePendingBotSection();
-      if (botReq) value.openBot(botReq.botId, botReq.section);
+      if (botReq) valueRef.current.openBot(botReq.botId, botReq.section);
     }
     const asked = nav.takePendingTool(projectId);
     if (!asked || !isTabEnabled(tabFlags, asked.tool)) return;
     memory.set(L.toolTab(asked.tool), USAGE_VIEW, { ...DEFAULT_USAGE_VIEW, scope: asked.scope });
-    value.openTool(asked.tool);
-  }, [nav, projectId, botsHost, tabFlags, memory, value]);
+    valueRef.current.openTool(asked.tool);
+  }, [nav, projectId, botsHost, tabFlags, memory, valueRef]);
 
   /* ---------- disabled & stale tabs ---------- */
 
@@ -1263,7 +1265,6 @@ export function WorkspaceProvider({
 
   /* ---------- keyboard (decision 25) ---------- */
 
-  const valueRef = useLatest(value);
   const keyTarget = useCallback(() => focusedTab() ?? L.focusedGroup(layoutRef.current).active, []);
   useTabKeys(valueRef, keyTarget);
 

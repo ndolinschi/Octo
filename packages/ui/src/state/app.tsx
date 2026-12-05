@@ -211,6 +211,12 @@ export function AppProvider(props: { bridge: Bridge; bridgeUrl: string; shell: S
     if (back ? healthRef.current === "offline" : healthRef.current === "online") setAttempt((n) => n + 1);
   }, []);
 
+  const retry = useCallback(() => {
+    healthRef.current = "checking";
+    setHealth("checking");
+    setAttempt((n) => n + 1);
+  }, []);
+
   const anyRunning = projects?.some((p) => p.status === "running") ?? false;
   useEffect(() => {
     if (health !== "online") return;
@@ -231,20 +237,16 @@ export function AppProvider(props: { bridge: Bridge; bridgeUrl: string; shell: S
       routerVersion,
       projects,
       config,
-      retry: () => {
-        healthRef.current = "checking";
-        setHealth("checking");
-        setAttempt((n) => n + 1);
-      },
+      retry,
       refreshProjects,
       refreshConfig,
       theme,
       themePref,
       canChooseTheme: !host.theme,
-      setThemePref: (pref) => setThemePref(pref),
+      setThemePref,
       backdrop,
       backdropPref,
-      setBackdropPref: (pref) => setBackdropPref(pref),
+      setBackdropPref,
     }),
     [
       bridge,
@@ -257,6 +259,7 @@ export function AppProvider(props: { bridge: Bridge; bridgeUrl: string; shell: S
       routerVersion,
       projects,
       config,
+      retry,
       refreshProjects,
       refreshConfig,
       probe,

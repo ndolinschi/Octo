@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 
 	"github.com/ndolinschi/Octo/apps/harness/internal/memory"
 	"github.com/ndolinschi/Octo/apps/harness/internal/orchestrator"
@@ -217,7 +219,8 @@ const MaxSearchResults = 50
 // user messages, not sub-agent tasks) with the memory search index: exact words
 // first, then substrings and stems. Newest first within the same rank.
 func (s *Service) SearchRequests(ctx context.Context, q string, limit int) ([]SearchHit, error) {
-	if len(projectstore.Terms(q)) == 0 {
+	terms := projectstore.Terms(q)
+	if len(terms) == 0 {
 		return nil, invalid("q is required")
 	}
 	if limit < 1 || limit > MaxSearchResults {
@@ -227,16 +230,17 @@ func (s *Service) SearchRequests(ctx context.Context, q string, limit int) ([]Se
 	if err != nil {
 		return nil, err
 	}
+	if len(ids) == 0 {
+		return []SearchHit{}, nil
+	}
 	type ranked struct {
 		hit   SearchHit
 		exact bool
 	}
-	var all []ranked
-	terms := projectstore.Terms(q)
-	for _, id := range ids {
+	searchOne := func(id string) []ranked {
 		db, err := s.store.Get(ctx, id)
 		if err != nil {
-			continue
+			return nil
 		}
 		red := q
 		if s.turns != nil {
@@ -244,23 +248,66 @@ func (s *Service) SearchRequests(ctx context.Context, q string, limit int) ([]Se
 		}
 		hits, err := db.Search(ctx, projectstore.SearchQuery{Text: red, Kinds: []string{projectstore.DocMessage}, Limit: MaxSearchResults})
 		if err != nil || len(hits) == 0 {
-			continue
+			return nil
 		}
-		info, err := db.Info(ctx)
-		if err != nil {
-			continue
-		}
+		msgIDs := make([]int64, 0, len(hits))
 		for _, h := range hits {
-			if h.Title != "user" {
+			if h.Title == "user" {
+				msgIDs = append(msgIDs, h.MessageID)
+			}
+		}
+		if len(msgIDs) == 0 {
+			return nil
+		}
+		name, err := db.ProjectName(ctx)
+		if err != nil {
+			return nil
+		}
+		rootIDs, err := db.FilterRootMessageIDs(ctx, msgIDs)
+		if err != nil {
+			return nil
+		}
+		local := make([]ranked, 0, len(rootIDs))
+		for _, h := range hits {
+			if h.Title != "user" || !rootIDs[h.MessageID] {
 				continue
 			}
-			// A request of any main session (each has its own root agent), not a sub-agent's task.
-			if _, _, agentID, _, err := db.MessageText(ctx, h.MessageID); err != nil {
-				continue
-			} else if a, err := db.Agent(ctx, agentID); err != nil || a.ParentID != nil {
-				continue
-			}
-			all = append(all, ranked{SearchHit{ProjectID: id, ProjectName: info.Name, MessageID: h.MessageID, Snippet: memory.Snippet(h.Body, terms), Date: h.Date}, h.Exact})
+			local = append(local, ranked{
+				hit:   SearchHit{ProjectID: id, ProjectName: name, MessageID: h.MessageID, Snippet: memory.Snippet(h.Body, terms), Date: h.Date},
+				exact: h.Exact,
+			})
+		}
+		return local
+	}
+	var all []ranked
+	if len(ids) == 1 {
+		all = searchOne(ids[0])
+	} else {
+		perProject := make([][]ranked, len(ids))
+		var next atomic.Int64
+		workers := min(len(ids), maxProjectWorkers)
+		var wg sync.WaitGroup
+		wg.Add(workers)
+		for w := 0; w < workers; w++ {
+			go func() {
+				defer wg.Done()
+				for {
+					idx := int(next.Add(1) - 1)
+					if idx >= len(ids) || ctx.Err() != nil {
+						return
+					}
+					perProject[idx] = searchOne(ids[idx])
+				}
+			}()
+		}
+		wg.Wait()
+		total := 0
+		for _, p := range perProject {
+			total += len(p)
+		}
+		all = make([]ranked, 0, total)
+		for _, p := range perProject {
+			all = append(all, p...)
 		}
 	}
 	slices.SortStableFunc(all, func(a, b ranked) int {

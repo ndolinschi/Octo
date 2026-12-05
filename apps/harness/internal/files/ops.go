@@ -1,9 +1,10 @@
 package files
 
 import (
-	"bufio"
 	"bytes"
+	"encoding/binary"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -174,9 +175,35 @@ type scoredPath struct {
 	score int
 }
 
+func relativeSlashPath(absRoot, rootPrefix, p string) (string, bool) {
+	if strings.HasPrefix(p, rootPrefix) {
+		rel := p[len(rootPrefix):]
+		if filepath.Separator != '/' {
+			rel = filepath.ToSlash(rel)
+		}
+		return rel, true
+	}
+	rel, err := filepath.Rel(absRoot, p)
+	if err != nil {
+		return "", false
+	}
+	return filepath.ToSlash(rel), true
+}
+
+func rootTrimPrefix(absRoot string) string {
+	if strings.HasSuffix(absRoot, string(filepath.Separator)) {
+		return absRoot
+	}
+	return absRoot + string(filepath.Separator)
+}
+
 func searchByName(absRoot, q string, limit int) ([]SearchMatch, error) {
 	var hits []scoredPath
 	seen := 0
+	rootPrefix := rootTrimPrefix(absRoot)
+	qASCII := isASCIIString(q)
+	qBytes := []byte(q)
+
 	err := filepath.WalkDir(absRoot, func(p string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return nil
@@ -191,18 +218,17 @@ func searchByName(absRoot, q string, limit int) ([]SearchMatch, error) {
 			}
 			return nil
 		}
-		if d.Type()&os.ModeSymlink != 0 || local.IsProtectedFor(absRoot, p) {
+		if !d.Type().IsRegular() {
 			return nil
 		}
 		seen++
 		if seen > maxSearchFiles {
 			return filepath.SkipAll
 		}
-		rel, err := filepath.Rel(absRoot, p)
-		if err != nil {
+		rel, ok := relativeSlashPath(absRoot, rootPrefix, p)
+		if !ok {
 			return nil
 		}
-		rel = filepath.ToSlash(rel)
 		if q == "" {
 			hits = append(hits, scoredPath{path: rel, score: 0})
 			if len(hits) >= limit*4 {
@@ -210,20 +236,38 @@ func searchByName(absRoot, q string, limit int) ([]SearchMatch, error) {
 			}
 			return nil
 		}
-		lowRel := strings.ToLower(rel)
-		lowBase := strings.ToLower(name)
 		score := -1
-		switch {
-		case lowBase == q:
-			score = 0
-		case strings.HasPrefix(lowBase, q):
-			score = 1
-		case strings.Contains(lowBase, q):
-			score = 2
-		case strings.Contains(lowRel, q):
-			score = 3
-		case fuzzySubseq(lowRel, q):
-			score = 4
+		if qASCII && isASCIIString(rel) {
+			switch {
+			case asciiEqualFold(name, q):
+				score = 0
+			case asciiHasPrefixFold(name, q):
+				score = 1
+			case indexFoldASCIIString(name, qBytes) >= 0:
+				score = 2
+			case indexFoldASCIIString(rel, qBytes) >= 0:
+				score = 3
+			case asciiFuzzySubseqFold(rel, q):
+				score = 4
+			}
+		} else {
+			lowRel := strings.ToLower(rel)
+			lowBase := lowRel
+			if slash := strings.LastIndexByte(lowRel, '/'); slash >= 0 {
+				lowBase = lowRel[slash+1:]
+			}
+			switch {
+			case lowBase == q:
+				score = 0
+			case strings.HasPrefix(lowBase, q):
+				score = 1
+			case strings.Contains(lowBase, q):
+				score = 2
+			case strings.Contains(lowRel, q):
+				score = 3
+			case fuzzySubseq(lowRel, q):
+				score = 4
+			}
 		}
 		if score >= 0 {
 			hits = append(hits, scoredPath{path: rel, score: score})
@@ -265,9 +309,197 @@ func fuzzySubseq(haystack, needle string) bool {
 	return j == len(needle)
 }
 
+func asciiLower(b byte) byte {
+	if b >= 'A' && b <= 'Z' {
+		return b + ('a' - 'A')
+	}
+	return b
+}
+
+func isASCIIString(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= utf8.RuneSelf {
+			return false
+		}
+	}
+	return true
+}
+
+func isASCIIBytes(b []byte) bool {
+	i := 0
+	for ; i+8 <= len(b); i += 8 {
+		if binary.LittleEndian.Uint64(b[i:])&0x8080808080808080 != 0 {
+			return false
+		}
+	}
+	for ; i < len(b); i++ {
+		if b[i] >= utf8.RuneSelf {
+			return false
+		}
+	}
+	return true
+}
+
+func asciiEqualFold(s, lowerNeedle string) bool {
+	if len(s) != len(lowerNeedle) {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if asciiLower(s[i]) != lowerNeedle[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func asciiHasPrefixFold(s, lowerNeedle string) bool {
+	if len(s) < len(lowerNeedle) {
+		return false
+	}
+	for i := 0; i < len(lowerNeedle); i++ {
+		if asciiLower(s[i]) != lowerNeedle[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func asciiFuzzySubseqFold(s, lowerNeedle string) bool {
+	if lowerNeedle == "" {
+		return true
+	}
+	j := 0
+	for i := 0; i < len(s) && j < len(lowerNeedle); i++ {
+		if asciiLower(s[i]) == lowerNeedle[j] {
+			j++
+		}
+	}
+	return j == len(lowerNeedle)
+}
+
+func indexFoldASCIIString(haystack string, lowerNeedle []byte) int {
+	n := len(lowerNeedle)
+	if n == 0 {
+		return 0
+	}
+	if n > len(haystack) {
+		return -1
+	}
+	c0 := lowerNeedle[0]
+	u0 := c0
+	hasUpper := c0 >= 'a' && c0 <= 'z'
+	if hasUpper {
+		u0 = c0 - ('a' - 'A')
+	}
+	limit := len(haystack) - n
+	for i := 0; i <= limit; i++ {
+		b := haystack[i]
+		if b != c0 && (!hasUpper || b != u0) {
+			continue
+		}
+		match := true
+		for j := 1; j < n; j++ {
+			if asciiLower(haystack[i+j]) != lowerNeedle[j] {
+				match = false
+				break
+			}
+		}
+		if match {
+			return i
+		}
+	}
+	return -1
+}
+
+func indexFoldASCII(haystack, lowerNeedle []byte) int {
+	n := len(lowerNeedle)
+	if n == 0 {
+		return 0
+	}
+	if n > len(haystack) {
+		return -1
+	}
+	c0 := lowerNeedle[0]
+	limit := len(haystack) - n
+	if c0 < 'a' || c0 > 'z' {
+		for i := 0; i <= limit; {
+			off := bytes.IndexByte(haystack[i:limit+1], c0)
+			if off < 0 {
+				return -1
+			}
+			pos := i + off
+			match := true
+			for j := 1; j < n; j++ {
+				if asciiLower(haystack[pos+j]) != lowerNeedle[j] {
+					match = false
+					break
+				}
+			}
+			if match {
+				return pos
+			}
+			i = pos + 1
+		}
+		return -1
+	}
+	u0 := c0 - ('a' - 'A')
+	for i := 0; i <= limit; i++ {
+		b := haystack[i]
+		if b != c0 && b != u0 {
+			continue
+		}
+		match := true
+		for j := 1; j < n; j++ {
+			if asciiLower(haystack[i+j]) != lowerNeedle[j] {
+				match = false
+				break
+			}
+		}
+		if match {
+			return i
+		}
+	}
+	return -1
+}
+
+func readBoundedInto(f *os.File, buf []byte, maxBytes int64) ([]byte, error) {
+	buf = buf[:0]
+	limit := int(maxBytes) + 1
+	for {
+		if len(buf) == cap(buf) {
+			if len(buf) >= limit {
+				return buf, nil
+			}
+			nextCap := min(max(cap(buf)*2, 8<<10), limit)
+			if nextCap <= cap(buf) {
+				nextCap = limit
+			}
+			grown := make([]byte, len(buf), nextCap)
+			copy(grown, buf)
+			buf = grown
+		}
+		n, err := f.Read(buf[len(buf):cap(buf)])
+		buf = buf[:len(buf)+n]
+		if len(buf) >= limit {
+			return buf, nil
+		}
+		if err == io.EOF {
+			return buf, nil
+		}
+		if err != nil {
+			return buf, err
+		}
+	}
+}
+
 func searchByContent(absRoot, q string, limit int) ([]SearchMatch, error) {
 	var out []SearchMatch
 	seen := 0
+	rootPrefix := rootTrimPrefix(absRoot)
+	qASCII := isASCIIString(q)
+	qBytes := []byte(q)
+	readBuf := make([]byte, 0, 64<<10)
+
 	err := filepath.WalkDir(absRoot, func(p string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return nil
@@ -282,7 +514,7 @@ func searchByContent(absRoot, q string, limit int) ([]SearchMatch, error) {
 			}
 			return nil
 		}
-		if d.Type()&os.ModeSymlink != 0 || local.IsProtectedFor(absRoot, p) {
+		if !d.Type().IsRegular() {
 			return nil
 		}
 		seen++
@@ -293,30 +525,69 @@ func searchByContent(absRoot, q string, limit int) ([]SearchMatch, error) {
 		if err != nil || !fi.Mode().IsRegular() || fi.Size() == 0 || fi.Size() > maxSearchBytes {
 			return nil
 		}
-		data, err := os.ReadFile(p)
-		if err != nil || len(data) == 0 || bytes.IndexByte(data, 0) >= 0 || !utf8.Valid(data) {
-			return nil
-		}
-		rel, err := filepath.Rel(absRoot, p)
+		f, err := os.Open(p)
 		if err != nil {
 			return nil
 		}
-		rel = filepath.ToSlash(rel)
-		sc := bufio.NewScanner(bytes.NewReader(data))
-		sc.Buffer(make([]byte, 0, 16<<10), int(maxSearchBytes))
+		data, readErr := readBoundedInto(f, readBuf, maxSearchBytes)
+		_ = f.Close()
+		if cap(data) > cap(readBuf) {
+			readBuf = data[:0]
+		}
+		if readErr != nil || len(data) == 0 || int64(len(data)) > maxSearchBytes {
+			return nil
+		}
+		if bytes.IndexByte(data, 0) >= 0 {
+			return nil
+		}
+		asciiData := isASCIIBytes(data)
+		if qASCII && asciiData {
+			if indexFoldASCII(data, qBytes) < 0 {
+				return nil
+			}
+		} else if !asciiData && !utf8.Valid(data) {
+			return nil
+		}
+
+		var rel string
+		relReady := false
 		lineNo := 0
-		for sc.Scan() {
+		for pos := 0; pos < len(data); {
 			lineNo++
-			line := sc.Text()
-			idx := strings.Index(strings.ToLower(line), q)
+			relNL := bytes.IndexByte(data[pos:], '\n')
+			var line []byte
+			if relNL < 0 {
+				line = data[pos:]
+				pos = len(data)
+			} else {
+				line = data[pos : pos+relNL]
+				pos += relNL + 1
+			}
+			if len(line) > 0 && line[len(line)-1] == '\r' {
+				line = line[:len(line)-1]
+			}
+			idx := -1
+			if qASCII && (asciiData || isASCIIBytes(line)) {
+				idx = indexFoldASCII(line, qBytes)
+			} else {
+				idx = strings.Index(strings.ToLower(string(line)), q)
+			}
 			if idx < 0 {
 				continue
+			}
+			if !relReady {
+				var ok bool
+				rel, ok = relativeSlashPath(absRoot, rootPrefix, p)
+				if !ok {
+					return nil
+				}
+				relReady = true
 			}
 			out = append(out, SearchMatch{
 				Path:    rel,
 				Line:    lineNo,
 				Column:  idx + 1,
-				Preview: trimPreview(line),
+				Preview: trimPreviewBytes(line),
 			})
 			if len(out) >= limit {
 				return filepath.SkipAll
@@ -330,11 +601,23 @@ func searchByContent(absRoot, q string, limit int) ([]SearchMatch, error) {
 	return out, nil
 }
 
-func trimPreview(line string) string {
-	s := strings.TrimSpace(line)
-	runes := []rune(s)
-	if len(runes) <= maxPreviewRunes {
-		return s
+func trimPreviewBytes(line []byte) string {
+	b := bytes.TrimSpace(line)
+	if len(b) <= maxPreviewRunes {
+		return string(b)
 	}
-	return string(runes[:maxPreviewRunes]) + "…"
+	n := 0
+	for i := 0; i < len(b); {
+		if n == maxPreviewRunes {
+			return string(b[:i]) + "…"
+		}
+		if b[i] < utf8.RuneSelf {
+			i++
+		} else {
+			_, sz := utf8.DecodeRune(b[i:])
+			i += sz
+		}
+		n++
+	}
+	return string(b)
 }

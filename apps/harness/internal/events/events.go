@@ -1,8 +1,10 @@
 package events
 
 import (
+	"bytes"
 	"encoding/json"
 	"log/slog"
+	"strconv"
 	"sync"
 )
 
@@ -87,7 +89,10 @@ const (
 	SourceAgent = "agent"
 )
 
-const subBuffer = 2048
+const (
+	subBuffer       = 2048
+	maxPooledBufCap = 64 << 10
+)
 
 // Event is one serialized BridgeEvent: Data already contains type and seq.
 type Event struct {
@@ -98,33 +103,44 @@ type Event struct {
 
 // Hub fans events out to per-project subscribers, stamping a per-project seq.
 type Hub struct {
-	mu       sync.Mutex
+	mu       sync.RWMutex
 	projects map[string]*stream
 }
 
 type stream struct {
-	seq  int64
-	subs map[chan Event]struct{}
+	mu     sync.Mutex
+	seq    int64
+	subs   map[chan Event]struct{}
+	closed bool
 }
 
 func NewHub() *Hub {
 	return &Hub{projects: make(map[string]*stream)}
 }
 
-// Publish stamps and delivers an event. fields are merged beside type and seq.
-// A subscriber that falls too far behind is closed so its client refetches.
+// Publish stamps and delivers an event. fields are merged beside type and seq
+// without mutating fields. A subscriber that falls too far behind is closed so
+// its client refetches.
 func (h *Hub) Publish(projectID, typ string, fields map[string]any) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	s := h.stream(projectID)
-	s.seq++
-	payload := make(map[string]any, len(fields)+2)
-	for k, v := range fields {
-		payload[k] = v
+	for {
+		s := h.stream(projectID)
+		s.mu.Lock()
+		if s.closed {
+			s.mu.Unlock()
+			continue
+		}
+		s.publishLocked(typ, fields)
+		s.mu.Unlock()
+		return
 	}
-	payload["type"] = typ
-	payload["seq"] = s.seq
-	data, err := json.Marshal(payload)
+}
+
+func (s *stream) publishLocked(typ string, fields map[string]any) {
+	s.seq++
+	if len(s.subs) == 0 {
+		return
+	}
+	data, err := marshalPayload(typ, s.seq, fields)
 	if err != nil {
 		slog.Error("event marshal", "type", typ, "err", err)
 		return
@@ -144,54 +160,204 @@ func (h *Hub) Publish(projectID, typ string, fields map[string]any) {
 // every project stream that exists, each stamped with its own seq. There is no
 // global stream: a client watching any project hears it.
 func (h *Hub) PublishAll(typ string, fields map[string]any) {
-	h.mu.Lock()
-	ids := make([]string, 0, len(h.projects))
-	for id := range h.projects {
-		ids = append(ids, id)
+	h.mu.RLock()
+	streams := make([]*stream, 0, len(h.projects))
+	for _, s := range h.projects {
+		streams = append(streams, s)
 	}
-	h.mu.Unlock()
-	for _, id := range ids {
-		h.Publish(id, typ, fields)
+	h.mu.RUnlock()
+	for _, s := range streams {
+		s.mu.Lock()
+		if !s.closed {
+			s.publishLocked(typ, fields)
+		}
+		s.mu.Unlock()
 	}
 }
 
 // Subscribe returns a channel of future events and a cancel func. The channel
 // is closed when the subscriber is dropped for lagging or cancelled.
 func (h *Hub) Subscribe(projectID string) (<-chan Event, func()) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	s := h.stream(projectID)
-	ch := make(chan Event, subBuffer)
-	s.subs[ch] = struct{}{}
-	cancel := func() {
-		h.mu.Lock()
-		defer h.mu.Unlock()
-		if _, ok := s.subs[ch]; ok {
-			delete(s.subs, ch)
-			close(ch)
+	for {
+		s := h.stream(projectID)
+		s.mu.Lock()
+		if s.closed {
+			s.mu.Unlock()
+			continue
 		}
+		ch := make(chan Event, subBuffer)
+		s.subs[ch] = struct{}{}
+		s.mu.Unlock()
+		cancel := func() {
+			s.mu.Lock()
+			if _, ok := s.subs[ch]; ok {
+				delete(s.subs, ch)
+				close(ch)
+			}
+			s.mu.Unlock()
+		}
+		return ch, cancel
 	}
-	return ch, cancel
 }
 
 // Forget drops a deleted project's stream, closing its subscribers.
 func (h *Hub) Forget(projectID string) {
 	h.mu.Lock()
-	defer h.mu.Unlock()
-	if s, ok := h.projects[projectID]; ok {
-		for ch := range s.subs {
-			delete(s.subs, ch)
-			close(ch)
-		}
+	s, ok := h.projects[projectID]
+	if ok {
 		delete(h.projects, projectID)
 	}
+	h.mu.Unlock()
+	if !ok {
+		return
+	}
+	s.mu.Lock()
+	s.closed = true
+	for ch := range s.subs {
+		delete(s.subs, ch)
+		close(ch)
+	}
+	s.mu.Unlock()
 }
 
 func (h *Hub) stream(id string) *stream {
-	s, ok := h.projects[id]
-	if !ok {
+	h.mu.RLock()
+	s := h.projects[id]
+	h.mu.RUnlock()
+	if s != nil {
+		return s
+	}
+	h.mu.Lock()
+	s = h.projects[id]
+	if s == nil {
 		s = &stream{subs: make(map[chan Event]struct{})}
 		h.projects[id] = s
 	}
+	h.mu.Unlock()
 	return s
+}
+
+type eventEncoder struct {
+	buf bytes.Buffer
+	enc *json.Encoder
+}
+
+var eventEncoderPool = sync.Pool{
+	New: func() any {
+		ee := &eventEncoder{}
+		ee.enc = json.NewEncoder(&ee.buf)
+		return ee
+	},
+}
+
+func marshalPayload(typ string, seq int64, fields map[string]any) ([]byte, error) {
+	ee := eventEncoderPool.Get().(*eventEncoder)
+	ee.buf.Reset()
+	defer func() {
+		if ee.buf.Cap() <= maxPooledBufCap {
+			eventEncoderPool.Put(ee)
+		}
+	}()
+
+	var numBuf [20]byte
+	ee.buf.WriteString(`{"type":`)
+	if err := writeJSONString(&ee.buf, ee.enc, typ); err != nil {
+		return nil, err
+	}
+	ee.buf.WriteString(`,"seq":`)
+	ee.buf.Write(strconv.AppendInt(numBuf[:0], seq, 10))
+
+	for k, v := range fields {
+		if k == "type" || k == "seq" {
+			continue
+		}
+		ee.buf.WriteByte(',')
+		if err := writeJSONString(&ee.buf, ee.enc, k); err != nil {
+			return nil, err
+		}
+		ee.buf.WriteByte(':')
+		switch val := v.(type) {
+		case string:
+			if err := writeJSONString(&ee.buf, ee.enc, val); err != nil {
+				return nil, err
+			}
+		case int:
+			ee.buf.Write(strconv.AppendInt(numBuf[:0], int64(val), 10))
+		case int64:
+			ee.buf.Write(strconv.AppendInt(numBuf[:0], val, 10))
+		case bool:
+			if val {
+				ee.buf.WriteString("true")
+			} else {
+				ee.buf.WriteString("false")
+			}
+		case nil:
+			ee.buf.WriteString("null")
+		default:
+			if err := ee.enc.Encode(val); err != nil {
+				return nil, err
+			}
+			if b := ee.buf.Bytes(); len(b) > 0 && b[len(b)-1] == '\n' {
+				ee.buf.Truncate(len(b) - 1)
+			}
+		}
+	}
+	ee.buf.WriteByte('}')
+
+	out := make([]byte, ee.buf.Len())
+	copy(out, ee.buf.Bytes())
+	return out, nil
+}
+
+func writeJSONString(buf *bytes.Buffer, enc *json.Encoder, s string) error {
+	origLen := buf.Len()
+	buf.WriteByte('"')
+	start := 0
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c >= 0x20 && c != '"' && c != '\\' && c != '<' && c != '>' && c != '&' && c < 0x80 {
+			continue
+		}
+		switch c {
+		case '"', '\\':
+			if i > start {
+				buf.WriteString(s[start:i])
+			}
+			buf.WriteByte('\\')
+			buf.WriteByte(c)
+			start = i + 1
+		case '\n':
+			if i > start {
+				buf.WriteString(s[start:i])
+			}
+			buf.WriteString(`\n`)
+			start = i + 1
+		case '\r':
+			if i > start {
+				buf.WriteString(s[start:i])
+			}
+			buf.WriteString(`\r`)
+			start = i + 1
+		case '\t':
+			if i > start {
+				buf.WriteString(s[start:i])
+			}
+			buf.WriteString(`\t`)
+			start = i + 1
+		default:
+			buf.Truncate(origLen)
+			if err := enc.Encode(s); err != nil {
+				return err
+			}
+			if b := buf.Bytes(); len(b) > 0 && b[len(b)-1] == '\n' {
+				buf.Truncate(len(b) - 1)
+			}
+			return nil
+		}
+	}
+	if start < len(s) {
+		buf.WriteString(s[start:])
+	}
+	buf.WriteByte('"')
+	return nil
 }

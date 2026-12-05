@@ -1,11 +1,12 @@
 import type { GlobalSession, ProjectSummary } from "@octo/agent-client";
 import { ChevronRight, Ellipsis, GitBranch, Plus } from "lucide-react";
-import { lazy, Suspense, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { lazy, memo, Suspense, useCallback, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { cn } from "../../lib/cn";
 import { usePhone } from "../../lib/phone";
 import { CLOCK_SIDEBAR_MS } from "../../lib/constants";
 import { formatRelative } from "../../lib/format";
-import { useNow, useScrollFade } from "../../lib/hooks";
+import { useLatest, useNow, useScrollFade } from "../../lib/hooks";
+import type { AcpName } from "../../lib/models";
 import { sessionAgentName } from "../../lib/sessionAgent";
 import type { OrchestratorState } from "../../lib/orchestrator";
 import { projectRowLines } from "../../lib/orchestratorMore";
@@ -14,7 +15,7 @@ import { useRovingRows } from "../../lib/rovingRows";
 import { createAndOpenSession } from "../../lib/sessions/createSession";
 import { archiveSessionCleanly, canArchiveSession, deleteSessionCleanly } from "../../lib/sessions/deleteSession";
 import { canMoveToWorktree, deleteCopy, failureText, sessionWorkspaceLabel } from "../../lib/sessions/model";
-import { isLive, mainSessions, sessionGlyph, sessionMeta, sessionTitle } from "../../lib/sessions/tree";
+import { hasSessionMessages, isLive, sessionGlyph, sessionMeta, sessionTitle } from "../../lib/sessions/tree";
 import { isOpen, parseOpen, projectSummary, treeKey, TREE_ALL, type KeyRow } from "../../lib/sessions/treeRows";
 import { flatSessions, pinNeedsYou, treeSessions } from "../../lib/sessions/flat";
 import { orchestratorGlyph, type GlyphState } from "../../lib/stateGlyph";
@@ -102,42 +103,45 @@ export function SessionTree(props: SessionTreeProps) {
   const phone = usePhone();
 
   // Pinned projects stay on top; within pinned and unpinned, newest project first by creation so rows never jump.
-  const ordered = useMemo(
-    () =>
-      projects
-        ? [...projects].sort(
-            (a, b) =>
-              Number(pinnedProjects.has(b.id)) - Number(pinnedProjects.has(a.id)) ||
-              Date.parse(b.created_at) - Date.parse(a.created_at) ||
-              a.id.localeCompare(b.id),
-          )
-        : null,
-    [projects, pinnedProjects],
-  );
+  const ordered = useMemo(() => {
+    if (!projects) return null;
+    return projects
+      .map((p) => ({
+        p,
+        pin: pinnedProjects.has(p.id) ? 1 : 0,
+        ts: Date.parse(p.created_at),
+      }))
+      .sort((a, b) => b.pin - a.pin || b.ts - a.ts || a.p.id.localeCompare(b.p.id))
+      .map((x) => x.p);
+  }, [projects, pinnedProjects]);
   const defaultOf = (pid: string) => index.byProject.get(pid)?.find((s) => s.default ?? s.current)?.id ?? null;
   const currentSession = props.agentRoute ? null : (props.activeSessionId ?? (props.activeProjectId ? defaultOf(props.activeProjectId) : null));
   // Decision F3: what needs the person is pinned on top; both groups keep the stable order by start.
-  const pinned = useMemo(() => pinNeedsYou(flatSessions(index.all)), [index.all]);
-  const flat = useMemo(() => [...pinned.needs, ...pinned.rest], [pinned]);
+  const emptyPinned = useMemo<{ needs: GlobalSession[]; rest: GlobalSession[] }>(() => ({ needs: [], rest: [] }), []);
+  const pinned = useMemo(() => (props.mode === "sessions" ? pinNeedsYou(flatSessions(index.all)) : emptyPinned), [props.mode, index.all, emptyPinned]);
+  const flat = useMemo(() => (props.mode === "sessions" ? [...pinned.needs, ...pinned.rest] : []), [props.mode, pinned]);
   const loading = projects === null && health !== "offline";
   // The skeleton stays until the index has loaded: the list takes its final shape once, not empty → partial → whole.
   const sessionsLoading = props.mode === "sessions" && health !== "offline" && projects !== null && projects.length > 0 && !index.loaded;
 
-  const toggle = (pid: string, open: boolean) => setStored((s) => ({ ...s, [pid]: open }));
-  const act = async (call: () => Promise<unknown>) => {
-    setError(null);
-    setBusy(true);
-    try {
-      await call();
-      activity.refreshSessions();
-      return true;
-    } catch (e) {
-      setError(failureText(e));
-      return false;
-    } finally {
-      setBusy(false);
-    }
-  };
+  const toggle = useCallback((pid: string, open: boolean) => setStored((s) => ({ ...s, [pid]: open })), [setStored]);
+  const act = useCallback(
+    async (call: () => Promise<unknown>) => {
+      setError(null);
+      setBusy(true);
+      try {
+        await call();
+        activity.refreshSessions();
+        return true;
+      } catch (e) {
+        setError(failureText(e));
+        return false;
+      } finally {
+        setBusy(false);
+      }
+    },
+    [activity],
+  );
   const menuItems = (s: GlobalSession): MenuItem[] => {
     const project = props.mode === "sessions" && !device ? ordered?.find((p) => p.id === s.project_id) : undefined;
     const projectSessions = index.byProject.get(s.project_id) ?? [];
@@ -175,22 +179,27 @@ export function SessionTree(props: SessionTreeProps) {
     const y = "clientY" in e && e.clientY > 0 ? e.clientY : (r?.bottom ?? 0);
     return { x, y };
   };
-  const openMenu = (s: GlobalSession, e: MouseEvent | KeyboardEvent, el?: HTMLElement | null) => setMenu({ session: s, ...menuPoint(e, el) });
+  const openMenu = useCallback((s: GlobalSession, e: MouseEvent | KeyboardEvent, el?: HTMLElement | null) => setMenu({ session: s, ...menuPoint(e, el) }), []);
   // 11a / A6: a project row's menu (Shift+F10, the ContextMenu key, a right click, a long press on the phone): the "+" and the
   // chevron of the row, for the keyboard and for the phone (which shows the chevron only).
-  const openProjectMenu = (p: ProjectSummary, open: boolean, e: MouseEvent | KeyboardEvent, el?: HTMLElement | null) => {
+  const openProjectMenu = useCallback((p: ProjectSummary, open: boolean, e: MouseEvent | KeyboardEvent, el?: HTMLElement | null) => {
     const anchor = el ?? (e.currentTarget instanceof HTMLElement ? e.currentTarget : null);
     setMenu({ project: p, open, anchor, ...menuPoint(e, anchor) });
-  };
-  const createSession = (projectId: string) => {
-    void act(async () => {
-      const ws = projectId === props.activeProjectId ? nav.workspace() : null;
-      await createAndOpenSession(bridge, projectId, {
-        openInWorkspace: ws ? (id) => ws.openSession(id) : undefined,
+  }, []);
+  const activeProjectIdRef = useLatest(props.activeProjectId);
+  const onPickRef = useLatest(props.onPick);
+  const createSession = useCallback(
+    (projectId: string) => {
+      void act(async () => {
+        const ws = projectId === activeProjectIdRef.current ? nav.workspace() : null;
+        await createAndOpenSession(bridge, projectId, {
+          openInWorkspace: ws ? (id) => ws.openSession(id) : undefined,
+        });
+        onPickRef.current();
       });
-      props.onPick();
-    });
-  };
+    },
+    [act, activeProjectIdRef, nav, bridge, onPickRef],
+  );
   const projectMenuItems = (m: { project: ProjectSummary; open: boolean; anchor: HTMLElement | null }): MenuItem[] => [
     {
       id: "new",
@@ -266,87 +275,21 @@ export function SessionTree(props: SessionTreeProps) {
     else document.getElementById(keyRows[move.focus]?.id ?? "")?.focus();
   };
 
-  const sessionRow = (s: GlobalSession, inTree: boolean) => {
-    const selected = s.id === currentSession;
-    const meta = sessionMeta(s, now);
-    const wsLabel = sessionWorkspaceLabel(s);
-    const tipDetail = [inTree ? "" : s.project_name, sessionAgentName(s.model, acp), wsLabel ? `Worktree: ${wsLabel}` : "", inTree ? "" : meta]
-      .filter(Boolean)
-      .join(" · ");
-    return (
-      <li key={s.id} role="none" data-tree-row data-tree-level={inTree ? 2 : 1} className="group/r relative" onContextMenu={(e) => openMenu(s, e)}>
-        {renaming === s.id ? (
-          <RenameRow
-            initial={sessionTitle(s)}
-            inTree={inTree}
-            leading={<StateGlyph state={sessionGlyph(s)} size={12} box={16} label />}
-            onDone={(title) => {
-              setRenaming(null);
-              const patch = bridge.patchSession;
-              if (title !== null && patch) void act(() => patch(s.project_id, s.id, { title }));
-            }}
-          />
-        ) : (
-          <ListRow
-            role="treeitem"
-            aria-haspopup="menu"
-            level={inTree ? 2 : 1}
-            id={rowId("s", s.id)}
-            size="sm"
-            tone={selected ? "default" : "quiet"}
-            href={hrefFor(s.project_id, null, s.id)}
-            onClick={props.onPick}
-            selected={selected}
-            leading={<StateGlyph state={sessionGlyph(s)} size={12} box={16} label />}
-            title={
-              <>
-                {sessionTitle(s)}
-                {((!inTree && s.project_name) || wsLabel || (s.default ?? s.current)) && (
-                  <span className="sr-only">
-                    {!inTree && s.project_name ? `, ${s.project_name}` : ""}
-                    {wsLabel ? `, worktree ${wsLabel}` : ""}
-                    {(s.default ?? s.current) ? ", default" : ""}
-                  </span>
-                )}
-              </>
-            }
-            // 7b: the tooltip names the agent that runs the session (the flat list adds its project and age).
-            tip={[sessionTitle(s), tipDetail].filter(Boolean).join(" — ")}
-            // The flat list's meta is always the project's name so project context never disappears: it gives way before the
-            // title and keeps both ends of a long identifier.
-            metaYields={!inTree}
-            meta={
-              inTree || wsLabel || s.project_name ? (
-                <span aria-hidden data-tree-meta className="flex min-w-0 items-center justify-end gap-1 tabular-nums">
-                  {wsLabel && <Glyph icon={GitBranch} size={14} className="shrink-0 text-fg-3" />}
-                  {inTree ? (
-                    <span className="min-w-0 truncate">{meta}</span>
-                  ) : (
-                    // A name of words reads from its start ("Billing w…"); one long identifier keeps its end ("pro…system").
-                    s.project_name && <MiddleText text={s.project_name} {...(/\s/.test(s.project_name) ? { split: null } : {})} />
-                  )}
-                </span>
-              ) : undefined
-            }
-          />
-        )}
-        {renaming !== s.id && (
-          // The pointer's way to the row's menu; the keyboard's is Shift+F10 on the row (the button is out of the tree's a11y).
-          <span data-tree-actions role="none" className="absolute top-0.5 right-1 touch:top-2">
-            <IconButton
-              icon={Ellipsis}
-              size={phone ? "lg" : "xs"}
-              tabIndex={-1}
-              aria-hidden="true"
-              label={`Actions for ${sessionTitle(s)}`}
-              aria-haspopup="menu"
-              onClick={(e) => openMenu(s, e)}
-            />
-          </span>
-        )}
-      </li>
-    );
-  };
+  const onRenameDone = useCallback(
+    (s: GlobalSession, title: string | null) => {
+      setRenaming(null);
+      const patch = bridge.patchSession;
+      if (title !== null && patch) void act(() => patch(s.project_id, s.id, { title }));
+    },
+    [bridge.patchSession, act],
+  );
+  const onOpenProject = useCallback(
+    (pid: string, open: boolean) => {
+      if (!open) toggle(pid, true);
+      onPickRef.current();
+    },
+    [toggle, onPickRef],
+  );
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -394,11 +337,40 @@ export function SessionTree(props: SessionTreeProps) {
                 {/* Decision F3: Home's "Needs you" pinned on top, captioned like the section; no caption when nothing needs you.
                     The rows' glyphs say "Needs you" / "Failed" to a screen reader, so the captions are for the eye. */}
                 <GroupCaption first>Needs you</GroupCaption>
-                {pinned.needs.map((s) => sessionRow(s, false))}
+                {pinned.needs.map((s) => (
+                  <TreeSessionRow
+                    key={s.id}
+                    session={s}
+                    inTree={false}
+                    selected={s.id === currentSession}
+                    renaming={renaming === s.id}
+                    now={now}
+                    acp={acp}
+                    phone={phone}
+                    onPick={props.onPick}
+                    onOpenMenu={openMenu}
+                    onRenameDone={onRenameDone}
+                  />
+                ))}
                 {pinned.rest.length > 0 && <GroupCaption>Other sessions</GroupCaption>}
               </>
             )}
-            {!sessionsLoading && (pinned.needs.length > 0 ? pinned.rest : flat).map((s) => sessionRow(s, false))}
+            {!sessionsLoading &&
+              (pinned.needs.length > 0 ? pinned.rest : flat).map((s) => (
+                <TreeSessionRow
+                  key={s.id}
+                  session={s}
+                  inTree={false}
+                  selected={s.id === currentSession}
+                  renaming={renaming === s.id}
+                  now={now}
+                  acp={acp}
+                  phone={phone}
+                  onPick={props.onPick}
+                  onOpenMenu={openMenu}
+                  onRenameDone={onRenameDone}
+                />
+              ))}
             {!loading && !sessionsLoading && index.loaded && (projects?.length ?? 0) > 0 && flat.length === 0 && (
               <li role="none" data-sessions-empty className="flex h-ctl-sm items-center px-2 text-xs text-fg-3">
                 No sessions yet
@@ -417,17 +389,28 @@ export function SessionTree(props: SessionTreeProps) {
                 state={orchestrators.get(p.id) ?? { kind: "idle", at: p.updated_at }}
                 now={now}
                 canCreate={props.canCreate}
-                onToggle={() => toggle(p.id, !open)}
-                onOpen={() => {
-                  if (!open) toggle(p.id, true);
-                  props.onPick();
-                }}
-                onNew={() => createSession(p.id)}
-                onMenu={(e) => openProjectMenu(p, open, e)}
+                onToggle={toggle}
+                onOpen={onOpenProject}
+                onNew={createSession}
+                onMenu={openProjectMenu}
               />
               {open && (shown.length > 0 || showMore) && (
                 <ul role="group" className="flex flex-col">
-                  {shown.map((s) => sessionRow(s, true))}
+                  {shown.map((s) => (
+                    <TreeSessionRow
+                      key={s.id}
+                      session={s}
+                      inTree
+                      selected={s.id === currentSession}
+                      renaming={renaming === s.id}
+                      now={now}
+                      acp={acp}
+                      phone={phone}
+                      onPick={props.onPick}
+                      onOpenMenu={openMenu}
+                      onRenameDone={onRenameDone}
+                    />
+                  ))}
                   {showMore && (
                     <li role="none" data-tree-row data-tree-level={2}>
                       <ListRow
@@ -510,6 +493,105 @@ export function SessionTree(props: SessionTreeProps) {
   );
 }
 
+const TreeSessionRow = memo(function TreeSessionRow({
+  session: s,
+  inTree,
+  selected,
+  renaming,
+  now,
+  acp,
+  phone,
+  onPick,
+  onOpenMenu,
+  onRenameDone,
+}: {
+  session: GlobalSession;
+  inTree: boolean;
+  selected: boolean;
+  renaming: boolean;
+  now: number;
+  acp: readonly AcpName[];
+  phone: boolean;
+  onPick(): void;
+  onOpenMenu(s: GlobalSession, e: MouseEvent | KeyboardEvent): void;
+  onRenameDone(s: GlobalSession, title: string | null): void;
+}) {
+  const meta = sessionMeta(s, now);
+  const wsLabel = sessionWorkspaceLabel(s);
+  const tipDetail = [inTree ? "" : s.project_name, sessionAgentName(s.model, acp), wsLabel ? `Worktree: ${wsLabel}` : "", inTree ? "" : meta]
+    .filter(Boolean)
+    .join(" · ");
+  return (
+    <li role="none" data-tree-row data-tree-level={inTree ? 2 : 1} className="group/r relative" onContextMenu={(e) => onOpenMenu(s, e)}>
+      {renaming ? (
+        <RenameRow
+          initial={sessionTitle(s)}
+          inTree={inTree}
+          leading={<StateGlyph state={sessionGlyph(s)} size={12} box={16} label />}
+          onDone={(title) => onRenameDone(s, title)}
+        />
+      ) : (
+        <ListRow
+          role="treeitem"
+          aria-haspopup="menu"
+          level={inTree ? 2 : 1}
+          id={rowId("s", s.id)}
+          size="sm"
+          tone={selected ? "default" : "quiet"}
+          href={hrefFor(s.project_id, null, s.id)}
+          onClick={onPick}
+          selected={selected}
+          leading={<StateGlyph state={sessionGlyph(s)} size={12} box={16} label />}
+          title={
+            <>
+              {sessionTitle(s)}
+              {((!inTree && s.project_name) || wsLabel || (s.default ?? s.current)) && (
+                <span className="sr-only">
+                  {!inTree && s.project_name ? `, ${s.project_name}` : ""}
+                  {wsLabel ? `, worktree ${wsLabel}` : ""}
+                  {(s.default ?? s.current) ? ", default" : ""}
+                </span>
+              )}
+            </>
+          }
+          // 7b: the tooltip names the agent that runs the session (the flat list adds its project and age).
+          tip={[sessionTitle(s), tipDetail].filter(Boolean).join(" — ")}
+          // The flat list's meta is always the project's name so project context never disappears: it gives way before the
+          // title and keeps both ends of a long identifier.
+          metaYields={!inTree}
+          meta={
+            inTree || wsLabel || s.project_name ? (
+              <span aria-hidden data-tree-meta className="flex min-w-0 items-center justify-end gap-1 tabular-nums">
+                {wsLabel && <Glyph icon={GitBranch} size={14} className="shrink-0 text-fg-3" />}
+                {inTree ? (
+                  <span className="min-w-0 truncate">{meta}</span>
+                ) : (
+                  // A name of words reads from its start ("Billing w…"); one long identifier keeps its end ("pro…system").
+                  s.project_name && <MiddleText text={s.project_name} {...(/\s/.test(s.project_name) ? { split: null } : {})} />
+                )}
+              </span>
+            ) : undefined
+          }
+        />
+      )}
+      {!renaming && (
+        // The pointer's way to the row's menu; the keyboard's is Shift+F10 on the row (the button is out of the tree's a11y).
+        <span data-tree-actions role="none" className="absolute top-0.5 right-1 touch:top-2">
+          <IconButton
+            icon={Ellipsis}
+            size={phone ? "lg" : "xs"}
+            tabIndex={-1}
+            aria-hidden="true"
+            label={`Actions for ${sessionTitle(s)}`}
+            aria-haspopup="menu"
+            onClick={(e) => onOpenMenu(s, e)}
+          />
+        </span>
+      )}
+    </li>
+  );
+});
+
 /** A row's DOM id: what the keyboard focuses. */
 function rowId(kind: "p" | "s" | "m", id: string): string {
   return `tree-${kind}-${id}`;
@@ -527,15 +609,24 @@ function GroupCaption(props: { first?: boolean; children: string }) {
   );
 }
 
-/** The project's glyph from its sessions (needs you > failed > working > queued > idle), else its orchestrator's (no sessions known). */
-function projectGlyph(sessions: readonly GlobalSession[], state: OrchestratorState, unseen: boolean): GlyphState {
-  const sum = projectSummary(sessions).glyph;
-  if (sum === null) return orchestratorGlyph(state.kind, unseen);
-  return sum === "idle" && unseen ? "unseen" : sum;
+/** The project's glyph from a precomputed summary (needs you > failed > working > queued > idle), else its orchestrator's. */
+function projectGlyph(summaryGlyph: GlyphState | null, state: OrchestratorState, unseen: boolean): GlyphState {
+  if (summaryGlyph === null) return orchestratorGlyph(state.kind, unseen);
+  return summaryGlyph === "idle" && unseen ? "unseen" : summaryGlyph;
+}
+
+/** Finds the latest activity timestamp among active main sessions without sorting the entire list. */
+function latestMainActivity(sessions: readonly GlobalSession[]): string | null {
+  let latest: string | null = null;
+  for (const s of sessions) {
+    if (s.kind !== "main" || s.archived || !hasSessionMessages(s)) continue;
+    if (latest === null || s.last_activity_at > latest) latest = s.last_activity_at;
+  }
+  return latest;
 }
 
 /** A project row of the tree: glyph, name, meta ("2 running", or the time since its last activity); "+", "⋯" and the chevron on hover. */
-function ProjectRow(props: {
+const ProjectRow = memo(function ProjectRow(props: {
   project: ProjectSummary;
   sessions: readonly GlobalSession[];
   active: boolean;
@@ -544,19 +635,19 @@ function ProjectRow(props: {
   state: OrchestratorState;
   now: number;
   canCreate: boolean;
-  onToggle(): void;
-  onOpen(): void;
-  onNew(): void;
-  onMenu(e: MouseEvent): void;
+  onToggle(projectId: string, open: boolean): void;
+  onOpen(projectId: string, open: boolean): void;
+  onNew(projectId: string): void;
+  onMenu(project: ProjectSummary, open: boolean, e: MouseEvent): void;
 }) {
   const phone = usePhone();
-  const { running } = projectSummary(props.sessions);
-  const latest = mainSessions(props.sessions)[0];
+  const { glyph: summaryGlyph, running } = projectSummary(props.sessions);
+  const latestAt = running === 0 ? latestMainActivity(props.sessions) : null;
   const lines = projectRowLines(props.state, props.now, props.project.updated_at);
-  const meta = running > 1 ? `${running} running` : running === 1 ? null : latest ? formatRelative(latest.last_activity_at, props.now) : lines.meta;
-  const glyph = projectGlyph(props.sessions, props.state, props.unseen);
+  const meta = running > 1 ? `${running} running` : running === 1 ? null : latestAt ? formatRelative(latestAt, props.now) : lines.meta;
+  const glyph = projectGlyph(summaryGlyph, props.state, props.unseen);
   return (
-    <div data-tree-row data-tree-project="" role="none" className="group/r relative" onContextMenu={props.onMenu}>
+    <div data-tree-row data-tree-project="" role="none" className="group/r relative" onContextMenu={(e) => props.onMenu(props.project, props.open, e)}>
       <ListRow
         role="treeitem"
         aria-haspopup="menu"
@@ -565,7 +656,7 @@ function ProjectRow(props: {
         id={rowId("p", props.project.id)}
         size="md"
         href={hrefFor(props.project.id)}
-        onClick={props.onOpen}
+        onClick={() => props.onOpen(props.project.id, props.open)}
         selected={props.active}
         tip={props.project.name}
         leading={<StateGlyph state={glyph} size={14} box={16} label />}
@@ -590,7 +681,7 @@ function ProjectRow(props: {
               disabled={!props.canCreate}
               onClick={(e) => {
                 e.stopPropagation();
-                props.onNew();
+                props.onNew(props.project.id);
               }}
             />
             <IconButton
@@ -602,7 +693,7 @@ function ProjectRow(props: {
               aria-haspopup="menu"
               onClick={(e) => {
                 e.stopPropagation();
-                props.onMenu(e);
+                props.onMenu(props.project, props.open, e);
               }}
             />
           </>
@@ -616,13 +707,13 @@ function ProjectRow(props: {
           className={cn(props.open && "[&_svg]:rotate-90")}
           onClick={(e) => {
             e.stopPropagation();
-            props.onToggle();
+            props.onToggle(props.project.id, !props.open);
           }}
         />
       </span>
     </div>
   );
-}
+});
 
 /** Rename in place: Enter saves, Esc leaves it as it was (the row comes back). */
 function RenameRow(props: { initial: string; inTree: boolean; leading: ReactNode; onDone(title: string | null): void }) {

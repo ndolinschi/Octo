@@ -761,10 +761,11 @@ function parseJson(text: string): unknown {
 }
 
 const ERROR_ACTIONS: readonly string[] = ["recheck_provider", "connect_provider", "retry", "open_settings", "update_agent", "use_worktree", "switch_account"];
+const ERROR_ACTION_SET = new Set<string>(ERROR_ACTIONS);
 
 /** Whether a wire value is an action this client knows (others are dropped). */
 export function isErrorAction(v: unknown): v is ErrorAction {
-  return typeof v === "string" && ERROR_ACTIONS.includes(v);
+  return typeof v === "string" && ERROR_ACTION_SET.has(v);
 }
 
 /** `error.fields` of a refused form answer: only string messages under non-empty ids are kept. */
@@ -818,8 +819,13 @@ function globalEventSource(): EventSourceCtor {
 }
 
 function parseEvent(data: unknown): BridgeEvent | undefined {
-  if (typeof data !== "string") return undefined;
-  const parsed = parseJson(data);
+  if (typeof data !== "string" || data === "") return undefined;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(data);
+  } catch {
+    return undefined;
+  }
   if (!isRecord(parsed) || typeof parsed.type !== "string") return undefined;
   return parsed as BridgeEvent;
 }
@@ -858,12 +864,17 @@ export function createHttpBridge(options: HttpBridgeOptions): HttpBridge {
     const init: { method: string; headers?: Record<string, string>; body?: string; signal?: AbortSignalLike } = { method };
     if (signal) init.signal = signal;
     const headers: Record<string, string> = {};
-    if (token !== "" && path !== "/health") headers.Authorization = `Bearer ${token}`;
+    let hasHeaders = false;
+    if (token !== "" && path !== "/health") {
+      headers.Authorization = `Bearer ${token}`;
+      hasHeaders = true;
+    }
     if (body !== undefined) {
       headers["Content-Type"] = "application/json";
       init.body = JSON.stringify(body);
+      hasHeaders = true;
     }
-    if (Object.keys(headers).length > 0) init.headers = headers;
+    if (hasHeaders) init.headers = headers;
     let res: FetchResponseLike;
     let text: string;
     try {
@@ -1069,21 +1080,19 @@ export function createHttpBridge(options: HttpBridgeOptions): HttpBridge {
             handlers.onError?.(err);
             if (s.readyState === 2 && h.source === s) h.refused?.();
           };
+          const onSseEvent = (ev: { data?: unknown }) => {
+            alive();
+            const event = parseEvent(ev.data);
+            if (!event) return;
+            if (event.seq > 0) {
+              if (event.seq === 1 && lastSeq > 1) lastSeq = 1;
+              else if (event.seq <= lastSeq) return;
+              else lastSeq = event.seq;
+            }
+            handlers.onEvent(event);
+          };
           s.addEventListener("heartbeat", alive);
-          for (const type of BRIDGE_EVENT_TYPES) {
-            s.addEventListener(type, (ev) => {
-              alive();
-              const event = parseEvent(ev.data);
-              if (event) {
-                if (event.seq > 0) {
-                  if (event.seq === 1 && lastSeq > 1) lastSeq = 1;
-                  else if (event.seq <= lastSeq) return;
-                  else lastSeq = event.seq;
-                }
-                handlers.onEvent(event);
-              }
-            });
-          }
+          for (const type of BRIDGE_EVENT_TYPES) s.addEventListener(type, onSseEvent);
         },
       };
       h.open();

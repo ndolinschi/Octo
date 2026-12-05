@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/ndolinschi/Octo/apps/harness/internal/approval"
@@ -296,26 +297,81 @@ func (s *Service) db(ctx context.Context, pid string) (*projectstore.DB, error) 
 	return db, storeErr(err)
 }
 
+const maxProjectWorkers = 4
+
 func (s *Service) List(ctx context.Context) ([]Summary, error) {
 	ids, err := s.store.IDs(ctx)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]Summary, 0, len(ids))
-	for _, id := range ids {
-		p, err := s.Get(ctx, id)
+	if len(ids) == 0 {
+		return []Summary{}, nil
+	}
+	out := make([]Summary, len(ids))
+	if len(ids) == 1 {
+		sum, err := s.getSummary(ctx, ids[0])
 		if err != nil {
-			ue := s.store.Unavailable(id)
+			ue := s.store.Unavailable(ids[0])
 			if ue == nil {
 				return nil, err
 			}
-			out = append(out, s.unavailable(ctx, id, ue))
-			continue
+			out[0] = s.unavailable(ctx, ids[0], ue)
+		} else {
+			out[0] = sum
 		}
-		out = append(out, p.Summary)
+		return out, nil
+	}
+	subCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	errs := make([]error, len(ids))
+	var next atomic.Int64
+	workers := min(len(ids), maxProjectWorkers)
+	var wg sync.WaitGroup
+	wg.Add(workers)
+	for w := 0; w < workers; w++ {
+		go func() {
+			defer wg.Done()
+			for {
+				idx := int(next.Add(1) - 1)
+				if idx >= len(ids) || subCtx.Err() != nil {
+					return
+				}
+				id := ids[idx]
+				sum, err := s.getSummary(subCtx, id)
+				if err != nil {
+					if ue := s.store.Unavailable(id); ue != nil {
+						out[idx] = s.unavailable(subCtx, id, ue)
+						continue
+					}
+					errs[idx] = err
+					cancel()
+					return
+				}
+				out[idx] = sum
+			}
+		}()
+	}
+	wg.Wait()
+	for _, err := range errs {
+		if err != nil {
+			return nil, err
+		}
 	}
 	slices.SortStableFunc(out, func(a, b Summary) int { return strings.Compare(b.UpdatedAt, a.UpdatedAt) })
 	return out, nil
+}
+
+func (s *Service) getSummary(ctx context.Context, pid string) (Summary, error) {
+	db, err := s.db(ctx, pid)
+	if err != nil {
+		return Summary{}, err
+	}
+	sum, err := s.loadSummary(ctx, db)
+	if err != nil {
+		// Damaged pages found only when read: the project becomes unavailable like one that does not open.
+		return Summary{}, storeErr(s.store.Classify(pid, err))
+	}
+	return sum, nil
 }
 
 func (s *Service) Get(ctx context.Context, pid string) (Project, error) {

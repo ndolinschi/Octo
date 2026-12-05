@@ -1,5 +1,5 @@
 import { Check, Undo2 } from "lucide-react";
-import { memo } from "react";
+import { memo, useCallback } from "react";
 import type { FileChangeSummary, TurnChanges } from "@octo/agent-client";
 import { cn } from "../../lib/cn";
 import { filesChanged, kindLabel, kindLetter, rowKey, sourceLabel, splitPath } from "../../lib/v7/changes";
@@ -25,14 +25,16 @@ export const TurnFiles = memo(function TurnFiles(props: {
   rows: Readonly<Record<string, RowState>>;
   kept?: ReadonlySet<string>;
   reverting: boolean;
-  onSelect(file: FileChangeSummary): void;
-  onRevertTurn(): void;
+  onSelect(file: FileChangeSummary, turnId?: number): void;
+  onRevertTurn(turn?: TurnChanges): void;
 }) {
-  const { turn } = props;
+  const { turn, onSelect, onRevertTurn } = props;
   const allReverted = turn.files.every((f) => {
     const r = props.rows[rowKey(turn.turn_id, f)];
     return r !== undefined && "reverted" in r;
   });
+  const handleSelect = useCallback((f: FileChangeSummary) => onSelect(f, turn.turn_id), [onSelect, turn.turn_id]);
+  const handleRevert = useCallback(() => onRevertTurn(turn), [onRevertTurn, turn]);
   return (
     <section aria-label={`${props.label}: ${filesChanged(turn.files.length)}`} className="flex flex-col">
       <SectionHeader
@@ -52,7 +54,7 @@ export const TurnFiles = memo(function TurnFiles(props: {
                 size="xs"
                 label="Revert all changes from this request"
                 disabled={allReverted}
-                onClick={props.onRevertTurn}
+                onClick={handleRevert}
                 className="max-md:size-10"
               />
             )}
@@ -66,13 +68,7 @@ export const TurnFiles = memo(function TurnFiles(props: {
           const key = rowKey(turn.turn_id, f);
           return (
             <li key={key}>
-              <FileRow
-                file={f}
-                selected={props.selectedKey === key}
-                kept={props.kept?.has(key) === true}
-                state={props.rows[key]}
-                onClick={() => props.onSelect(f)}
-              />
+              <FileRow file={f} selected={props.selectedKey === key} kept={props.kept?.has(key) === true} state={props.rows[key]} onSelect={handleSelect} />
             </li>
           );
         })}
@@ -86,13 +82,13 @@ const FileRow = memo(function FileRow({
   selected,
   kept,
   state,
-  onClick,
+  onSelect,
 }: {
   file: FileChangeSummary;
   selected: boolean;
   kept: boolean;
   state: RowState | undefined;
-  onClick(): void;
+  onSelect(file: FileChangeSummary): void;
 }) {
   const { dir, name } = splitPath(file.path);
   const letter = kindLetter(file.kind);
@@ -103,7 +99,7 @@ const FileRow = memo(function FileRow({
       size="md"
       selected={selected}
       tip={`${kindLabel(file.kind)} by ${sourceLabel(file.source)}: ${file.folder}/${file.path}${reverted ? " (reverted)" : kept ? " (kept)" : ""}`}
-      onClick={onClick}
+      onClick={() => onSelect(file)}
       leading={
         kept && !reverted ? (
           <Glyph icon={Check} size={14} className="text-ok" />

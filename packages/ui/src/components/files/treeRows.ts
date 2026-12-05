@@ -120,8 +120,11 @@ export function typeAhead(rows: readonly Row[], from: number, typed: string): st
   for (let k = 1; k <= rows.length; k++) {
     const row = rows[(from + k) % rows.length];
     if (!row || !isNode(row)) continue;
-    const names = row.paths.length > 1 ? row.paths.map(fileName) : [row.name];
-    if (names.some((n) => n.toLowerCase().startsWith(t))) return row.id;
+    if (row.paths.length > 1) {
+      if (row.paths.some((p) => fileName(p).toLowerCase().startsWith(t))) return row.id;
+    } else if (row.name.toLowerCase().startsWith(t)) {
+      return row.id;
+    }
   }
   return undefined;
 }

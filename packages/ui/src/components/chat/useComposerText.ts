@@ -56,12 +56,16 @@ export function useComposerText(draft: ComposerDraft | undefined) {
     member.current?.save(value);
   }, []);
 
+  const metricsRef = useRef<{ lineHeight: string; minHeight: string; maxHeight: string } | null>(null);
   const fit = useCallback(() => {
     const el = area.current;
     if (!el || SIZED_BY_CSS) return;
     const top = el.scrollTop;
     el.style.height = "0px";
-    const cs = getComputedStyle(el);
+    const cs = (metricsRef.current ??= (() => {
+      const s = getComputedStyle(el);
+      return { lineHeight: s.lineHeight, minHeight: s.minHeight, maxHeight: s.maxHeight };
+    })());
     const raw = el.scrollHeight;
     const h = fitHeight(raw, cs.lineHeight, cs.minHeight, cs.maxHeight);
     el.style.height = `${h}px`;
@@ -77,6 +81,7 @@ export function useComposerText(draft: ComposerDraft | undefined) {
     const ro = new ResizeObserver(() => {
       if (el.clientWidth === width) return;
       width = el.clientWidth;
+      metricsRef.current = null;
       fit();
     });
     ro.observe(el);

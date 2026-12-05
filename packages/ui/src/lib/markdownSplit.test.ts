@@ -43,3 +43,81 @@ test("splitMarkdownSections groups long documents at headings while preserving 1
   assert.equal(sections.join(""), input);
   assert.ok(sections.slice(1).some((s) => s.startsWith("## ")));
 });
+
+function referenceSplitStableMarkdown(text: string): { stable: string[]; tail: string } {
+  const cont = /^\s*(?:[-*+]|\d+[.)]|>|\||={2,}|-{2,}| {4}|\t)/;
+  if (!text.includes("\n\n")) return { stable: [], tail: text };
+  const stable: string[] = [];
+  let blockStart = 0;
+  let pos = 0;
+  let fence: string | null = null;
+  let lastNonEmpty = "";
+  let inBlankRun = false;
+  let splitCandidate = -1;
+
+  while (pos < text.length) {
+    const nl = text.indexOf("\n", pos);
+    const end = nl < 0 ? text.length : nl + 1;
+    const line = (nl < 0 ? text.slice(pos) : text.slice(pos, nl)).replace(/\r$/, "");
+
+    const wasInFence = fence !== null;
+    const fenceMatch = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+    const marker = fenceMatch?.[1];
+    if (fenceMatch && marker) {
+      if (fence === null) fence = marker;
+      else if (marker.startsWith(fence.charAt(0)) && marker.length >= fence.length && line.slice(fenceMatch[0].length).trim() === "") fence = null;
+    }
+
+    if (!wasInFence && fence === null && line.trim() === "") {
+      if (!inBlankRun && lastNonEmpty !== "" && !cont.test(lastNonEmpty)) splitCandidate = end;
+      else if (splitCandidate >= 0) splitCandidate = end;
+      inBlankRun = true;
+    } else {
+      if (inBlankRun && splitCandidate > blockStart && !wasInFence && !cont.test(line)) {
+        stable.push(text.slice(blockStart, splitCandidate));
+        blockStart = splitCandidate;
+      }
+      inBlankRun = false;
+      splitCandidate = -1;
+      if (line.trim() !== "") lastNonEmpty = line;
+    }
+    pos = end;
+  }
+
+  return { stable, tail: text.slice(blockStart) };
+}
+
+test("splitStableMarkdown incremental cache preserves exact 1:1 equivalence across tricky streaming inputs", () => {
+  const docs = [
+    // CRLF + mixed fences + blank lines with spaces
+    "Intro line\r\n\r\n   \r\n```ts\r\nconst x = 1;\r\n\r\n```\r\n\r\nAfter fence\r\n\r\n~~~md\r\n```not closing\r\n~~~\r\n\r\nEnd.",
+    // Lists, blockquotes, setext headings, indented code, tables
+    "Lead\n\n- item 1\n\n- item 2\n\n> quote 1\n\n> quote 2\n\nTitle\n\n---\n\n| a | b |\n\n| 1 | 2 |\n\nFinal",
+    // Blank line with spaces before \n\n triggers later
+    "Line 1\n   \nLine 2\n\nLine 3\n\nLine 4",
+    // Leading fence closed with extra trailing spaces
+    "Para 1\n\n   ````js\n\ncode\n\n   ````   \n\nPara 2\n\nPara 3",
+  ];
+  for (const doc of docs) {
+    for (let end = 1; end <= doc.length; end++) {
+      const slice = doc.slice(0, end);
+      assert.deepEqual(splitStableMarkdown(slice), referenceSplitStableMarkdown(slice), `mismatch at ${end} in ${JSON.stringify(doc.slice(0, 30))}`);
+    }
+  }
+});
+
+test("splitStableMarkdown handles interleaved streams, edits, and caller array mutation safely", () => {
+  const streamA = "Alpha one.\n\nAlpha two.\n\nAlpha three.";
+  const streamB = "Beta one.\n\nBeta two.\n\nBeta three.";
+  for (let p = 1; p <= Math.max(streamA.length, streamB.length); p += 3) {
+    const a = streamA.slice(0, p);
+    const b = streamB.slice(0, p);
+    assert.deepEqual(splitStableMarkdown(a), referenceSplitStableMarkdown(a));
+    assert.deepEqual(splitStableMarkdown(b), referenceSplitStableMarkdown(b));
+  }
+  const res = splitStableMarkdown(streamA);
+  res.stable.push("MUTATED");
+  assert.deepEqual(splitStableMarkdown(streamA), referenceSplitStableMarkdown(streamA));
+  const edited = "Alpha ONE!\n\nAlpha two.\n\nAlpha three.";
+  assert.deepEqual(splitStableMarkdown(edited), referenceSplitStableMarkdown(edited));
+});

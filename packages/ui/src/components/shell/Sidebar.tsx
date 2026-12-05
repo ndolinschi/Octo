@@ -3,7 +3,7 @@ import { navigate } from "../../lib/route";
 import { Glyph } from "../primitives/Glyph";
 import { lazy, Suspense, useRef, type ReactNode } from "react";
 import { useApp } from "../../state/app";
-import { MOD } from "../../state/workspace/WorkspaceProvider";
+import { MOD_LABEL as MOD } from "../../lib/keys";
 import { ListRow } from "../primitives/ListRow";
 import { SkeletonList } from "../primitives/Skeleton";
 import { usePhone } from "../../lib/phone";

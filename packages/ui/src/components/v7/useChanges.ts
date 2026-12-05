@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ChangeDetail, FileChangeSummary, RevertResult, TurnChanges } from "@octo/agent-client";
 import { errorMessage } from "../../lib/format";
 import { useLatest } from "../../lib/hooks";
@@ -49,7 +49,7 @@ export function useChanges(api: ChangesApi, refreshKey: number, focusTurn: numbe
     };
   }, [api, refreshKey, reloads, focusTurn]);
 
-  const all = turns.status === "ready" ? turns.turns.flatMap((t) => t.files.map((file) => ({ turnId: t.turn_id, file }))) : [];
+  const all = useMemo(() => (turns.status === "ready" ? turns.turns.flatMap((t) => t.files.map((file) => ({ turnId: t.turn_id, file }))) : []), [turns]);
   // A pick made before the latest focus request gives way to it; a pick made after wins.
   const seq = focusFile?.seq ?? 0;
   const pickedNow = picked !== null && picked.seq === seq ? picked : null;
@@ -166,15 +166,20 @@ export function useChanges(api: ChangesApi, refreshKey: number, focusTurn: numbe
     [revertFile, rows],
   );
 
+  const seqRef = useLatest(seq);
+  const select = useCallback((s: Selection) => setPicked({ turnId: s.turnId, key: rowKey(s.turnId, s.file), seq: seqRef.current }), [seqRef]);
+  const retryDiff = useCallback(() => setDiffTries((n) => n + 1), []);
+  const reload = useCallback(() => setReloads((n) => n + 1), []);
+
   return {
     turns,
     selected,
     selectedKey,
-    select: (s: Selection) => setPicked({ turnId: s.turnId, key: rowKey(s.turnId, s.file), seq }),
+    select,
     all,
     diff,
-    retryDiff: () => setDiffTries((n) => n + 1),
-    reload: () => setReloads((n) => n + 1),
+    retryDiff,
+    reload,
     rows,
     flash,
     revertFile,

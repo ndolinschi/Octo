@@ -153,7 +153,7 @@ export function Dock() {
 
   useLayoutEffect(syncPanelRects, [ws.layout, ws.narrow, ws.maximised, panels.entries, syncPanelRects]);
 
-  const groupById = new Map(groups.map((g) => [g.id, g]));
+  const groupById = useMemo(() => new Map(groups.map((g) => [g.id, g])), [groups]);
   const narrowActive = ws.narrow ? focusedGroup(ws.layout).active : null;
 
   return (

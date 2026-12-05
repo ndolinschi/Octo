@@ -13,7 +13,7 @@ import { sessionGlyph, sessionTitle } from "../../lib/sessions/tree";
 import { agentGlyph } from "../../lib/stateGlyph";
 import { useApp } from "../../state/app";
 import { botGlyphState, sortBots, useOptionalBots } from "../../state/bots";
-import { getBotTabState } from "../../state/botTabs";
+import { getBotTabState, renderBotAvatar } from "../../state/botTabs";
 import { useCode } from "../../state/code";
 import { useHost } from "../../state/host";
 import { useProject } from "../../state/project";
@@ -28,7 +28,6 @@ import { StateGlyph } from "../primitives/StateGlyph";
 import { useShowFiles } from "../files/useShowFiles";
 import { useCreateProjectSession, useSyncProjectSessions } from "../shell/sessionSwitcher";
 import { BOT_SECTION_TABS } from "../shared/botSectionMeta";
-import { BotAvatar } from "../shared/BotAvatar";
 import { tabInfo, TOOL_TABS } from "./tabInfo";
 import { useTabInfoContext } from "./useTabInfoContext";
 
@@ -177,13 +176,9 @@ export function TabPicker({ anchor, onClose }: { anchor: RefObject<HTMLElement |
           id: `recent:${tab}`,
           label: info.label,
           ...(info.detail ? { detail: info.detail } : {}),
-          lead: info.avatar ? (
-            <BotAvatar icon={info.avatar.icon} color={info.avatar.color} size={15} glyph={info.avatar.glyph} />
-          ) : info.glyph ? (
-            <StateGlyph state={info.glyph} size={12} box={16} />
-          ) : (
-            <Glyph icon={info.icon} size={14} />
-          ),
+          lead:
+            (info.avatar && renderBotAvatar({ ...info.avatar, size: 15 })) ||
+            (info.glyph ? <StateGlyph state={info.glyph} size={12} box={16} /> : <Glyph icon={info.icon} size={14} />),
           title: info.title,
           run: () => ws.reopenTab(tab),
         };
@@ -257,16 +252,19 @@ export function TabPicker({ anchor, onClose }: { anchor: RefObject<HTMLElement |
     return sortBots(botsList.filter((b) => b.enabled && !b.hidden)).map((b) => {
       const isOpen = open.has(botTab(b.id)) || (isBotsHost && activeChatSid === b.session_id);
       const g = botGlyphState(b);
+      const glyph = g === "idle" ? null : g;
       return {
         id: `bot:${b.id}`,
         label: b.name,
         ...(isOpen ? { detail: "open" } : {}),
-        lead: <BotAvatar icon={b.avatar_icon} color={b.avatar_color} size={16} glyph={g === "idle" ? null : g} />,
+        lead:
+          renderBotAvatar({ icon: b.avatar_icon, color: b.avatar_color, size: 16, glyph }) ??
+          (glyph ? <StateGlyph state={glyph} size={12} box={16} /> : <Glyph icon={GLYPH.chat} size={14} />),
         title: b.charter ? `${b.name} — ${b.charter}` : b.name,
         run: () => openBot(b.id),
       };
     });
-  }, [activeChatSid, botsEnabled, botsList, isBotsHost, open, openBot]);
+  }, [activeChatSid, botsEnabled, botsList, infoCtx, isBotsHost, open, openBot]);
 
   const allMains = useMemo(() => sessionChoices(state.sessions.list), [state.sessions.list]);
   const otherProjects = useMemo(() => (projects ?? []).filter((p) => p.id !== projectId), [projects, projectId]);

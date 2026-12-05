@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronRight, MessageCircle, MessageSquare } from "lucide-react";
-import { useRef } from "react";
+import { memo, useMemo, useRef } from "react";
 import { useListStops } from "../../lib/listStops";
 import type { ReviewFile, ReviewGroup } from "@octo/agent-client";
 import { cn } from "../../lib/cn";
@@ -74,7 +74,12 @@ export function FileList(props: {
   );
 }
 
-function FileRow(props: { file: ReviewFile; selected: boolean; onSelect(path: string): void; onViewed(path: string, viewed: boolean): void }) {
+const FileRow = memo(function FileRow(props: {
+  file: ReviewFile;
+  selected: boolean;
+  onSelect(path: string): void;
+  onViewed(path: string, viewed: boolean): void;
+}) {
   const f = props.file;
   const { dir, name } = splitPath(f.path);
   const letter = STATUS_LETTER[f.status];
@@ -141,22 +146,26 @@ function FileRow(props: { file: ReviewFile; selected: boolean; onSelect(path: st
       meta={<LineStat file={f} />}
     />
   );
-}
+});
 
 /** Page mode: the list becomes a picker in the diff's bar (R6, polish step 6b); previous / next file are in the bar's "⋯". */
 export function FilePicker(props: { sections: readonly FileSection[]; selected: string | null; onSelect(path: string): void }) {
-  const options: SelectOption[] = props.sections.flatMap((s) =>
-    s.files.map((f) => ({
-      value: f.path,
-      group: `${s.label} (${s.files.length})`,
-      label: [
-        f.viewed ? "✓ " : "",
-        f.path,
-        f.changed_since_viewed ? " (changed)" : "",
-        f.pending_comments ? ` · ${f.pending_comments} pending` : "",
-        f.unresolved_threads ? ` · ${f.unresolved_threads} unresolved` : "",
-      ].join(""),
-    })),
+  const options = useMemo<SelectOption[]>(
+    () =>
+      props.sections.flatMap((s) =>
+        s.files.map((f) => ({
+          value: f.path,
+          group: `${s.label} (${s.files.length})`,
+          label: [
+            f.viewed ? "✓ " : "",
+            f.path,
+            f.changed_since_viewed ? " (changed)" : "",
+            f.pending_comments ? ` · ${f.pending_comments} pending` : "",
+            f.unresolved_threads ? ` · ${f.unresolved_threads} unresolved` : "",
+          ].join(""),
+        })),
+      ),
+    [props.sections],
   );
   return (
     <Select

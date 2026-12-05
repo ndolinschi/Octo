@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   agentBySpawnToolUse,
+  agentSession,
   ancestorsOf,
   applyEvent,
+  applyEvents,
   childrenOf,
   descendantCount,
   emptyProjectState,
@@ -17,7 +19,7 @@ import {
   withMessages,
   withNotes,
 } from "./state";
-import type { Agent, Message, Note, SideMessage } from "./types";
+import type { Agent, BridgeEvent, Message, Note, SideMessage } from "./types";
 
 function agent(id: string, parent: string | null, extra: Partial<Agent> = {}): Agent {
   return {
@@ -377,4 +379,111 @@ test("turn.finished keeps each failed turn's outcome under its request, with the
     2: { status: "failed", error: "budget reached again" },
   });
   assert.deepEqual(s.lastTurn, { status: "failed", error: "budget reached again" });
+});
+
+test("applyEvents matches events.reduce(applyEvent) 1:1 and never mutates input state", () => {
+  const initial = withAgents(emptyProjectState(), [agent("o", null, { session_id: "ses1" }), agent("sub", "o", { session_id: "ses1" })]);
+  const snapshot = JSON.stringify(initial);
+  const events: BridgeEvent[] = [
+    { type: "message.created", seq: 1, message: msg(10, "o", "user") },
+    { type: "message.delta", seq: 2, agent_id: "o", text: "Hello " },
+    { type: "message.delta", seq: 3, agent_id: "o", text: "world" },
+    { type: "message.thinking_delta", seq: 4, agent_id: "o", text: "plan " },
+    { type: "message.thinking_delta", seq: 5, agent_id: "o", text: "steps" },
+    { type: "agent.activity", seq: 6, agent_id: "o", kind: "tool", label: "Running" },
+    { type: "tool.started", seq: 7, agent_id: "o", tool_use_id: "t1", name: "bash", started_at: "t0" },
+    { type: "tool.updated", seq: 8, agent_id: "o", tool_use_id: "t1", status: "running", summary: "ok" },
+    { type: "tool.updated", seq: 9, agent_id: "o", tool_use_id: "missing", status: "x" },
+    { type: "tool.finished", seq: 10, agent_id: "o", tool_use_id: "t1", is_error: false },
+    { type: "tool.finished", seq: 11, agent_id: "z", tool_use_id: "nope", is_error: true },
+    { type: "message.created", seq: 12, message: msg(5, "o", "user") },
+    { type: "message.created", seq: 13, message: msg(10, "o", "user") },
+    { type: "message.created", seq: 14, message: msg(15, "o", "assistant") },
+    { type: "message.updated", seq: 15, message: { ...msg(15, "o", "assistant"), stopped: true } },
+    { type: "message.updated", seq: 16, message: msg(12, "o", "assistant") },
+    { type: "agent.created", seq: 17, agent: agent("sub2", "sub", { plan: [{ content: "p", status: "pending", priority: "low" }] }) },
+    { type: "agent.updated", seq: 18, agent: agent("sub2", "sub", { plan: null }) },
+    { type: "agent.plan", seq: 19, agent_id: "o", entries: [{ content: "x", status: "in_progress", priority: "high" }] },
+    { type: "side.delta", seq: 20, side_id: "s1", text: "a" },
+    { type: "side.thinking", seq: 21, side_id: "s1", text: "t" },
+    { type: "side.activity", seq: 22, side_id: "s1", kind: "tool", label: "L", tool_use_id: "st1" },
+    { type: "side.delta", seq: 23, side_id: "s1", text: "b" },
+    { type: "turn.finished", seq: 24, status: "completed", error: null, session_id: "ses1", agent_id: "o" },
+    { type: "file.changed", seq: 25, folder: "f", path: "a.ts", source: "agent" },
+  ];
+
+  const viaSingle = events.reduce(applyEvent, initial);
+  const viaBatch = applyEvents(initial, events);
+  assert.deepEqual(viaBatch, viaSingle);
+  assert.equal(JSON.stringify(initial), snapshot);
+  assert.equal(applyEvents(initial, []), initial);
+  assert.equal(applyEvents(viaBatch, [{ type: "file.changed", seq: 5, folder: "f", path: "b.ts", source: "user" }]), viaBatch);
+});
+
+test("agentSession resolves direct, parent, multi-hop, cyclic, and rootAgentId fallback", () => {
+  let s = withAgents(emptyProjectState(), [
+    agent("root", null, { session_id: "ses_r" }),
+    agent("c1", "root", { session_id: "ses_r" }),
+    agent("c2", "root"),
+    agent("c3", "c2"),
+    agent("cycA", "cycB"),
+    agent("cycB", "cycA"),
+    agent("bySlice", null),
+  ]);
+  s = applyEvent(s, {
+    type: "session.created",
+    seq: 1,
+    session: {
+      id: "ses_slice",
+      kind: "main",
+      title: "S",
+      state: "idle",
+      model: "m",
+      started_at: "t",
+      last_activity_at: "t",
+      exchanges: 0,
+      children: 0,
+      current: false,
+      default: false,
+      archived: false,
+      can_message: true,
+      root_agent_id: "bySlice",
+    },
+  });
+  assert.equal(agentSession(s, "c1"), "ses_r");
+  assert.equal(agentSession(s, "c2"), "ses_r");
+  assert.equal(agentSession(s, "c3"), "ses_r");
+  assert.equal(agentSession(s, "cycA"), null);
+  assert.equal(agentSession(s, "bySlice"), "ses_slice");
+  assert.equal(agentSession(s, "missing"), null);
+});
+
+test("capped change and answeredInput records evict oldest past 200", () => {
+  let s = emptyProjectState();
+  const events: BridgeEvent[] = [];
+  for (let i = 1; i <= 205; i++) {
+    events.push({
+      type: "change.recorded",
+      seq: i,
+      turn_id: i,
+      change: { id: i, turn_id: i, folder: "f", path: `f${i}.ts`, action: "edit", additions: 1, deletions: 0, created_at: "t" } as never,
+    });
+    events.push({
+      type: "input.resolved",
+      seq: 1000 + i,
+      id: `inp_${i}`,
+      status: "submitted",
+      provided: [],
+      values: {},
+    });
+  }
+  s = applyEvents(s, events);
+  assert.equal(Object.keys(s.changes).length, 200);
+  assert.equal(s.changes[1], undefined);
+  assert.ok(s.changes[6]);
+  assert.ok(s.changes[205]);
+  assert.equal(Object.keys(s.answeredInputs).length, 200);
+  assert.equal(s.answeredInputs.inp_1, undefined);
+  assert.ok(s.answeredInputs.inp_6);
+  assert.ok(s.answeredInputs.inp_205);
 });

@@ -6,7 +6,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"log/slog"
 )
 
 // CreateAgentSession records the session of a sub-agent, linked to the main session whose turn spawned it.
@@ -28,23 +27,6 @@ func (d *DB) CreateAgentSession(ctx context.Context, a Agent, parent string, tur
 		return SessionInfo{}, err
 	}
 	return d.SessionInfoOf(ctx, id)
-}
-
-// syncAgentSession mirrors an agent's status and model on its session.
-func (d *DB) syncAgentSession(ctx context.Context, id string) {
-	a, err := d.Agent(ctx, id)
-	if err != nil || a.ParentID == nil {
-		return
-	}
-	end := Now()
-	if a.FinishedAt != nil {
-		end = *a.FinishedAt
-	}
-	if _, err := d.sql.ExecContext(ctx, `UPDATE sessions SET state = ?, model = ?, ended_at = ? WHERE kind = 'agent' AND agent_id = ?`,
-		agentSessionState(a.Status), a.Model, end, id); err != nil {
-		// Best effort (the agent row is the source of truth), but a session list showing a stale state must be traceable.
-		slog.Warn("sync agent session state", "project", d.id, "agent", id, "state", agentSessionState(a.Status), "err", err)
-	}
 }
 
 // SessionMessages returns the messages of a session: for a main session the orchestrator messages stored in

@@ -93,8 +93,8 @@ func TestMigrateV16AddsQueryIndexesAndPlansUseUsageAgent(t *testing.T) {
 	if !strings.Contains(usagePlan, "usage_agent") || hasUnindexedScan(usagePlan, "u") {
 		t.Fatalf("usage last-row plan did not use usage_agent:\n%s", usagePlan)
 	}
-	agentsPlan := explain(t, db, `SELECT `+agentCols+` FROM agents WHERE rewound_at IS NULL ORDER BY rowid`)
-	if !strings.Contains(agentsPlan, "usage_agent") || hasUnindexedScan(agentsPlan, "u") {
+	agentsPlan := explain(t, db, agentSelect+` WHERE a.rewound_at IS NULL ORDER BY a.rowid`)
+	if !strings.Contains(agentsPlan, "usage_agent") || hasUnindexedScan(agentsPlan, "u") || hasUnindexedScan(agentsPlan, "u2") {
 		t.Fatalf("Agents() plan did not use usage_agent:\n%s", agentsPlan)
 	}
 

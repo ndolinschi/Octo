@@ -1,5 +1,5 @@
 import type { ProjectSession } from "@octo/agent-client";
-import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { CLOCK_MINUTE_MS } from "../../lib/constants";
 import { useHistoryLayer } from "../../lib/historyLayer";
 import { usePhone } from "../../lib/phone";
@@ -82,6 +82,33 @@ export function SessionsTab(props: { renderTranscript: TranscriptSlot; onOpenInT
   // Direction 7: on the phone a chosen session is a screen of its own over the list, so Back returns to the list.
   useHistoryLayer(usePhone() && picked !== null, () => setSelected(null));
 
+  // Counts only where they answer a question (what works now, what is archived): five counts do not fit the list column.
+  const options = useMemo<Filter<SessionFilter>[]>(
+    () =>
+      FILTERS.map((f) => ({
+        id: f.id,
+        label: f.label,
+        title: f.title,
+        ...((f.id === "working" || f.id === "agents" || f.id === "archived") && counts[f.id] > 0 ? { count: counts[f.id] } : {}),
+      })),
+    [counts],
+  );
+  const onToggle = useCallback((s: ProjectSession) => setOpen((cur) => toggleOpen(cur, s.id)), []);
+  const { archive, clear } = actions;
+  const rowMenu = useMemo(
+    () => ({
+      list,
+      onResume: (s: ProjectSession) => (ws ? ws.showSession(s.id) : undefined),
+      ...(bridge.moveSessionToWorktree ? { onMoveToWorktree: (s: ProjectSession) => setMoving(s) } : {}),
+      onArchive: (s: ProjectSession, archived: boolean) => void archive(s.id, archived),
+      onDelete: (s: ProjectSession) => {
+        clear();
+        setDeleting(s);
+      },
+    }),
+    [list, ws, bridge.moveSessionToWorktree, archive, clear],
+  );
+
   if (!bridge.listSessions) {
     return (
       <Panel name="sessions" title="Sessions" lead={<PanelPurpose tool="sessions" />}>
@@ -89,13 +116,6 @@ export function SessionsTab(props: { renderTranscript: TranscriptSlot; onOpenInT
       </Panel>
     );
   }
-  // Counts only where they answer a question (what works now, what is archived): five counts do not fit the list column.
-  const options: Filter<SessionFilter>[] = FILTERS.map((f) => ({
-    id: f.id,
-    label: f.label,
-    title: f.title,
-    ...((f.id === "working" || f.id === "agents" || f.id === "archived") && counts[f.id] > 0 ? { count: counts[f.id] } : {}),
-  }));
   return (
     <div data-sessions className="h-full min-h-0">
       <Panel
@@ -184,17 +204,8 @@ export function SessionsTab(props: { renderTranscript: TranscriptSlot; onOpenInT
                   open={open}
                   openAll={filter === "working"}
                   now={now}
-                  onToggle={(s) => setOpen((cur) => toggleOpen(cur, s.id))}
-                  menu={{
-                    list,
-                    onResume: (s) => (ws ? ws.showSession(s.id) : undefined),
-                    ...(bridge.moveSessionToWorktree ? { onMoveToWorktree: (s: ProjectSession) => setMoving(s) } : {}),
-                    onArchive: (s, archived) => void actions.archive(s.id, archived),
-                    onDelete: (s) => {
-                      actions.clear();
-                      setDeleting(s);
-                    },
-                  }}
+                  onToggle={onToggle}
+                  menu={rowMenu}
                   onChoose={(s) => {
                     select(s.id);
                     setSelected(s.id);
