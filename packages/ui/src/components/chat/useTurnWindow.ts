@@ -1,6 +1,6 @@
 import { startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { estimateTurnHeight, keysAround, MOUNT_MARGIN_PX, tailStart, UNMOUNT_MARGIN_PX } from "../../lib/turnWindow";
+import { estimateTurnHeight, keysAround, MOUNT_MARGIN_PX, TAIL_MIN_TURNS, TAIL_SCREENS, UNMOUNT_MARGIN_PX } from "../../lib/turnWindow";
 import { promptText, type Turn } from "../../lib/transcript";
 import { useLatest } from "../../lib/hooks";
 import { LruCache } from "../../lib/lru";
@@ -35,7 +35,7 @@ export function turnSig(turn: Turn): string {
 function estimateOf(agentId: string, turn: Turn): number {
   const id = `${agentId}:${turn.key}`;
   const sig = turnSig(turn);
-  const hit = estimates.get(id);
+  const hit = estimates.peek(id);
   if (hit?.sig === sig) return hit.h;
   {
     let reply = "";
@@ -115,18 +115,21 @@ export function useTurnWindow(agentId: string, turns: readonly Turn[], ready: bo
   const heightAt = useCallback(
     (i: number) => {
       const turn = turns[i];
-      return turn ? (measured.get(`${agentId}:${turn.key}`) ?? estimateOf(agentId, turn)) : 0;
+      return turn ? (measured.peek(`${agentId}:${turn.key}`) ?? estimateOf(agentId, turn)) : 0;
     },
     [agentId, turns],
   );
-  const tail = useMemo(
-    () =>
-      tailStart(
-        turns.map((_, i) => heightAt(i)),
-        typeof window === "undefined" ? 900 : window.innerHeight,
-      ),
-    [turns, heightAt],
-  );
+  const tail = useMemo(() => {
+    const viewport = typeof window === "undefined" ? 900 : window.innerHeight;
+    const minHeight = viewport * TAIL_SCREENS;
+    let i = turns.length;
+    let covered = 0;
+    while (i > 0 && (turns.length - i < TAIL_MIN_TURNS || covered < minHeight)) {
+      i--;
+      covered += heightAt(i);
+    }
+    return i;
+  }, [turns, heightAt]);
   /** Without native anchoring: watches every turn's height, to keep the reader's place when one above them changes. */
   const sizes = useRef<ResizeObserver | null>(null);
 

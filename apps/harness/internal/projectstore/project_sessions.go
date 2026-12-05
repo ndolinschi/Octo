@@ -78,19 +78,20 @@ type SessionInfo struct {
 }
 
 const infoSelect = `SELECT s.id, s.kind, s.parent_session_id, s.agent_id, s.turn_id, s.title, s.state,
-	COALESCE(NULLIF(s.model, ''), (SELECT x.model FROM exchanges x WHERE x.session_id = s.id AND x.removed = 0 ORDER BY x.started_at DESC, x.rowid DESC LIMIT 1),
-		(SELECT a.model FROM agents a WHERE a.id = s.root_agent_id), ''),
+	COALESCE(NULLIF(s.model, ''), lx.model, (SELECT a.model FROM agents a WHERE a.id = s.root_agent_id), ''),
 	s.started_at, s.ended_at, s.current, s.archived, s.summary,
 	(SELECT COUNT(*) FROM exchanges x WHERE x.session_id = s.id AND x.removed = 0),
 	(SELECT COUNT(*) FROM sessions c WHERE c.parent_session_id = s.id AND c.kind = 'agent'
 		AND EXISTS (SELECT 1 FROM agents a WHERE a.id = c.agent_id AND a.rewound_at IS NULL)),
-	COALESCE((SELECT x.status FROM exchanges x WHERE x.session_id = s.id AND x.removed = 0 ORDER BY x.started_at DESC, x.rowid DESC LIMIT 1), ''),
+	COALESCE(lx.status, ''),
 	s.root_agent_id, s.workspace_id,
 	COALESCE(w.kind, CASE WHEN s.workspace_id IN ('', 'shared') THEN 'shared' ELSE 'worktree' END),
 	COALESCE(NULLIF(w.title, ''), CASE WHEN s.workspace_id IN ('', 'shared') THEN 'Main checkout' ELSE s.workspace_id END),
-	COALESCE((SELECT wf.branch FROM workspace_folders wf WHERE wf.workspace_id = s.workspace_id AND wf.branch != '' ORDER BY wf.rowid LIMIT 1), ''),
+	CASE WHEN s.workspace_id IN ('', 'shared') THEN '' ELSE COALESCE((SELECT wf.branch FROM workspace_folders wf WHERE wf.workspace_id = s.workspace_id AND wf.branch != '' ORDER BY wf.rowid LIMIT 1), '') END,
 	s.memory_mode, s.mode, s.queue_paused, (SELECT COUNT(*) FROM queue q WHERE q.session_id = s.id)
-	FROM sessions s LEFT JOIN workspaces w ON w.id = s.workspace_id`
+	FROM sessions s
+	LEFT JOIN workspaces w ON w.id = s.workspace_id
+	LEFT JOIN exchanges lx ON lx.rowid = (SELECT x.rowid FROM exchanges x WHERE x.session_id = s.id AND x.removed = 0 ORDER BY x.started_at DESC, x.rowid DESC LIMIT 1)`
 
 func scanInfo(sc interface{ Scan(...any) error }) (SessionInfo, error) {
 	var i SessionInfo
@@ -183,10 +184,21 @@ func sessionOfRoot(ctx context.Context, x txer, agentID string) (string, error) 
 
 // scopeSession is the main session a root agent's conversation is read from ("" for any other agent).
 func (d *DB) scopeSession(ctx context.Context, agentID string) (string, error) {
-	if !isOrchestrator(ctx, d.sql, agentID) {
+	var isRoot bool
+	var sid string
+	err := d.sql.QueryRowContext(ctx, `SELECT a.parent_id IS NULL,
+		COALESCE((SELECT s.id FROM sessions s WHERE s.kind = 'main' AND s.root_agent_id = a.id ORDER BY s.rowid LIMIT 1), '')
+		FROM agents a WHERE a.id = ?`, agentID).Scan(&isRoot, &sid)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && !isRoot) {
 		return "", nil
 	}
-	return sessionOfRoot(ctx, d.sql, agentID)
+	if err != nil {
+		return "", err
+	}
+	if sid != "" {
+		return sid, nil
+	}
+	return ensureCurrentMain(ctx, d.sql)
 }
 
 // CurrentSessionID is the id of the default main session (created when the project has none yet).
@@ -342,10 +354,10 @@ func (d *DB) CreateMainSession(ctx context.Context, in NewMainSession) (info Ses
 		}
 		previous = cur
 	}
-	if err := tx.Commit(); err != nil {
+	if err := touchTx(ctx, tx, now); err != nil {
 		return SessionInfo{}, "", err
 	}
-	if err := d.Touch(ctx); err != nil {
+	if err := tx.Commit(); err != nil {
 		return SessionInfo{}, "", err
 	}
 	info, err = d.SessionInfoOf(ctx, sid)
@@ -577,4 +589,51 @@ func (d *DB) SetAutoSessionTitle(ctx context.Context, id, title string) (bool, e
 	}
 	n, err := res.RowsAffected()
 	return n > 0, err
+}
+
+// MainSessionStatus is the minimal per-session state needed when a project has
+// active turns or pending attention items.
+type MainSessionStatus struct {
+	ID         string
+	Queued     bool
+	LastStatus string
+}
+
+const mainSummaryWhere = `WHERE s.kind = 'main' AND s.archived = 0
+	AND (s.current = 1 OR s.root_agent_id != '' OR EXISTS (SELECT 1 FROM exchanges x WHERE x.session_id = s.id))`
+
+// SummarizeMainSessions computes (total, queued, failed) across non-archived
+// main sessions in a single SQL aggregation query when no sessions are active
+// or awaiting user input.
+func (d *DB) SummarizeMainSessions(ctx context.Context) (total, queued, failed int, err error) {
+	err = d.sql.QueryRowContext(ctx, `SELECT
+		COUNT(*),
+		COALESCE(SUM(CASE WHEN s.queue_paused = 0 AND EXISTS(SELECT 1 FROM queue q WHERE q.session_id = s.id) THEN 1 ELSE 0 END), 0),
+		COALESCE(SUM(CASE WHEN NOT (s.queue_paused = 0 AND EXISTS(SELECT 1 FROM queue q WHERE q.session_id = s.id))
+			AND (SELECT x.status FROM exchanges x WHERE x.session_id = s.id AND x.removed = 0 ORDER BY x.started_at DESC, x.rowid DESC LIMIT 1) = 'failed'
+			THEN 1 ELSE 0 END), 0)
+		FROM sessions s `+mainSummaryWhere).Scan(&total, &queued, &failed)
+	return total, queued, failed, err
+}
+
+// MainSessionStatuses returns minimal status rows for non-archived main sessions
+// without running infoSelect's workspace, child, model, or count subqueries.
+func (d *DB) MainSessionStatuses(ctx context.Context) ([]MainSessionStatus, error) {
+	rows, err := d.sql.QueryContext(ctx, `SELECT s.id,
+		(s.queue_paused = 0 AND EXISTS(SELECT 1 FROM queue q WHERE q.session_id = s.id)),
+		COALESCE((SELECT x.status FROM exchanges x WHERE x.session_id = s.id AND x.removed = 0 ORDER BY x.started_at DESC, x.rowid DESC LIMIT 1), '')
+		FROM sessions s `+mainSummaryWhere)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []MainSessionStatus{}
+	for rows.Next() {
+		var row MainSessionStatus
+		if err := rows.Scan(&row.ID, &row.Queued, &row.LastStatus); err != nil {
+			return nil, err
+		}
+		out = append(out, row)
+	}
+	return out, rows.Err()
 }

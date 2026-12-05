@@ -2,7 +2,6 @@ package projectstore
 
 import (
 	"context"
-	"database/sql"
 	"strings"
 )
 
@@ -25,7 +24,7 @@ func (s *setter) str(col string, v *string) {
 	}
 }
 
-func (s *setter) exec(ctx context.Context, db *sql.DB, table, where string, whereArgs ...any) error {
+func (s *setter) exec(ctx context.Context, db execer, table, where string, whereArgs ...any) error {
 	if len(s.cols) == 0 {
 		return nil
 	}

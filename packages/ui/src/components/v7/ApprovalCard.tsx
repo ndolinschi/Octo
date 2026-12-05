@@ -1,5 +1,5 @@
 import { Check, ChevronRight, Clock, MessageSquarePlus, X } from "lucide-react";
-import { lazy, Suspense, useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { lazy, memo, Suspense, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { Approval, ApprovalAnswer, ApprovalOption, AutoMemoryMode } from "@octo/agent-client";
 import { cn } from "../../lib/cn";
 import { errorMessage } from "../../lib/format";
@@ -79,7 +79,7 @@ export function Countdown({ left }: { left: number }) {
 }
 
 /** A pending approval in the conversation (v7 §3, decision 46): what will run, the answers, keys, the countdown. */
-export function ApprovalCard(props: ApprovalCardProps) {
+export const ApprovalCard = memo(function ApprovalCard(props: ApprovalCardProps) {
   const { approval } = props;
   const label = props.agentLabel ?? approval.agent_label;
   const left = useApprovalLeft(approval.created_at, props.timeoutMs, props.resolution === null && !props.compact);
@@ -87,7 +87,7 @@ export function ApprovalCard(props: ApprovalCardProps) {
   if (left !== null && left <= 0) return <ResolvedApproval approval={approval} label={label} resolution={{ decision: "deny", by: "timeout" }} />;
   if (approval.kind === "memory" && !props.compact) return <MemoryApprovalCard {...props} left={left} />;
   return props.compact ? <CompactApproval {...props} /> : <PendingApproval {...props} left={left} />;
-}
+});
 
 /** The agent's name, a link to its tab when the host can open it. */
 function Asks({ approval, label, onOpenAgent }: { approval: Approval; label: string; onOpenAgent: ((id: string) => void) | undefined }) {

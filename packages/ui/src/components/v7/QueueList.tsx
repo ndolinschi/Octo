@@ -73,7 +73,7 @@ function QueueBody(props: QueueListProps & { inSheet?: boolean }) {
   const [unfolded, setUnfolded] = useState(false);
 
   // Removed rows disappear at once (optimistic); the next `queue.updated` confirms or, after a failure, they return.
-  const messages = props.messages.filter((m) => !hidden.has(m.id));
+  const messages = hidden.size === 0 ? props.messages : props.messages.filter((m) => !hidden.has(m.id));
   // P2-8: paused with nothing queued is not shown (a cleared queue left an empty "Queue paused" strip); a message queued
   // later brings the strip back with its count and Resume.
   if (!messages.length) return null;

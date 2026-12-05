@@ -4,19 +4,23 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"log/slog"
 )
 
-// lastRowOf selects one column of the agent's newest main-thread API usage row
-// (not a side question, not a compaction request). NULLIF turns "" into NULL,
-// so a call that went straight to a provider reports no served model or tier.
-func lastRowOf(col string) string {
-	return `(SELECT NULLIF(` + col + `, '') FROM usage u WHERE u.agent_id = agents.id AND u.source = 'api' AND u.role IS NULL
-		AND COALESCE(u.route_trigger, '') <> 'compact' ORDER BY u.id DESC LIMIT 1)`
-}
-
-var agentCols = `id, parent_id, depth, role, title, task, model, tier, status, result, error,
-	spawn_tool_use_id, input_tokens, output_tokens, created_at, started_at, finished_at,
-	context_used, context_size, route_reason, route_band, route_request_id, route_choice, ` + lastRowOf("u.served_model") + `, ` + lastRowOf("u.tier") + `, plan_json, error_hint, session_id`
+// agentSelect reads an agent row with its newest main-thread API usage row's
+// served_model and tier in a single usage_agent index lookup instead of two
+// separate correlated subqueries.
+const agentSelect = `SELECT a.id, a.parent_id, a.depth, a.role, a.title, a.task, a.model, a.tier, a.status, a.result, a.error,
+	a.spawn_tool_use_id, a.input_tokens, a.output_tokens, a.created_at, a.started_at, a.finished_at,
+	a.context_used, a.context_size, a.route_reason, a.route_band, a.route_request_id, a.route_choice,
+	NULLIF(u.served_model, ''), NULLIF(u.tier, ''), a.plan_json, a.error_hint, a.session_id
+	FROM agents a
+	LEFT JOIN usage u ON u.id = (
+		SELECT u2.id FROM usage u2
+		WHERE u2.agent_id = a.id AND u2.source = 'api' AND u2.role IS NULL
+			AND COALESCE(u2.route_trigger, '') <> 'compact'
+		ORDER BY u2.id DESC LIMIT 1
+	)`
 
 type scanner interface{ Scan(dest ...any) error }
 
@@ -68,6 +72,29 @@ func nullInt(n sql.NullInt64) *int64 {
 	return &n.Int64
 }
 
+func copyStrPtr(p *string) *string {
+	if p == nil {
+		return nil
+	}
+	v := *p
+	return &v
+}
+
+func copyTierPtr(p *Tier) *Tier {
+	if p == nil {
+		return nil
+	}
+	v := *p
+	return &v
+}
+
+func nonEmptyPtr(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
+}
+
 func (d *DB) CreateAgent(ctx context.Context, in NewAgent) (Agent, error) {
 	id := NewID("agt")
 	now := Now()
@@ -83,12 +110,17 @@ func (d *DB) CreateAgent(ctx context.Context, in NewAgent) (Agent, error) {
 	if in.Route != nil {
 		route = *in.Route
 	}
+	tx, err := d.sql.BeginTx(ctx, nil)
+	if err != nil {
+		return Agent{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
 	sid := in.SessionID
 	if sid == "" && in.ParentID != nil {
 		// A sub-agent works in the session of the agent that spawned it.
-		_ = d.sql.QueryRowContext(ctx, `SELECT session_id FROM agents WHERE id = ?`, *in.ParentID).Scan(&sid)
+		_ = tx.QueryRowContext(ctx, `SELECT session_id FROM agents WHERE id = ?`, *in.ParentID).Scan(&sid)
 	}
-	_, err := d.sql.ExecContext(ctx,
+	_, err = tx.ExecContext(ctx,
 		`INSERT INTO agents (id, parent_id, depth, role, title, task, model, tier, status, spawn_tool_use_id, created_at, started_at,
 			route_reason, route_band, route_request_id, route_choice, session_id)
 		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -97,14 +129,47 @@ func (d *DB) CreateAgent(ctx context.Context, in NewAgent) (Agent, error) {
 	if err != nil {
 		return Agent{}, err
 	}
-	if err := d.Touch(ctx); err != nil {
+	if err := touchTx(ctx, tx, now); err != nil {
 		return Agent{}, err
 	}
-	return d.Agent(ctx, id)
+	if err := tx.Commit(); err != nil {
+		return Agent{}, err
+	}
+	a := Agent{
+		ID:             id,
+		ProjectID:      d.id,
+		ParentID:       copyStrPtr(in.ParentID),
+		Depth:          in.Depth,
+		Role:           in.Role,
+		Title:          in.Title,
+		Task:           in.Task,
+		Model:          in.Model,
+		Tier:           copyTierPtr(in.Tier),
+		Status:         in.Status,
+		SpawnToolUseID: copyStrPtr(in.SpawnToolUseID),
+		CreatedAt:      now,
+		RouteReason:    nonEmptyPtr(route.Reason),
+		RouteBand:      nonEmptyPtr(route.Band),
+		RouteRequestID: nonEmptyPtr(route.RequestID),
+		RouteChoice:    nonEmptyPtr(route.Choice),
+		SessionID:      sid,
+	}
+	if in.Started {
+		s := now
+		a.StartedAt = &s
+	}
+	return a, nil
+}
+
+// HasAgent reports whether an agent row exists without running usage subqueries.
+func (d *DB) HasAgent(ctx context.Context, id string) (bool, error) {
+	var exists int
+	err := d.sql.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM agents WHERE id = ?)`, id).Scan(&exists)
+	return exists == 1, err
 }
 
 func (d *DB) Agent(ctx context.Context, id string) (Agent, error) {
-	a, err := d.scanAgent(d.sql.QueryRowContext(ctx, `SELECT `+agentCols+` FROM agents WHERE id = ?`, id))
+	a, err := d.scanAgent(d.sql.QueryRowContext(ctx, agentSelect+` WHERE a.id = ?`, id))
 	if err == sql.ErrNoRows {
 		return a, ErrNotFound
 	}
@@ -112,7 +177,7 @@ func (d *DB) Agent(ctx context.Context, id string) (Agent, error) {
 }
 
 func (d *DB) Agents(ctx context.Context) ([]Agent, error) {
-	rows, err := d.sql.QueryContext(ctx, `SELECT `+agentCols+` FROM agents WHERE rewound_at IS NULL ORDER BY rowid`)
+	rows, err := d.sql.QueryContext(ctx, agentSelect+` WHERE a.rewound_at IS NULL ORDER BY a.rowid`)
 	if err != nil {
 		return nil, err
 	}
@@ -143,7 +208,7 @@ func (d *DB) Orchestrator(ctx context.Context) (Agent, error) {
 
 // Roots lists the root agents of the project (one per main session that has run), oldest first.
 func (d *DB) Roots(ctx context.Context) ([]Agent, error) {
-	rows, err := d.sql.QueryContext(ctx, `SELECT `+agentCols+` FROM agents WHERE parent_id IS NULL AND rewound_at IS NULL ORDER BY rowid`)
+	rows, err := d.sql.QueryContext(ctx, agentSelect+` WHERE a.parent_id IS NULL AND a.rewound_at IS NULL ORDER BY a.rowid`)
 	if err != nil {
 		return nil, err
 	}
@@ -160,6 +225,11 @@ func (d *DB) Roots(ctx context.Context) ([]Agent, error) {
 }
 
 func (d *DB) UpdateAgent(ctx context.Context, id string, p AgentPatch) (Agent, error) {
+	tx, err := d.sql.BeginTx(ctx, nil)
+	if err != nil {
+		return Agent{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
 	set := newSetter()
 	if p.Reset {
 		set.add("result", nil)
@@ -177,14 +247,35 @@ func (d *DB) UpdateAgent(ctx context.Context, id string, p AgentPatch) (Agent, e
 	set.str("error_hint", p.ErrorHint)
 	set.str("started_at", p.StartedAt)
 	set.str("finished_at", p.FinishedAt)
-	if err := set.exec(ctx, d.sql, "agents", "id = ?", id); err != nil {
+	if err := set.exec(ctx, tx, "agents", "id = ?", id); err != nil {
 		return Agent{}, err
 	}
-	d.syncAgentSession(ctx, id)
-	if err := d.Touch(ctx); err != nil {
+	a, err := d.scanAgent(tx.QueryRowContext(ctx, agentSelect+` WHERE a.id = ?`, id))
+	if err == sql.ErrNoRows {
+		return Agent{}, ErrNotFound
+	}
+	if err != nil {
 		return Agent{}, err
 	}
-	return d.Agent(ctx, id)
+	now := Now()
+	if a.ParentID != nil {
+		end := now
+		if a.FinishedAt != nil {
+			end = *a.FinishedAt
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE sessions SET state = ?, model = ?, ended_at = ? WHERE kind = 'agent' AND agent_id = ?`,
+			agentSessionState(a.Status), a.Model, end, id); err != nil {
+			// Best effort (the agent row is the source of truth), but a session list showing a stale state must be traceable.
+			slog.Warn("sync agent session state", "project", d.id, "agent", id, "state", agentSessionState(a.Status), "err", err)
+		}
+	}
+	if err := touchTx(ctx, tx, now); err != nil {
+		return Agent{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Agent{}, err
+	}
+	return a, nil
 }
 
 // RecoverInterrupted settles agents left running by a previous process.

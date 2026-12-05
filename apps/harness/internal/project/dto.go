@@ -158,10 +158,11 @@ func (s *Service) load(ctx context.Context, db *projectstore.DB) (Project, error
 	p.SessionSettings = db.SessionsSettings(ctx)
 	// Read last: a project whose orchestrator row says idle is still running until
 	// turn.finished has been published (see Orchestrator.finish).
-	if p.Status == "idle" && s.turns.Active(info.ID) {
+	active := s.turns.Active(info.ID)
+	if p.Status == "idle" && active {
 		p.Status = "running"
 	}
-	p.Sessions = s.summarizeSessions(ctx, db)
+	p.Sessions = s.summarizeSessionsWithState(ctx, db, active, p.PendingApprovals, p.PendingInputs)
 	switch {
 	case p.NeedsYou:
 		p.Attention = "needs_you"
@@ -171,6 +172,70 @@ func (s *Service) load(ctx context.Context, db *projectstore.DB) (Project, error
 		p.Attention = "none"
 	}
 	return p, nil
+}
+
+func (s *Service) loadSummary(ctx context.Context, db *projectstore.DB) (Summary, error) {
+	pid := db.ID()
+	var approvals, inputs int
+	var activeBefore bool
+	_, isSessionTurns := s.turns.(SessionTurns)
+	if s.turns != nil {
+		approvals, inputs = s.turns.Attention(pid)
+		activeBefore = s.turns.Active(pid)
+	}
+	withSessions := (s.turns == nil || isSessionTurns) && !activeBefore && approvals+inputs == 0
+	snap, err := db.SummarySnapshot(ctx, withSessions)
+	if err != nil {
+		return Summary{}, err
+	}
+	folders, err := db.Folders(ctx)
+	if err != nil {
+		return Summary{}, err
+	}
+	sum := Summary{
+		ID:               pid,
+		Name:             snap.Name,
+		Description:      snap.Description,
+		Status:           "idle",
+		FolderCount:      len(folders),
+		AgentCount:       snap.AgentCount,
+		CreatedAt:        snap.CreatedAt,
+		UpdatedAt:        snap.UpdatedAt,
+		PendingApprovals: approvals,
+		PendingInputs:    inputs,
+		NeedsYou:         approvals+inputs > 0,
+	}
+	if u := projectstore.MissingFolder(folders); u != nil {
+		sum.Error = u.Info()
+	}
+	if snap.RootRunning {
+		sum.Status = "running"
+	}
+	activeAfter := activeBefore
+	if s.turns != nil {
+		activeAfter = s.turns.Active(pid)
+		if sum.Status == "idle" && activeAfter {
+			sum.Status = "running"
+		}
+	}
+	if withSessions && !activeAfter {
+		sum.Sessions = SessionsSummary{
+			Total:  snap.SessionsTotal,
+			Queued: snap.SessionsQueued,
+			Failed: snap.SessionsFailed,
+		}
+	} else {
+		sum.Sessions = s.summarizeSessionsWithState(ctx, db, activeAfter, approvals, inputs)
+	}
+	switch {
+	case sum.NeedsYou:
+		sum.Attention = "needs_you"
+	case snap.RootFailed && sum.Status != "running":
+		sum.Attention = "failed"
+	default:
+		sum.Attention = "none"
+	}
+	return sum, nil
 }
 
 // Compaction is a transcript marker: the history up to and including message

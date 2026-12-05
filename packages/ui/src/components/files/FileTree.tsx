@@ -5,7 +5,7 @@ import { Glyph } from "../primitives/Glyph";
 import { Notice } from "../primitives/Notice";
 import { forwardRef, lazy, memo, Suspense, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { cn } from "../../lib/cn";
-import { ancestors, fileKey, fileName, parentPath } from "../../lib/files";
+import { fileKey, fileName, parentPath } from "../../lib/files";
 import { useCompactFolders } from "../../lib/compactFoldersPref";
 import { useFileIconTheme } from "../../lib/fileIconsPref";
 import { TreeScrollController } from "../../lib/treeScroll";
@@ -85,21 +85,7 @@ function Indent({ px }: { px: number }) {
   return px > 0 ? <span aria-hidden className="octo-tree-indent shrink-0 self-stretch" style={{ width: px }} /> : null;
 }
 
-const TreeNodeRow = memo(function TreeNodeRow({
-  row,
-  selected,
-  tabbable,
-  isFirstRoot,
-  roots,
-  comments,
-  query,
-  vscodeIcons,
-  setRowRef,
-  onFocusRow,
-  onKeyDownRow,
-  onActivateRow,
-  onMenuRow,
-}: {
+type TreeNodeRowProps = {
   row: NodeRow;
   selected: boolean;
   tabbable: boolean;
@@ -114,86 +100,140 @@ const TreeNodeRow = memo(function TreeNodeRow({
   onKeyDownRow: (e: KeyboardEvent, row: Row) => void;
   onActivateRow: (row: Row) => void;
   onMenuRow: (row: NodeRow, at: { x: number; y: number }) => void;
-}) {
-  const indent = indentOf(row.level);
-  const isRoot = row.kind === "dir" && row.path === "";
-  const Icon = row.kind === "file" ? fileIcon(row.name) : null;
-  const chain = row.paths.length > 1;
-  return (
-    <div
-      // A compact row answers for each of its directories, so revealing one scrolls to it (decision 98).
-      ref={(el) => {
+};
+
+function sameNodeRow(a: NodeRow, b: NodeRow): boolean {
+  if (a === b) return true;
+  if (
+    a.id !== b.id ||
+    a.kind !== b.kind ||
+    a.name !== b.name ||
+    a.expanded !== b.expanded ||
+    a.level !== b.level ||
+    a.title !== b.title ||
+    a.folder !== b.folder ||
+    a.path !== b.path ||
+    a.paths.length !== b.paths.length
+  )
+    return false;
+  for (let i = 0; i < a.paths.length; i++) if (a.paths[i] !== b.paths[i]) return false;
+  return true;
+}
+
+const TreeNodeRow = memo(
+  function TreeNodeRow({
+    row,
+    selected,
+    tabbable,
+    isFirstRoot,
+    roots,
+    comments,
+    query,
+    vscodeIcons,
+    setRowRef,
+    onFocusRow,
+    onKeyDownRow,
+    onActivateRow,
+    onMenuRow,
+  }: TreeNodeRowProps) {
+    const indent = indentOf(row.level);
+    const isRoot = row.kind === "dir" && row.path === "";
+    const Icon = row.kind === "file" ? fileIcon(row.name) : null;
+    const chain = row.paths.length > 1;
+    const attachRef = useCallback(
+      (el: HTMLDivElement | null) => {
         setRowRef(row.id, el);
         if (chain) for (const p of row.paths) setRowRef(fileKey(row.folder, p), el);
-      }}
-      role="treeitem"
-      aria-level={row.level}
-      tabIndex={tabbable ? 0 : -1}
-      aria-expanded={row.kind === "dir" ? row.expanded : undefined}
-      aria-selected={selected}
-      aria-description={row.kind === "file" ? commentsDescription(comments) : undefined}
-      data-path={row.title}
-      data-root={isRoot || undefined}
-      data-compact={chain || undefined}
-      onPointerEnter={(e) => updateRowTip(e.currentTarget)}
-      onFocus={(e) => {
-        updateRowTip(e.currentTarget);
-        onFocusRow(row.id);
-      }}
-      onKeyDown={(e) => onKeyDownRow(e, row)}
-      onClick={() => onActivateRow(row)}
-      onContextMenu={(e) => {
-        e.preventDefault();
-        onMenuRow(row, { x: e.clientX, y: e.clientY });
-      }}
-      className={cn(
-        "flex h-ctl-xs shrink-0 items-center rounded-sm px-1 text-sm press-row focus-inset touch:h-ctl-lg",
-        selected ? "bg-active" : "hover:bg-hover",
-        isRoot && !isFirstRoot && "mt-2",
-      )}
-    >
-      <Indent px={indent} />
-      {/* One 24px glyph column (decided once, v6.2): every folder and file icon at a level shares one vertical center
+      },
+      [setRowRef, row.id, row.folder, row.paths, chain],
+    );
+    return (
+      <div
+        // A compact row answers for each of its directories, so revealing one scrolls to it (decision 98).
+        ref={attachRef}
+        role="treeitem"
+        aria-level={row.level}
+        tabIndex={tabbable ? 0 : -1}
+        aria-expanded={row.kind === "dir" ? row.expanded : undefined}
+        aria-selected={selected}
+        aria-description={row.kind === "file" ? commentsDescription(comments) : undefined}
+        data-path={row.title}
+        data-root={isRoot || undefined}
+        data-compact={chain || undefined}
+        onPointerEnter={(e) => updateRowTip(e.currentTarget)}
+        onFocus={(e) => {
+          updateRowTip(e.currentTarget);
+          onFocusRow(row.id);
+        }}
+        onKeyDown={(e) => onKeyDownRow(e, row)}
+        onClick={() => onActivateRow(row)}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          onMenuRow(row, { x: e.clientX, y: e.clientY });
+        }}
+        className={cn(
+          "flex h-ctl-xs shrink-0 items-center rounded-sm px-1 text-sm press-row focus-inset touch:h-ctl-lg",
+          selected ? "bg-active" : "hover:bg-hover",
+          isRoot && !isFirstRoot && "mt-2",
+        )}
+      >
+        <Indent px={indent} />
+        {/* One 24px glyph column (decided once, v6.2): every folder and file icon at a level shares one vertical center
           (aligned with `.octo-tree-indent` guides) and every label starts on one edge. */}
-      <span aria-hidden className="grid size-6 shrink-0 place-items-center text-fg-3">
-        {vscodeIcons ? (
-          <img
-            src={row.kind === "dir" ? vscodeIcons.folderIcon(row.name, row.expanded) : vscodeIcons.fileIcon(row.name)}
-            alt=""
-            className="size-4 shrink-0"
-            draggable={false}
-          />
-        ) : Icon ? (
-          <Glyph icon={Icon} size={14} />
-        ) : (
-          <Glyph icon={ChevronRight} size={14} className={cn("transition-[rotate] duration-base", row.kind === "dir" && row.expanded && "rotate-90")} />
-        )}
-      </span>
-      <span data-label className={cn("ml-1.5 min-w-0 truncate", isRoot ? "text-xs font-medium text-fg-3" : "text-fg")} title={chain ? row.title : row.name}>
-        {/* A root keeps what tells it from the other roots; a compact chain ("com/wsgc/…/config") keeps its last folder. */}
-        {isRoot ? (
-          <MiddleText text={row.name} split={distinctSplit(row.name, roots)} />
-        ) : chain ? (
-          <MiddleText text={row.name} split={distinctSplit(row.name)} />
-        ) : query && row.kind === "file" ? (
-          <Highlight text={row.name} query={query} />
-        ) : (
-          row.name
-        )}
-      </span>
-      {vscodeIcons && row.kind === "dir" && row.expanded && (
-        <span aria-hidden className="ml-1.5 grid size-4 shrink-0 place-items-center text-fg-3">
-          <Glyph icon={ChevronRight} size={12} className="rotate-90" />
+        <span aria-hidden className="grid size-6 shrink-0 place-items-center text-fg-3">
+          {vscodeIcons ? (
+            <img
+              src={row.kind === "dir" ? vscodeIcons.folderIcon(row.name, row.expanded) : vscodeIcons.fileIcon(row.name)}
+              alt=""
+              className="size-4 shrink-0"
+              draggable={false}
+            />
+          ) : Icon ? (
+            <Glyph icon={Icon} size={14} />
+          ) : (
+            <Glyph icon={ChevronRight} size={14} className={cn("transition-[rotate] duration-base", row.kind === "dir" && row.expanded && "rotate-90")} />
+          )}
         </span>
-      )}
-      {comments > 0 && (
-        <span className="ml-auto pr-1 pl-2">
-          <CommentCount count={comments} />
+        <span data-label className={cn("ml-1.5 min-w-0 truncate", isRoot ? "text-xs font-medium text-fg-3" : "text-fg")} title={chain ? row.title : row.name}>
+          {/* A root keeps what tells it from the other roots; a compact chain ("com/wsgc/…/config") keeps its last folder. */}
+          {isRoot ? (
+            <MiddleText text={row.name} split={distinctSplit(row.name, roots)} />
+          ) : chain ? (
+            <MiddleText text={row.name} split={distinctSplit(row.name)} />
+          ) : query && row.kind === "file" ? (
+            <Highlight text={row.name} query={query} />
+          ) : (
+            row.name
+          )}
         </span>
-      )}
-    </div>
-  );
-});
+        {vscodeIcons && row.kind === "dir" && row.expanded && (
+          <span aria-hidden className="ml-1.5 grid size-4 shrink-0 place-items-center text-fg-3">
+            <Glyph icon={ChevronRight} size={12} className="rotate-90" />
+          </span>
+        )}
+        {comments > 0 && (
+          <span className="ml-auto pr-1 pl-2">
+            <CommentCount count={comments} />
+          </span>
+        )}
+      </div>
+    );
+  },
+  (prev, next) =>
+    prev.selected === next.selected &&
+    prev.tabbable === next.tabbable &&
+    prev.isFirstRoot === next.isFirstRoot &&
+    prev.roots === next.roots &&
+    prev.comments === next.comments &&
+    prev.query === next.query &&
+    prev.vscodeIcons === next.vscodeIcons &&
+    prev.setRowRef === next.setRowRef &&
+    prev.onFocusRow === next.onFocusRow &&
+    prev.onKeyDownRow === next.onKeyDownRow &&
+    prev.onActivateRow === next.onActivateRow &&
+    prev.onMenuRow === next.onMenuRow &&
+    sameNodeRow(prev.row, next.row),
+);
 
 export type FileTreeHandle = { focusFirst(): void };
 
@@ -222,16 +262,25 @@ export const FileTree = forwardRef<
   const { dirs, isExpanded, ensureDir, selectedKey, revealTick, loadedFiles } = code;
   const query = filter.trim().toLowerCase();
 
+  const indexedFiles = useMemo(() => loadedFiles.map((f) => ({ folder: f.folder, path: f.path, lower: f.path.toLowerCase() })), [loadedFiles]);
+
   const only = useMemo(() => {
     if (!query) return null;
     const keys = new Set<string>();
-    for (const f of loadedFiles) {
-      if (!f.path.toLowerCase().includes(query)) continue;
+    for (const f of indexedFiles) {
+      if (!f.lower.includes(query)) continue;
       keys.add(fileKey(f.folder, f.path));
-      for (const a of ancestors(f.path)) keys.add(fileKey(f.folder, a));
+      let cur = f.path;
+      while (cur) {
+        const slash = cur.lastIndexOf("/");
+        cur = slash < 0 ? "" : cur.slice(0, slash);
+        const pk = fileKey(f.folder, cur);
+        if (keys.has(pk)) break;
+        keys.add(pk);
+      }
     }
     return keys;
-  }, [query, loadedFiles]);
+  }, [query, indexedFiles]);
 
   const compact = useCompactFolders();
   const iconTheme = useFileIconTheme();
@@ -268,13 +317,22 @@ export const FileTree = forwardRef<
     if (key) refs.current.get(key)?.scrollIntoView({ block: "nearest" });
   }, [revealTick, selectedKey, rows]);
 
-  const ids = useMemo(() => rows.map((r) => r.id), [rows]);
+  const { ids, idSet, compactAlias } = useMemo(() => {
+    const list: string[] = [];
+    const set = new Set<string>();
+    const alias = new Map<string, string>();
+    for (const r of rows) {
+      list.push(r.id);
+      set.add(r.id);
+      if (isNode(r) && r.paths.length > 1) {
+        for (const p of r.paths) alias.set(fileKey(r.folder, p), r.id);
+      }
+    }
+    return { ids: list, idSet: set, compactAlias: alias };
+  }, [rows]);
   // A directory revealed in the middle of a compact row selects that row (decision 98).
-  const selectedId = useMemo(
-    () => (selectedKey && rows.find((r) => isNode(r) && r.paths.length > 1 && r.paths.some((p) => fileKey(r.folder, p) === selectedKey))?.id) ?? selectedKey,
-    [rows, selectedKey],
-  );
-  const tabId = focusId && ids.includes(focusId) ? focusId : selectedId && ids.includes(selectedId) ? selectedId : ids[0];
+  const selectedId = selectedKey ? (compactAlias.get(selectedKey) ?? selectedKey) : null;
+  const tabId = focusId && idSet.has(focusId) ? focusId : selectedId && idSet.has(selectedId) ? selectedId : ids[0];
 
   const focus = useCallback((id: string | undefined) => {
     if (!id) return;

@@ -1,7 +1,7 @@
 import { BridgeError, type SideMessage } from "@octo/agent-client";
 import { useQuietOpen } from "../../lib/quietFocus";
 import { ArrowUp, Eraser, Pin, Square } from "lucide-react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { cn } from "../../lib/cn";
 import { errorMessage } from "../../lib/format";
 import { PANEL_COLUMN } from "../../lib/panelColumn";
@@ -10,6 +10,7 @@ import { useStickToBottom } from "../../lib/useStickToBottom";
 import { settingsHref } from "../../lib/route";
 import { useApp } from "../../state/app";
 import { useProject } from "../../state/project";
+import { useSidePending, useStreamStore } from "../../state/streamStore";
 import { toolTab } from "../../state/workspace/layout";
 import { onSideQuestion, takeSideQuestion } from "../../state/workspace/sideStart";
 import { SIDE_PINNED } from "../../state/workspace/tabMemory";
@@ -76,6 +77,7 @@ export function SidePanel() {
 function SidePanelBody() {
   const { bridge } = useApp();
   const { projectId, project, state, askSide, loadSide, clearSide, update } = useProject();
+  const streamStore = useStreamStore();
   const ws = useOptionalWorkspace();
   const side = state.side;
   const [pinned, setPinned] = useTabMemory(TAB, SIDE_PINNED, false);
@@ -87,8 +89,10 @@ function SidePanelBody() {
   const [modelError, setModelError] = useState<string | null>(null);
   const [load, setLoad] = useState<"loading" | "ok" | "error">("loading");
   const list = useMemo(() => exchanges(side.messages), [side.messages]);
-  const pending = side.pending;
-  const { ref: scroller, onScroll, restick } = useStickToBottom<HTMLDivElement>([list.length, pending?.text, pending?.activity?.label]);
+  const getPendingSideId = useCallback(() => streamStore.getSidePending()?.side_id ?? null, [streamStore]);
+  const pendingSideId = useSyncExternalStore(streamStore.subscribeSidePending, getPendingSideId, getPendingSideId);
+  const hasPending = pendingSideId !== null;
+  const { ref: scroller, onScroll, restick } = useStickToBottom<HTMLDivElement>([list.length, pendingSideId]);
   const shown = ws ? ws.isVisible(TAB) : true;
   useLayoutEffect(() => {
     if (shown) restick();
@@ -116,7 +120,7 @@ function SidePanelBody() {
   };
   const ask = async (q: string) => {
     const question = q.trim();
-    if (!question || pending || submittingRef.current) return;
+    if (!question || streamStore.getSidePending() !== null || submittingRef.current) return;
     submittingRef.current = true;
     setAsked(question);
     setSendError(null);
@@ -149,11 +153,11 @@ function SidePanelBody() {
     update({ models: { side: model } }).catch((e: unknown) => setModelError(`Couldn't change the side model: ${errorMessage(e)}. Choose it again.`));
   };
 
-  const noProvider = (side.error?.code === "no_provider" && !pending) || sendError?.code === "no_provider";
-  const failed = side.error && !pending && side.error.code !== "no_provider" ? side.error : null;
-  const empty = load !== "loading" && list.length === 0 && !pending && load !== "error" && !failed && !noProvider;
-  const showList = list.length > 0 || pending || load === "loading" || load === "error" || failed || noProvider;
-  const working = pending !== null;
+  const noProvider = (side.error?.code === "no_provider" && !hasPending) || sendError?.code === "no_provider";
+  const failed = side.error && !hasPending && side.error.code !== "no_provider" ? side.error : null;
+  const empty = load !== "loading" && list.length === 0 && !hasPending && load !== "error" && !failed && !noProvider;
+  const showList = list.length > 0 || hasPending || load === "loading" || load === "error" || failed || noProvider;
+  const working = hasPending;
   const sideFallback = project?.models.orchestrator.startsWith("acp:") ? project.models.orchestrator : project?.models.fast;
   const sideModel = project ? project.models.side || sideFallback || "" : null;
 
@@ -166,7 +170,7 @@ function SidePanelBody() {
         name="side"
         title="Side question"
         lead={<PanelPurpose tool="side" />}
-        {...(list.length > 0 || pending
+        {...(list.length > 0 || hasPending
           ? {
               actions: (
                 <>
@@ -235,8 +239,8 @@ function SidePanelBody() {
                   {ex.question && <SideQuestion text={ex.question.text} />}
                   {ex.answer ? (
                     <Markdown text={ex.answer.text} className={proseClass("compact")} />
-                  ) : pending?.side_id === ex.id ? (
-                    <Answering pending={pending} />
+                  ) : pendingSideId === ex.id ? (
+                    <Answering sideId={ex.id} />
                   ) : null}
                 </div>
               ))}
@@ -336,7 +340,9 @@ function SidePanelBody() {
 }
 
 /** An answer in flight: the agent's reasoning (dim, as it streams), the text so far, and what it is doing now. */
-function Answering({ pending }: { pending: NonNullable<ReturnType<typeof useProject>["state"]["side"]["pending"]> }) {
+function Answering({ sideId }: { sideId: string }) {
+  const pending = useSidePending();
+  if (pending?.side_id !== sideId) return null;
   const label = pending.activity?.label ?? (pending.text ? null : "Thinking…");
   return (
     <div className="flex min-w-0 flex-col gap-2">

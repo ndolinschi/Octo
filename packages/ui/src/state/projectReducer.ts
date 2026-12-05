@@ -1,5 +1,6 @@
 import {
   applyEvent,
+  applyEvents,
   withAgents,
   withApprovals,
   withCompactions,
@@ -52,11 +53,8 @@ export function projectReducer(state: ProjectState, action: Action): ProjectStat
   switch (action.type) {
     case "event":
       return applyEvent(state, action.event);
-    case "events": {
-      let next = state;
-      for (const e of action.events) next = applyEvent(next, e);
-      return next;
-    }
+    case "events":
+      return applyEvents(state, action.events);
     case "agents":
       return withAgents(state, action.agents);
     case "messages":

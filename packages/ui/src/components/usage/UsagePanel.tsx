@@ -18,6 +18,11 @@ import { UsageByAgent, UsageByDay, UsageByModel, UsageSummaryStrip, usageEmpty }
 import { useUsageReports } from "./useUsage";
 
 const TAB = toolTab("usage");
+const PERIOD_OPTIONS = USAGE_PERIODS.map((p) => ({ value: p.id, label: p.label }));
+const SCOPE_OPTIONS = [
+  { value: "project", label: "This project" },
+  { value: "all", label: "All projects" },
+];
 
 /**
  * The Usage tab (decision 86): compact 2-row chrome (`Panel` bar with Period/Scope actions + `ViewTabs` with By model ·
@@ -62,7 +67,7 @@ export function UsagePanel() {
                   label="Period"
                   value={view.period}
                   onChange={(period) => setView({ period: USAGE_PERIODS.find((p) => p.id === period)?.id ?? view.period })}
-                  options={USAGE_PERIODS.map((p) => ({ value: p.id, label: p.label }))}
+                  options={PERIOD_OPTIONS}
                 />
               </div>
               <div className="w-32 @max-sm:w-28">
@@ -71,10 +76,7 @@ export function UsagePanel() {
                   label="Scope"
                   value={view.scope}
                   onChange={(scope) => setView({ scope: scope === "all" ? "all" : "project" })}
-                  options={[
-                    { value: "project", label: "This project" },
-                    { value: "all", label: "All projects" },
-                  ]}
+                  options={SCOPE_OPTIONS}
                 />
               </div>
             </div>

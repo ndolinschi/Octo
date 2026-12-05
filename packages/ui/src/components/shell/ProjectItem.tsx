@@ -1,6 +1,6 @@
 import type { ProjectSummary } from "@octo/agent-client";
 import { Ellipsis } from "lucide-react";
-import type { KeyboardEvent, MouseEvent } from "react";
+import { memo, type KeyboardEvent, type MouseEvent } from "react";
 import { useReadable } from "../../lib/errors/useReadable";
 import type { OrchestratorState } from "../../lib/orchestrator";
 import { projectRowLines } from "../../lib/orchestratorMore";
@@ -12,6 +12,26 @@ import { ListRow } from "../primitives/ListRow";
 import { Skeleton } from "../primitives/Skeleton";
 import { OrchestratorGlyph } from "../primitives/statusMore";
 
+type ProjectItemProps = {
+  project: ProjectSummary;
+  active: boolean;
+  unseen: boolean;
+  state: OrchestratorState;
+  now: number;
+  onPick(): void;
+  onMenu?(e: MouseEvent<HTMLElement> | KeyboardEvent<HTMLElement>): void;
+  onOpenMenu?(project: ProjectSummary, e: MouseEvent<HTMLElement> | KeyboardEvent<HTMLElement>): void;
+};
+
+function sameState(a: OrchestratorState, b: OrchestratorState): boolean {
+  if (a === b) return true;
+  if (a.kind !== b.kind) return false;
+  if (a.kind === "working" && b.kind === "working") return a.agents.length === b.agents.length;
+  if (a.kind === "idle" && b.kind === "idle") return a.at === b.at && isPending(a) === isPending(b);
+  if (a.kind === "needs" && b.kind === "needs") return a.error === b.error && a.at === b.at && a.waiting === b.waiting;
+  return true;
+}
+
 /**
  * A project row (decision 23: the sidebar lists projects, each one an orchestrator at work). Polish step 2 (F1): every row is
  * ONE 32px line (40 under touch) — the state glyph, the name, a right-aligned meta that says the one thing worth saying
@@ -22,83 +42,93 @@ import { OrchestratorGlyph } from "../primitives/statusMore";
  * the chevron lets a short meta take only its own width (`styles.css`, cross-part leftovers b). Requests are not listed here:
  * they live in the conversation's turn rail and in the palette.
  */
-export function ProjectItem(props: {
-  project: ProjectSummary;
-  active: boolean;
-  unseen: boolean;
-  state: OrchestratorState;
-  now: number;
-  onPick(): void;
-  onMenu?(e: MouseEvent<HTMLElement> | KeyboardEvent<HTMLElement>): void;
-}) {
-  const { project, active, state } = props;
-  const phone = usePhone();
-  const error = useReadable(state.kind === "needs" ? state.error : null);
-  const { meta, full } = projectRowLines(state, props.now, project.updated_at);
-  const unseen = props.unseen && !active;
-  const sentence = `${unseen && state.kind === "idle" ? "New activity" : full}${error ? `: ${error}` : ""}`;
-  return (
-    // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Shift+F10 / ContextMenu on the row's focusable link opens the project menu
-    <li
-      data-project-row
-      {...(props.onMenu ? { "data-tree-row": "" } : {})}
-      className="group/p relative"
-      onContextMenu={props.onMenu}
-      onKeyDown={
-        props.onMenu
-          ? (e) => {
-              if (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) {
-                e.stopPropagation();
-                props.onMenu?.(e);
+export const ProjectItem = memo(
+  function ProjectItem(props: ProjectItemProps) {
+    const { project, active, state, onMenu, onOpenMenu } = props;
+    const phone = usePhone();
+    const error = useReadable(state.kind === "needs" ? state.error : null);
+    const { meta, full } = projectRowLines(state, props.now, project.updated_at);
+    const unseen = props.unseen && !active;
+    const sentence = `${unseen && state.kind === "idle" ? "New activity" : full}${error ? `: ${error}` : ""}`;
+    const hasMenu = Boolean(onOpenMenu || onMenu);
+    const fireMenu = (e: MouseEvent<HTMLElement> | KeyboardEvent<HTMLElement>) => {
+      if (onOpenMenu) onOpenMenu(project, e);
+      else onMenu?.(e);
+    };
+    return (
+      // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Shift+F10 / ContextMenu on the row's focusable link opens the project menu
+      <li
+        data-project-row
+        {...(hasMenu ? { "data-tree-row": "" } : {})}
+        className="group/p relative"
+        onContextMenu={hasMenu ? fireMenu : undefined}
+        onKeyDown={
+          hasMenu
+            ? (e) => {
+                if (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) {
+                  e.stopPropagation();
+                  fireMenu(e);
+                }
               }
-            }
-          : undefined
-      }
-    >
-      <ListRow
-        href={hrefFor(project.id)}
-        selected={active}
-        {...(props.onMenu ? { "aria-haspopup": "menu" as const } : {})}
-        // The tooltip is the name, and for a failed turn the name and why (as before): the spacing audit finds a project row by
-        // this title, so the other states' sentence is in the accessible name only (see the hand-back of polish step 2).
-        tip={error ? `${project.name}: ${error}` : project.name}
-        onClick={props.onPick}
-        size="md"
-        leading={isPending(state) ? <Skeleton shape="circle" className="size-3" /> : <OrchestratorGlyph state={state.kind} unseen={unseen} />}
-        title={
-          <>
-            {project.name}
-            <span className="sr-only">, {sentence}</span>
-          </>
+            : undefined
         }
-        meta={
-          <span
-            aria-hidden
-            data-meta
-            data-project-meta
-            {...(props.onMenu ? { "data-tree-meta": "" } : {})}
-            className="inline-block min-w-6 text-right tabular-nums"
-          >
-            {meta}
+      >
+        <ListRow
+          href={hrefFor(project.id)}
+          selected={active}
+          {...(hasMenu ? { "aria-haspopup": "menu" as const } : {})}
+          // The tooltip is the name, and for a failed turn the name and why (as before): the spacing audit finds a project row by
+          // this title, so the other states' sentence is in the accessible name only (see the hand-back of polish step 2).
+          tip={error ? `${project.name}: ${error}` : project.name}
+          onClick={props.onPick}
+          size="md"
+          leading={isPending(state) ? <Skeleton shape="circle" className="size-3" /> : <OrchestratorGlyph state={state.kind} unseen={unseen} />}
+          title={
+            <>
+              {project.name}
+              <span className="sr-only">, {sentence}</span>
+            </>
+          }
+          meta={
+            <span
+              aria-hidden
+              data-meta
+              data-project-meta
+              {...(hasMenu ? { "data-tree-meta": "" } : {})}
+              className="inline-block min-w-6 text-right tabular-nums"
+            >
+              {meta}
+            </span>
+          }
+        />
+        {hasMenu && (
+          <span data-tree-actions role="none" className="absolute top-1 right-1 touch:top-2">
+            <IconButton
+              icon={Ellipsis}
+              size={phone ? "lg" : "xs"}
+              tabIndex={-1}
+              aria-hidden="true"
+              label={`Actions for ${project.name}`}
+              aria-haspopup="menu"
+              onClick={(e) => {
+                e.stopPropagation();
+                fireMenu(e);
+              }}
+            />
           </span>
-        }
-      />
-      {props.onMenu && (
-        <span data-tree-actions role="none" className="absolute top-1 right-1 touch:top-2">
-          <IconButton
-            icon={Ellipsis}
-            size={phone ? "lg" : "xs"}
-            tabIndex={-1}
-            aria-hidden="true"
-            label={`Actions for ${project.name}`}
-            aria-haspopup="menu"
-            onClick={(e) => {
-              e.stopPropagation();
-              props.onMenu?.(e);
-            }}
-          />
-        </span>
-      )}
-    </li>
-  );
-}
+        )}
+      </li>
+    );
+  },
+  (prev, next) =>
+    prev.active === next.active &&
+    prev.unseen === next.unseen &&
+    prev.now === next.now &&
+    prev.onPick === next.onPick &&
+    prev.onMenu === next.onMenu &&
+    prev.onOpenMenu === next.onOpenMenu &&
+    prev.project.id === next.project.id &&
+    prev.project.name === next.project.name &&
+    prev.project.updated_at === next.project.updated_at &&
+    sameState(prev.state, next.state),
+);

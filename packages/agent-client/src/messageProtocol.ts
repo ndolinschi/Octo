@@ -203,12 +203,15 @@ function isNum(v: unknown): v is number {
   return typeof v === "number" && Number.isFinite(v);
 }
 
+const BRIDGE_METHOD_SET = new Set<string>(BRIDGE_METHODS);
+const BRIDGE_EVENT_TYPE_SET = new Set<string>(BRIDGE_EVENT_TYPES);
+
 export function isBridgeMethod(v: unknown): v is BridgeMethod {
-  return typeof v === "string" && (BRIDGE_METHODS as readonly string[]).includes(v);
+  return typeof v === "string" && BRIDGE_METHOD_SET.has(v);
 }
 
 function isBridgeEvent(v: unknown): v is BridgeEvent {
-  return isRec(v) && typeof v.type === "string" && (BRIDGE_EVENT_TYPES as readonly string[]).includes(v.type);
+  return isRec(v) && typeof v.type === "string" && BRIDGE_EVENT_TYPE_SET.has(v.type);
 }
 
 function isWireError(v: unknown): v is WireError {

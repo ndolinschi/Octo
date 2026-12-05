@@ -1,5 +1,6 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { cn } from "../../lib/cn";
+import { MOD_LABEL as MOD } from "../../lib/keys";
 import { readyLazy } from "../../lib/readyLazy";
 import { registerWarm } from "../../lib/warm";
 import { EASE_OUT_QUINT } from "../../lib/constants";
@@ -14,7 +15,7 @@ import { useTabSessionTint } from "../../lib/tabSessionTintPref";
 import { SIDE_PAD, useChrome } from "../../state/chrome";
 import { ProjectActions, ProjectTeamLine } from "../shell/ProjectBar";
 import { endPlan, fitStrip, slotShift, TAB_MIN, tabFloor } from "../../state/workspace/tabStrip";
-import { MOD, useWorkspace } from "../../state/workspace/WorkspaceProvider";
+import { useWorkspace } from "../../state/workspace/WorkspaceProvider";
 import { useTabPickerKey } from "../../state/workspace/pickerStore";
 import { Presence } from "../primitives/Presence";
 import { dragStep, pressTab, takeSettle, useDrag } from "./drag";
@@ -128,55 +129,70 @@ export function TabStrip(props: {
   const [menu, setMenu] = useState<{ tab: TabId; x: number; y: number } | null>(null);
   const drag = useDrag();
   const showTints = useTabSessionTint() && projectId !== "__bots__";
-  const baseTintCtx: TabSessionContext | null = showTints
-    ? {
-        chatSessionId: ws.chatSessionId ?? state.sessions.defaultId,
-        focusedSessionId: ws.focusedSessionId ?? state.sessions.defaultId,
-        planSessionId: (planId) => getPlanTabState(projectId, planId)?.plan.session_id ?? null,
-        agentSessionId: (agentId) => {
-          const seen = new Set<string>();
-          let cur = state.agents[agentId];
-          while (cur && !seen.has(cur.id)) {
-            if (cur.session_id) return cur.session_id;
-            seen.add(cur.id);
-            cur = cur.parent_id ? state.agents[cur.parent_id] : undefined;
+  const { sessionById, sessionByWorkspace } = useMemo(() => {
+    const byId = new Map<string, (typeof state.sessions.list)[number]>();
+    const byWs = new Map<string, string>();
+    for (const s of state.sessions.list) {
+      byId.set(s.id, s);
+      const wid = s.workspace?.id;
+      if (wid && !byWs.has(wid)) byWs.set(wid, s.id);
+    }
+    return { sessionById: byId, sessionByWorkspace: byWs };
+  }, [state.sessions.list]);
+  const baseTintCtx: TabSessionContext | null = useMemo(
+    () =>
+      showTints
+        ? {
+            chatSessionId: ws.chatSessionId ?? state.sessions.defaultId,
+            focusedSessionId: ws.focusedSessionId ?? state.sessions.defaultId,
+            planSessionId: (planId) => getPlanTabState(projectId, planId)?.plan.session_id ?? null,
+            agentSessionId: (agentId) => {
+              const seen = new Set<string>();
+              let cur = state.agents[agentId];
+              while (cur && !seen.has(cur.id)) {
+                if (cur.session_id) return cur.session_id;
+                seen.add(cur.id);
+                cur = cur.parent_id ? state.agents[cur.parent_id] : undefined;
+              }
+              return null;
+            },
+            terminalSessionId: (ref) => {
+              const tid = ref.kind === "terminal" ? ref.terminalId : "default";
+              const meta = getTerminalTabState(projectId, tid);
+              const valid = (sid: string | null | undefined) => (sid && (sessionById.size === 0 || sessionById.has(sid)) ? sid : null);
+              const pinned = valid(meta.sessionId) ?? valid(ws.terminalSessionId(tid));
+              if (meta.workspaceId && meta.workspaceId !== "shared") {
+                const pinnedObj = pinned ? sessionById.get(pinned) : undefined;
+                if (pinnedObj?.workspace?.id === meta.workspaceId) return pinned;
+                const wsMatch = sessionByWorkspace.get(meta.workspaceId) ?? null;
+                if (wsMatch) return wsMatch;
+              }
+              return pinned;
+            },
           }
-          return null;
-        },
-        terminalSessionId: (ref) => {
-          const tid = ref.kind === "terminal" ? ref.terminalId : "default";
-          const meta = getTerminalTabState(projectId, tid);
-          const known = state.sessions.list;
-          const valid = (sid: string | null | undefined) => (sid && (known.length === 0 || known.some((s) => s.id === sid)) ? sid : null);
-          const pinned = valid(meta.sessionId) ?? valid(ws.terminalSessionId(tid));
-          if (meta.workspaceId && meta.workspaceId !== "shared") {
-            const pinnedObj = pinned ? known.find((s) => s.id === pinned) : undefined;
-            if (pinnedObj?.workspace?.id === meta.workspaceId) return pinned;
-            const wsMatch = known.find((s) => s.workspace?.id === meta.workspaceId)?.id ?? null;
-            if (wsMatch) return wsMatch;
-          }
-          return pinned;
-        },
-      }
-    : null;
+        : null,
+    [showTints, ws, state.sessions.defaultId, state.agents, projectId, sessionById, sessionByWorkspace],
+  );
   const tintOf = (tab: TabId): number | undefined => {
     if (!baseTintCtx) return undefined;
     const pinned = ws.tabSessionId(tab);
-    const known = state.sessions.list;
-    const validPinned = pinned && (known.length === 0 || known.some((s) => s.id === pinned)) ? pinned : null;
+    const validPinned = pinned && (sessionById.size === 0 || sessionById.has(pinned)) ? pinned : null;
     return tabTintIndex(parseTab(tab), validPinned ? { ...baseTintCtx, instanceSessionId: () => validPinned } : baseTintCtx);
   };
 
   // Tab count and the active tab do not change during a drag, so sizes hold still under the pointer. The tabs get the
   // strip minus the "+" (decision 25: it follows the last tab) and, once some are hidden, the "All tabs" button.
   const reserved = PLUS_ROOM;
-  const infos = new Map(props.tabs.map((t) => [t, tabInfo(t, ctx)]));
-  const signature = props.tabs
-    .map((t) => {
-      const i = infos.get(t);
-      return `${t}|${i?.label}|${i?.detail ?? ""}|${i?.comments}`;
-    })
-    .join("\n");
+  const { infos, signature } = useMemo(() => {
+    const map = new Map<TabId, ReturnType<typeof tabInfo>>();
+    const parts: string[] = [];
+    for (const t of props.tabs) {
+      const i = tabInfo(t, ctx);
+      map.set(t, i);
+      parts.push(`${t}|${i.label}|${i.detail ?? ""}|${i.comments}`);
+    }
+    return { infos: map, signature: parts.join("\n") };
+  }, [props.tabs, ctx]);
   const fit = useStripFit(list, room - reserved, signature, props.tabs);
   // C2 (V3): only whole tabs. A tab keeps its close place unless the strip is short (decision 90); the active and the pinned
   // Orchestrator tab always show; the rest show by recency while they fit at their floor, and "All tabs" (+N) lists the others.
@@ -241,40 +257,61 @@ export function TabStrip(props: {
     if (ws.focusRequest && props.tabs.includes(ws.focusRequest.tab)) button(ws.focusRequest.tab)?.focus();
   }, [ws.focusRequest, props.tabs]);
 
-  const openMenuAt = (tab: TabId, x: number, y: number) => {
-    ws.activate(tab);
-    setMenu({ tab, x, y });
-  };
-
-  const onKeyDown = (e: KeyboardEvent, i: number) => {
-    const tab = props.tabs[i];
-    if (tab === undefined) return;
-    const go = (j: number) => {
-      const next = props.tabs[(j + props.tabs.length) % props.tabs.length];
-      if (next === undefined) return;
-      // C2: the next tab may be one the strip hides; activating shows it, so render before focusing its button.
-      flushSync(() => ws.activate(next));
-      button(next)?.focus();
-    };
-    const keys: Record<string, () => void> = {
-      ArrowRight: () => go(i + 1),
-      ArrowLeft: () => go(i - 1),
-      Home: () => go(0),
-      End: () => go(props.tabs.length - 1),
-      Delete: () => ws.requestClose([tab]),
-    };
-    if ((e.key === "F10" && e.shiftKey) || e.key === "ContextMenu") {
-      e.preventDefault();
-      const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-      openMenuAt(tab, r.left, r.bottom + 4);
-      return;
-    }
-    const fn = e.ctrlKey || e.metaKey || e.altKey ? undefined : keys[e.key];
-    if (fn) {
-      e.preventDefault();
-      fn();
-    }
-  };
+  const wsRef = useLatest(ws);
+  const tabsRef = useLatest(props.tabs);
+  const openMenuAt = useCallback(
+    (tab: TabId, x: number, y: number) => {
+      wsRef.current.activate(tab);
+      setMenu({ tab, x, y });
+    },
+    [wsRef],
+  );
+  const onTabPress = useCallback(
+    (e: PointerEvent, tab: TabId, label: string) => {
+      if (e.button !== 0) return;
+      const curWs = wsRef.current;
+      curWs.activate(tab);
+      pressTab(e, curWs, tab, label);
+    },
+    [wsRef],
+  );
+  const onTabActivate = useCallback((tab: TabId) => wsRef.current.activate(tab), [wsRef]);
+  const onTabClose = useCallback((tab: TabId) => wsRef.current.requestClose([tab]), [wsRef]);
+  const onTabMaximise = useCallback((tab: TabId) => wsRef.current.toggleMaximise(tab), [wsRef]);
+  const onTabKeyDown = useCallback(
+    (e: KeyboardEvent, tab: TabId) => {
+      const tabs = tabsRef.current;
+      const i = tabs.indexOf(tab);
+      if (i < 0) return;
+      const curWs = wsRef.current;
+      const go = (j: number) => {
+        const next = tabs[(j + tabs.length) % tabs.length];
+        if (next === undefined) return;
+        // C2: the next tab may be one the strip hides; activating shows it, so render before focusing its button.
+        flushSync(() => curWs.activate(next));
+        button(next)?.focus();
+      };
+      const keys: Record<string, () => void> = {
+        ArrowRight: () => go(i + 1),
+        ArrowLeft: () => go(i - 1),
+        Home: () => go(0),
+        End: () => go(tabs.length - 1),
+        Delete: () => curWs.requestClose([tab]),
+      };
+      if ((e.key === "F10" && e.shiftKey) || e.key === "ContextMenu") {
+        e.preventDefault();
+        const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+        openMenuAt(tab, r.left, r.bottom + 4);
+        return;
+      }
+      const fn = e.ctrlKey || e.metaKey || e.altKey ? undefined : keys[e.key];
+      if (fn) {
+        e.preventDefault();
+        fn();
+      }
+    },
+    [tabsRef, wsRef, openMenuAt],
+  );
 
   const shiftOf = (tab: TabId, i: number): number => {
     if (!drag) return 0;
@@ -324,16 +361,12 @@ export function TabStrip(props: {
                 canClose={closableTab(tab)}
                 tint={tintOf(tab)}
                 dragging={!drag ? null : drag.tab === tab ? (drag.attached ? "self-attached" : "self-detached") : "other"}
-                onPress={(e) => {
-                  if (e.button !== 0) return;
-                  ws.activate(tab);
-                  pressTab(e, ws, tab, info.label);
-                }}
-                onActivate={() => ws.activate(tab)}
-                onClose={() => ws.requestClose([tab])}
-                onMaximise={() => ws.toggleMaximise(tab)}
-                onMenu={(x, y) => openMenuAt(tab, x, y)}
-                onKeyDown={(e) => onKeyDown(e, props.tabs.indexOf(tab))}
+                onPress={onTabPress}
+                onActivate={onTabActivate}
+                onClose={onTabClose}
+                onMaximise={onTabMaximise}
+                onMenu={openMenuAt}
+                onKeyDown={onTabKeyDown}
               />
             );
           })}

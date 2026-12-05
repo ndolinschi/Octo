@@ -1,20 +1,52 @@
 package bridge
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
+	"sync"
 
 	"github.com/ndolinschi/Octo/apps/harness/internal/project"
 	"github.com/ndolinschi/Octo/apps/harness/internal/usererr"
 )
 
+const maxPooledJSONBufCap = 256 << 10
+
+type jsonBufEncoder struct {
+	buf bytes.Buffer
+	enc *json.Encoder
+}
+
+var jsonBufPool = sync.Pool{
+	New: func() any {
+		jb := &jsonBufEncoder{}
+		jb.enc = json.NewEncoder(&jb.buf)
+		return jb
+	},
+}
+
 func writeJSON(w http.ResponseWriter, status int, v any) {
+	jb := jsonBufPool.Get().(*jsonBufEncoder)
+	jb.buf.Reset()
+	if err := jb.enc.Encode(v); err != nil {
+		if jb.buf.Cap() <= maxPooledJSONBufCap {
+			jsonBufPool.Put(jb)
+		}
+		slog.Debug("encode response", "err", err)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte(`{"error":{"code":"internal","message":"internal error"}}` + "\n"))
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	if err := json.NewEncoder(w).Encode(v); err != nil {
+	if _, err := w.Write(jb.buf.Bytes()); err != nil {
 		slog.Debug("write response", "err", err)
+	}
+	if jb.buf.Cap() <= maxPooledJSONBufCap {
+		jsonBufPool.Put(jb)
 	}
 }
 

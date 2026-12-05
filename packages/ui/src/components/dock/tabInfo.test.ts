@@ -206,3 +206,54 @@ test("the Plans tool tab shows its label, plan icon, and pending glyph when a pl
   assert.equal(pending.icon, GLYPH.plan);
   assert.equal(pending.glyph, "needs");
 });
+
+test("tabInfo uses sessionById Map for queued chat and agent session tabs identically to linear lookup", () => {
+  const state = withSessions(emptyProjectState(), [
+    {
+      id: "ses_q",
+      kind: "main",
+      title: "Queued work",
+      state: "queued",
+      model: "",
+      started_at: "2026-11-16T00:00:00Z",
+      last_activity_at: "2026-11-16T00:00:00Z",
+      exchanges: 1,
+      children: 0,
+      current: true,
+      default: true,
+      archived: false,
+      root_agent_id: "agt_q",
+      can_message: true,
+    },
+    {
+      id: "ses_ag",
+      kind: "agent",
+      title: "Subagent session",
+      state: "working",
+      model: "",
+      started_at: "2026-11-16T00:00:00Z",
+      last_activity_at: "2026-11-16T00:00:00Z",
+      exchanges: 1,
+      children: 0,
+      current: false,
+      default: false,
+      archived: false,
+      root_agent_id: "agt_sub",
+      can_message: false,
+    },
+  ]);
+  const sessionById = new Map(state.sessions.list.map((s) => [s.id, s]));
+  const base = {
+    state,
+    projectName: "Atlas",
+    orchestratorId: "agt_q",
+    chatSessionId: "ses_q",
+    file: () => undefined,
+    comments: () => 0,
+    runStatus: () => null,
+  };
+  assert.deepEqual(tabInfo(CHAT, { ...base, sessionById }), tabInfo(CHAT, base));
+  assert.deepEqual(tabInfo(sessionTab("ses_ag"), { ...base, sessionById }), tabInfo(sessionTab("ses_ag"), base));
+  assert.equal(tabInfo(CHAT, { ...base, sessionById }).glyph, "queued");
+  assert.equal(tabInfo(sessionTab("ses_ag"), { ...base, sessionById }).glyph, "working");
+});

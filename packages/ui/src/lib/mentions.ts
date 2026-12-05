@@ -25,54 +25,91 @@ export function composerSpans(
   options?: { knownFiles?: ReadonlySet<string> | undefined },
 ): Span[] {
   if (text === "") return [];
-  const marks: { start: number; end: number; kind: HighlightKind }[] = [];
-  const taken = new Uint8Array(text.length);
+  const hasAt = text.includes("@");
+  const hasTokenCandidate = hasAt || text.trimStart().startsWith("/");
+  const hasTag = text.includes("<");
+  const hasHeading = text.includes("#");
+  if (!hasTokenCandidate && !hasTag && !hasHeading) return [{ kind: "text", text }];
 
-  const canClaim = (start: number, end: number) => {
-    for (let i = start; i < end; i++) if (taken[i]) return false;
-    return true;
+  const marks: { start: number; end: number; kind: HighlightKind }[] = [];
+  let taken: Uint8Array | null = null;
+  let categories = 0;
+
+  const ensureTaken = (): Uint8Array => {
+    if (taken !== null) return taken;
+    taken = new Uint8Array(text.length);
+    for (const m of marks) taken.fill(1, m.start, m.end);
+    return taken;
   };
-  const claim = (start: number, end: number, kind: HighlightKind) => {
-    if (start >= end || !canClaim(start, end)) return;
-    taken.fill(1, start, end);
+  const claim = (start: number, end: number, kind: HighlightKind, checkOverlap: boolean) => {
+    if (start >= end) return;
+    if (checkOverlap) {
+      const t = ensureTaken();
+      for (let i = start; i < end; i++) if (t[i]) return;
+      t.fill(1, start, end);
+    }
     marks.push({ start, end, kind });
   };
-  const claimOpen = (start: number, end: number, kind: HighlightKind) => {
+  const claimOpen = (start: number, end: number, kind: HighlightKind, checkOverlap: boolean) => {
+    if (!checkOverlap) {
+      if (start < end) marks.push({ start, end, kind });
+      return;
+    }
+    const t = ensureTaken();
     let i = start;
     while (i < end) {
-      while (i < end && taken[i]) i++;
+      while (i < end && t[i]) i++;
       const s = i;
-      while (i < end && !taken[i]) i++;
+      while (i < end && !t[i]) i++;
       if (i > s) {
-        taken.fill(1, s, i);
+        t.fill(1, s, i);
         marks.push({ start: s, end: i, kind });
       }
     }
   };
 
-  for (const m of text.matchAll(TOKEN)) {
-    const lead = m[1] ?? "";
-    const sigil = m[2];
-    const raw = m[3] ?? "";
-    const body = raw.replace(TRAILING, "");
-    const start = m.index + lead.length;
-    if (sigil === "@" && ((/[./]/.test(body.replace(/^[./~]+$/, "")) && /[\w]/.test(body)) || (body.length > 0 && options?.knownFiles?.has(body) === true))) {
-      claim(start, start + 1 + body.length, "mention");
-    } else if (sigil === "/" && text.slice(0, start).trim() === "" && commands.includes(body.toLowerCase()) && body === raw) {
-      claim(start, start + 1 + body.length, "command");
+  if (hasTokenCandidate) {
+    let added = false;
+    for (const m of text.matchAll(TOKEN)) {
+      const lead = m[1] ?? "";
+      const sigil = m[2];
+      const raw = m[3] ?? "";
+      const body = raw.replace(TRAILING, "");
+      const start = m.index + lead.length;
+      if (sigil === "@" && ((/[./]/.test(body.replace(/^[./~]+$/, "")) && /[\w]/.test(body)) || (body.length > 0 && options?.knownFiles?.has(body) === true))) {
+        claim(start, start + 1 + body.length, "mention", false);
+        added = true;
+      } else if (sigil === "/" && text.slice(0, start).trim() === "" && commands.includes(body.toLowerCase()) && body === raw) {
+        claim(start, start + 1 + body.length, "command", false);
+        added = true;
+      }
     }
+    if (added) categories++;
   }
 
-  for (const m of text.matchAll(HTML_TAG)) {
-    claim(m.index, m.index + m[0].length, "md-tag");
+  if (hasTag) {
+    const checkOverlap = marks.length > 0;
+    let added = false;
+    for (const m of text.matchAll(HTML_TAG)) {
+      claim(m.index, m.index + m[0].length, "md-tag", checkOverlap);
+      added = true;
+    }
+    if (added) categories++;
   }
-  for (const m of text.matchAll(HEADING)) {
-    const lead = m[0].length - m[0].trimStart().length;
-    claimOpen(m.index + lead, m.index + m[0].length, "md-heading");
+
+  if (hasHeading) {
+    const checkOverlap = marks.length > 0;
+    let added = false;
+    for (const m of text.matchAll(HEADING)) {
+      const lead = m[0].length - m[0].trimStart().length;
+      claimOpen(m.index + lead, m.index + m[0].length, "md-heading", checkOverlap);
+      added = true;
+    }
+    if (added) categories++;
   }
 
   if (marks.length === 0) return [{ kind: "text", text }];
-  marks.sort((a, b) => a.start - b.start);
+  if (categories > 1) marks.sort((a, b) => a.start - b.start);
   const out: Span[] = [];
   let at = 0;
   for (const mark of marks) {

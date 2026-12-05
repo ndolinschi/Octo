@@ -30,11 +30,23 @@ func (s *Service) Agent(ctx context.Context, pid, aid string) (projectstore.Agen
 	return a, err
 }
 
-func (s *Service) Messages(ctx context.Context, pid, aid string) ([]projectstore.Message, error) {
-	if _, err := s.Agent(ctx, pid, aid); err != nil {
+func (s *Service) requireAgent(ctx context.Context, pid, aid string) (*projectstore.DB, error) {
+	db, err := s.db(ctx, pid)
+	if err != nil {
 		return nil, err
 	}
-	db, err := s.db(ctx, pid)
+	ok, err := db.HasAgent(ctx, aid)
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, notFound("agent")
+	}
+	return db, nil
+}
+
+func (s *Service) Messages(ctx context.Context, pid, aid string) ([]projectstore.Message, error) {
+	db, err := s.requireAgent(ctx, pid, aid)
 	if err != nil {
 		return nil, err
 	}
@@ -44,10 +56,7 @@ func (s *Service) Messages(ctx context.Context, pid, aid string) ([]projectstore
 // Compactions lists the markers of an agent's transcript: where a router
 // compaction replaced the history sent to the model.
 func (s *Service) Compactions(ctx context.Context, pid, aid string) ([]Compaction, error) {
-	if _, err := s.Agent(ctx, pid, aid); err != nil {
-		return nil, err
-	}
-	db, err := s.db(ctx, pid)
+	db, err := s.requireAgent(ctx, pid, aid)
 	if err != nil {
 		return nil, err
 	}
@@ -61,6 +70,48 @@ func (s *Service) Compactions(ctx context.Context, pid, aid string) ([]Compactio
 			Label: "history compacted", Manual: c.Manual, MessageCount: c.MessageCount}
 	}
 	return out, nil
+}
+
+// Transcript returns an agent's messages, compaction markers, and conversation
+// boundaries in a single project lookup.
+func (s *Service) Transcript(ctx context.Context, pid, aid string) (SessionMessages, error) {
+	db, err := s.requireAgent(ctx, pid, aid)
+	if err != nil {
+		return SessionMessages{}, err
+	}
+	msgs, err := db.Messages(ctx, aid)
+	if err != nil {
+		return SessionMessages{}, err
+	}
+	rows, err := db.AllCompactions(ctx, aid)
+	if err != nil {
+		return SessionMessages{}, err
+	}
+	marks := []Compaction{}
+	convs := []Conversation{}
+	for _, c := range rows {
+		if c.Cleared {
+			convs = append(convs, Conversation{
+				ConversationID: c.ConversationID,
+				UptoMessageID:  c.UptoMessageID,
+				At:             c.CreatedAt,
+				Label:          clearLabel(c.Title),
+				Title:          c.Title,
+				Summary:        c.Summary,
+				SummarySource:  c.SummarySource,
+			})
+		} else {
+			marks = append(marks, Compaction{
+				UptoMessageID: c.UptoMessageID,
+				At:            c.CreatedAt,
+				SummaryTokens: c.SummaryTokens(),
+				Label:         "history compacted",
+				Manual:        c.Manual,
+				MessageCount:  c.MessageCount,
+			})
+		}
+	}
+	return SessionMessages{Messages: msgs, Compactions: marks, Conversations: convs}, nil
 }
 
 // PostMessage starts a turn on the project's orchestrator, or, while one

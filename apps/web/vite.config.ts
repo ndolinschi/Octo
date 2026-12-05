@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
+import { vscodeIconsSubset } from "../../scripts/vscode-icons-subset.mjs";
 
 const rootDir = fileURLToPath(new URL(".", import.meta.url));
 // @ts-expect-error node globals are not typed in this project
@@ -60,7 +61,7 @@ const collectInitialChunks: Plugin = {
  * In development the harness proxies to this server (`HARNESS_REMOTE_WEB_PROXY=http://127.0.0.1:1430`).
  */
 export default defineConfig(() => ({
-  plugins: [react(), tailwindcss(), cspMeta, collectInitialChunks],
+  plugins: [react(), tailwindcss(), cspMeta, collectInitialChunks, vscodeIconsSubset()],
   build: {
     rolldownOptions: {
       output: {

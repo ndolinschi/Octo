@@ -557,32 +557,23 @@ const Crumbs = memo(function Crumbs({ folder, path }: { folder: string; path: st
   }, []);
   const all = path.split("/");
   const name = all.pop() ?? path;
-  const plan = useMemo(() => {
-    if (!room) return { folder: true, dirs: all.map((_, i) => i), hidden: [], nameChars: null };
+  const { plan, floor } = useMemo(() => {
+    if (!room) return { plan: { folder: true, dirs: all.map((_, i) => i), hidden: [], nameChars: null }, floor: 0 };
     const t = (x: string) => Math.ceil(textWidth(x, room.font)) + CRUMB_PAD;
-    return fitCrumbs(
-      { folder: t(folder), dirs: all.map(t), file: t(name) + FILE_CHROME - CRUMB_PAD, fileChrome: FILE_CHROME, sep: SEP, ellipsis: t("…"), gap: GAP },
-      room.width,
-      textWidth("abcdefghijklmnopqrstuvwxyz", room.font) / 26,
-    );
+    const fileW = Math.ceil(textWidth(name, room.font)) + FILE_CHROME;
+    const ellipsisW = t("…");
+    return {
+      plan: fitCrumbs(
+        { folder: t(folder), dirs: all.map(t), file: fileW, fileChrome: FILE_CHROME, sep: SEP, ellipsis: ellipsisW, gap: GAP },
+        room.width,
+        textWidth("abcdefghijklmnopqrstuvwxyz", room.font) / 26,
+      ),
+      // B21: the crumbs never get less room than `… › file`, so the status beside them folds before the name is cut.
+      floor: Math.min(CRUMB_FLOOR_CAP, crumbFloor({ folder: 0, dirs: [], file: fileW, fileChrome: FILE_CHROME, sep: SEP, ellipsis: ellipsisW, gap: GAP })),
+    };
     // `all` is derived from `path`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [room, folder, path, name]);
-  // B21: the crumbs never get less room than `… › file`, so the status beside them folds before the name is cut.
-  const floor = room
-    ? Math.min(
-        CRUMB_FLOOR_CAP,
-        crumbFloor({
-          folder: 0,
-          dirs: [],
-          file: Math.ceil(textWidth(name, room.font)) + FILE_CHROME,
-          fileChrome: FILE_CHROME,
-          sep: SEP,
-          ellipsis: Math.ceil(textWidth("…", room.font)) + CRUMB_PAD,
-          gap: GAP,
-        }),
-      )
-    : 0;
   const Icon = fileIcon(name);
   // A crumb is a quiet link: no padding of its own, so its width is the text plus the CRUMB_PAD the fit model counts.
   const crumb = "h-ctl-xs px-1 text-fg-3 hover:text-fg";

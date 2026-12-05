@@ -301,6 +301,7 @@ export const EditorComments = memo(function EditorComments(props: {
   );
 
   useEffect(() => {
+    if (comments.length === 0 && !draft && zones.current.size === 0) return;
     const model = editor.getModel();
     if (!model) return;
     const lines = model.getLineCount();

@@ -43,7 +43,11 @@ export class ActivityStore {
   /** The open project's agents as its live subscription sees them (newer than any cached list). */
   private open = new Map<string, Agent[]>();
   private listeners = new Set<() => void>();
+  private agentListeners = new Set<() => void>();
+  private sessionListeners = new Set<() => void>();
   private version = 0;
+  private agentsVersion = 0;
+  private sessionsVersion = 0;
   constructor(private bridge: Bridge) {}
 
   subscribe = (l: () => void) => {
@@ -52,9 +56,35 @@ export class ActivityStore {
       this.listeners.delete(l);
     };
   };
+  subscribeAgents = (l: () => void) => {
+    this.agentListeners.add(l);
+    return () => {
+      this.agentListeners.delete(l);
+    };
+  };
+  subscribeSessions = (l: () => void) => {
+    this.sessionListeners.add(l);
+    return () => {
+      this.sessionListeners.delete(l);
+    };
+  };
   getVersion = () => this.version;
+  getAgentsVersion = () => this.agentsVersion;
+  getSessionsVersion = () => this.sessionsVersion;
   private changed() {
     this.version += 1;
+    for (const l of this.listeners) l();
+  }
+  private agentsChanged() {
+    this.agentsVersion += 1;
+    this.version += 1;
+    for (const l of this.agentListeners) l();
+    for (const l of this.listeners) l();
+  }
+  private sessionsChanged() {
+    this.sessionsVersion += 1;
+    this.version += 1;
+    for (const l of this.sessionListeners) l();
     for (const l of this.listeners) l();
   }
 
@@ -94,7 +124,7 @@ export class ActivityStore {
     entry.promise.then(
       (v) => {
         entry.value = v;
-        this.changed();
+        this.agentsChanged();
       },
       () => this.agents.delete(project.id),
     );
@@ -104,9 +134,14 @@ export class ActivityStore {
 
   /** The open project publishes its live agents (null when it closes), so the sidebar and Home read them first. */
   setLiveAgents(projectId: string, agents: Agent[] | null) {
-    if (agents) this.open.set(projectId, agents);
-    else this.open.delete(projectId);
-    this.changed();
+    if (agents === null) {
+      if (this.open.delete(projectId)) this.agentsChanged();
+      return;
+    }
+    const prev = this.open.get(projectId);
+    if (prev && prev.length === agents.length && prev.every((a, i) => a === agents[i])) return;
+    this.open.set(projectId, agents);
+    this.agentsChanged();
   }
   liveAgents(projectId: string): Agent[] | undefined {
     return this.open.get(projectId);
@@ -121,9 +156,14 @@ export class ActivityStore {
   /** Parallel sessions: the open project's main sessions as its stream sees them (newer than any list read). */
   private openSessions = new Map<string, ProjectSession[]>();
   setLiveSessions(projectId: string, list: ProjectSession[] | null) {
-    if (list) this.openSessions.set(projectId, list);
-    else this.openSessions.delete(projectId);
-    this.changed();
+    if (list === null) {
+      if (this.openSessions.delete(projectId)) this.sessionsChanged();
+      return;
+    }
+    const prev = this.openSessions.get(projectId);
+    if (prev === list || (prev && prev.length === list.length && prev.every((s, i) => s === list[i]))) return;
+    this.openSessions.set(projectId, list);
+    this.sessionsChanged();
   }
   liveSessions(projectId: string): ProjectSession[] | undefined {
     return this.openSessions.get(projectId);
@@ -132,7 +172,7 @@ export class ActivityStore {
   sessionsRound = 0;
   refreshSessions = () => {
     this.sessionsRound += 1;
-    this.changed();
+    this.sessionsChanged();
   };
 
   private pluginList: Promise<Plugin[]> | null = null;
@@ -162,6 +202,16 @@ export function ActivityProvider({ children }: { children: ReactNode }) {
 /** Re-renders when the store says something was invalidated. */
 export function useActivityVersion(store: ActivityStore): number {
   return useSyncExternalStore(store.subscribe, store.getVersion);
+}
+
+/** Re-renders only when cached or live agent lists change. */
+export function useAgentsVersion(store: ActivityStore): number {
+  return useSyncExternalStore(store.subscribeAgents, store.getAgentsVersion);
+}
+
+/** Re-renders only when cached or live session lists change. */
+export function useSessionsVersion(store: ActivityStore): number {
+  return useSyncExternalStore(store.subscribeSessions, store.getSessionsVersion);
 }
 
 /** Calls `effect` once per change of `key` with an abort flag (for async loads in effects). */

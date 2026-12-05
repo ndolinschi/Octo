@@ -38,7 +38,7 @@ function loadHighlighter(): Promise<Highlighter> {
 
 /** Coloured tokens for a fenced block once the highlighter is in; null (plain) before and for unknown languages. */
 function useTokens(code: string, lang: string | undefined) {
-  const [, setReady] = useState(highlighter !== null);
+  const [ready, setReady] = useState(highlighter !== null);
   useEffect(() => {
     if (highlighter || !lang) return;
     let live = true;
@@ -51,11 +51,11 @@ function useTokens(code: string, lang: string | undefined) {
       live = false;
     };
   }, [lang]);
-  return useMemo(() => (highlighter && lang ? highlighter.tokenize(code, lang) : null), [code, lang, highlighter]);
+  return useMemo(() => (ready && highlighter && lang ? highlighter.tokenize(code, lang) : null), [code, lang, ready]);
 }
 
 /** `code` with the highlighter's token colours for `lang` once it is loaded (plain until then); same metrics. */
-export function HighlightedCode({ code, lang }: { code: string; lang: string | undefined }) {
+export const HighlightedCode = memo(function HighlightedCode({ code, lang }: { code: string; lang: string | undefined }) {
   const tokens = useTokens(code, lang);
   return (
     <>
@@ -72,7 +72,7 @@ export function HighlightedCode({ code, lang }: { code: string; lang: string | u
         : code}
     </>
   );
-}
+});
 
 const StreamingContext = createContext(false);
 
@@ -176,6 +176,8 @@ type HastNode = { type: string; tagName?: string; value?: string; properties?: R
 const hastText = (n: HastNode): string => (n.type === "text" ? (n.value ?? "") : (n.children ?? []).map(hastText).join(""));
 const elements = (n: HastNode, tag: string): HastNode[] => (n.children ?? []).filter((c) => c.type === "element" && c.tagName === tag);
 
+const NON_TABLE_CONTAINER = new Set(["p", "pre", "code", "h1", "h2", "h3", "h4", "h5", "h6", "a", "strong", "em", "del", "span", "hr", "br", "img", "input"]);
+
 /**
  * Tables right-align numeric columns (every body cell a number) with tabular numerals: a rehype pass
  * that marks those cells `octo-num`.
@@ -183,31 +185,40 @@ const elements = (n: HastNode, tag: string): HastNode[] => (n.children ?? []).fi
 function rehypeNumericColumns() {
   return (tree: HastNode) => {
     const walk = (n: HastNode) => {
-      if (n.type === "element" && n.tagName === "table") {
-        const rows = [...elements(n, "thead"), ...elements(n, "tbody")].flatMap((g) => elements(g, "tr"));
-        const body = elements(n, "tbody").flatMap((g) => elements(g, "tr"));
-        const rowCells = rows.map((r) => [...elements(r, "th"), ...elements(r, "td")]);
-        const bodyCells = body.map((r) => elements(r, "td"));
-        const width = Math.max(0, ...rowCells.map((c) => c.length));
-        for (let col = 0; col < width; col++) {
-          const cells = bodyCells.map((r) => r[col]).filter((c): c is HastNode => c !== undefined);
-          const texts = cells.map((c) => hastText(c).trim());
-          if (!texts.some((t) => /\d/.test(t)) || !texts.every((t) => NUMERIC_CELL.test(t))) continue;
-          for (const rc of rowCells) {
-            const cell = rc[col];
-            if (cell) cell.properties = { ...cell.properties, className: [...((cell.properties?.className as string[] | undefined) ?? []), "octo-num"] };
+      if (n.type === "element") {
+        if (n.tagName === "table") {
+          const rows = [...elements(n, "thead"), ...elements(n, "tbody")].flatMap((g) => elements(g, "tr"));
+          const body = elements(n, "tbody").flatMap((g) => elements(g, "tr"));
+          const rowCells = rows.map((r) => [...elements(r, "th"), ...elements(r, "td")]);
+          const bodyCells = body.map((r) => elements(r, "td"));
+          const width = Math.max(0, ...rowCells.map((c) => c.length));
+          for (let col = 0; col < width; col++) {
+            const cells = bodyCells.map((r) => r[col]).filter((c): c is HastNode => c !== undefined);
+            const texts = cells.map((c) => hastText(c).trim());
+            if (!texts.some((t) => /\d/.test(t)) || !texts.every((t) => NUMERIC_CELL.test(t))) continue;
+            for (const rc of rowCells) {
+              const cell = rc[col];
+              if (cell) cell.properties = { ...cell.properties, className: [...((cell.properties?.className as string[] | undefined) ?? []), "octo-num"] };
+            }
           }
+          return;
         }
-        return;
+        if (n.tagName && NON_TABLE_CONTAINER.has(n.tagName)) return;
       }
-      n.children?.forEach(walk);
+      const children = n.children;
+      if (!children) return;
+      for (const child of children) {
+        walk(child);
+      }
     };
     walk(tree);
   };
 }
-const REHYPE = [rehypeNumericColumns];
+const REHYPE_WITH_TABLES = [rehypeNumericColumns];
+const REHYPE_NONE: never[] = [];
 /** P2-13: single newlines are line breaks in paragraphs that read as lines, spaces in hard-wrapped prose (lib/softBreaks). */
-const REMARK = [remarkGfm, remarkSoftBreaks];
+const REMARK_BASE = [remarkGfm];
+const REMARK_SOFT_BREAKS = [remarkGfm, remarkSoftBreaks];
 
 /** Decision 99: fetched with this chunk and rendered without suspending once in, so a table is framed in its first frame. */
 const tableFrame = readyLazy(() => import("./DataTable").then((m) => m.TableFrame));
@@ -261,7 +272,9 @@ function renderKept(text: string, components: Components): ReactElement {
     byText.set(text, hit);
     return hit;
   }
-  const el = ReactMarkdown({ children: text, remarkPlugins: REMARK, rehypePlugins: REHYPE, components });
+  const remarkPlugins = text.includes("\n") ? REMARK_SOFT_BREAKS : REMARK_BASE;
+  const rehypePlugins = text.includes("|") ? REHYPE_WITH_TABLES : REHYPE_NONE;
+  const el = ReactMarkdown({ children: text, remarkPlugins, rehypePlugins, components });
   byText.set(text, el);
   if (byText.size > KEPT_MAX) byText.delete(byText.keys().next().value ?? "");
   return el;
@@ -270,8 +283,10 @@ function renderKept(text: string, components: Components): ReactElement {
 /** `keep`: the text is settled (not a streaming tail, which changes with every token). */
 const MarkdownChunk = memo(function MarkdownChunk({ text, components, keep = true }: { text: string; components: Components; keep?: boolean }) {
   if (keep) return renderKept(text, components);
+  const remarkPlugins = text.includes("\n") ? REMARK_SOFT_BREAKS : REMARK_BASE;
+  const rehypePlugins = text.includes("|") ? REHYPE_WITH_TABLES : REHYPE_NONE;
   return (
-    <ReactMarkdown remarkPlugins={REMARK} rehypePlugins={REHYPE} components={components}>
+    <ReactMarkdown remarkPlugins={remarkPlugins} rehypePlugins={rehypePlugins} components={components}>
       {text}
     </ReactMarkdown>
   );

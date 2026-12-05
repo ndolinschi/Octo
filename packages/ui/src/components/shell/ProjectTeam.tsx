@@ -1,9 +1,10 @@
 import { Users } from "lucide-react";
-import { lazy, Suspense, useRef, useState } from "react";
+import { lazy, Suspense, useMemo, useRef, useState } from "react";
 import { cn } from "../../lib/cn";
 import { runningAgents, type OrchestratorState } from "../../lib/orchestrator";
 import { agentActivity, teamRoles } from "../../lib/orchestratorMore";
 import { useProject } from "../../state/project";
+import { useStreamStore } from "../../state/streamStore";
 import { useTabFlags } from "../../state/tabFlags";
 import { useOptionalWorkspace } from "../../state/workspace/WorkspaceProvider";
 import { Glyph } from "../primitives/Glyph";
@@ -23,19 +24,30 @@ const ProjectSessionPicker = lazy(() => import("./ProjectSessionPicker"));
  */
 export function ProjectTeam({ orchestrator, compact = false }: { orchestrator: OrchestratorState; compact?: boolean }) {
   const { state, project } = useProject();
+  const streamStore = useStreamStore();
   const tabFlags = useTabFlags();
   const ws = useOptionalWorkspace();
   const openSessions = useOpenSessions();
   const [pickerOpen, setPickerOpen] = useState(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
+  const team = useMemo(() => {
+    if (orchestrator.kind === "working") return orchestrator.agents;
+    const agents = state.agentOrder.flatMap((id) => (state.agents[id] ? [state.agents[id]] : []));
+    return runningAgents(agents);
+  }, [orchestrator, state.agentOrder, state.agents]);
   if (!project) return null;
-  const agents = state.agentOrder.flatMap((id) => (state.agents[id] ? [state.agents[id]] : []));
-  const team = orchestrator.kind === "working" ? orchestrator.agents : runningAgents(agents);
   const working = orchestrator.kind === "working";
   const label = `${team.length} ${team.length === 1 ? "agent" : "agents"}`;
   const roles = team.length > 0 ? teamRoles(team) : [];
   const detail = roles
-    .map((r) => `${r.role}${r.count > 1 ? ` ×${r.count}` : ""}${r.status === "running" ? ` — ${agentActivity(state, r.agent.id)}` : ""}`)
+    .map(
+      (r) =>
+        `${r.role}${r.count > 1 ? ` ×${r.count}` : ""}${
+          r.status === "running"
+            ? ` — ${agentActivity(state, r.agent.id, { activeTools: streamStore.getActiveTools(r.agent.id), streaming: streamStore.hasStreaming(r.agent.id) })}`
+            : ""
+        }`,
+    )
     .join("\n");
   const teamHint = tabFlags.sessions || tabFlags.agents ? "Opens the agents list" : "Opens the running agent";
   return (

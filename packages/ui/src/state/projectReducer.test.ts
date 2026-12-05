@@ -188,3 +188,24 @@ test("NEW-3: the pending approvals and forms read on load join what events broug
   );
   assert.deepEqual(s.inputs, []);
 });
+
+test("events batch action coalesces mixed deltas and structural events cleanly", () => {
+  let s = projectReducer(emptyProjectState(), {
+    type: "events",
+    events: [
+      { type: "agent.created", seq: 1, agent: agent("a") },
+      { type: "message.delta", seq: 2, agent_id: "a", text: "Hello " },
+      { type: "message.delta", seq: 3, agent_id: "a", text: "world" },
+      { type: "message.created", seq: 4, message: message(1, "assistant", "a") },
+    ],
+  });
+  assert.deepEqual(s.agentOrder, ["a"]);
+  assert.equal(s.streaming.a, undefined);
+  assert.deepEqual(
+    s.messages.a?.map((m) => m.id),
+    [1],
+  );
+  assert.equal(s.lastSeq, 4);
+  s = projectReducer(s, { type: "events", events: [] });
+  assert.equal(s.lastSeq, 4);
+});

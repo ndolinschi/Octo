@@ -42,6 +42,8 @@ export function useTabInfoContext(options?: {
   const projectName = project?.name;
   const orchestratorId = project?.orchestrator_agent_id;
 
+  const sessionById = useMemo(() => new Map(state.sessions.list.map((s) => [s.id, s])), [state.sessions.list]);
+
   return useMemo<TabInfoContext>(() => {
     void browserRev;
     void terminalRev;
@@ -52,6 +54,7 @@ export function useTabInfoContext(options?: {
       projectName,
       orchestratorId,
       chatSessionId,
+      sessionById,
       file,
       comments: (key: FileKey) => counts?.get(key) ?? 0,
       runStatus: (name: string) => runStatuses[name.toLowerCase()] ?? null,
@@ -64,5 +67,20 @@ export function useTabInfoContext(options?: {
       hasPendingPlan,
       bot: (id: string) => getBotTabState(id),
     };
-  }, [browserRev, terminalRev, planRev, botRev, state, projectName, orchestratorId, chatSessionId, file, counts, runStatuses, projectId, hasPendingPlan]);
+  }, [
+    browserRev,
+    terminalRev,
+    planRev,
+    botRev,
+    state,
+    projectName,
+    orchestratorId,
+    chatSessionId,
+    sessionById,
+    file,
+    counts,
+    runStatuses,
+    projectId,
+    hasPendingPlan,
+  ]);
 }

@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronRight, Trash2 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import type { ReviewComment, ReviewThread } from "@octo/agent-client";
 import { cn } from "../../lib/cn";
 import { focusSoon } from "../../lib/focus";
@@ -23,7 +23,7 @@ export type ThreadActions = { reply(thread: ReviewThread, body: string): Promise
  * links only to the web: `PR_TEXT`; the header no longer says "Others' text, shown as text", which read as noise); replies fold after two; a resolved thread is one line until opened; "Reply" makes a pending comment the
  * submit sheet counts. Used inline in the diff and in the list of threads that have no line.
  */
-export function ThreadCard(props: {
+export const ThreadCard = memo(function ThreadCard(props: {
   thread: ReviewThread;
   pending: readonly ReviewComment[];
   actions: ThreadActions;
@@ -148,7 +148,7 @@ export function ThreadCard(props: {
         ))}
     </section>
   );
-}
+});
 
 function ReplyBox(props: { body: string; onBody(body: string): void; takeFocus: boolean; onSave(body: string): Promise<string | null>; onCancel(): void }) {
   const { body, takeFocus } = props;

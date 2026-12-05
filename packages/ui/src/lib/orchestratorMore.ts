@@ -97,15 +97,26 @@ const ACTIVITY: Record<string, string> = {
 };
 
 /** What an agent is doing now, from its live tools, children and stream (delegation rows, team strip). */
-export function agentActivity(state: ProjectState, agentId: string): string {
-  const working = state.agentOrder.flatMap((id) => {
+export function agentActivity(
+  state: ProjectState,
+  agentId: string,
+  live?: { activeTools?: Readonly<Record<string, { name: string }>> | undefined; streaming?: boolean | string | undefined },
+): string {
+  const working: string[] = [];
+  for (const id of state.agentOrder) {
     const c = state.agents[id];
-    return c?.parent_id === agentId && c.status === "running" ? [c.role] : [];
-  });
+    if (c?.parent_id === agentId && c.status === "running") working.push(c.role);
+  }
   if (working.length) return `Waiting on ${working.join(", ")}…`;
-  const tool = Object.values(state.activeTools[agentId] ?? {})[0];
-  if (tool) return ACTIVITY[tool.name] ?? `Using ${tool.name}…`;
-  return state.streaming[agentId] ? "Writing…" : "Thinking…";
+  const tools = live?.activeTools ?? state.activeTools[agentId];
+  if (tools) {
+    for (const k in tools) {
+      const tool = tools[k];
+      if (tool) return ACTIVITY[tool.name] ?? `Using ${tool.name}…`;
+    }
+  }
+  const writing = live?.streaming !== undefined ? Boolean(live.streaming) : Boolean(state.streaming[agentId]);
+  return writing ? "Writing…" : "Thinking…";
 }
 
 export type TeamRole = { role: string; count: number; status: Agent["status"]; agent: Agent };

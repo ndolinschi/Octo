@@ -23,8 +23,18 @@ import type { Load, UsageData } from "./useUsage";
 /** Height of the daily chart (px). */
 const CHART = 64;
 
+const DAY_LABEL_FMT = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", timeZone: "UTC" });
+const dayLabelCache = new Map<string, string>();
+const MAX_DAY_LABEL_CACHE = 512;
+
 export function dayLabel(key: string): string {
-  return new Date(`${key}T12:00:00Z`).toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" });
+  const hit = dayLabelCache.get(key);
+  if (hit !== undefined) return hit;
+  const d = new Date(`${key}T12:00:00Z`);
+  const formatted = Number.isNaN(d.getTime()) ? d.toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" }) : DAY_LABEL_FMT.format(d);
+  if (dayLabelCache.size >= MAX_DAY_LABEL_CACHE) dayLabelCache.clear();
+  dayLabelCache.set(key, formatted);
+  return formatted;
 }
 
 function openBudgetSettings() {
@@ -242,12 +252,34 @@ export function UsageByAgent({ load, view, onRetry }: { load: Load<UsageData>; v
 export function UsageByDay({ load, view, shown, onRetry }: { load: Load<UsageData>; view: UsageView; shown: boolean; onRetry: () => void }) {
   const now = useNow(false, CLOCK_MINUTE_MS, !shown);
   const data = load.status === "ok" ? load.value : null;
-  const first = data?.days.buckets.map((b) => b.key).sort()[0] ?? null;
+  const first = useMemo(() => {
+    const buckets = data?.days.buckets;
+    if (!buckets || buckets.length === 0) return null;
+    let min: string | null = null;
+    for (const b of buckets) {
+      if (min === null || b.key < min) min = b.key;
+    }
+    return min;
+  }, [data]);
   const span = chartDays(view.period, first, now);
   const days = useMemo(() => fillDays(data?.days ?? null, span, now), [data, span, now]);
   const rows = useMemo(() => (data ? usageRows(data.days.buckets, (b) => dayLabel(b.key), "key-desc") : []), [data]);
   const multiDay = view.period !== "today" && view.period !== "session";
-  const activeDays = daysWithData(days);
+  const activeDays = useMemo(() => daysWithData(days), [days]);
+  const chartItems = useMemo(
+    () =>
+      days.map((d) => {
+        const label = dayLabel(d.key);
+        return {
+          key: d.key,
+          value: d.total,
+          text: d.total
+            ? `${label}: ${formatTokens(d.total)} tokens, ${formatTokens(d.input)} in, ${formatTokens(d.output)} out, ${d.requests} ${d.requests === 1 ? "response" : "responses"}`
+            : `${label}: no usage`,
+        };
+      }),
+    [days],
+  );
   return (
     <UsageState load={load} first="Day" empty={!data || !hasUsage(data.days)} onRetry={onRetry}>
       {(activeDays >= 2 || multiDay) && (
@@ -257,13 +289,7 @@ export function UsageByDay({ load, view, shown, onRetry }: { load: Load<UsageDat
               label={`Tokens per day, last ${span} days`}
               height={CHART}
               ticks={[dayLabel(days[0]?.key ?? ""), dayLabel(days[days.length - 1]?.key ?? "")]}
-              days={days.map((d) => ({
-                key: d.key,
-                value: d.total,
-                text: d.total
-                  ? `${dayLabel(d.key)}: ${formatTokens(d.total)} tokens, ${formatTokens(d.input)} in, ${formatTokens(d.output)} out, ${d.requests} ${d.requests === 1 ? "response" : "responses"}`
-                  : `${dayLabel(d.key)}: no usage`,
-              }))}
+              days={chartItems}
               summary={`${activeDays} of ${span} days with usage`}
             />
           ) : (

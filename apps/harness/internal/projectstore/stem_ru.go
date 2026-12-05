@@ -177,17 +177,22 @@ func isCyrillic(s string) bool {
 	return false
 }
 
+var ruYoReplacer = strings.NewReplacer("ё", "е", "Ё", "е")
+
 // FoldRU lower-cases and folds ё to е.
 func FoldRU(s string) string {
-	return strings.NewReplacer("ё", "е", "Ё", "е").Replace(strings.ToLower(s))
+	return ruYoReplacer.Replace(strings.ToLower(s))
 }
 
 // StemWord is the stem a word is indexed and searched under: a Cyrillic word is
 // folded and stemmed, any other word is just lower-cased.
 func StemWord(w string) string {
-	w = FoldRU(w)
+	w = strings.ToLower(w)
 	if !isCyrillic(w) {
 		return w
+	}
+	if strings.ContainsRune(w, 'ё') {
+		w = strings.ReplaceAll(w, "ё", "е")
 	}
 	return dropFleeting(StemRU(w))
 }

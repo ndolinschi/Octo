@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -96,5 +97,45 @@ func TestSearchNameAndContent(t *testing.T) {
 	}
 	if len(byContent) != 1 || byContent[0].Path != "src/auth.go" || byContent[0].Line != 2 {
 		t.Fatalf("unexpected content matches: %+v", byContent)
+	}
+}
+
+func TestSearchEdgeCasesAndEmptyRead(t *testing.T) {
+	root := t.TempDir()
+
+	// Empty file Read
+	if err := os.WriteFile(filepath.Join(root, "empty.txt"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if txt, info, err := Read(root, "empty.txt"); err != nil || txt != "" || info.Size != 0 {
+		t.Fatalf("Read empty = (%q, %+v, %v)", txt, info, err)
+	}
+
+	// CRLF, mixed ASCII/UTF-8, long preview truncation with multi-byte runes, invalid UTF-8 skip
+	longPrefix := strings.Repeat("é", 165)
+	crlfDoc := "first line\r\n  // " + longPrefix + " NeedleHere trailing\r\n"
+	if err := os.WriteFile(filepath.Join(root, "CaféDoc.go"), []byte(crlfDoc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "badutf8.txt"), []byte{'a', 0xff, 'n', 'e', 'e', 'd', 'l', 'e'}, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Non-ASCII filename search + ASCII filename search
+	nameHits, err := Search(root, "café", "name", 10)
+	if err != nil || len(nameHits) != 1 || nameHits[0].Path != "CaféDoc.go" {
+		t.Fatalf("Search non-ASCII name = (%+v, %v)", nameHits, err)
+	}
+
+	// Content search finds line 2 in CaféDoc.go, ignores badutf8.txt, truncates preview at 160 runes
+	hits, err := Search(root, "needle", "content", 10)
+	if err != nil {
+		t.Fatalf("Search content: %v", err)
+	}
+	if len(hits) != 1 || hits[0].Path != "CaféDoc.go" || hits[0].Line != 2 {
+		t.Fatalf("hits = %+v", hits)
+	}
+	if !strings.HasSuffix(hits[0].Preview, "…") {
+		t.Fatalf("expected truncated preview with ellipsis: %q", hits[0].Preview)
 	}
 }

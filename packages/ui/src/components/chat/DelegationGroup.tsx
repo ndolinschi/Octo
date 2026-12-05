@@ -10,6 +10,7 @@ import { spawnInput } from "../../lib/toolsMore";
 import { type ToolUse, type TurnEnd } from "../../lib/transcript";
 import { spawnStatus, type SpawnStatus } from "../../lib/turnEnding";
 import { useProject } from "../../state/project";
+import { useAgentActiveTools, useAgentHasStreaming } from "../../state/streamStore";
 import { useOptionalWorkspace } from "../../state/workspace/WorkspaceProvider";
 import { isTier, tierLabel } from "../primitives/statusMore";
 import { plainError } from "../../lib/errors/plain";
@@ -166,6 +167,9 @@ function DelegationRow({
   const tier = agent?.tier ?? (isTier(input.tier) ? input.tier : null);
   const nested = agent ? descendantCount(state, agent.id) : 0;
   const running = agent?.status === "running";
+  const liveAgentId = running ? agent.id : "";
+  const liveTools = useAgentActiveTools(liveAgentId);
+  const liveWriting = useAgentHasStreaming(liveAgentId);
   const liveNow = useNow(running);
   const duration = agent ? agentDuration(agent, running ? liveNow : now) : null;
   // NEW-3: an approval or a form of this agent waits for the person: the row says so (waiting wins over working).
@@ -180,8 +184,8 @@ function DelegationRow({
   const model = served ? served.name : tier ? tierLabel(tier) : "";
   const aside = wait
     ? WAIT_TEXT[wait]
-    : running && agent
-      ? agentActivity(state, agent.id)
+    : running
+      ? agentActivity(state, agent.id, { activeTools: liveTools, streaming: liveWriting })
       : status === "pending"
         ? "starting"
         : !agent && status !== "completed"

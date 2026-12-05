@@ -2,7 +2,7 @@ import { File, type LucideIcon } from "lucide-react";
 import { currentTitle } from "../../lib/sessions/current";
 import { roleText } from "../../lib/orchestrator";
 import { GLYPH } from "../primitives/glyphs";
-import { sessionRoot, type BotAvatarColor, type BotAvatarIcon, type ProjectState } from "@octo/agent-client";
+import { sessionRoot, type BotAvatarColor, type BotAvatarIcon, type ProjectSession, type ProjectState } from "@octo/agent-client";
 import type { OpenFile } from "../../state/code";
 import { middleTruncate } from "../../lib/format";
 import { fileIcon } from "../primitives/fileIcons";
@@ -103,7 +103,13 @@ function terminalTabInfo(t?: { shell: string; folder: string; title: string; ord
   };
 }
 
-type ConversationCtx = { state: ProjectState; projectName?: string | undefined; orchestratorId: string | undefined; projectsInTabs?: number };
+type ConversationCtx = {
+  state: ProjectState;
+  projectName?: string | undefined;
+  orchestratorId: string | undefined;
+  projectsInTabs?: number;
+  sessionById?: ReadonlyMap<string, ProjectSession>;
+};
 
 /**
  * Owner decision F2 (2026-11-18, revises 63/67): the conversation tab drops its "Project /" prefix while every tab of the
@@ -157,7 +163,8 @@ function conversationInfo(ctx: ConversationCtx, sessionId: string | null): TabIn
   // The session's title (project sessions), else its root's own.
   const own = root ? (ctx.state.agents[root]?.title?.trim() ?? "") : "";
   const topic = currentTitle(ctx.state.sessions.list, sessionId, own).trim();
-  const queued = sessionId !== null && ctx.state.sessions.list.find((x) => x.id === sessionId)?.state === "queued";
+  const s = sessionId !== null ? (ctx.sessionById ? ctx.sessionById.get(sessionId) : ctx.state.sessions.list.find((x) => x.id === sessionId)) : undefined;
+  const queued = s?.state === "queued";
   // A workspace holds one project's tabs today, so the prefix goes; a caller with tabs of several projects passes the count.
   const shown = conversationLabel(name, topic, ctx.projectsInTabs ?? 1);
   return {
@@ -184,6 +191,8 @@ export function tabInfo(
     chatSessionId?: string | null;
     /** How many projects the workspace's tabs belong to (decision F2); one when not given. */
     projectsInTabs?: number;
+    /** Pre-indexed session map for O(1) lookup across strips with many tabs and sessions. */
+    sessionById?: ReadonlyMap<string, ProjectSession>;
     file(key: FileKey): OpenFile | undefined;
     comments(key: FileKey): number;
     /** The state of a project command's latest run (decision 68). */
@@ -236,7 +245,7 @@ export function tabInfo(
     };
   }
   if (ref.kind === "session") {
-    const s = ctx.state.sessions.list.find((x) => x.id === ref.sessionId);
+    const s = ctx.sessionById ? ctx.sessionById.get(ref.sessionId) : ctx.state.sessions.list.find((x) => x.id === ref.sessionId);
     if (s?.kind === "agent") {
       const title = s.title.trim() || "Session";
       const working = s.state === "working" || s.state === "waiting";

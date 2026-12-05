@@ -10,14 +10,10 @@ import { useInputModality } from "../lib/modality";
 import { useMediaQuery } from "../lib/hooks";
 import { PHONE_QUERY, PhoneContext } from "../lib/phone";
 
-// Demo-only review page for the v7 components (`?demo=1#/__v7`); a separate chunk, never loaded otherwise.
-const V7Gallery = lazy(() => import("../components/v7/Gallery").then((m) => ({ default: m.Gallery })));
-// Demo-only component library gallery (`?demo=1&gallery=1`, decision 90); a separate chunk, never loaded otherwise.
-const Gallery = lazy(() => import("../components/primitives/Gallery").then((m) => ({ default: m.Gallery })));
-const RunCardGallery = lazy(() => import("../components/chat/RunCardGallery").then((m) => ({ default: m.RunCardGallery })));
+// Demo-only gallery routes (`?demo=1#/__v7`, `?demo=1&gallery=1`); isolated in their own chunk so entry __vite__mapDeps stays small.
+const DemoRoutes = lazy(() => import("./DemoRoutes").then((m) => ({ default: m.DemoRoutes })));
 // The tooltip layer needs a hover first: its own chunk, fetched right after the first paint.
 const Tooltips = lazy(() => import("../components/primitives/Tooltips").then((m) => ({ default: m.Tooltips })));
-const loadDiffMonaco = () => import("../components/files/monaco");
 
 export type OctoAppProps = {
   bridge: Bridge;
@@ -40,23 +36,17 @@ export function OctoApp({ bridge, bridgeUrl, shell, demo = false, host, chrome =
   useLayoutEffect(() => {
     document.documentElement.toggleAttribute("data-phone", phone);
   }, [phone]);
+  const demoV7 = demo && window.location.hash === "#/__v7";
+  const demoGallery = demo && !demoV7 && new URLSearchParams(window.location.search).has("gallery");
   return (
     <PhoneContext.Provider value={phone}>
       <HostProvider value={host ?? {}}>
         <ChromeProvider value={chrome}>
           <TabFlagsProvider value={tabFlags}>
             <AppProvider bridge={bridge} bridgeUrl={bridgeUrl} shell={shell} demo={demo}>
-              {demo && window.location.hash === "#/__v7" ? (
+              {demoV7 || demoGallery ? (
                 <Suspense fallback={null}>
-                  <V7Gallery loadMonaco={loadDiffMonaco} />
-                </Suspense>
-              ) : demo && new URLSearchParams(window.location.search).has("gallery") ? (
-                <Suspense fallback={null}>
-                  <Gallery>
-                    <Suspense fallback={null}>
-                      <RunCardGallery />
-                    </Suspense>
-                  </Gallery>
+                  <DemoRoutes v7={demoV7} />
                 </Suspense>
               ) : (
                 <AppShell />

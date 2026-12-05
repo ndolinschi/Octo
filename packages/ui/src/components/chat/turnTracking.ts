@@ -16,6 +16,44 @@ function turnsIn(root: HTMLElement): HTMLElement[] {
 }
 
 /**
+ * Caches `[data-turn-id]` sections inside `root` across scroll frames, switching to a shallow `childList` observer
+ * on the turns container once mounted so streaming token updates inside a turn never invalidate the list.
+ */
+function createTurnsCache(root: HTMLElement): { get(): HTMLElement[]; disconnect(): void } {
+  let cached: HTMLElement[] | null = null;
+  let observedContainer: HTMLElement | null = null;
+  const mo =
+    typeof MutationObserver === "undefined"
+      ? null
+      : new MutationObserver(() => {
+          cached = null;
+        });
+  const bind = () => {
+    if (!mo) return;
+    const first = cached?.[0];
+    const container = first?.parentElement;
+    if (container && container !== observedContainer) {
+      mo.disconnect();
+      observedContainer = container;
+      mo.observe(container, { childList: true });
+    } else if (!observedContainer) {
+      observedContainer = root;
+      mo.observe(root, { childList: true, subtree: true });
+    }
+  };
+  return {
+    get: () => {
+      if (cached !== null) return cached;
+      cached = turnsIn(root);
+      if (cached.length > 0 && observedContainer === root) observedContainer = null;
+      bind();
+      return cached;
+    },
+    disconnect: () => mo?.disconnect(),
+  };
+}
+
+/**
  * Reports the request in view (the rail marks it): the newest request whose prompt box is fully visible, else the
  * turn that reaches the band under the top edge. So after sending, the new request is the one in view as soon as its
  * prompt shows, even while the previous turn still fills the top (v6.1 review). `key` changes when turns are added.
@@ -26,11 +64,13 @@ export function useViewTurn(root: RefObject<HTMLElement | null>, projectId: stri
     const el = root.current;
     if (!enabled || !el) return;
     let frame = 0;
+    let lastId: number | null = null;
+    const cache = createTurnsCache(el);
     const measure = () => {
       frame = 0;
       const box = el.getBoundingClientRect();
       if (box.height === 0) return;
-      const turns = turnsIn(el);
+      const turns = cache.get();
       const rect = (i: number) => turns[i]?.getBoundingClientRect();
       // Turns are stacked in order, so only those whose box reaches the viewport can hold a prompt that is fully in it:
       // found by bisection instead of measuring every turn from the newest one on each frame of a scroll.
@@ -45,7 +85,13 @@ export function useViewTurn(root: RefObject<HTMLElement | null>, projectId: stri
         }
       }
       chosen ??= turns[firstTrue(turns.length, (i) => (rect(i)?.bottom ?? Infinity) > box.top + STICK_TOP)];
-      if (chosen) nav.setViewTurn({ projectId, messageId: Number(chosen.dataset.turnId) });
+      if (chosen) {
+        const messageId = Number(chosen.dataset.turnId);
+        if (messageId !== lastId) {
+          lastId = messageId;
+          nav.setViewTurn({ projectId, messageId });
+        }
+      }
     };
     const schedule = () => {
       if (!frame) frame = requestAnimationFrame(measure);
@@ -54,11 +100,12 @@ export function useViewTurn(root: RefObject<HTMLElement | null>, projectId: stri
     el.addEventListener("scroll", schedule, { passive: true });
     const ro = new ResizeObserver(schedule);
     ro.observe(el);
-    for (const t of turnsIn(el)) ro.observe(t);
+    for (const t of cache.get()) ro.observe(t);
     return () => {
       cancelAnimationFrame(frame);
       el.removeEventListener("scroll", schedule);
       ro.disconnect();
+      cache.disconnect();
     };
   }, [root, projectId, enabled, key, nav]);
 
@@ -78,17 +125,22 @@ export function useStuckTurn(root: RefObject<HTMLElement | null>): { stuckId: nu
   const [stuckId, setStuckId] = useState<number | null>(null);
   const frame = useRef(0);
   const pinned = useRef(PINNED_ESTIMATE);
+  const cacheRef = useRef<{ el: HTMLElement; cache: ReturnType<typeof createTurnsCache> } | null>(null);
 
   const measure = useCallback(() => {
     frame.current = 0;
     const el = root.current;
     if (!el) return;
+    if (cacheRef.current?.el !== el) {
+      cacheRef.current?.cache.disconnect();
+      cacheRef.current = { el, cache: createTurnsCache(el) };
+    }
     const top = el.getBoundingClientRect().top;
     // The pinned copy covers [top, top + pinned): a turn ending inside it is done being read.
     const covered = top + pinned.current;
     let next: number | null = null;
     // Turns are in document order: binary-search the first one still reaching below the covered band.
-    const turns = turnsIn(el);
+    const turns = cacheRef.current.cache.get();
     let lo = 0;
     let hi = turns.length;
     while (lo < hi) {
@@ -123,6 +175,8 @@ export function useStuckTurn(root: RefObject<HTMLElement | null>): { stuckId: nu
     () => () => {
       cancelAnimationFrame(frame.current);
       frame.current = 0;
+      cacheRef.current?.cache.disconnect();
+      cacheRef.current = null;
     },
     [],
   );

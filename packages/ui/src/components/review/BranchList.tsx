@@ -1,8 +1,9 @@
 import { GitBranch } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { OpenReviewInput, ReviewBranch, ReviewBranchList } from "@octo/agent-client";
 import { cn } from "../../lib/cn";
 import { errorMessage, timeAgo } from "../../lib/format";
+import { useLatest } from "../../lib/hooks";
 import { useRowKeys } from "../../lib/hooksMore";
 import { useRovingRows } from "../../lib/rovingRows";
 import { aheadBehindCompact, aheadBehindText, splitName, branchOrder, hasChanges, mergeBranchChunks, openInput } from "../../lib/review/branches";
@@ -92,13 +93,16 @@ export function BranchList(props: { api: ReviewApi; folder: string; opening: str
     );
   };
 
+  const shownBase = data?.base ?? base ?? "main";
+  const onOpenRef = useLatest(props.onOpen);
+  const openBranch = useCallback((b: ReviewBranch) => onOpenRef.current(`branch:${b.name}`, openInput(b, shownBase)), [onOpenRef, shownBase]);
+
   if (load.status === "loading")
     return (
       <PanelBody>
         <SkeletonList count={5} size="md" twoLine shimmer widths={[60, 48, 54, 44, 50]} />
       </PanelBody>
     );
-  const shownBase = data?.base ?? base ?? "main";
   // The base is never offered against itself: the current branch is not a base for its own review.
   const current = rows.find((r) => r.current)?.name;
   const names = [...new Set([data?.default_base ?? "main", shownBase, ...rows.map((r) => r.name)])].filter((n) => n !== current || n === shownBase);
@@ -138,13 +142,7 @@ export function BranchList(props: { api: ReviewApi; folder: string; opening: str
           <PanelBody>
             <div ref={list} className="flex max-w-home flex-col gap-1.5">
               {rows.map((b) => (
-                <BranchRow
-                  key={b.name}
-                  b={b}
-                  now={now}
-                  busy={props.opening === `branch:${b.name}`}
-                  onOpen={() => props.onOpen(`branch:${b.name}`, openInput(b, shownBase))}
-                />
+                <BranchRow key={b.name} b={b} now={now} busy={props.opening === `branch:${b.name}`} onOpen={openBranch} />
               ))}
             </div>
             {data?.next_page != null && (
@@ -172,7 +170,7 @@ export function BranchList(props: { api: ReviewApi; folder: string; opening: str
 /** The list family's anatomy (`ListRow`): 8px side padding, glyph column 16, gap 8, 40px, the hover and focus of a row. */
 const BRANCH_ROW = "flex min-h-ctl-lg w-full items-center gap-2 rounded-sm px-2 text-left text-sm press-row focus-inset hover:bg-hover disabled:opacity-60";
 
-function BranchRow({ b, now, busy, onOpen }: { b: ReviewBranch; now: number; busy: boolean; onOpen(): void }) {
+const BranchRow = memo(function BranchRow({ b, now, busy, onOpen }: { b: ReviewBranch; now: number; busy: boolean; onOpen(b: ReviewBranch): void }) {
   const dim = !hasChanges(b);
   const { head, tail } = splitName(b.name);
   const time = b.commit.date && b.commit.subject ? timeAgo(b.commit.date, now) : "";
@@ -181,7 +179,7 @@ function BranchRow({ b, now, busy, onOpen }: { b: ReviewBranch; now: number; bus
   // joins on the same line only when the column is wide, and goes to a second line below the list floor; the time stays right.
   return (
     // eslint-disable-next-line octo/no-native-controls -- name, ahead/behind and subject re-flow by container query (decision 90), which ListRow's fixed title/meta/description slots cannot do
-    <button type="button" data-row className={cn(BRANCH_ROW, dim && "text-fg-3")} disabled={busy} aria-busy={busy} onClick={onOpen}>
+    <button type="button" data-row className={cn(BRANCH_ROW, dim && "text-fg-3")} disabled={busy} aria-busy={busy} onClick={() => onOpen(b)}>
       <span className="grid size-4 shrink-0 place-items-center text-fg-3">{busy ? <Spinner /> : <Glyph icon={GitBranch} size={14} />}</span>
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="flex min-w-0 items-center gap-2 @2xl:gap-3">
@@ -200,4 +198,4 @@ function BranchRow({ b, now, busy, onOpen }: { b: ReviewBranch; now: number; bus
       </span>
     </button>
   );
-}
+});

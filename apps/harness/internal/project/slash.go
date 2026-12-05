@@ -26,10 +26,7 @@ type Conversation struct {
 
 // Conversations lists the conversation boundaries of an agent's transcript, oldest first.
 func (s *Service) Conversations(ctx context.Context, pid, aid string) ([]Conversation, error) {
-	if _, err := s.Agent(ctx, pid, aid); err != nil {
-		return nil, err
-	}
-	db, err := s.db(ctx, pid)
+	db, err := s.requireAgent(ctx, pid, aid)
 	if err != nil {
 		return nil, err
 	}

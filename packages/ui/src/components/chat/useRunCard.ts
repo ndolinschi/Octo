@@ -4,6 +4,7 @@ import { agentWaiting, WAIT_TEXT } from "../../lib/agentWaiting";
 import { plainError } from "../../lib/errors/plain";
 import { useLatest } from "../../lib/hooks";
 import { useProject } from "../../state/project";
+import { useAgentActivity, useAgentHasStreaming, useAgentHasThinking } from "../../state/streamStore";
 import { activityLine, runningToolOf } from "./activity";
 import type { ActivityState } from "./ActivityRow";
 import { ANNOUNCE_EVERY_MS, RUN_CARD_LINGER_MS, runTitle } from "./runCard";
@@ -17,10 +18,14 @@ const HEAD_STATE: Record<Agent["status"], ActivityState> = { running: "running",
 export function useRunHead(agent: Agent | undefined, opts: { name: string; interrupted?: boolean }): { state: ActivityState; title: string } {
   const { state } = useProject();
   const id = agent?.id ?? "";
+  const running = agent?.status === "running";
+  const liveId = running ? id : "";
+  const liveActivity = useAgentActivity(liveId);
+  const writing = useAgentHasStreaming(liveId);
+  const thinking = useAgentHasThinking(liveId);
   const messages = state.messages[id];
   const runningTool = useMemo(() => (messages ? runningToolOf(messages) : null), [messages]);
   if (!agent) return { state: "pending", title: "Not started" };
-  const running = agent.status === "running";
   const wait = running ? agentWaiting(state, id) : null;
   const waitingOn = running
     ? state.agentOrder.flatMap((cid) => {
@@ -30,10 +35,10 @@ export function useRunHead(agent: Agent | undefined, opts: { name: string; inter
     : [];
   const activity = running
     ? activityLine({
-        activity: state.activity[id],
+        activity: liveActivity,
         runningTool,
-        writing: Boolean(state.streaming[id]),
-        thinking: Boolean(state.thinking[id]),
+        writing,
+        thinking,
         waitingOn,
         quietMs: 0,
         agentName: opts.name,

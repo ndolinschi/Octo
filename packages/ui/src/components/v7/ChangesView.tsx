@@ -1,8 +1,8 @@
 import { Check } from "lucide-react";
 import { PanelBody, PanelEmpty } from "../primitives/Panel";
-import { useContext, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from "react";
-import type { TurnChanges } from "@octo/agent-client";
-import { useMediaQuery } from "../../lib/hooks";
+import { useCallback, useContext, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from "react";
+import type { FileChangeSummary, TurnChanges } from "@octo/agent-client";
+import { useLatest, useMediaQuery } from "../../lib/hooks";
 import { useHistoryLayer } from "../../lib/historyLayer";
 import { usePhone } from "../../lib/phone";
 import { DIFF_SPLIT_MIN, diffLayout, earlierRequestLabel, filesChanged, neighbours, rowKey, splitPath } from "../../lib/v7/changes";
@@ -82,7 +82,8 @@ export function ChangesView(props: ChangesViewProps) {
   const maxListWidth = width !== null ? Math.max(LIST_MIN, Math.min(LIST_MAX, width - DIFF_MIN_PX)) : LIST_MAX;
   const listWidth = Math.max(LIST_MIN, Math.min(maxListWidth, storedListWidth));
   const layout = diffLayout(wideWindow ? DIFF_SPLIT_MIN : 0, two && width !== null ? width - listWidth : 0);
-  const label = props.turnLabel ?? ((turn: TurnChanges) => earlierRequestLabel(turn, Date.now()));
+  const [mountNow] = useState(() => Date.now());
+  const label = props.turnLabel ?? ((turn: TurnChanges) => earlierRequestLabel(turn, mountNow));
 
   const index = c.selected ? c.all.findIndex((s) => s.turnId === c.selected?.turnId && s.file === c.selected.file) : -1;
   const near = neighbours(c.all, index);
@@ -91,10 +92,18 @@ export function ChangesView(props: ChangesViewProps) {
   useHistoryLayer(phone && !two && showDiff && c.selected !== null, (navigated) => {
     if (!navigated) setShowDiff(false);
   });
-  const select = (s: Selection) => {
-    c.select(s);
-    setShowDiff(true);
-  };
+  const cSelect = c.select;
+  const selectTurnFile = useCallback(
+    (file: FileChangeSummary, turnId?: number) => {
+      if (turnId === undefined) return;
+      cSelect({ turnId, file });
+      setShowDiff(true);
+    },
+    [cSelect],
+  );
+  const revertTurnAction = useCallback((turn?: TurnChanges) => {
+    if (turn) setConfirm({ kind: "turn", turn });
+  }, []);
   const sel = c.selected;
   const commentsFor = props.commentsFor;
   const commented = useMemo(() => (sel && commentsFor ? commentsFor(sel.file.folder, sel.file.path) : NONE), [sel, commentsFor]);
@@ -103,14 +112,46 @@ export function ChangesView(props: ChangesViewProps) {
   const selKey = sel ? rowKey(sel.turnId, sel.file) : null;
   const selKept = selKey !== null && kept.has(selKey);
 
-  const toggleCurrentKept = () => {
+  const nearRef = useLatest(near);
+  const keptRef = useLatest(kept);
+  const selRef = useLatest(sel);
+  const onOpenFileRef = useLatest(props.onOpenFile);
+  const onAddCommentRef = useLatest(props.onAddComment);
+
+  const toggleCurrentKept = useCallback(() => {
     if (!selKey) return;
     const nowKept = toggleFileKept(projectId, selKey);
     // Keeping a file advances to the next unkept file so reviewing a multi-file turn is one click/keystroke per file.
-    if (nowKept && near.next && !kept.has(rowKey(near.next.turnId, near.next.file))) {
-      c.select(near.next);
+    const next = nearRef.current.next;
+    if (nowKept && next && !keptRef.current.has(rowKey(next.turnId, next.file))) {
+      cSelect(next);
     }
-  };
+  }, [selKey, projectId, nearRef, keptRef, cSelect]);
+  const hideDiff = useCallback(() => setShowDiff(false), []);
+  const selectPrev = useCallback(() => {
+    if (nearRef.current.prev) cSelect(nearRef.current.prev);
+  }, [nearRef, cSelect]);
+  const selectNext = useCallback(() => {
+    if (nearRef.current.next) cSelect(nearRef.current.next);
+  }, [nearRef, cSelect]);
+  const toggleWhitespace = useCallback(() => setIgnoreWhitespace((x) => !x), []);
+  const revertCurrent = useCallback(() => {
+    if (selRef.current) setConfirm({ kind: "file", selection: selRef.current });
+  }, [selRef]);
+  const openCurrentFile = useCallback(
+    (line?: number) => {
+      const s = selRef.current;
+      if (s) onOpenFileRef.current?.(s.file.folder, s.file.path, line);
+    },
+    [selRef, onOpenFileRef],
+  );
+  const addCurrentComment = useCallback(
+    (x: { path: string; start: number; end: number; text: string }) => {
+      const s = selRef.current;
+      if (s) onAddCommentRef.current?.({ folder: s.file.folder, ...x });
+    },
+    [selRef, onAddCommentRef],
+  );
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.defaultPrevented || !e.altKey || e.ctrlKey || e.metaKey) return;
@@ -164,8 +205,8 @@ export function ChangesView(props: ChangesViewProps) {
         rows={c.rows}
         kept={kept}
         reverting={turnBusy === t.turn_id}
-        onSelect={(file) => select({ turnId: t.turn_id, file })}
-        onRevertTurn={() => setConfirm({ kind: "turn", turn: t })}
+        onSelect={selectTurnFile}
+        onRevertTurn={revertTurnAction}
       />
     ));
 
@@ -195,14 +236,14 @@ export function ChangesView(props: ChangesViewProps) {
       commented={commented}
       kept={selKept}
       onToggleKept={toggleCurrentKept}
-      {...(two ? {} : { onBack: () => setShowDiff(false) })}
-      onPrev={near.prev ? () => near.prev && c.select(near.prev) : null}
-      onNext={near.next ? () => near.next && c.select(near.next) : null}
-      onToggleWhitespace={() => setIgnoreWhitespace((x) => !x)}
-      onRevert={() => setConfirm({ kind: "file", selection: sel })}
+      {...(two ? {} : { onBack: hideDiff })}
+      onPrev={near.prev ? selectPrev : null}
+      onNext={near.next ? selectNext : null}
+      onToggleWhitespace={toggleWhitespace}
+      onRevert={revertCurrent}
       onRetry={c.retryDiff}
-      {...(props.onOpenFile ? { onOpenFile: (line?: number) => props.onOpenFile?.(sel.file.folder, sel.file.path, line) } : {})}
-      {...(props.onAddComment ? { onAddComment: (x) => props.onAddComment?.({ folder: sel.file.folder, ...x }) } : {})}
+      {...(props.onOpenFile ? { onOpenFile: openCurrentFile } : {})}
+      {...(props.onAddComment ? { onAddComment: addCurrentComment } : {})}
     />
   );
 

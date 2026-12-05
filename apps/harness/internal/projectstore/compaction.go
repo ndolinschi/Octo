@@ -103,14 +103,37 @@ func (d *DB) AddClear(ctx context.Context, agentID, conversationID, carryOver, s
 // conversation boundary (0: never cleared). Messages up to it are not part of
 // the current conversation.
 func (d *DB) LatestClearUpto(ctx context.Context, agentID string) (int64, error) {
-	var upto int64
 	sid, err := d.scopeSession(ctx, agentID)
 	if err != nil {
 		return 0, err
 	}
-	err = d.sql.QueryRowContext(ctx,
+	return d.latestClearUptoForSession(ctx, agentID, sid)
+}
+
+func (d *DB) latestClearUptoForSession(ctx context.Context, agentID, sid string) (int64, error) {
+	var upto int64
+	err := d.sql.QueryRowContext(ctx,
 		`SELECT COALESCE(MAX(upto_message_id), 0) FROM compactions WHERE agent_id = ? AND cleared = 1 AND (? = '' OR session_id = ? OR session_id = '')`, agentID, sid, sid).Scan(&upto)
 	return upto, err
+}
+
+// AllCompactions lists both compactions and clears of an agent, oldest first, in a single query.
+func (d *DB) AllCompactions(ctx context.Context, agentID string) ([]Compaction, error) {
+	rows, err := d.sql.QueryContext(ctx,
+		`SELECT `+compactionCols+` FROM compactions WHERE agent_id = ? ORDER BY id`, agentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Compaction{}
+	for rows.Next() {
+		var c Compaction
+		if err := rows.Scan(&c.ID, &c.AgentID, &c.Summary, &c.UptoMessageID, &c.CreatedAt, &c.UsageID, &c.Manual, &c.MessageCount, &c.Cleared, &c.ConversationID, &c.SummarySource, &c.Title, &c.SessionID); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
 }
 
 func (d *DB) compactionRows(ctx context.Context, agentID string, cleared bool) ([]Compaction, error) {

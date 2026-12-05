@@ -207,6 +207,7 @@ export const CodeEditor = memo(function CodeEditor(props: {
         void editor.getAction("editor.action.gotoLine")?.run();
       };
     }
+    appliedBottom.current = bottomPadding.current;
     editorRef.current = editor;
     buffers.editors.add(editor);
     setEditor(editor);
@@ -222,6 +223,7 @@ export const CodeEditor = memo(function CodeEditor(props: {
       editor.dispose();
       overflow.remove();
       editorRef.current = null;
+      appliedBottom.current = null;
     };
     // Theme changes are applied below without recreating the editor.
   }, [mod, buffers, bottomPadding, onMonaco, onSave, onEscape, onCursor, goToLineRef]);
@@ -236,12 +238,16 @@ export const CodeEditor = memo(function CodeEditor(props: {
     if (mod) mod.monaco.editor.setTheme(mod.themeName(props.theme));
   }, [mod, props.theme]);
 
+  const appliedBottom = useRef<number | null>(null);
   // Room for the floating composer. Monaco's reveal (arrows, Ctrl/Cmd+End, typing) ignores the bottom
   // padding, so a caret moved under the composer is scrolled back above it.
   useEffect(() => {
     if (!editor) return;
     const bottom = props.bottomPadding ?? 8;
-    editor.updateOptions({ padding: { top: 8, bottom } });
+    if (appliedBottom.current !== bottom) {
+      appliedBottom.current = bottom;
+      editor.updateOptions({ padding: { top: 8, bottom } });
+    }
     if (bottom <= 8) return;
     const sub = editor.onDidChangeCursorPosition((e) => {
       const lineBottom = editor.getBottomForLineNumber(e.position.lineNumber) - editor.getScrollTop();
@@ -269,14 +275,15 @@ export const CodeEditor = memo(function CodeEditor(props: {
     if (pos) onCursor.current?.({ line: pos.lineNumber, column: pos.column });
   }, [mod, buffers, file, editor, onCursor]);
 
+  const fileKey = file?.key;
   // A link, a comment or a definition asked for a position in this file.
   useEffect(
     () =>
       buffers.onReveal((key) => {
         const editor = editorRef.current;
-        if (key === file?.key && editor && shownKey.current === key && editor.getModel()) reveal(editor, buffers.takeReveal(key));
+        if (key === fileKey && editor && shownKey.current === key && editor.getModel()) reveal(editor, buffers.takeReveal(key));
       }),
-    [buffers, file],
+    [buffers, fileKey],
   );
 
   if (failed) {
