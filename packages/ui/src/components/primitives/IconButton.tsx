@@ -5,10 +5,16 @@ import { CONTROL, type ControlSize } from "../../lib/controls";
 import { Glyph } from "./Glyph";
 
 type Variant = "quiet" | "primary" | "round";
+type Tone = "default" | "danger";
 
-const VARIANT: Record<Variant, string> = {
-  quiet: "text-fg-3 hover:bg-hover hover:text-fg disabled:opacity-40",
-  primary: "bg-primary text-primary-fg hover:opacity-90 disabled:bg-active disabled:text-fg-3 disabled:opacity-100",
+const QUIET_TONE: Record<Tone, string> = {
+  default: "text-fg-3 hover:bg-hover hover:text-fg disabled:opacity-40",
+  // Decision 81c: a destructive icon button is quiet with an error-coloured glyph; kept off `text-fg-3` so Tailwind v4 utility order cannot override `text-err`.
+  danger: "text-err hover:bg-hover hover:text-err disabled:opacity-40",
+};
+
+const VARIANT: Record<Exclude<Variant, "quiet">, string> = {
+  primary: "bg-primary text-primary-fg shadow-btn-primary hover:opacity-90 disabled:bg-active disabled:text-fg-3 disabled:shadow-none disabled:opacity-100",
   // The floating circle (jump to latest): overlay surface, hairline via shadow-float; its focus ring composes with the shadow.
   round:
     "rounded-full bg-overlay text-fg-2 shadow-float octo-ring-float hover:text-fg disabled:opacity-40 forced-colors:border forced-colors:border-[CanvasText]",
@@ -20,6 +26,7 @@ const VARIANT: Record<Variant, string> = {
  *
  * - `size`: xs 24, sm 28 (default), md 32, lg 40 (`lib/controls.ts`); one radius rule per size (6px, 8px at lg).
  * - `variant`: `quiet` (default), `primary` (the filled send/submit button, one per surface), `round` (floating circle).
+ * - `tone`: `default` or `danger` (`quiet` with error-coloured glyph, decision 81c).
  * - `round`: make any variant a circle (the send button is `primary` + `round`).
  * - `pressed`: a toggle (`aria-pressed`, the `active` fill).
  * - Touch: a 40px hit area grows around it without changing its size.
@@ -32,13 +39,14 @@ export type IconButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   label: string;
   size?: ControlSize;
   variant?: Variant;
+  tone?: Tone;
   round?: boolean;
   pressed?: boolean;
   shortcut?: string;
 };
 
 export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(function IconButton(
-  { icon, label, size = "sm", variant = "quiet", round = false, pressed, shortcut, className, type = "button", ...rest },
+  { icon, label, size = "sm", variant = "quiet", tone = "default", round = false, pressed, shortcut, className, type = "button", ...rest },
   ref,
 ) {
   const spec = CONTROL[size];
@@ -54,8 +62,10 @@ export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(functio
         "touch-hit inline-flex shrink-0 press items-center justify-center disabled:pointer-events-none",
         spec.square,
         variant === "round" || round ? "rounded-full" : spec.radius,
-        VARIANT[variant],
-        pressed && variant === "quiet" && "bg-active text-fg",
+        variant === "quiet" ? QUIET_TONE[tone] : VARIANT[variant],
+        pressed &&
+          variant === "quiet" &&
+          (tone === "danger" ? "bg-active shadow-[inset_0_0_0_1px_var(--octo-line)]" : "bg-active text-fg shadow-[inset_0_0_0_1px_var(--octo-line)]"),
         className,
       )}
       {...rest}

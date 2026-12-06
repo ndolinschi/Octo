@@ -5,12 +5,13 @@ import { registerWarm } from "../../lib/warm";
 import { resolveSessionRoute } from "../../lib/route";
 import { sessionTabMode } from "../../lib/sessions/current";
 import { isTabEnabled } from "../../lib/tabFlags";
+import { useBotTabBySession } from "../../state/botTabs";
 import { SessionScope } from "../../state/session";
 import { useTabFlags } from "../../state/tabFlags";
 import { FileViewSkeleton } from "../files/EditorSkeleton";
 import { useProject } from "../../state/project";
 import { FloatRoomContext } from "../primitives/floatRoom";
-import { parseTab, type TabId } from "../../state/workspace/layout";
+import { parseTab, type BotTabSection, type TabId } from "../../state/workspace/layout";
 import { FloatingBlockContext, useFloatingHere } from "../../state/workspace/useFloatingHere";
 import { ConversationView } from "../chat/ConversationView";
 import { transcriptPart } from "../chat/transcriptPart";
@@ -114,6 +115,7 @@ const PlanTab = lazy(() => import("../chat/PlanTab").then((m) => ({ default: m.P
 const PlansPane = warmedTool("tool:plans", () => import("../chat/PlansPane").then((m) => m.PlansPane));
 /** Multi-instance Bot dock tab (`bot:<botId>` and its section tabs): its own lazy chunk. */
 const LazyBotDockTab = lazy(() => import("./BotDockTab").then((m) => ({ default: m.BotDockTab })));
+const LazyBotContextBar = lazy(() => import("../bots/BotTabView").then((m) => ({ default: m.BotContextBar })));
 
 function BotDockTab(props: { botId: string; section?: "config" | "routines" | "library" | undefined; tab: TabId }) {
   return (
@@ -207,13 +209,11 @@ export const TabView = memo(function TabView({ tab }: { tab: TabId }) {
         );
       if (ref.tool === "changes")
         return (
-          <ToolView tab={tab}>
-            <FocusedSessionScope>
-              <Suspense fallback={null}>
-                <ChangesPane />
-              </Suspense>
-            </FocusedSessionScope>
-          </ToolView>
+          <FocusedSessionScope>
+            <Suspense fallback={null}>
+              <ChangesPane tab={tab} floatingComposer={renderFloatingComposer} />
+            </Suspense>
+          </FocusedSessionScope>
         );
       if (ref.tool === "plans")
         return (
@@ -274,8 +274,27 @@ function SessionsToolTab() {
 /** Chat: the conversation of the main session the workspace shows there (decision 96), else the project's own. */
 function ChatTab({ tab }: { tab: TabId }) {
   const ws = useOptionalWorkspace();
+  const { project, state } = useProject();
   const sid = ws?.chatSessionId ?? null;
-  return <SessionConversation sessionId={sid} tab={tab} onFollow={(next) => ws?.followSession(sid, next)} />;
+  const effectiveSid = project?.id === "__bots__" ? (sid ?? state.sessions.defaultId ?? null) : null;
+  const bot = useBotTabBySession(effectiveSid);
+  const openBot = ws?.openBot;
+  const onOpenSection = useCallback(
+    (sec: BotTabSection) => {
+      if (bot) openBot?.(bot.id, sec);
+    },
+    [bot, openBot],
+  );
+  const conversation = <SessionConversation sessionId={sid} tab={tab} onFollow={(next) => ws?.followSession(sid, next)} />;
+  if (!bot) return conversation;
+  return (
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+      <Suspense fallback={null}>
+        <LazyBotContextBar botId={bot.id} onOpenSection={openBot ? onOpenSection : undefined} />
+      </Suspense>
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">{conversation}</div>
+    </div>
+  );
 }
 
 /**

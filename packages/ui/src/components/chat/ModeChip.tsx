@@ -28,6 +28,7 @@ export function ModeChip(props: ChipProps & { value: ProjectMode; isDefault: boo
         tip={`Mode: ${MODE_LABEL[props.value]}${props.isDefault ? "" : " (this message only)"}. Shift+Tab changes it.`}
         bare={props.bare}
         open={open}
+        pill
         disabled={props.disabled}
         aria-haspopup="menu"
         aria-keyshortcuts="Shift+Tab"

@@ -8,7 +8,7 @@ import { Select } from "../primitives/Select";
 import { Spinner } from "../primitives/Status";
 import { Switch } from "../primitives/Switch";
 import { ToneDot } from "../shared/providers/ProviderRows";
-import { SaveStatus, SELECT_W, SettingsGroup, SettingsRow } from "./parts";
+import { SaveStatus, SEGMENTED_W, SELECT_W, SettingsGroup, SettingsRow } from "./parts";
 import { useSave } from "./useSave";
 import { startupCodec, useMotionPref } from "./prefs";
 import type { Backdrop, ThemePref } from "../../state/app";
@@ -43,6 +43,7 @@ export function GeneralSection() {
           control={
             <Segmented
               label="On startup"
+              className={SEGMENTED_W.equal}
               options={[
                 { id: "last", label: "Last project" },
                 { id: "home", label: "Home" },
@@ -65,6 +66,7 @@ export function GeneralSection() {
           control={
             <Segmented
               label="Sidebar shows"
+              className={SEGMENTED_W.auto}
               options={[
                 { id: "tree", label: "Projects and sessions" },
                 { id: "projects", label: "Projects" },
@@ -88,6 +90,7 @@ export function GeneralSection() {
           control={
             <Segmented
               label="Open new tabs in"
+              className={SEGMENTED_W.equal}
               options={[
                 { id: "same", label: "Same panel" },
                 { id: "side", label: "Right panel" },
@@ -109,6 +112,7 @@ export function GeneralSection() {
           htmlFor={notifId}
           description={notifDesc}
           status={<SaveStatus state={savedNotif} />}
+          inlineControl
           control={
             <Switch
               id={notifId}
@@ -222,6 +226,7 @@ export function AppearanceSection() {
         control={
           <Segmented
             label="Start-screen backdrop"
+            className={SEGMENTED_W.equal}
             options={BACKDROPS}
             value={backdropPref}
             onChange={(v) => void saveBackdrop(now(() => setBackdropPref(v)))}
@@ -234,6 +239,7 @@ export function AppearanceSection() {
         htmlFor={motionId}
         description="Turn off transitions and animations in this app, whatever the system says."
         status={<SaveStatus state={motionSaved} />}
+        inlineControl
         control={
           <Switch
             id={motionId}
@@ -249,6 +255,7 @@ export function AppearanceSection() {
         htmlFor={tintId}
         description="Tint each session's tabs with a subtle colour so you can tell which tabs belong to which chat."
         status={<SaveStatus state={tintSaved} />}
+        inlineControl
         control={
           <Switch
             id={tintId}

@@ -109,7 +109,14 @@ export function ProvidersSection() {
                 title={g.foldedLabel}
                 description={g.foldedNames}
                 control={
-                  <Button variant="quiet" size="sm" icon={ChevronRight} aria-expanded={false} onClick={() => setExpanded(true)} className="-mr-2">
+                  <Button
+                    variant="quiet"
+                    size="sm"
+                    icon={ChevronRight}
+                    aria-expanded={false}
+                    onClick={() => setExpanded(true)}
+                    className="max-settings:-ml-2 settings:-mr-2"
+                  >
                     Show
                   </Button>
                 }
@@ -173,6 +180,7 @@ const ProviderSettingsItem = memo(function ProviderSettingsItem({
         }
         description={providerSummaryLine(p)}
         status={<ProviderStatusPill tone={tone} label={statusLabel} />}
+        statusOrder="before"
         control={
           <Button
             variant="quiet"
@@ -182,7 +190,7 @@ const ProviderSettingsItem = memo(function ProviderSettingsItem({
             aria-controls={panelId}
             aria-label={`${open ? "Hide" : "Show"} ${label}`}
             onClick={() => onToggle(p.id)}
-            className="-mr-2"
+            className="settings:-mr-2"
           >
             {open ? "Hide" : "Show"}
           </Button>

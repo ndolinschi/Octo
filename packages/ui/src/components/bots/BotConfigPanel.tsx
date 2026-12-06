@@ -276,6 +276,257 @@ function BotConfigForm(props: { bot: Bot; views?: ReactNode; onDeleted?: (() => 
     </Notice>
   ) : undefined;
 
+  const formContent = (
+    <form
+      data-bot-config-root
+      noValidate
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (dirty && !saving) void handleSave();
+      }}
+      className="@container flex h-full min-h-0 flex-1 flex-col"
+    >
+      <PanelBody fade className="min-h-0 flex-1">
+        <div data-bot-config-panel className={cn("mx-auto flex flex-col gap-5", !views && "pt-2", PANEL_COLUMN)}>
+          <section className="flex flex-col gap-1">
+            <SectionHeader line="tight" className="px-card">
+              Identity
+            </SectionHeader>
+            <Card surface="raised" padding="md">
+              <div className="flex flex-col gap-4">
+                <Field label="Avatar" hint="Choose a shape and color shown in the sidebar and tabs.">
+                  <BotAvatarPicker icon={avatarIcon} color={avatarColor} onChangeIcon={setAvatarIcon} onChangeColor={setAvatarColor} />
+                </Field>
+                <Field label="Name" htmlFor={nameId}>
+                  <TextField id={nameId} data-autofocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Bot name" />
+                </Field>
+                <Field label="Instructions" htmlFor={charterId} hint="Charter and standing guidance applied to this bot's thread and routines.">
+                  <TextArea
+                    id={charterId}
+                    value={charter}
+                    onChange={(e) => setCharter(e.target.value)}
+                    rows={4}
+                    placeholder="Describe what this bot owns and how it should work."
+                  />
+                </Field>
+              </div>
+            </Card>
+          </section>
+
+          <section className="flex flex-col gap-1">
+            <SectionHeader line="tight" className="px-card">
+              Execution
+            </SectionHeader>
+            <Card surface="raised" padding="md">
+              <div className="flex flex-col gap-4">
+                <Field label="Model" hint="Leave empty to inherit Octo's default orchestrator model.">
+                  <div className="flex items-center gap-2">
+                    <ModelPicker
+                      variant="field"
+                      side="bottom"
+                      custom
+                      label="Model"
+                      value={model}
+                      tip={model ? undefined : "Model: Inherit default"}
+                      onChoose={setModel}
+                      className="min-w-0 flex-1"
+                    >
+                      {model ? undefined : "Inherit default"}
+                    </ModelPicker>
+                    {model && <IconButton icon={X} size="sm" label="Use default model" onClick={() => setModel("")} />}
+                  </div>
+                </Field>
+                <FieldRow
+                  fields={[
+                    {
+                      id: accessId,
+                      label: "Permissions",
+                      control: (
+                        <Select
+                          id={accessId}
+                          size="sm"
+                          label="Permissions"
+                          value={accessMode}
+                          options={ACCESS_OPTIONS}
+                          onChange={(v) => {
+                            if (isAccessMode(v)) setAccessMode(v);
+                          }}
+                          className="w-full"
+                        />
+                      ),
+                    },
+                    {
+                      id: unattendedId,
+                      label: "Unattended routines",
+                      control: (
+                        <Select
+                          id={unattendedId}
+                          size="sm"
+                          label="Unattended routines"
+                          value={unattended}
+                          options={UNATTENDED_POLICY_OPTIONS}
+                          onChange={(v) => {
+                            if (isUnattendedPolicy(v)) setUnattended(v);
+                          }}
+                          className="w-full"
+                        />
+                      ),
+                    },
+                  ]}
+                  hint={`${ACCESS_DETAIL[accessMode]}. Unattended: ${UNATTENDED_POLICY_DETAIL[unattended]}`}
+                />
+              </div>
+            </Card>
+          </section>
+
+          <section className="flex flex-col gap-1">
+            <SectionHeader line="tight" className="px-card">
+              Role &amp; sidebar
+            </SectionHeader>
+            <ListFrame className="bg-raised">
+              <ConfigRow
+                htmlFor={roleId}
+                title="Coordinator bot"
+                description="Allow this bot to summarize status and delegate scoped tasks to other bots."
+                control={
+                  <Switch
+                    id={roleId}
+                    label="Coordinator bot"
+                    checked={bot.role === "hub"}
+                    disabled={busyAction === "role"}
+                    onChange={(next) => void handleToggleCoordinator(next)}
+                  />
+                }
+              />
+              <ConfigRow
+                htmlFor={pinId}
+                title="Pin in sidebar"
+                description="Keep this bot near the top of the Bots list."
+                control={
+                  <Switch
+                    id={pinId}
+                    label="Pin in sidebar"
+                    checked={bot.pinned}
+                    disabled={busyAction === "pin"}
+                    onChange={(next) => void handleTogglePin(next)}
+                  />
+                }
+              />
+            </ListFrame>
+          </section>
+
+          <section className="flex flex-col gap-1">
+            <SectionHeader line="tight" className="px-card">
+              Linked projects
+            </SectionHeader>
+            <Card surface="raised" padding="md">
+              {availableProjects.length === 0 ? (
+                <p className="text-xs text-fg-3">No projects available to link yet.</p>
+              ) : (
+                <div className="flex flex-col gap-2">
+                  {availableProjects.map((project) => (
+                    <Checkbox
+                      key={project.id}
+                      checked={linked.includes(project.id)}
+                      onChange={(on) => toggleProject(project.id, on)}
+                      label={project.name}
+                      description={project.description || undefined}
+                    />
+                  ))}
+                </div>
+              )}
+            </Card>
+          </section>
+
+          <section className="flex flex-col gap-1">
+            <SectionHeader line="tight" className="px-card">
+              Workspace
+            </SectionHeader>
+            <ListFrame className="bg-raised">
+              {computer && (
+                <ConfigRow
+                  title={
+                    <span className="block truncate font-mono text-xs text-fg-2" title={computer.workspace_path}>
+                      {computer.workspace_path}
+                    </span>
+                  }
+                  description={
+                    <span className="tabular-nums">
+                      {formatBotBytes(computer.disk_used_bytes)} used · {computer.active_procs} active {computer.active_procs === 1 ? "process" : "processes"}
+                    </span>
+                  }
+                  control={
+                    <Button variant="secondary" size="sm" shape="pill" loading={busyAction === "temp"} onClick={() => void handleCleanTemp()}>
+                      Clean temp
+                    </Button>
+                  }
+                />
+              )}
+              {(bot.state === "working" || bot.state === "waiting") && (
+                <ConfigRow
+                  title="Active turn"
+                  description="Stop this bot's current turn before deleting or resetting."
+                  control={
+                    <Button variant="secondary" size="sm" shape="pill" icon={Square} loading={busyAction === "stop"} onClick={() => void handleStop()}>
+                      Stop bot
+                    </Button>
+                  }
+                />
+              )}
+              <ConfigRow
+                title="Delete bot"
+                description="Removes this bot, its routines, and its library index."
+                control={
+                  <Button
+                    variant="danger"
+                    size="sm"
+                    icon={Trash2}
+                    disabled={bot.state === "working" || bot.state === "waiting"}
+                    onClick={() => setConfirmDelete(true)}
+                  >
+                    Delete bot
+                  </Button>
+                }
+              />
+            </ListFrame>
+          </section>
+        </div>
+      </PanelBody>
+
+      {dirty && (
+        <div data-bot-config-dirty className="shrink-0 border-t border-line bg-panel px-pane py-2">
+          <FormActions className={cn("mx-auto px-card", PANEL_COLUMN)}>
+            <span className="mr-auto text-xs text-fg-2">Unsaved changes</span>
+            <Button variant="quiet" size="sm" disabled={saving} onClick={resetDraft}>
+              Discard
+            </Button>
+            <Button variant="primary" size="sm" type="submit" loading={saving}>
+              Save changes
+            </Button>
+          </FormActions>
+        </div>
+      )}
+
+      <DeleteBotDialog bot={confirmDelete ? bot : null} onClose={() => setConfirmDelete(false)} onDeleted={props.onDeleted} />
+    </form>
+  );
+
+  // When hosted as its own dock tab (`hideTabs`, no `views`), omit the barren 40px (i)-only top bar; the tab tooltip carries the purpose.
+  if (views === undefined) {
+    return (
+      <section data-panel="bot-config" aria-label={`${bot.name} — ${BOT_SECTION_TABS.config.label}`} className="flex h-full min-h-0 flex-col">
+        {statusNotice !== undefined && (
+          <div className="shrink-0 px-pane py-2">
+            <div className={cn("mx-auto", PANEL_COLUMN)}>{statusNotice}</div>
+          </div>
+        )}
+        <div data-panel-body className="relative min-h-0 flex-1">
+          {formContent}
+        </div>
+      </section>
+    );
+  }
+
   return (
     <Panel
       name="bot-config"
@@ -284,238 +535,7 @@ function BotConfigForm(props: { bot: Bot; views?: ReactNode; onDeleted?: (() => 
       notice={statusNotice}
       views={views}
     >
-      <form
-        data-bot-config-root
-        noValidate
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (dirty && !saving) void handleSave();
-        }}
-        className="@container flex h-full min-h-0 flex-1 flex-col"
-      >
-        <PanelBody fade className="min-h-0 flex-1">
-          <div data-bot-config-panel className={cn("mx-auto flex flex-col gap-5", PANEL_COLUMN)}>
-            <section className="flex flex-col gap-1">
-              <SectionHeader line="tight" className="px-card">
-                Identity
-              </SectionHeader>
-              <Card surface="raised" padding="md">
-                <div className="flex flex-col gap-4">
-                  <Field label="Avatar" hint="Choose a shape and color shown in the sidebar and tabs.">
-                    <BotAvatarPicker icon={avatarIcon} color={avatarColor} onChangeIcon={setAvatarIcon} onChangeColor={setAvatarColor} />
-                  </Field>
-                  <Field label="Name" htmlFor={nameId}>
-                    <TextField id={nameId} data-autofocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Bot name" />
-                  </Field>
-                  <Field label="Instructions" htmlFor={charterId} hint="Charter and standing guidance applied to this bot's thread and routines.">
-                    <TextArea
-                      id={charterId}
-                      value={charter}
-                      onChange={(e) => setCharter(e.target.value)}
-                      rows={4}
-                      placeholder="Describe what this bot owns and how it should work."
-                    />
-                  </Field>
-                </div>
-              </Card>
-            </section>
-
-            <section className="flex flex-col gap-1">
-              <SectionHeader line="tight" className="px-card">
-                Execution
-              </SectionHeader>
-              <Card surface="raised" padding="md">
-                <div className="flex flex-col gap-4">
-                  <Field label="Model" hint="Leave empty to inherit Octo's default orchestrator model.">
-                    <div className="flex items-center gap-2">
-                      <ModelPicker
-                        variant="field"
-                        side="bottom"
-                        custom
-                        label="Model"
-                        value={model}
-                        tip={model ? undefined : "Model: Inherit default"}
-                        onChoose={setModel}
-                        className="min-w-0 flex-1"
-                      >
-                        {model ? undefined : "Inherit default"}
-                      </ModelPicker>
-                      {model && <IconButton icon={X} size="sm" label="Use default model" onClick={() => setModel("")} />}
-                    </div>
-                  </Field>
-                  <FieldRow
-                    fields={[
-                      {
-                        id: accessId,
-                        label: "Permissions",
-                        control: (
-                          <Select
-                            id={accessId}
-                            size="sm"
-                            label="Permissions"
-                            value={accessMode}
-                            options={ACCESS_OPTIONS}
-                            onChange={(v) => {
-                              if (isAccessMode(v)) setAccessMode(v);
-                            }}
-                            className="w-full"
-                          />
-                        ),
-                      },
-                      {
-                        id: unattendedId,
-                        label: "Unattended routines",
-                        control: (
-                          <Select
-                            id={unattendedId}
-                            size="sm"
-                            label="Unattended routines"
-                            value={unattended}
-                            options={UNATTENDED_POLICY_OPTIONS}
-                            onChange={(v) => {
-                              if (isUnattendedPolicy(v)) setUnattended(v);
-                            }}
-                            className="w-full"
-                          />
-                        ),
-                      },
-                    ]}
-                    hint={`${ACCESS_DETAIL[accessMode]}. Unattended: ${UNATTENDED_POLICY_DETAIL[unattended]}`}
-                  />
-                </div>
-              </Card>
-            </section>
-
-            <section className="flex flex-col gap-1">
-              <SectionHeader line="tight" className="px-card">
-                Role &amp; sidebar
-              </SectionHeader>
-              <ListFrame>
-                <ConfigRow
-                  htmlFor={roleId}
-                  title="Coordinator bot"
-                  description="Allow this bot to summarize status and delegate scoped tasks to other bots."
-                  control={
-                    <Switch
-                      id={roleId}
-                      label="Coordinator bot"
-                      checked={bot.role === "hub"}
-                      disabled={busyAction === "role"}
-                      onChange={(next) => void handleToggleCoordinator(next)}
-                    />
-                  }
-                />
-                <ConfigRow
-                  htmlFor={pinId}
-                  title="Pin in sidebar"
-                  description="Keep this bot near the top of the Bots list."
-                  control={
-                    <Switch
-                      id={pinId}
-                      label="Pin in sidebar"
-                      checked={bot.pinned}
-                      disabled={busyAction === "pin"}
-                      onChange={(next) => void handleTogglePin(next)}
-                    />
-                  }
-                />
-              </ListFrame>
-            </section>
-
-            <section className="flex flex-col gap-1">
-              <SectionHeader line="tight" className="px-card">
-                Linked projects
-              </SectionHeader>
-              <Card surface="raised" padding="md">
-                {availableProjects.length === 0 ? (
-                  <p className="text-xs text-fg-3">No projects available to link yet.</p>
-                ) : (
-                  <div className="flex flex-col gap-2">
-                    {availableProjects.map((project) => (
-                      <Checkbox
-                        key={project.id}
-                        checked={linked.includes(project.id)}
-                        onChange={(on) => toggleProject(project.id, on)}
-                        label={project.name}
-                        description={project.description || undefined}
-                      />
-                    ))}
-                  </div>
-                )}
-              </Card>
-            </section>
-
-            <section className="flex flex-col gap-1">
-              <SectionHeader line="tight" className="px-card">
-                Workspace
-              </SectionHeader>
-              <ListFrame>
-                {computer && (
-                  <ConfigRow
-                    title={
-                      <span className="block truncate font-mono text-xs text-fg-2" title={computer.workspace_path}>
-                        {computer.workspace_path}
-                      </span>
-                    }
-                    description={
-                      <span className="tabular-nums">
-                        {formatBotBytes(computer.disk_used_bytes)} used · {computer.active_procs} active {computer.active_procs === 1 ? "process" : "processes"}
-                      </span>
-                    }
-                    control={
-                      <Button variant="secondary" size="sm" loading={busyAction === "temp"} onClick={() => void handleCleanTemp()}>
-                        Clean temp
-                      </Button>
-                    }
-                  />
-                )}
-                {(bot.state === "working" || bot.state === "waiting") && (
-                  <ConfigRow
-                    title="Active turn"
-                    description="Stop this bot's current turn before deleting or resetting."
-                    control={
-                      <Button variant="secondary" size="sm" icon={Square} loading={busyAction === "stop"} onClick={() => void handleStop()}>
-                        Stop bot
-                      </Button>
-                    }
-                  />
-                )}
-                <ConfigRow
-                  title="Delete bot"
-                  description="Removes this bot, its routines, and its library index."
-                  control={
-                    <Button
-                      variant="quiet"
-                      size="sm"
-                      icon={Trash2}
-                      disabled={bot.state === "working" || bot.state === "waiting"}
-                      onClick={() => setConfirmDelete(true)}
-                    >
-                      Delete bot
-                    </Button>
-                  }
-                />
-              </ListFrame>
-            </section>
-          </div>
-        </PanelBody>
-
-        {dirty && (
-          <div data-bot-config-dirty className="shrink-0 border-t border-line bg-panel px-pane py-2">
-            <FormActions className={cn("mx-auto px-card", PANEL_COLUMN)}>
-              <span className="mr-auto text-xs text-fg-2">Unsaved changes</span>
-              <Button variant="quiet" size="sm" disabled={saving} onClick={resetDraft}>
-                Discard
-              </Button>
-              <Button variant="primary" size="sm" type="submit" loading={saving}>
-                Save changes
-              </Button>
-            </FormActions>
-          </div>
-        )}
-
-        <DeleteBotDialog bot={confirmDelete ? bot : null} onClose={() => setConfirmDelete(false)} onDeleted={props.onDeleted} />
-      </form>
+      {formContent}
     </Panel>
   );
 }
@@ -614,7 +634,7 @@ function BotRoutinesView(props: {
       notice={refreshNotice}
       views={views}
       actions={
-        <Button variant="quiet" size="sm" icon={Plus} disabled={mode === "new"} onClick={openCreate}>
+        <Button variant="secondary" size="sm" shape="pill" icon={Plus} disabled={mode === "new"} onClick={openCreate}>
           New routine
         </Button>
       }

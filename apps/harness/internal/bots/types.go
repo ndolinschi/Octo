@@ -29,14 +29,20 @@ func (r BotRole) Valid() bool {
 type AvatarIcon string
 
 const (
-	IconOrb     AvatarIcon = "orb"
-	IconBlob    AvatarIcon = "blob"
-	IconSplat   AvatarIcon = "splat"
-	IconRect    AvatarIcon = "rect"
-	IconPebble  AvatarIcon = "pebble"
-	IconDiamond AvatarIcon = "diamond"
-	IconClover  AvatarIcon = "clover"
-	IconHex     AvatarIcon = "hex"
+	IconOrb      AvatarIcon = "orb"
+	IconBlob     AvatarIcon = "blob"
+	IconSplat    AvatarIcon = "splat"
+	IconRect     AvatarIcon = "rect"
+	IconPebble   AvatarIcon = "pebble"
+	IconDiamond  AvatarIcon = "diamond"
+	IconClover   AvatarIcon = "clover"
+	IconHex      AvatarIcon = "hex"
+	IconCircle   AvatarIcon = "circle"
+	IconSquircle AvatarIcon = "squircle"
+	IconCapsule  AvatarIcon = "capsule"
+	IconTriangle AvatarIcon = "triangle"
+	IconCloud    AvatarIcon = "cloud"
+	IconDroplet  AvatarIcon = "droplet"
 	// Legacy icon names remain valid for backward compatibility with existing stores.
 	IconBot      AvatarIcon = "bot"
 	IconSparkles AvatarIcon = "sparkles"
@@ -53,6 +59,7 @@ const (
 func (i AvatarIcon) Valid() bool {
 	switch i {
 	case IconOrb, IconBlob, IconSplat, IconRect, IconPebble, IconDiamond, IconClover, IconHex,
+		IconCircle, IconSquircle, IconCapsule, IconTriangle, IconCloud, IconDroplet,
 		IconBot, IconSparkles, IconTerminal, IconGlobe, IconShield,
 		IconMail, IconRadar, IconCPU, IconCode, IconBook:
 		return true
@@ -62,7 +69,7 @@ func (i AvatarIcon) Valid() bool {
 		return false
 	}
 	switch style {
-	case "bottts-neutral", "shapes", "glass", "thumbs":
+	case "grok", "bottts-neutral", "shapes", "glass", "thumbs":
 	default:
 		return false
 	}
@@ -86,11 +93,13 @@ const (
 	ColorRose    AvatarColor = "rose"
 	ColorCyan    AvatarColor = "cyan"
 	ColorSlate   AvatarColor = "slate"
+	ColorOrange  AvatarColor = "orange"
+	ColorPink    AvatarColor = "pink"
 )
 
 func (c AvatarColor) Valid() bool {
 	switch c {
-	case ColorIvory, ColorAccent, ColorViolet, ColorEmerald, ColorAmber, ColorRose, ColorCyan, ColorSlate:
+	case ColorIvory, ColorAccent, ColorViolet, ColorEmerald, ColorAmber, ColorRose, ColorCyan, ColorSlate, ColorOrange, ColorPink:
 		return true
 	default:
 		return false

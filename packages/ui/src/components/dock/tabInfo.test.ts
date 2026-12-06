@@ -1,7 +1,8 @@
 import { emptyProjectState, withSessions, type ProjectState } from "@octo/agent-client";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { agentTab, browserTab, CHAT, planTab, sessionTab, terminalTab, toolTab } from "../../state/workspace/layout";
+import { fileKey } from "../../lib/files";
+import { agentTab, browserTab, CHAT, fileTab, planTab, sessionTab, terminalTab, toolTab } from "../../state/workspace/layout";
 import { GLYPH } from "../primitives/glyphs";
 import { conversationLabel, tabInfo } from "./tabInfo";
 
@@ -119,6 +120,60 @@ test("conversationLabel drops the project prefix while the tabs belong to one pr
   assert.deepEqual(conversationLabel("Atlas API", "Fix the flaky test", 2), { label: "Atlas API", detail: "Fix the flaky test" });
   assert.deepEqual(conversationLabel("Atlas API", "", 1), { label: "Atlas API" });
   assert.deepEqual(conversationLabel("Atlas API", "Atlas API", 2), { label: "Atlas API" });
+});
+
+test("conversationLabel and session tabs leave long topics untruncated so Tab CSS never draws double ellipses", () => {
+  const longTopic = "Run the API tests and lint, then raise the HTTP retry limit to 5 and log each retry.";
+  const ellipsizedTopic = "Run the API tests and lint, then raise the HTTP retry limit to 5 and log each…";
+  assert.deepEqual(conversationLabel("Atlas API", longTopic, 1), { label: longTopic });
+  assert.deepEqual(conversationLabel("Atlas API", longTopic, 2), { label: "Atlas API", detail: longTopic });
+  assert.deepEqual(conversationLabel("Atlas API", ellipsizedTopic, 1), { label: ellipsizedTopic });
+  assert.equal(conversationLabel("Atlas API", longTopic, 1).label.includes("…"), false);
+  assert.equal(conversationLabel("Atlas API", ellipsizedTopic, 1).label.split("…").length - 1, 1);
+
+  const chatInfo = tabInfo(CHAT, {
+    state: stateWithSession({ title: longTopic }),
+    projectName: "Atlas API",
+    orchestratorId: "agt_1",
+    chatSessionId: "ses_2",
+    file: () => undefined,
+    comments: () => 0,
+    runStatus: () => null,
+  });
+  assert.equal(chatInfo.label, longTopic);
+
+  const mainSession = tabInfo(sessionTab("ses_2"), {
+    state: stateWithSession({ title: ellipsizedTopic }),
+    projectName: "Atlas API",
+    orchestratorId: "agt_1",
+    file: () => undefined,
+    comments: () => 0,
+    runStatus: () => null,
+  });
+  assert.equal(mainSession.label, ellipsizedTopic);
+  assert.equal(mainSession.label.split("…").length - 1, 1);
+
+  const agentSession = tabInfo(sessionTab("ses_2"), {
+    state: stateWithSession({ kind: "agent", title: longTopic }),
+    projectName: "Atlas API",
+    orchestratorId: "agt_1",
+    file: () => undefined,
+    comments: () => 0,
+    runStatus: () => null,
+  });
+  assert.equal(agentSession.label, longTopic);
+
+  const file = tabInfo(fileTab(fileKey("atlas-api", "src/components/very-long-component-name.test.ts")), {
+    state: emptyProjectState(),
+    projectName: "Atlas API",
+    orchestratorId: "agt_1",
+    file: () => undefined,
+    comments: () => 0,
+    runStatus: () => null,
+  });
+  assert.ok(file.label.length <= 22);
+  assert.ok(file.label.includes("…"));
+  assert.ok(file.label.endsWith(".test.ts"));
 });
 
 test("the chat tab is named by its topic, the tooltip and name keep the project", () => {

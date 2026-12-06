@@ -418,7 +418,7 @@ function ConversationBody({ agentId, tab = CHAT, rewindRef }: { agentId: string;
               <Composer ref={composer} {...composerProps} comments={commentsSlot} onOverlay={setOverlay} />
             </div>
           ) : (
-            <Suspense fallback={<div className="h-bar" />}>
+            <Suspense fallback={<div className="h-ctl-lg" />}>
               <ObserverBar />
             </Suspense>
           )}

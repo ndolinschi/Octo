@@ -5,6 +5,7 @@ import { cn } from "../../lib/cn";
 import { useHistoryLayer } from "../../lib/historyLayer";
 import { IconButton } from "./IconButton";
 import { usePresence } from "./Presence";
+import { ScrollArea } from "./ScrollArea";
 import { useModal } from "./useModal";
 
 /**
@@ -61,7 +62,9 @@ export function SheetFrame({
             <IconButton icon={X} label="Close" size="lg" onClick={onClose} />
           </header>
         )}
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">{children}</div>
+        <ScrollArea fade className="min-h-0 flex-1 overscroll-contain">
+          {children}
+        </ScrollArea>
       </div>
     </div>
   );

@@ -33,12 +33,21 @@ export function ButtonsSection() {
           </Button>
         </Variants>
       ))}
-      <Variants label="Button: icon end, pressed, mono link, quiet link, full width">
+      <Variants label="Button: icon end, pressed, pill, mono link, quiet link, full width">
         <Button variant="quiet" iconEnd={ChevronDown}>
           Menu
         </Button>
         <Button variant="quiet" pressed={pressed} onClick={() => setPressed(!pressed)}>
           Toggle
+        </Button>
+        <Button variant="primary" size="xs" shape="pill">
+          Pill primary
+        </Button>
+        <Button variant="secondary" size="xs" shape="pill">
+          Pill secondary
+        </Button>
+        <Button variant="quiet" size="xs" shape="pill">
+          Pill quiet
         </Button>
         <Button variant="link" mono>
           src/lib/path.ts
@@ -61,9 +70,10 @@ export function ButtonsSection() {
       <Variants label="IconButton: primary + round (send), pressed, shortcut tooltip, danger glyph">
         <IconButton variant="primary" round icon={ArrowUp} label="Send" />
         <IconButton icon={Settings} label="Settings" pressed />
-        <IconButton icon={Trash2} label="Delete" shortcut="⌫" className="text-err" />
+        <IconButton icon={Trash2} label="Delete" shortcut="⌫" tone="danger" />
       </Variants>
-      <Variants label="Chip (value that opens a list), open, warn, bare">
+      <Variants label="Chip (value that opens a list), pill, open, warn, bare">
+        <Chip icon={Settings} name="Mode" label="Agent" pill />
         <Chip icon={Settings} name="Model" label="Sonnet 5.5" />
         <Chip icon={Settings} name="Model" label="Sonnet 5.5" open />
         <Chip icon={Settings} name="Folder" label="product-configuration-manager" warn />

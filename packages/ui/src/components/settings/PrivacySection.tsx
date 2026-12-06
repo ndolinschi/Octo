@@ -140,8 +140,8 @@ function DeleteAllSessionsRow() {
             <Button
               size="sm"
               variant="danger"
-              // Same neutral frame and right edge as sibling action buttons ("Import…") without a coloured border (decision 81).
-              className="border border-line-strong"
+              // Same neutral frame, tactile surface and right edge as sibling action buttons ("Import…") without a coloured border (decision 81).
+              className="border border-line-strong bg-btn-bg font-medium tracking-[-0.01em] shadow-btn hover:border-line-hover hover:bg-btn-hover"
               onClick={() => {
                 setError(null);
                 setConfirm(true);

@@ -1,7 +1,8 @@
-import { Plus } from "lucide-react";
+import { Info, Plus } from "lucide-react";
 import { useState } from "react";
 import { Button } from "../Button";
 import { FilterTabs } from "../FilterTabs";
+import { IconButton } from "../IconButton";
 import { ListRow } from "../ListRow";
 import { DetailHeader, FormActions, Panel, PanelBody, PanelEmpty, PanelFilters } from "../Panel";
 import { SearchField } from "../SearchField";
@@ -31,6 +32,7 @@ export function PanelSection() {
             name="gallery-list"
             title="Sessions"
             meta="3"
+            lead={<IconButton icon={Info} size="sm" label="About this panel" className="text-fg-3" />}
             actions={
               <Button variant="secondary" size="sm" icon={Plus}>
                 New session
@@ -62,6 +64,7 @@ export function PanelSection() {
           <Panel
             name="gallery-views"
             title="Memory"
+            lead={<IconButton icon={Info} size="sm" label="About this panel" className="text-fg-3" />}
             filters={
               <PanelFilters>
                 <SearchField label="Search" size="sm" value={query} onChange={setQuery} className="min-w-0 flex-1" />
@@ -92,7 +95,7 @@ export function PanelSection() {
           </Panel>
         </div>
         <div className="h-96 overflow-hidden rounded-xl border border-line bg-panel">
-          <Panel name="gallery-empty" title="Agents">
+          <Panel name="gallery-empty" title="Agents" lead={<IconButton icon={Info} size="sm" label="About this panel" className="text-fg-3" />}>
             <PanelEmpty
               title="No agents yet"
               actions={

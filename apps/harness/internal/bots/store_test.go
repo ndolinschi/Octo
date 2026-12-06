@@ -799,6 +799,25 @@ func TestBotDiceBearAvatarRoundTrip(t *testing.T) {
 		t.Fatalf("updated.AvatarIcon = %q, want %q", updated.AvatarIcon, nextIcon)
 	}
 
+	for _, tc := range []struct {
+		icon  AvatarIcon
+		color AvatarColor
+	}{
+		{icon: "grok:pebble-calm", color: "orange"},
+		{icon: "grok:droplet-happy", color: "pink"},
+		{icon: "droplet", color: "violet"},
+	} {
+		iconCopy := tc.icon
+		colorCopy := tc.color
+		got, err := st.UpdateBot(ctx, created.ID, UpdateBotInput{AvatarIcon: &iconCopy, AvatarColor: &colorCopy})
+		if err != nil {
+			t.Fatalf("UpdateBot(%q, %q): %v", tc.icon, tc.color, err)
+		}
+		if got.AvatarIcon != tc.icon || got.AvatarColor != tc.color {
+			t.Fatalf("UpdateBot got (%q, %q), want (%q, %q)", got.AvatarIcon, got.AvatarColor, tc.icon, tc.color)
+		}
+	}
+
 	badIcon := AvatarIcon("unknown-style:bad")
 	if _, err := st.UpdateBot(ctx, created.ID, UpdateBotInput{AvatarIcon: &badIcon}); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("UpdateBot(invalid) err = %v, want ErrInvalid", err)

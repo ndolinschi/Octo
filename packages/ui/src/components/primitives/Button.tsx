@@ -10,8 +10,10 @@ export type ButtonVariant = "primary" | "secondary" | "quiet" | "link" | "danger
 
 const VARIANT: Record<ButtonVariant, string> = {
   // 6d: forced colours drop the fill, so the filled button gets the system's button border there (it read as plain text).
-  primary: "bg-primary text-primary-fg font-medium hover:opacity-92 disabled:bg-active disabled:text-fg-3 disabled:opacity-100 forced-colors:border",
-  secondary: "border border-line-strong text-fg hover:border-line-hover hover:bg-hover disabled:text-fg-3",
+  primary:
+    "bg-primary text-primary-fg font-medium tracking-[-0.01em] shadow-btn-primary hover:opacity-92 disabled:bg-active disabled:text-fg-3 disabled:shadow-none disabled:opacity-100 forced-colors:border",
+  secondary:
+    "border border-line-strong bg-btn-bg text-fg font-medium tracking-[-0.01em] shadow-btn hover:border-line-hover hover:bg-btn-hover disabled:border-line disabled:bg-transparent disabled:text-fg-3 disabled:shadow-none",
   quiet: "text-fg-2 hover:bg-hover hover:text-fg disabled:text-fg-3",
   // An opaque surface for a control that floats over content (the composer's status chips): it must not show text through it.
   float: "bg-overlay text-fg shadow-float octo-ring-float hover:bg-raised disabled:text-fg-3 forced-colors:border forced-colors:border-[CanvasText]",
@@ -37,6 +39,8 @@ export type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   /** `ghost` is the old name of `quiet`, kept so no call site breaks: write `quiet`. */
   variant?: ButtonVariant;
   size?: ControlSize;
+  /** Pill capsule silhouette (`rounded-full`) for compact Bot/Toolbar CTAs; keeps control-scale heights. */
+  shape?: "default" | "pill";
   /** Leading glyph (14px; 16 at `lg`). */
   icon?: LucideIcon;
   /** Trailing glyph (a chevron, an external-link mark). */
@@ -60,6 +64,7 @@ const SHRINK_CLASS = /(^|\s)(shrink|min-w-0|flex-1)(\s|$)/;
  * - `variant`: `primary` (the one filled button of a surface, decision 64b), `secondary` (bordered), `quiet` (text button,
  *   the default for toolbars), `danger` (quiet with error-coloured text), `float` (bordered with an opaque surface, for chips over content), `link` (inline text link, no box).
  * - `size`: xs 24 (`text-xs`), sm 28, md 32 (default), lg 40.
+ * - `shape`: `default` (scale radius) or `pill` (`rounded-full`).
  * - `icon`, `iconEnd`, `pressed`, `loading`, `fullWidth`.
  * - Touch: a 40px hit area grows around it without changing its look.
  *
@@ -70,6 +75,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
   {
     variant = "secondary",
     size = "md",
+    shape = "default",
     icon: Icon,
     iconEnd: IconEnd,
     pressed,
@@ -88,6 +94,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
   const spec = CONTROL[size];
   const pad = PAD_KIND[variant];
   const link = variant === "link";
+  const radius = shape === "pill" ? "rounded-full" : spec.radius;
   return (
     <button
       ref={ref}
@@ -99,13 +106,13 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       className={cn(
         "touch-hit inline-flex items-center whitespace-nowrap disabled:pointer-events-none",
         !(className && SHRINK_CLASS.test(className)) && "shrink-0",
-        link ? "gap-1" : cn("press justify-center gap-1.5", spec.h, spec.radius),
+        link ? "gap-1" : cn("press justify-center gap-1.5", spec.h, radius),
         pad && BUTTON_PAD[pad][size],
         spec.text,
         VARIANT[variant],
         link && (tone === "quiet" ? "text-fg-2 hover:text-fg" : "text-link"),
         link && mono && "font-mono",
-        pressed && !link && "bg-active text-fg",
+        pressed && !link && "bg-active text-fg shadow-[inset_0_0_0_1px_var(--octo-line)]",
         loading && "pointer-events-none",
         fullWidth && "w-full",
         className,

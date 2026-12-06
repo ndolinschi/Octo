@@ -13,7 +13,7 @@ const LABEL_MAX = 60;
 
 export type ChangesTabProps = Pick<
   ChangesViewProps,
-  "loadMonaco" | "focusTurn" | "focusFile" | "onShowAll" | "hideFocusBar" | "onAddComment" | "commentsFor" | "onOpenFile"
+  "loadMonaco" | "focusTurn" | "focusFile" | "onShowAll" | "hideFocusBar" | "onAddComment" | "commentsFor" | "onOpenFile" | "purpose" | "floatingComposer"
 > & {
   focusSeq?: number;
 };

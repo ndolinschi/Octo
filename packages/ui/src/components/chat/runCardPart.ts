@@ -7,4 +7,4 @@ import { readyLazy } from "../../lib/readyLazy";
 export const runCardBody = readyLazy(() => import("./AgentRunCard").then((m) => m.RunCardBody));
 
 /** The card's frame: the neutral raised surface of the conversation's cards, on the column's edge (no coloured edge, decision 81). */
-export const RUN_CARD_FRAME = "-mx-3 my-1 rounded-md bg-raised px-3 pb-2 octo-in-card";
+export const RUN_CARD_FRAME = "octo-in-card -mx-3 my-1 rounded-md bg-raised px-3 pb-2 shadow-card";

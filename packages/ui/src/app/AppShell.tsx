@@ -409,7 +409,7 @@ function Shell() {
           <TitleBar {...(settings !== null ? { title: "Settings" } : {})} />
           {settings !== null && (
             <div className="min-h-0 flex-1 pt-bar">
-              <Suspense fallback={null}>
+              <Suspense fallback={<div className="h-full bg-window" />}>
                 <SettingsPage
                   section={settings}
                   onBack={() => (window.location.hash = beforeSettings.current)}

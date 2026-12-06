@@ -18,8 +18,10 @@ export function Switch(props: { checked: boolean; onChange(next: boolean): void;
       disabled={props.disabled}
       onClick={() => props.onChange(!props.checked)}
       className={cn(
-        "touch-hit relative inline-flex h-ctl-xs w-ctl-lg shrink-0 items-center rounded-full transition-[background-color,box-shadow] duration-base disabled:opacity-50",
-        props.checked ? "bg-primary" : "bg-active shadow-[inset_0_0_0_1px_var(--octo-input-border)]",
+        "touch-hit relative inline-flex h-ctl-xs w-ctl-lg shrink-0 items-center rounded-full transition-[background-color,box-shadow] duration-base disabled:pointer-events-none disabled:opacity-35",
+        props.checked
+          ? "bg-primary dark:bg-white/30 dark:shadow-[inset_0_0_0_1px_rgb(255_255_255/0.22)]"
+          : "bg-active shadow-[inset_0_0_0_1px_var(--octo-input-border)]",
         // 6d: forced colours drop both fills; the track gets an edge, and on is the system's highlight.
         "forced-colors:outline forced-colors:outline-1 forced-colors:outline-[CanvasText] forced-colors:forced-color-adjust-none",
         props.checked ? "forced-colors:bg-[Highlight]" : "forced-colors:bg-[Canvas]",
@@ -29,8 +31,8 @@ export function Switch(props: { checked: boolean; onChange(next: boolean): void;
       <span
         aria-hidden
         className={cn(
-          "absolute top-0.5 left-0.5 size-5 rounded-full shadow-float transition-[translate] duration-base ease-out-quint forced-color-adjust-none",
-          props.checked ? "translate-x-4 bg-primary-fg forced-colors:bg-[HighlightText]" : "bg-fg-2 forced-colors:bg-[CanvasText]",
+          "absolute top-0.5 left-0.5 size-5 rounded-full shadow-float transition-[translate] duration-base ease-out-quint forced-color-adjust-none dark:shadow-[0_1px_2px_rgb(0_0_0/0.45)]",
+          props.checked ? "translate-x-4 bg-primary-fg dark:bg-fg forced-colors:bg-[HighlightText]" : "bg-fg-2 forced-colors:bg-[CanvasText]",
         )}
       />
     </button>

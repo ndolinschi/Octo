@@ -19,6 +19,12 @@ export const CONTROL_W = {
 /** S2: every select in a settings row is this one width (the model names need it; a short list reads the same), and every row control is 28px tall (`size="sm"`; a switch 24). */
 export const SELECT_W = CONTROL_W.lg;
 
+/** Under the settings breakpoint a segmented control fills the row with balanced segments (`equal` for 2–3 short labels, `auto` when one label is much wider). */
+export const SEGMENTED_W = {
+  equal: "max-settings:w-full max-settings:[&>button]:flex-1",
+  auto: "max-settings:w-full max-settings:[&>button]:flex-auto",
+} as const;
+
 /**
  * Polish trial T5 (widths by meaning): the one cap for the fields of a `FieldRow` inside a settings pane (the provider's
  * preferred model and roles): columns of at most 16rem, the same 256px as `CONTROL_W.lg`, so a select is as wide as its
@@ -78,8 +84,15 @@ export function SettingsRow(props: {
   description?: ReactNode;
   /** The one control. */
   control?: ReactNode;
-  /** `SaveStatus`: shown in the control line, left of the control. */
+  /** `SaveStatus` or persistent status pill: shown in the control line, left of the control. */
   status?: ReactNode;
+  /**
+   * How `status` orders relative to `control` when stacked under the settings breakpoint (760px):
+   * `"after"` (default) moves transient `SaveStatus` after `control`; `"before"` keeps persistent pills left of `control` and right-aligns `control`.
+   */
+  statusOrder?: "after" | "before";
+  /** Keep compact controls (such as `Switch`) horizontally paired with the text under the settings breakpoint; any transient `status` wraps cleanly below. */
+  inlineControl?: boolean;
   /** A long explanation behind a "?" (decision 59). */
   help?: string | undefined;
   /** The `id` of the control, so the title is its label. */
@@ -93,47 +106,74 @@ export function SettingsRow(props: {
 }) {
   const one = props.description === undefined || props.description === null || props.description === "";
   const titleAligned = props.align === "start" && !one;
+  const persistentStatus = props.statusOrder === "before";
   return (
     <div
       id={props.rowId ? `row-${props.rowId}` : undefined}
       data-settings-row
-      className={cn(
-        "flex min-h-settings-row scroll-mt-6 gap-4 px-settings-inset py-3 max-settings:flex-col max-settings:items-stretch max-settings:gap-2",
-        titleAligned ? "items-start" : "items-center",
-        props.className,
-      )}
+      className={cn("flex min-h-settings-row scroll-mt-6 px-settings-inset py-3", titleAligned ? "items-start" : "items-center", props.className)}
     >
-      <div className="flex min-w-0 flex-1 items-start gap-3">
+      <div
+        className={cn(
+          "flex min-w-0 flex-1",
+          props.leading && "gap-3",
+          one ? (props.inlineControl ? "items-center" : "items-center max-settings:items-start") : "items-start",
+        )}
+      >
         {props.leading && <span className="flex h-5 shrink-0 items-center">{props.leading}</span>}
-        <div className="min-w-0 flex-1">
-          <div className="flex min-h-5 min-w-0 items-center gap-1.5">
-            {props.htmlFor ? (
-              <label htmlFor={props.htmlFor} data-settings-label className="min-w-0 text-base/5 break-words text-fg">
-                {props.title}
-              </label>
-            ) : (
-              <span data-settings-label className="min-w-0 text-base/5 break-words text-fg">
-                {props.title}
-              </span>
-            )}
-            {props.help && <IconButton icon={CircleHelp} label="More about this setting" size="xs" title={props.help} className="-my-0.5" />}
-          </div>
-          {/* The row spans the 880 column; its explanation keeps a reading measure (~75 characters of 12px Inter) instead. */}
-          {!one && <div className="max-w-[56ch] text-xs text-pretty break-words text-fg-3">{props.description}</div>}
-        </div>
-      </div>
-      {(props.control || props.status) && (
         <div
-          data-settings-control
           className={cn(
-            "flex min-h-ctl-sm shrink-0 flex-wrap items-center justify-end gap-3 max-settings:justify-start",
-            titleAligned && "-my-1 max-settings:my-0",
+            "flex min-w-0 flex-1 gap-4",
+            props.inlineControl
+              ? "max-settings:flex-wrap max-settings:gap-x-4 max-settings:gap-y-2"
+              : "max-settings:flex-col max-settings:items-stretch max-settings:gap-2",
+            titleAligned ? "items-start" : "items-center",
           )}
         >
-          {props.status && <span className="flex min-w-0 items-center empty:hidden max-settings:order-last">{props.status}</span>}
-          {props.control}
+          <div className="min-w-0 flex-1">
+            <div className="flex min-h-5 min-w-0 items-center gap-1.5">
+              {props.htmlFor ? (
+                <label htmlFor={props.htmlFor} data-settings-label className="min-w-0 text-base/5 break-words text-fg">
+                  {props.title}
+                </label>
+              ) : (
+                <span data-settings-label className="min-w-0 text-base/5 break-words text-fg">
+                  {props.title}
+                </span>
+              )}
+              {props.help && <IconButton icon={CircleHelp} label="More about this setting" size="xs" title={props.help} className="-my-0.5" />}
+            </div>
+            {/* The row spans the 880 column; its explanation keeps a reading measure (~75 characters of 12px Inter) instead. */}
+            {!one && <div className="max-w-[56ch] text-xs text-pretty break-words text-fg-3">{props.description}</div>}
+          </div>
+          {(props.control || props.status) && (
+            <div
+              data-settings-control
+              className={cn(
+                "flex min-h-ctl-sm shrink-0 flex-wrap items-center justify-end gap-3",
+                props.inlineControl
+                  ? "max-settings:contents"
+                  : persistentStatus
+                    ? "max-settings:w-full max-settings:justify-between"
+                    : "max-settings:justify-start",
+                titleAligned && "-my-1 max-settings:my-0",
+              )}
+            >
+              {props.status && (
+                <span
+                  className={cn(
+                    "flex min-w-0 items-center empty:hidden",
+                    props.inlineControl ? "max-settings:order-last max-settings:basis-full" : !persistentStatus && "max-settings:order-last",
+                  )}
+                >
+                  {props.status}
+                </span>
+              )}
+              {props.control}
+            </div>
+          )}
         </div>
-      )}
+      </div>
     </div>
   );
 }

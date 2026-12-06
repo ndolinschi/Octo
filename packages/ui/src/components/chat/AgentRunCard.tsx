@@ -112,16 +112,14 @@ export const RunCardView = memo(function RunCardView(p: {
   return (
     <div data-run-body className="flex min-w-0 flex-col gap-2 pb-1 pl-6 text-xs text-fg-3">
       <span ref={live} aria-live="polite" className="sr-only" />
-      {/* Who runs it: wraps under the title on a narrow column, never cut mid-name. */}
-      <p
-        data-run-meta
-        className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0.5 tabular-nums"
-        title={served.asked ? `${served.name} (asked for ${served.asked})` : undefined}
-      >
-        <MetaPart first>{agent.role || "Agent"}</MetaPart>
-        {model && <MetaPart>{model}</MetaPart>}
-        {tokens && <MetaPart>{tokens}</MetaPart>}
-        {p.extra && <MetaPart>{p.extra}</MetaPart>}
+      {/* Who runs it: wraps under the title on a narrow column, never cut mid-name; a clipped leading middot hides at each line start. */}
+      <p data-run-meta className="min-w-0 overflow-x-clip tabular-nums" title={served.asked ? `${served.name} (asked for ${served.asked})` : undefined}>
+        <span className="-ml-4 flex flex-wrap items-baseline gap-y-0.5">
+          <MetaPart first>{agent.role || "Agent"}</MetaPart>
+          {model && <MetaPart>{model}</MetaPart>}
+          {tokens && <MetaPart>{tokens}</MetaPart>}
+          {p.extra && <MetaPart>{p.extra}</MetaPart>}
+        </span>
       </p>
       {route && (
         <p data-run-route className="-mt-1 min-w-0 truncate" title={routeLine(agent, acp) ?? route}>
@@ -143,8 +141,10 @@ export const RunCardView = memo(function RunCardView(p: {
 
 function MetaPart({ first = false, children }: { first?: boolean; children: React.ReactNode }) {
   return (
-    <span className="flex min-w-0 items-baseline gap-1.5 whitespace-nowrap">
-      {!first && <span aria-hidden>·</span>}
+    <span className="flex max-w-full min-w-0 items-baseline whitespace-nowrap">
+      <span aria-hidden className="inline-flex w-4 shrink-0 justify-center select-none">
+        {first ? "" : "·"}
+      </span>
       <span className={cn("min-w-0 truncate", first && "text-fg-2")}>{children}</span>
     </span>
   );
@@ -187,9 +187,9 @@ function Action(props: { icon: LucideIcon; label: string; variant: "quiet" | "da
           icon={props.icon}
           label={props.label}
           size="xs"
+          tone={props.variant === "danger" ? "danger" : "default"}
           onClick={props.onClick}
           disabled={props.loading ?? false}
-          className={cn(props.variant === "danger" && "text-err")}
         />
       </span>
     </>

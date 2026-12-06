@@ -115,10 +115,11 @@ type ConversationCtx = {
  * Owner decision F2 (2026-11-18, revises 63/67): the conversation tab drops its "Project /" prefix while every tab of the
  * workspace belongs to one project (the tab says what it is about); with tabs of two or more projects it keeps the project
  * as the label and the topic dim. Without a topic the label is the project. `name` (the tooltip, the palette) stays whole.
+ * Prose titles stay untruncated here so `Tab`'s CSS `truncate` draws at most one trailing ellipsis (no mid-string `…` + CSS `…`).
  */
 export function conversationLabel(project: string, topic: string, projectsInTabs: number): { label: string; detail?: string } {
-  if (!topic || topic === project) return { label: middleTruncate(project, 28) };
-  return projectsInTabs > 1 ? { label: middleTruncate(project, 28), detail: middleTruncate(topic, 40) } : { label: middleTruncate(topic, 40) };
+  if (!topic || topic === project) return { label: project };
+  return projectsInTabs > 1 ? { label: project, detail: topic } : { label: topic };
 }
 
 function botTabInfo(entry: BotTabEntry | undefined, section?: BotTabSection): TabInfo {
@@ -128,7 +129,7 @@ function botTabInfo(entry: BotTabEntry | undefined, section?: BotTabSection): Ta
     const label = meta?.label ?? section[0]!.toUpperCase() + section.slice(1);
     return {
       label,
-      detail: middleTruncate(name, 20),
+      detail: name,
       name: `${label} / ${name}`,
       title: meta ? `${name} — ${label}: ${meta.purpose}` : `${name} — ${label}`,
       icon: meta?.icon ?? GLYPH.settings,
@@ -140,7 +141,7 @@ function botTabInfo(entry: BotTabEntry | undefined, section?: BotTabSection): Ta
   const working = entry?.state === "working";
   const glyph = entry && entry.glyph !== "idle" ? entry.glyph : null;
   return {
-    label: middleTruncate(name, 28),
+    label: name,
     name,
     title: `Bot: ${name}`,
     icon: GLYPH.chat,
@@ -235,7 +236,7 @@ export function tabInfo(
     const label = roleText(agent?.role);
     const task = agent?.title || firstWords(agent?.task ?? "");
     return {
-      label: middleTruncate(label, 28),
+      label,
       name: label,
       title: task ? `${label}: ${task}` : label,
       icon: GLYPH.agent,
@@ -250,7 +251,7 @@ export function tabInfo(
       const title = s.title.trim() || "Session";
       const working = s.state === "working" || s.state === "waiting";
       return {
-        label: middleTruncate(title, 28),
+        label: title,
         name: title,
         title: `Agent session: ${title}`,
         icon: GLYPH.sessions,
@@ -269,7 +270,7 @@ export function tabInfo(
     const topic = currentTitle(ctx.state.sessions.list, ref.sessionId, own).trim() || "New session";
     const projectLabel = ctx.projectName || "Session";
     return {
-      label: middleTruncate(topic, 28),
+      label: topic,
       name: topic,
       title: `${projectLabel}: ${topic}`,
       icon: GLYPH.chat,
@@ -294,7 +295,7 @@ export function tabInfo(
     const entry = ctx.plan?.(ref.planId);
     const title = entry?.title || "Plan";
     return {
-      label: middleTruncate(title, 28),
+      label: title,
       name: title,
       title: entry?.plan.status === "approved" ? `${title} (approved)` : title,
       icon: GLYPH.plan,

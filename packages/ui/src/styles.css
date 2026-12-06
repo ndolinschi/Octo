@@ -1,7 +1,7 @@
 /* Octo design tokens. Hosts must `@import "tailwindcss"` before this file. */
 @source "./";
 
-@custom-variant dark (&:where(:not([data-theme="light"]), :not([data-theme="light"]) *));
+@custom-variant dark (&:where(:root:not([data-theme="light"]), :root:not([data-theme="light"]) *));
 
 /* Neutral greys; colour means state: ok (done), err (failed), accent (activity: running, unseen), link.
    v6 surfaces: a near-black neutral window holds LIGHTER panels as cards (8px gutters, radius 12, faint
@@ -17,6 +17,8 @@
   --octo-code-bg: #0e0e0e;
   --octo-hover: rgb(255 255 255 / 0.045);
   --octo-hover-in-card: rgb(255 255 255 / 0.075);
+  --octo-btn-bg: rgb(255 255 255 / 0.045);
+  --octo-btn-hover: rgb(255 255 255 / 0.085);
   /* Selected rows/tabs sit clearly above hover (v6.1 review: 0.05 vs 0.09 read as two selections). */
   --octo-active: rgb(255 255 255 / 0.095);
   --octo-line: rgb(255 255 255 / 0.08);
@@ -44,14 +46,16 @@
   --octo-primary-fg: #090909;
   --octo-focus: rgb(255 255 255 / 0.52);
   --octo-scrim: rgb(0 0 0 / 0.68);
+  --octo-shadow-btn: inset 0 1px 0 rgb(255 255 255 / 0.07), 0 1px 2px rgb(0 0 0 / 0.28);
+  --octo-shadow-btn-primary: inset 0 1px 0 rgb(255 255 255 / 0.3), 0 1px 2px rgb(0 0 0 / 0.45);
   --octo-shadow-card: inset 0 0 0 1px rgb(255 255 255 / 0.07);
   --octo-shadow-pop:
     0 0 0 1px rgb(255 255 255 / 0.12), inset 0 1px 0 rgb(255 255 255 / 0.045), 0 20px 48px -12px rgb(0 0 0 / 0.88), 0 4px 12px -2px rgb(0 0 0 / 0.6);
   --octo-shadow-panel: inset 0 1px 0 var(--octo-panel-highlight);
   --octo-shadow-float: 0 0 0 1px rgb(255 255 255 / 0.12), inset 0 1px 0 rgb(255 255 255 / 0.045), 0 10px 28px -8px rgb(0 0 0 / 0.84);
   --octo-tab-active: var(--octo-raised);
-  --octo-shadow-tab: inset 0 0 0 1px var(--octo-panel-edge), inset 0 1px 0 var(--octo-panel-highlight);
-  --octo-shadow-seg: 0 0 #0000;
+  --octo-shadow-tab: inset 0 0 0 1px var(--octo-panel-edge), inset 0 1px 0 rgb(255 255 255 / 0.07);
+  --octo-shadow-seg: inset 0 1px 0 rgb(255 255 255 / 0.08), 0 1px 2px rgb(0 0 0 / 0.3);
   --octo-drop: rgb(255 255 255 / 0.08);
   --octo-drop-edge: rgb(255 255 255 / 0.36);
   --octo-selection: rgb(255 255 255 / 0.18);
@@ -284,20 +288,22 @@
 
 :root[data-theme="light"] {
   color-scheme: light;
-  /* T4: a light, clean ground (was #ececec) under white panels; raised is a soft tone one step under white. */
+  /* T4: a light, clean ground (was #ececec) under white panels; raised sits below window with a subtle neutral edge so cards read on both #f5f5f5 and #ffffff. */
   --octo-window: #f5f5f5;
   --octo-panel: #ffffff;
-  --octo-raised: #f3f3f3;
+  --octo-raised: #efefef;
   --octo-overlay: #ffffff;
-  --octo-code-bg: #efefef;
+  --octo-code-bg: #e9e9e9;
   --octo-hover: rgb(0 0 0 / 0.035);
   --octo-hover-in-card: rgb(0 0 0 / 0.055);
+  --octo-btn-bg: #ffffff;
+  --octo-btn-hover: #fafafa;
   /* Selection is a tint, not mid-grey (was black 9 %); still clearly above hover. */
   --octo-active: rgb(0 0 0 / 0.065);
   --octo-line: rgb(0 0 0 / 0.09);
   --octo-line-strong: rgb(0 0 0 / 0.14);
   --octo-line-hover: rgb(0 0 0 / 0.22);
-  --octo-panel-edge: rgb(0 0 0 / 0.06);
+  --octo-panel-edge: rgb(0 0 0 / 0.1);
   --octo-panel-highlight: rgb(255 255 255 / 0);
   --octo-input-border: #828282; /* ≥ 3.3:1 on white panels and on selected rows (#eeeeee) */
   --octo-field-edge: rgb(0 0 0 / 0.14);
@@ -314,10 +320,12 @@
   --octo-primary: #1a1a1a;
   --octo-primary-fg: #ffffff;
   --octo-focus: rgb(0 0 0 / 0.55);
-  --octo-scrim: rgb(0 0 0 / 0.2);
-  --octo-shadow-card: 0 0 #0000;
+  --octo-scrim: rgb(0 0 0 / 0.36);
+  --octo-shadow-btn: 0 1px 2px rgb(0 0 0 / 0.05);
+  --octo-shadow-btn-primary: inset 0 1px 0 rgb(255 255 255 / 0.16), 0 1px 2px rgb(0 0 0 / 0.16);
+  --octo-shadow-card: inset 0 0 0 1px rgb(0 0 0 / 0.08);
   --octo-shadow-pop: 0 0 0 1px rgb(0 0 0 / 0.06), 0 2px 4px rgb(0 0 0 / 0.04), 0 16px 40px -12px rgb(0 0 0 / 0.18);
-  --octo-shadow-panel: 0 1px 2px rgb(0 0 0 / 0.04);
+  --octo-shadow-panel: 0 1px 2px rgb(0 0 0 / 0.05);
   --octo-shadow-float: 0 0 0 1px rgb(0 0 0 / 0.08), 0 8px 24px -8px rgb(0 0 0 / 0.18);
   --octo-tab-active: var(--octo-panel);
   --octo-shadow-tab: var(--octo-shadow-seg);
@@ -386,6 +394,8 @@
   --color-overlay: var(--octo-overlay);
   --color-code-bg: var(--octo-code-bg);
   --color-hover: var(--octo-hover);
+  --color-btn-bg: var(--octo-btn-bg);
+  --color-btn-hover: var(--octo-btn-hover);
   --color-active: var(--octo-active);
   --color-tab-active: var(--octo-tab-active);
   --color-mark: var(--octo-mark);
@@ -408,6 +418,8 @@
   --color-primary: var(--octo-primary);
   --color-primary-fg: var(--octo-primary-fg);
   --color-scrim: var(--octo-scrim);
+  --shadow-btn: var(--octo-shadow-btn);
+  --shadow-btn-primary: var(--octo-shadow-btn-primary);
   --shadow-card: var(--octo-shadow-card);
   --shadow-pop: var(--octo-shadow-pop);
   --shadow-panel: var(--octo-shadow-panel);
@@ -583,7 +595,7 @@
 
 /* Pressed state for buttons: a small scale, never under reduced motion, never when disabled. */
 @utility press {
-  transition-property: scale, background-color, color, opacity, border-color;
+  transition-property: scale, background-color, color, opacity, border-color, box-shadow;
   transition-duration: var(--motion-fast);
   transition-timing-function: ease-out;
   -webkit-tap-highlight-color: transparent;
@@ -1549,6 +1561,7 @@
   border-radius: var(--radius-xl);
   outline: 1px solid var(--octo-line-strong);
   outline-offset: -1px;
+  box-shadow: var(--octo-shadow-panel);
   transition: outline-color var(--motion-fast);
 }
 .octo-composer:not([data-floating]):hover:not(:focus-within) {
@@ -2693,11 +2706,11 @@ svg.lucide :where(path, circle, rect, line, polyline, polygon, ellipse) {
   width: var(--spacing-ctl-lg);
   height: var(--spacing-ctl-lg);
 }
-[data-phone] button.touch-hit:where(.h-ctl-xs, .h-ctl-sm, .h-ctl-md):not([role="switch"]) {
+[data-phone] button.touch-hit:where(.h-ctl-xs, .h-ctl-sm, .h-ctl-md):not([role="switch"], [data-avatar-preset], [data-avatar-swatch]) {
   min-width: var(--spacing-ctl-lg);
   height: var(--spacing-ctl-lg);
 }
-/* Switch keeps its 40x24 pill geometry so the 20px knob stays centred; its touch-hit ::after keeps the 44px target. */
+/* Switch keeps its 40x24 pill geometry (and avatar picker tiles keep 32x32 / 24x24); touch-hit ::after keeps the 44px target. */
 [data-phone] button[role="switch"] {
   width: 40px;
 }
@@ -2834,11 +2847,6 @@ svg.lucide :where(path, circle, rect, line, polyline, polygon, ellipse) {
 /* Pinned request chip: one line of text plus padding was 40px. */
 [data-phone] [data-pinned-box] > button {
   min-height: var(--spacing-touch);
-}
-/* Bot avatar pickers (#65): visual glyphs stay 32/24, the hit area is 44px. */
-[data-phone] [data-bot-avatar-picker] [role="radio"] {
-  width: var(--spacing-touch);
-  height: var(--spacing-touch);
 }
 /* A group row's caption disclosure keeps its text on the row's edge, as `-ml-2` does on the desktop. */
 [data-phone] [data-v7-approval] [data-approval-details] {

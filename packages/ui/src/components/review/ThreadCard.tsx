@@ -82,7 +82,7 @@ export const ThreadCard = memo(function ThreadCard(props: {
     <section
       aria-label={`Thread on ${t.path}${t.line ? ` line ${t.line}` : ""}`}
       // R4 (polish step 6b): a card is a tone, no outline (step 1's rule); inside it a field is recessed (`octo-in-card`).
-      className="octo-in-card flex flex-col gap-2 rounded-md bg-raised p-3 text-sm"
+      className="octo-in-card flex flex-col gap-2 rounded-md bg-raised p-3 text-sm shadow-card"
     >
       <header className="flex min-h-ctl-xs items-center gap-2 text-xs text-fg-3">
         {props.showPath && (
