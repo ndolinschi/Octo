@@ -33,7 +33,7 @@ export function RunCardGallery() {
   );
 }
 
-const T0 = Date.UTC(2026, 10, 22, 10, 0, 0);
+const T0 = Date.now() - 12_000;
 const at = (s: number) => new Date(T0 + s * 1000).toISOString();
 
 function agent(p: Partial<Agent> & Pick<Agent, "id" | "role" | "status">): Agent {

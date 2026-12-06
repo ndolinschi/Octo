@@ -10,6 +10,7 @@ const PROVIDERS: Record<string, string> = {
   codex: "codex",
   copilot: "copilot",
   grok: "grok",
+  ollama: "ollama",
   opencode: "opencode",
   antigravity: "antigravity",
   cursor: "cursor",
@@ -67,6 +68,7 @@ export function markKeyOf(id: string): string | null {
     if (modelId) return markKeyOf(modelId);
     return null;
   }
+  if (lower.startsWith("ollama:")) return lower.length > 7 ? "ollama" : null;
   const provider = PROVIDERS[lower] ?? PROVIDERS[baseAgent(lower)];
   if (provider) return provider;
   const slash = lower.indexOf("/");

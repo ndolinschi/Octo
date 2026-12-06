@@ -76,7 +76,7 @@ export function ConnectScreen() {
           {list && all.length > 0 && (
             // Decision 91b: list and detail side by side in one tonal frame from 880px of content; below it the list is a page and a row
             // opens the detail as another page with a back control (as Settings → Providers on a phone).
-            <div className="octo-in-card grid overflow-hidden rounded-xl bg-raised @min-[880px]:grid-cols-[var(--spacing-settings-list)_minmax(0,1fr)]">
+            <div className="octo-in-card grid overflow-hidden rounded-xl bg-raised shadow-card @min-[880px]:grid-cols-[var(--spacing-settings-list)_minmax(0,1fr)]">
               <ProviderRows
                 framed={false}
                 groups={groups}

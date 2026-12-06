@@ -81,7 +81,7 @@ function BotEditorDialog(props: { onClose(): void; onSaved?: ((bot: Bot) => void
       setTemplateId(null);
       setName("");
       setInstructions("");
-      setAvatarIcon("blob");
+      setAvatarIcon(DEFAULT_BOT_AVATAR_ICON);
       setAvatarColor("violet");
       setAccessMode("supervised");
       setUnattendedPolicy(defaultPolicy);

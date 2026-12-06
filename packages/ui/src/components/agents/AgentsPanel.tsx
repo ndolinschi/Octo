@@ -131,22 +131,22 @@ export function AgentsPanel() {
             They appear here while Octo has sub&#8209;agents working.
           </PanelEmpty>
         ) : (
-          <PanelBody ref={scroller} onScroll={(e) => memory.set(AGENTS_TAB, SCROLL, e.currentTarget.scrollTop)}>
+          <PanelBody fade ref={scroller} onScroll={(e) => memory.set(AGENTS_TAB, SCROLL, e.currentTarget.scrollTop)}>
             <div ref={rows} className={cn("mx-auto flex flex-col gap-4", PANEL_COLUMN)}>
               {groups.running.length > 0 && (
-                <section aria-labelledby="agents-running" className="flex flex-col">
+                <section aria-labelledby="agents-running" className="flex flex-col gap-1">
                   <SectionHeader inset id="agents-running" aside={<span className="tabular-nums">{groups.running.length}</span>}>
                     Running
                   </SectionHeader>
-                  <ul className="flex flex-col gap-1.5">{groups.running.map((n) => node(n, true))}</ul>
+                  <ul className="flex flex-col gap-1">{groups.running.map((n) => node(n, true))}</ul>
                 </section>
               )}
               {groups.finished.length > 0 && (
-                <section aria-labelledby="agents-finished" className="flex flex-col">
+                <section aria-labelledby="agents-finished" className="flex flex-col gap-1">
                   <SectionHeader inset id="agents-finished" aside={<span className="tabular-nums">{groups.finished.length}</span>}>
                     Finished
                   </SectionHeader>
-                  <ul className="flex flex-col gap-1.5">{groups.finished.map((n) => node(n, false))}</ul>
+                  <ul className="flex flex-col gap-1">{groups.finished.map((n) => node(n, false))}</ul>
                 </section>
               )}
             </div>

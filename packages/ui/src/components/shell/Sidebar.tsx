@@ -111,7 +111,7 @@ export function Sidebar(props: {
           )}
         </div>
 
-        <div className="relative mt-2 shrink-0">
+        <div className="relative mt-2 shrink-0 border-t border-line pt-2">
           <NavRow icon={Settings} label="Settings" warm="settings" onClick={props.onSettings} />
         </div>
       </div>

@@ -927,7 +927,7 @@ function SendButton({ action, enabled, stopping, onStop }: { action: "send" | "q
       disabled={!enabled}
       data-action={action}
       data-stopping={(action === "stop" && stopping) || undefined}
-      className={cn(!solid && action === "stop" && !stopping && "bg-active text-fg")}
+      className={cn(!solid && (action === "stop" && !stopping ? "bg-active text-fg" : action !== "stop" ? "bg-seg-track text-fg-3" : undefined))}
     />
   );
 }

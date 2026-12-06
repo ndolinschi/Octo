@@ -27,6 +27,7 @@ grok.svg         A       grok.svg
 kimi.svg         A       kimi.svg
 meta.svg         A       meta.svg
 mistral.svg      A       mistral.svg
+ollama.svg       A       ollama.svg
 openai.svg       A       openai.svg
 opencode.svg     A       opencode.svg
 openrouter.svg   A       openrouter.svg

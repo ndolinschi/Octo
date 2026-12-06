@@ -63,8 +63,8 @@ Code: `internal/bots` (store, domain service, Hub-and-Spoke handoffs, tools, lib
 ```
 
 - `role`: `"hub"` | `"spoke"` (at most one active hub at a time; promoting a bot to `"hub"` demotes the previous hub to `"spoke"`).
-- `avatar_icon`: `"<style>:<seed>"` where `style` is `"bottts-neutral"` | `"shapes"` | `"glass"` | `"thumbs"` and `seed` is 1–48 `[A-Za-z0-9_-]` characters; legacy shape/icon names (`"orb"`, `"blob"`, `"splat"`, `"rect"`, `"pebble"`, `"diamond"`, `"clover"`, `"hex"`, `"bot"`, `"sparkles"`, `"terminal"`, `"globe"`, `"shield"`, `"mail"`, `"radar"`, `"cpu"`, `"code"`, `"book"`) remain valid.
-- `avatar_color`: `"ivory"` | `"accent"` | `"violet"` | `"emerald"` | `"amber"` | `"rose"` | `"cyan"` | `"slate"`.
+- `avatar_icon`: `"<style>:<seed>"` where `style` is `"grok"` | `"bottts-neutral"` | `"shapes"` | `"glass"` | `"thumbs"` and `seed` is 1–48 `[A-Za-z0-9_-]` characters; shape/legacy icon names (`"orb"`, `"blob"`, `"splat"`, `"rect"`, `"pebble"`, `"diamond"`, `"clover"`, `"hex"`, `"circle"`, `"squircle"`, `"capsule"`, `"triangle"`, `"cloud"`, `"droplet"`, `"bot"`, `"sparkles"`, `"terminal"`, `"globe"`, `"shield"`, `"mail"`, `"radar"`, `"cpu"`, `"code"`, `"book"`) remain valid.
+- `avatar_color`: `"ivory"` | `"accent"` | `"violet"` | `"emerald"` | `"amber"` | `"rose"` | `"cyan"` | `"slate"` | `"orange"` | `"pink"`.
 - `access_mode`: `"supervised"` | `"accept_edits"` | `"full"`.
 - `unattended_policy`: `"draft_only"` | `"supervised"` | `"autopilot"`.
 - `state`: `"idle"` | `"working"` | `"waiting"` | `"queued"` | `"failed"` | `"stopped"`.

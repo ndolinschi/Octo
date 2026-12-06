@@ -293,7 +293,7 @@ function EditorFilesGroup() {
       <SettingsRow
         rowId="file-icons"
         title="File icons"
-        description="Use vscode-icons colored folder and file icons ([icon] [arrow] for folders), or minimal monochrome glyphs."
+        description="Use colored VSCode folder and file icons, or minimal monochrome glyphs."
         status={<SaveStatus state={savedIcons} />}
         control={
           <Segmented<FileIconTheme>

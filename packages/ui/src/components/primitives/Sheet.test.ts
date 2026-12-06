@@ -55,6 +55,15 @@ test("SheetFrame renders tabIndex=-1 on dialog panel and wires onClick on scrim"
   assert.equal(closed, 1);
 });
 
+test("SheetFrame body uses ScrollArea with vertical scroll fade", () => {
+  const html = renderToStaticMarkup(
+    createElement(SheetFrame, { label: "More", state: "open", onClose: () => undefined, children: createElement("p", null, "Body") }),
+  );
+  assert.match(html, /\boverflow-y-auto\b/);
+  assert.match(html, /\boverscroll-contain\b/);
+  assert.match(html, /\bfade-y\b/);
+});
+
 test("focusModalPanel focuses the panel itself when no focusable descendant exists yet", () => {
   let panelFocused = 0;
   const panel = {

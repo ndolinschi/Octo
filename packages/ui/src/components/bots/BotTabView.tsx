@@ -1,16 +1,17 @@
-import { Info } from "lucide-react";
+import { Info, Square } from "lucide-react";
 import { lazy, memo, Suspense, type ReactNode } from "react";
 import { cn } from "../../lib/cn";
 import { focusSoon } from "../../lib/focus";
 import { PANEL_COLUMN } from "../../lib/panelColumn";
 import { usePhone } from "../../lib/phone";
-import { useOptionalBots } from "../../state/bots";
+import { botGlyphState, useOptionalBots } from "../../state/bots";
 import type { BotTabSection, TabId } from "../../state/workspace/layout";
 import { Button } from "../primitives/Button";
 import { EmptyState } from "../primitives/EmptyState";
 import { IconButton } from "../primitives/IconButton";
 import { Panel, PanelBody } from "../primitives/Panel";
 import { SkeletonList } from "../primitives/Skeleton";
+import { BotAvatar } from "../shared/BotAvatar";
 import { BOT_SECTION_TABS } from "../shared/botSectionMeta";
 
 const BotConfigPanel = lazy(() => import("./BotConfigPanel").then((m) => ({ default: m.BotConfigPanel })));
@@ -46,9 +47,48 @@ function BotSectionFallback({ section }: { section: BotTabSection }) {
   );
 }
 
+export const BotContextBar = memo(function BotContextBar(props: { botId: string; onOpenSection?: ((section: BotTabSection) => void) | undefined }) {
+  const bots = useOptionalBots();
+  const phone = usePhone();
+  if (phone || !bots) return null;
+  const bot = bots.state.bots.find((b) => b.id === props.botId);
+  if (!bot || bots.state.settings?.enabled === false || !bot.enabled) return null;
+  const glyph = botGlyphState(bot);
+
+  return (
+    <div data-bot-context-bar={bot.id} className="flex h-ctl-lg shrink-0 items-center gap-2 border-b border-line bg-panel px-pane">
+      <div className="flex min-w-0 items-center gap-2">
+        <BotAvatar icon={bot.avatar_icon} color={bot.avatar_color} size={20} glyph={glyph === "idle" ? null : glyph} />
+        <span className="truncate text-sm font-medium text-fg">{bot.name}</span>
+        {bot.role === "hub" && <span className="hidden text-xs text-fg-3 sm:inline">Coordinator</span>}
+      </div>
+      <div className="ml-auto flex shrink-0 items-center gap-1">
+        {(bot.state === "working" || bot.state === "waiting") && (
+          <Button variant="secondary" size="xs" shape="pill" icon={Square} onClick={() => void bots.stopBot(bot.id)}>
+            Stop
+          </Button>
+        )}
+        {props.onOpenSection && (
+          <>
+            <Button variant="quiet" size="xs" shape="pill" icon={BOT_SECTION_TABS.routines.icon} onClick={() => props.onOpenSection?.("routines")}>
+              Routines
+            </Button>
+            <Button variant="quiet" size="xs" shape="pill" icon={BOT_SECTION_TABS.library.icon} onClick={() => props.onOpenSection?.("library")}>
+              Library
+            </Button>
+            <Button variant="secondary" size="xs" shape="pill" icon={BOT_SECTION_TABS.config.icon} onClick={() => props.onOpenSection?.("config")}>
+              Config
+            </Button>
+          </>
+        )}
+      </div>
+    </div>
+  );
+});
+
 /**
  * Native multi-instance Bot dock tab:
- * - `bot:<botId>` renders Octo's real `ConversationView` with zero extra sub-tab chrome.
+ * - `bot:<botId>` renders a compact desktop Bot Context Bar (Grok Bot avatar + pill section CTAs) above Octo's `ConversationView`.
  * - `bot:<botId>:config | routines | library` renders that bot-specific section as its own dock tab
  *   wrapped in the standard `<Panel>` frame so Config, Routines, and Library can live in split dock tab groups beside the bot's chat.
  */
@@ -148,7 +188,8 @@ export const BotTabView = memo(function BotTabView(props: BotTabViewProps) {
 
   return (
     <section data-bot-tab={bot.id} aria-label={bot.name} className="flex h-full min-h-0 flex-1 flex-col overflow-hidden">
-      {renderChat({ hostProjectId, sessionId: bot.session_id, tab })}
+      <BotContextBar botId={bot.id} onOpenSection={onOpenSection} />
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">{renderChat({ hostProjectId, sessionId: bot.session_id, tab })}</div>
     </section>
   );
 });

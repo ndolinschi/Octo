@@ -2,6 +2,7 @@ import { Check } from "lucide-react";
 import { PanelBody, PanelEmpty } from "../primitives/Panel";
 import { useCallback, useContext, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from "react";
 import type { FileChangeSummary, TurnChanges } from "@octo/agent-client";
+import { cn } from "../../lib/cn";
 import { useLatest, useMediaQuery } from "../../lib/hooks";
 import { useHistoryLayer } from "../../lib/historyLayer";
 import { usePhone } from "../../lib/phone";
@@ -44,6 +45,10 @@ export type ChangesViewProps = {
   onShowAll?(): void;
   /** True when the hosting Panel renders the single-request status and "Show all" action in its own header bar. */
   hideFocusBar?: boolean;
+  /** Optional purpose button rendered inline in the 40px list header when the host omits a separate top bar. */
+  purpose?: ReactNode;
+  /** Renders the floating composer inside the active diff/list column; `onHeight` reports the room it takes. Supplied by the dock. */
+  floatingComposer?: ((onHeight: (px: number) => void, rest: boolean) => ReactNode) | undefined;
   /** The request that started a turn (its first words); default "Earlier request" with the time of its first change. */
   turnLabel?(turn: TurnChanges): string;
   /** Decision 47: a line comment goes to the composer's pending comments. */
@@ -61,7 +66,11 @@ const NONE: readonly { start: number; end: number }[] = [];
 export function ChangesView(props: ChangesViewProps) {
   const box = useRef<HTMLDivElement>(null);
   const listCol = useRef<HTMLDivElement>(null);
-  const floatRoom = useContext(FloatRoomContext);
+  const outerFloatRoom = useContext(FloatRoomContext);
+  const [floatHeight, setFloatHeight] = useState(0);
+  // FloatingComposer sits bottom-4 (16px) off the edge; reserve its full reach plus 12px clearance above it.
+  const floatRoom = props.floatingComposer ? (floatHeight > 0 ? floatHeight + 16 + 12 : 0) : outerFloatRoom;
+  const floatingNode = props.floatingComposer ? props.floatingComposer(setFloatHeight, true) : null;
   const width = useWidth(box);
   const wideWindow = useMediaQuery(`(min-width: ${DIFF_SPLIT_MIN}px)`);
   const projectId = useOptionalProject()?.projectId ?? "default";
@@ -210,7 +219,33 @@ export function ChangesView(props: ChangesViewProps) {
       />
     ));
 
-  const reviewHeader = allKeys.length > 0 && (
+  const hasOwnHeader = props.purpose !== undefined;
+  const showPurpose = hasOwnHeader && !phone;
+  // When the host omits a separate top bar (no active turn focus), fold (i), kept count, and Keep all into one 40px
+  // header bar aligned with DiffPanel's 40px bar across the split divider.
+  const listHeader = hasOwnHeader && (
+    <header data-panel-header className="flex h-ctl-lg shrink-0 items-center gap-1 px-pane shadow-[inset_0_-1px_0_var(--octo-line)]">
+      {showPurpose && (
+        <div data-panel-lead className="flex min-w-0 items-center gap-1">
+          {props.purpose}
+        </div>
+      )}
+      {allKeys.length > 0 && (
+        <span className={cn("min-w-0 flex-1 truncate text-xs text-fg-3 tabular-nums", showPurpose ? "px-1" : "px-2")}>
+          {keptCount}/{allKeys.length} kept
+        </span>
+      )}
+      {allKeys.length > 0 && keptCount < allKeys.length && (
+        <div data-panel-actions className="ml-auto flex shrink-0 items-center gap-1">
+          <Button variant="quiet" size="sm" icon={Check} onClick={() => keepAllFiles(projectId, allKeys)}>
+            Keep all
+          </Button>
+        </div>
+      )}
+    </header>
+  );
+
+  const reviewHeader = !hasOwnHeader && allKeys.length > 0 && (
     <div className="flex items-center justify-between gap-2 px-2 py-1 text-xs text-fg-3">
       <span className="tabular-nums">
         {keptCount}/{allKeys.length} kept
@@ -252,7 +287,7 @@ export function ChangesView(props: ChangesViewProps) {
       {!props.hideFocusBar && props.focusTurn != null && props.onShowAll && (
         <div className="flex h-ctl-lg shrink-0 items-center gap-2 border-b border-line pr-pane pl-4 text-sm text-fg-2">
           <span className="min-w-0 flex-1 truncate">Showing one request</span>
-          <Button variant="quiet" size="sm" className="max-md:h-10" onClick={props.onShowAll}>
+          <Button variant="quiet" size="sm" onClick={props.onShowAll}>
             Show all
           </Button>
         </div>
@@ -260,19 +295,25 @@ export function ChangesView(props: ChangesViewProps) {
       <div ref={box} className="flex min-h-0 min-w-0 flex-1">
         {body ? (
           // A flex column, so an empty or failed load is the frame's one centred empty state (P1, B4).
-          <div className="flex min-h-0 flex-1 flex-col">{body}</div>
+          <div className="relative flex min-h-0 flex-1 flex-col">
+            <FloatRoomContext.Provider value={floatRoom}>{body}</FloatRoomContext.Provider>
+            {floatingNode}
+          </div>
         ) : two ? (
           <>
             <div ref={listCol} style={{ width: listWidth }} className="relative flex shrink-0 flex-col border-r border-line">
-              <nav
-                aria-label="Changed files"
-                {...(floatRoom > 0 ? { style: { scrollPaddingBottom: floatRoom } } : {})}
-                className="@container/list flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-pane pt-1 pb-4"
-              >
-                {reviewHeader}
-                {list}
-                <FloatRoom />
-              </nav>
+              {listHeader}
+              <FloatRoomContext.Provider value={props.floatingComposer ? 0 : outerFloatRoom}>
+                <nav
+                  aria-label="Changed files"
+                  {...(!props.floatingComposer && outerFloatRoom > 0 ? { style: { scrollPaddingBottom: outerFloatRoom } } : {})}
+                  className="@container/list flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-pane pt-1 pb-4"
+                >
+                  {reviewHeader}
+                  {list}
+                  <FloatRoom />
+                </nav>
+              </FloatRoomContext.Provider>
               <SidebarResizeHandle
                 target={listCol}
                 edge="right"
@@ -284,20 +325,32 @@ export function ChangesView(props: ChangesViewProps) {
                 onCommit={setListWidth}
               />
             </div>
-            {diff}
+            <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+              <FloatRoomContext.Provider value={floatRoom}>{diff}</FloatRoomContext.Provider>
+              {floatingNode}
+            </div>
           </>
         ) : showDiff && diff ? (
-          diff
+          <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+            <FloatRoomContext.Provider value={floatRoom}>{diff}</FloatRoomContext.Provider>
+            {floatingNode}
+          </div>
         ) : (
-          <nav
-            aria-label="Changed files"
-            {...(floatRoom > 0 ? { style: { scrollPaddingBottom: floatRoom } } : {})}
-            className="@container/list flex min-w-0 flex-1 flex-col gap-2 overflow-y-auto px-pane pt-1 pb-4"
-          >
-            {reviewHeader}
-            {list}
-            <FloatRoom />
-          </nav>
+          <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+            {listHeader}
+            <FloatRoomContext.Provider value={floatRoom}>
+              <nav
+                aria-label="Changed files"
+                {...(floatRoom > 0 ? { style: { scrollPaddingBottom: floatRoom } } : {})}
+                className="@container/list flex min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-y-auto px-pane pt-1 pb-4"
+              >
+                {reviewHeader}
+                {list}
+                <FloatRoom />
+              </nav>
+            </FloatRoomContext.Provider>
+            {floatingNode}
+          </div>
         )}
         <Presence show={confirm !== null}>
           {confirm && <RevertDialog confirm={confirm} onCancel={() => setConfirm(null)} onConfirm={() => void runConfirm()} />}

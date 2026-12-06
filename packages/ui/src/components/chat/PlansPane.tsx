@@ -307,7 +307,7 @@ export function PlansPane() {
           tone="err"
           title="Could not load plans"
           actions={
-            <Button variant="quiet" size="sm" onClick={() => void refresh({ force: true })}>
+            <Button variant="secondary" size="sm" onClick={() => void refresh({ force: true })}>
               Try again
             </Button>
           }
@@ -319,7 +319,7 @@ export function PlansPane() {
           title="No plans for this chat yet"
           actions={
             hasWorkspace ? (
-              <Button variant="quiet" size="sm" onClick={handleFocusChat}>
+              <Button variant="secondary" size="sm" onClick={handleFocusChat}>
                 Back to chat
               </Button>
             ) : undefined

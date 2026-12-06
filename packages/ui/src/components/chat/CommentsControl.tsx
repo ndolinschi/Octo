@@ -115,7 +115,7 @@ export function CommentsControl(props: { open?: boolean; onOpenChange?(open: boo
               </section>
             ))}
           </div>
-          <div className="flex h-bar shrink-0 items-center justify-end border-t border-line px-2">
+          <div className="flex h-ctl-lg shrink-0 items-center justify-end border-t border-line px-2">
             <Button
               size="xs"
               variant="quiet"

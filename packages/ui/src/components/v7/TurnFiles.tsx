@@ -49,14 +49,7 @@ export const TurnFiles = memo(function TurnFiles(props: {
                 <Spinner />
               </span>
             ) : (
-              <IconButton
-                icon={Undo2}
-                size="xs"
-                label="Revert all changes from this request"
-                disabled={allReverted}
-                onClick={handleRevert}
-                className="max-md:size-10"
-              />
+              <IconButton icon={Undo2} size="xs" label="Revert all changes from this request" disabled={allReverted} onClick={handleRevert} />
             )}
           </>
         }

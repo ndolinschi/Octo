@@ -302,7 +302,7 @@ function SecretInput({ field, domId, describedBy, invalid, state }: ControlProps
         label={shown ? "Hide" : "Show"}
         pressed={shown}
         size="sm"
-        className="absolute top-0.5 right-0.5 touch:top-1.5 touch:right-1.5"
+        className="absolute top-1/2 right-0.5 -translate-y-1/2 phone:right-0"
         onClick={() => setShown((s) => !s)}
       />
     </div>

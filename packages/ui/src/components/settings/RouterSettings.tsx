@@ -28,6 +28,7 @@ export function RouterSettings(props: { open?: boolean; onOpen?(open: boolean): 
         // B7: the router by what it does for a person, and what happens without it.
         description="Optional. Uses cheaper models for small tasks and can cap spending. When off, each task uses its tier's model."
         status={enabledSetting ? <ProviderStatusPill tone={routerOn ? "ok" : "muted"} label={routerOn ? "On" : "Off"} /> : null}
+        statusOrder="before"
         control={
           <Button
             variant="quiet"
@@ -36,8 +37,8 @@ export function RouterSettings(props: { open?: boolean; onOpen?(open: boolean): 
             aria-expanded={open}
             aria-controls={panelId}
             onClick={() => setOpen((o) => !o)}
-            // A quiet button's text ends on the row's control edge, as a boxed control's frame does.
-            className="-mr-2"
+            // On wide layouts a quiet button's text ends on the row's control edge, as a boxed control's frame does.
+            className="settings:-mr-2"
           >
             {open ? "Hide" : "Show"}
           </Button>
@@ -100,6 +101,7 @@ function RouterSwitch() {
       htmlFor={id}
       description={s.editable ? "Octo starts the router that comes with the app and sends model requests through it." : (s.note ?? `Set by the ${s.source}`)}
       status={<SaveStatus state={saved} restart={harness.needsRestart(s.id)} onRestart={restart} />}
+      inlineControl
       control={
         <Switch
           id={id}

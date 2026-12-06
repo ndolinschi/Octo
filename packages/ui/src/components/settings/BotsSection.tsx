@@ -65,12 +65,15 @@ function BotRosterRow(props: {
   const glyph = botGlyphState(bot);
   return (
     <SettingsRow
-      leading={<BotAvatar icon={bot.avatar_icon} color={bot.avatar_color} size={20} glyph={glyph === "idle" ? null : glyph} />}
+      leading={<BotAvatar icon={bot.avatar_icon} color={bot.avatar_color} size={22} glyph={glyph === "idle" ? null : glyph} />}
       title={bot.name}
       description={botSummary(bot, providers)}
       status={<SaveStatus state={saveState} />}
       control={
         <div className="flex items-center gap-2">
+          <Button variant="secondary" size="xs" shape="pill" className="hidden sm:inline-flex" onClick={() => onOpenSection()}>
+            Open
+          </Button>
           <Switch label={`Enable ${bot.name}`} checked={bot.enabled} disabled={busy} onChange={(enabled) => void runSave(() => onUpdate({ enabled }))} />
           <IconMenu
             size="sm"
@@ -247,7 +250,7 @@ export function BotsSection() {
             title="No bots yet"
             description="Create a persistent bot session with its own instructions, routines, and shared workspace."
             control={
-              <Button size="sm" data-add-bot onClick={openCreate}>
+              <Button variant="primary" size="sm" shape="pill" data-add-bot onClick={openCreate}>
                 Add bot
               </Button>
             }
@@ -273,7 +276,7 @@ export function BotsSection() {
               title="Add a bot"
               description="Create a persistent bot session from a template or start blank."
               control={
-                <Button size="sm" data-add-bot onClick={openCreate}>
+                <Button variant="secondary" size="sm" shape="pill" data-add-bot onClick={openCreate}>
                   Add
                 </Button>
               }

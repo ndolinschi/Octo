@@ -18,7 +18,7 @@ import { useModal } from "./useModal";
  * scroll; below 560px of height or 600px of width it is a full-window sheet. The panel is a size container (`dialog`),
  * so field grids inside switch to one column below 520px of dialog width (`@min-[520px]/dialog:grid-cols-2`).
  */
-export function Dialog(props: {
+export type DialogProps = {
   title: string;
   description?: string;
   onClose(): void;
@@ -29,43 +29,27 @@ export function Dialog(props: {
   /** A row under the title (view tabs). */
   nav?: ReactNode;
   /**
-   * A long read-only body (the shortcut list): its scrolling ends fade, and PageUp / PageDown / Home / End / the arrows scroll
+   * A long read-only body (the shortcut list): adds extra bottom breathing room, and PageUp / PageDown / Home / End / the arrows scroll
    * it while focus is on the dialog's buttons (it has no field of its own to take them).
    */
   reading?: boolean;
-}) {
-  const { onClose } = props;
-  const panel = useRef<HTMLDivElement>(null);
+};
+
+/** The dialog's non-portalled DOM structure (exported for unit tests). */
+export function DialogFrame(
+  props: DialogProps & {
+    state: "open" | "closed";
+    edges?: { top: boolean; bottom: boolean };
+    panel?: RefObject<HTMLDivElement | null>;
+    body?: RefObject<HTMLDivElement | null>;
+  },
+) {
+  const { onClose, state, edges = { top: false, bottom: false }, panel, body } = props;
   const titleId = useId();
   const descId = useId();
-  const state = usePresence();
-
-  useModal(panel, onClose);
-  // Direction 7: on the phone a dialog is a history entry (the system's Back closes it, as it does a sheet).
-  useHistoryLayer(usePhone() && state === "open", () => onClose());
-  const body = useRef<HTMLDivElement>(null);
-  const edges = useScrollEdges(body);
-  // The ends fade only for a `reading` body (`fade-y` reads the attribute this sets).
-  useScrollFade(body, "y");
   const reading = props.reading === true;
-  useEffect(() => {
-    const el = panel.current;
-    if (!reading || !el) return;
-    const onKey = (e: KeyboardEvent) => {
-      const b = body.current;
-      if (!b || e.altKey || e.ctrlKey || e.metaKey) return;
-      const page = Math.max(40, b.clientHeight - 40);
-      const by: Record<string, number> = { PageDown: page, PageUp: -page, ArrowDown: 40, ArrowUp: -40, End: b.scrollHeight, Home: -b.scrollHeight };
-      const d = by[e.key];
-      if (d === undefined) return;
-      e.preventDefault();
-      b.scrollBy({ top: d });
-    };
-    el.addEventListener("keydown", onKey);
-    return () => el.removeEventListener("keydown", onKey);
-  }, [reading]);
 
-  return createPortal(
+  return (
     <div className={cn("fixed inset-0 z-50 flex flex-col items-center justify-center p-3", SHEET_OUTER)} inert={state === "closed"}>
       <div className="octo-scrim fixed inset-0 bg-scrim" data-state={state} onMouseDown={onClose} aria-hidden />
       <div
@@ -87,9 +71,11 @@ export function Dialog(props: {
           SHEET_PANEL,
         )}
       >
-        <div className={cn("flex shrink-0 items-start gap-3 px-4 pt-4 pb-3 sm:px-5 sm:pt-5", edges.top && "shadow-[inset_0_-1px_0_var(--octo-line)]")}>
-          <div className="min-w-0 flex-1 pt-0.5">
-            <h2 id={titleId} className="text-heading break-words text-fg">
+        <div
+          className={cn("flex shrink-0 items-start gap-3 px-4 pt-4 pb-3 sm:px-5 sm:pt-5 phone:py-2", edges.top && "shadow-[inset_0_-1px_0_var(--octo-line)]")}
+        >
+          <div className="min-w-0 flex-1 pt-0.5 phone:pt-0">
+            <h2 id={titleId} className="text-heading break-words text-fg phone:flex phone:min-h-ctl-lg phone:items-center">
               {props.title}
             </h2>
             {props.description && (
@@ -98,15 +84,15 @@ export function Dialog(props: {
               </p>
             )}
           </div>
-          <IconButton icon={X} label="Close" onClick={onClose} className="-mt-0.5 -mr-1.5" />
+          <IconButton icon={X} label="Close" onClick={onClose} className="-mt-0.5 -mr-1.5 phone:mt-0 phone:-mr-2" />
         </div>
         {props.nav && <div className="px-4 pb-3 sm:px-5">{props.nav}</div>}
         <div
           ref={body}
           data-dialog-body
           className={cn(
-            "min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 empty:hidden sm:px-5",
-            reading ? "fade-y pb-6" : props.footer ? "pb-3" : "pb-4 sm:pb-5",
+            "min-h-0 flex-1 overflow-y-auto overscroll-contain fade-y px-4 empty:hidden sm:px-5",
+            reading ? "pb-6" : props.footer ? "pb-4" : "pb-4 sm:pb-5",
           )}
         >
           {props.children}
@@ -122,9 +108,41 @@ export function Dialog(props: {
           </div>
         )}
       </div>
-    </div>,
-    document.body,
+    </div>
   );
+}
+
+export function Dialog(props: DialogProps) {
+  const { onClose } = props;
+  const panel = useRef<HTMLDivElement>(null);
+  const state = usePresence();
+
+  useModal(panel, onClose);
+  // Direction 7: on the phone a dialog is a history entry (the system's Back closes it, as it does a sheet).
+  useHistoryLayer(usePhone() && state === "open", () => onClose());
+  const body = useRef<HTMLDivElement>(null);
+  const edges = useScrollEdges(body);
+  // Fade whichever end of the body has more to scroll (`fade-y` reads `data-fade`; non-scrolling dialogs stay unmasked).
+  useScrollFade(body, "y");
+  const reading = props.reading === true;
+  useEffect(() => {
+    const el = panel.current;
+    if (!reading || !el) return;
+    const onKey = (e: KeyboardEvent) => {
+      const b = body.current;
+      if (!b || e.altKey || e.ctrlKey || e.metaKey) return;
+      const page = Math.max(40, b.clientHeight - 40);
+      const by: Record<string, number> = { PageDown: page, PageUp: -page, ArrowDown: 40, ArrowUp: -40, End: b.scrollHeight, Home: -b.scrollHeight };
+      const d = by[e.key];
+      if (d === undefined) return;
+      e.preventDefault();
+      b.scrollBy({ top: d });
+    };
+    el.addEventListener("keydown", onKey);
+    return () => el.removeEventListener("keydown", onKey);
+  }, [reading]);
+
+  return createPortal(<DialogFrame {...props} state={state} edges={edges} panel={panel} body={body} />, document.body);
 }
 
 /** Below 560px of window height or 600px of width the dialog is a full-window sheet (decision 51). */

@@ -1,20 +1,4 @@
-import {
-  ArrowLeft,
-  Blocks,
-  Bot,
-  Brain,
-  Cpu,
-  Gauge,
-  Info,
-  Palette,
-  Plug,
-  Settings,
-  Shield,
-  Smartphone,
-  SquareCode,
-  Terminal,
-  type LucideIcon,
-} from "lucide-react";
+import { Blocks, Bot, Brain, Cpu, Gauge, Info, Palette, Plug, Settings, Shield, Smartphone, SquareCode, Terminal, X, type LucideIcon } from "lucide-react";
 import { useRef, type KeyboardEvent } from "react";
 import { useRowKeys } from "../../lib/hooksMore";
 import { settingsHref } from "../../lib/route";
@@ -47,7 +31,7 @@ const GLYPHS: Record<SectionId, LucideIcon> = {
   about: Info,
 };
 
-/** Decision 59: the settings navigation in the sidebar's place — "← Back", the search field, then the sections. */
+/** Decision 59: the settings navigation in the sidebar's place — "Close settings", the search field, then the sections. */
 export function SettingsNav(props: {
   section: SectionId;
   searching: boolean;
@@ -66,14 +50,15 @@ export function SettingsNav(props: {
   useSidebarWidth(nav);
   return (
     <nav ref={nav} aria-label="Settings" className="flex h-full w-sidebar shrink-0 flex-col bg-window pl-gutter max-settings:hidden">
-      {/* The sidebar's frame (8 gutter, 8 inset): "Back" on the sidebar's first row, every glyph on x=24, every label on x=48. */}
+      {/* The sidebar's frame (8 gutter, 8 inset): "Close settings" on the sidebar's first row, every glyph on x=24, every label on x=48. */}
       <div className="flex min-h-0 flex-1 flex-col gap-2 p-pane">
         <ListRow
           size="md"
           tone="quiet"
-          title="Back"
+          title="Close settings"
           tip="Back to the app"
-          leading={<Glyph icon={ArrowLeft} size={16} className="text-fg-2" />}
+          meta="Esc"
+          leading={<Glyph icon={X} size={16} className="text-fg-2" />}
           onClick={props.onBack}
         />
         <SearchField label="Search settings" align="rows" value={props.query} onChange={props.onQuery} onKeyDown={props.onSearchKey} />

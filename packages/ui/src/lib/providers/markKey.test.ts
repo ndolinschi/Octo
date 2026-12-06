@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { markKeyOf } from "./markKey";
 
@@ -7,6 +8,14 @@ test("a provider id gets that provider's own mark", () => {
   assert.equal(markKeyOf("api"), "anthropic");
   assert.equal(markKeyOf("codex"), "codex");
   assert.equal(markKeyOf("copilot"), "copilot");
+  assert.equal(markKeyOf("ollama"), "ollama");
+  assert.equal(markKeyOf("ollama:qwen2.5-coder:3b"), "ollama");
+  assert.equal(markKeyOf("ollama:"), null);
+});
+
+test("ollama mark asset exists as a clean monochrome SVG", () => {
+  const svg = readFileSync(new URL("../../assets/providers/ollama.svg", import.meta.url), "utf8");
+  assert.match(svg, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="[^"]+" fill-rule="evenodd"><path d="[^"]+"\/>/);
 });
 
 test("a model id gets its vendor's mark", () => {

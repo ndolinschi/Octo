@@ -94,7 +94,7 @@ export function FieldsSection() {
         <Segmented<string> size="xs" label="Region compact" options={REGIONS} value={seg} onChange={setSeg} />
         <Segmented<string> size="xs" disabled label="Region disabled" options={REGIONS} value={seg} onChange={setSeg} />
         <Segmented<string> label="Region, none chosen" options={REGIONS} value={none} onChange={setNone} />
-        <span className="octo-in-card rounded-md bg-raised p-card">
+        <span className="octo-in-card rounded-md bg-raised p-card shadow-card">
           <Segmented<string> label="Region in a card" options={REGIONS} value={seg} onChange={setSeg} />
         </span>
       </Variants>

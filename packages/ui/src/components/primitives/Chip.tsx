@@ -24,6 +24,7 @@ export const Chip = forwardRef<
     size?: "xs" | "sm";
     bare?: boolean;
     open?: boolean;
+    pill?: boolean;
     warn?: boolean;
     /** A title (a session's) is cut at its end; a path or name keeps both ends (the default, `MiddleText`). */
     cut?: "middle" | "end";
@@ -33,7 +34,10 @@ export const Chip = forwardRef<
      */
     parts?: { provider: string; model: string } | null | undefined;
   }
->(function Chip({ icon, lead, label, name, tip, size = "sm", bare = false, open = false, warn = false, cut = "middle", parts, className, ...rest }, ref) {
+>(function Chip(
+  { icon, lead, label, name, tip, size = "sm", bare = false, open = false, pill = false, warn = false, cut = "middle", parts, className, ...rest },
+  ref,
+) {
   const spec = CONTROL[size];
   return (
     <button
@@ -44,11 +48,18 @@ export const Chip = forwardRef<
       title={tip ?? `${name}: ${label}`}
       aria-expanded={open}
       className={cn(
-        "touch-hit flex min-w-0 shrink-0 press items-center gap-1.5 rounded-sm hover:bg-hover disabled:pointer-events-none disabled:opacity-50",
+        "touch-hit flex min-w-0 shrink-0 press items-center gap-1.5 disabled:pointer-events-none disabled:opacity-50",
+        pill ? "rounded-full" : "rounded-sm",
         spec.h,
         spec.text,
         bare ? cn(BARE_SIZE[size], "justify-center") : "px-2",
-        open ? "bg-active text-fg" : warn ? "text-warn hover:text-warn" : "text-fg-2 hover:text-fg",
+        pill
+          ? open
+            ? "bg-active text-fg shadow-[inset_0_0_0_1px_var(--octo-line-strong)]"
+            : warn
+              ? "bg-seg-track text-warn shadow-[inset_0_0_0_1px_var(--octo-line)] hover:bg-btn-hover hover:text-warn"
+              : "bg-seg-track text-fg shadow-[inset_0_0_0_1px_var(--octo-line)] hover:bg-btn-hover"
+          : cn("hover:bg-hover", open ? "bg-active text-fg" : warn ? "text-warn hover:text-warn" : "text-fg-2 hover:text-fg"),
         className,
       )}
       {...rest}

@@ -7,7 +7,7 @@ import type { AccessMode, Approval, ConversationMarker, InputRequest, Message, P
 
 export type BotRole = "hub" | "spoke";
 
-export type BotAvatarStyle = "bottts-neutral" | "shapes" | "glass" | "thumbs";
+export type BotAvatarStyle = "grok" | "bottts-neutral" | "shapes" | "glass" | "thumbs";
 
 export type BotAvatarIcon =
   | `${BotAvatarStyle}:${string}`
@@ -19,6 +19,12 @@ export type BotAvatarIcon =
   | "diamond"
   | "clover"
   | "hex"
+  | "circle"
+  | "squircle"
+  | "capsule"
+  | "triangle"
+  | "cloud"
+  | "droplet"
   | "bot"
   | "sparkles"
   | "terminal"
@@ -30,7 +36,7 @@ export type BotAvatarIcon =
   | "code"
   | "book";
 
-export type BotAvatarColor = "ivory" | "accent" | "violet" | "emerald" | "amber" | "rose" | "cyan" | "slate";
+export type BotAvatarColor = "ivory" | "accent" | "violet" | "emerald" | "amber" | "rose" | "cyan" | "slate" | "orange" | "pink";
 
 export type BotUnattendedPolicy = "draft_only" | "supervised" | "autopilot";
 
