@@ -1,7 +1,7 @@
 import type { WindowChrome } from "@octo/ui";
 import { useEffect, useState } from "react";
 import { isTauri } from "./bridgeChoice";
-import { chromeFor, describeChrome, isDragTarget, macPreview, PREVIEW_MAC_UA, type ChromeDebug } from "./windowChrome";
+import { chromeFor, describeChrome, dragElement, isDragTarget, macPreview, PREVIEW_MAC_UA, type ChromeDebug } from "./windowChrome";
 
 /**
  * The window frame for `OctoApp`'s `chrome` prop. In a browser it is the default (nothing loaded). In the macOS app it also
@@ -24,30 +24,35 @@ export function useWindowChrome(): WindowChrome {
         if (!live) return;
         const win = getCurrentWindow();
         const onDown = (e: MouseEvent) => {
-          if (e.button !== 0 || !(e.target instanceof Element) || !isDragTarget(e.target)) return;
+          if (e.button !== 0 || !isDragTarget(dragElement(e.target))) return;
+          e.preventDefault();
           if (e.detail === 2) void win.toggleMaximize().catch(() => undefined);
           else if (e.detail === 1) void win.startDragging().catch(() => undefined);
         };
         document.addEventListener("mousedown", onDown);
+        let unlisten: (() => void) | null = null;
+        stop = () => {
+          document.removeEventListener("mousedown", onDown);
+          unlisten?.();
+          unlisten = null;
+        };
         const isLive = () => live;
         const sync = () =>
           void win
             .isFullscreen()
             .then((f) => isLive() && setFullscreen(f))
             .catch(() => undefined);
-        let unlisten: () => void;
         try {
-          unlisten = await win.onResized(sync);
+          const off = await win.onResized(sync);
+          if (!isLive()) {
+            off();
+            return;
+          }
+          unlisten = off;
+          sync();
         } catch {
-          document.removeEventListener("mousedown", onDown);
-          return;
+          // Fullscreen inset tracking failed; keep window dragging active.
         }
-        sync();
-        stop = () => {
-          document.removeEventListener("mousedown", onDown);
-          unlisten();
-        };
-        if (!isLive()) stop();
       })
       .catch(() => undefined);
     return () => {

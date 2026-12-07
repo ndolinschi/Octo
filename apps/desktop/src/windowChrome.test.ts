@@ -5,6 +5,7 @@ import {
   BAR_BUTTON_GAP,
   chromeFor,
   describeChrome,
+  dragElement,
   isDragTarget,
   MAC_CONTROLS_CENTER_Y,
   MAC_INSET_START,
@@ -34,9 +35,22 @@ const el = (matches: string[]) => ({ closest: (sel: string) => (matches.some((m)
 
 test("a press in a drag region drags; on a control inside it, it does not", () => {
   assert.equal(isDragTarget(el(["[data-drag-region]"])), true);
+  assert.equal(isDragTarget(el(["[data-drag-region]", '[role="tablist"]'])), true);
   assert.equal(isDragTarget(el(["[data-drag-region]", "button"])), false);
+  assert.equal(isDragTarget(el(["[data-drag-region]", '[role="tab"]'])), false);
+  assert.equal(isDragTarget(el(["[data-drag-region]", '[role="separator"]'])), false);
+  assert.equal(isDragTarget(el(["[data-drag-region]", "[data-no-drag]"])), false);
   assert.equal(isDragTarget(el([])), false);
   assert.equal(isDragTarget(null), false);
+});
+
+test("dragElement handles Element-like targets and child Text nodes", () => {
+  const region = el(["[data-drag-region]"]);
+  assert.equal(dragElement(region), region);
+  assert.equal(dragElement({ parentElement: region }), region);
+  assert.equal(dragElement({ parentElement: null }), null);
+  assert.equal(dragElement("text"), null);
+  assert.equal(dragElement(null), null);
 });
 
 test("the macOS window config places the lights where the chrome says", () => {

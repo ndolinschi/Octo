@@ -54,7 +54,21 @@ export function chromeFor(tauri: boolean, userAgent: string, fullscreen: boolean
 /** The part of the DOM API `isDragTarget` needs (so a test can pass a fake). */
 type Closest = { closest(selector: string): unknown };
 
-const CONTROLS = 'button, a, input, select, textarea, summary, [role="button"], [role="tab"], [role="menuitem"], [contenteditable="true"], [data-no-drag]';
+const CONTROLS =
+  'button, a, input, select, textarea, summary, [role="button"], [role="tab"], [role="menuitem"], [role="separator"], [contenteditable="true"], [data-no-drag]';
+
+function hasClosest(v: unknown): v is Closest {
+  return typeof v === "object" && v !== null && "closest" in v && typeof v.closest === "function";
+}
+
+/** Resolves an event target (Element or child Text node) to the nearest Element-like object for `isDragTarget`. */
+export function dragElement(target: unknown): Closest | null {
+  if (hasClosest(target)) return target;
+  if (typeof target === "object" && target !== null && "parentElement" in target && hasClosest(target.parentElement)) {
+    return target.parentElement;
+  }
+  return null;
+}
 
 /** A press starts a window drag when it lands in a `data-drag-region` (set by `packages/ui`) and not on a control inside it. */
 export function isDragTarget(target: Closest | null): boolean {
