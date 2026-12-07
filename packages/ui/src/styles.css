@@ -554,7 +554,8 @@
   [role="menuitem"],
   [role="option"],
   [role="treeitem"],
-  [role="separator"] {
+  [role="separator"],
+  [data-drag-region] {
     cursor: default;
     user-select: none;
   }

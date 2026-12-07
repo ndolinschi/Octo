@@ -1,10 +1,14 @@
 import type { HostState } from "./hostBridge";
+import { useWindowChrome } from "./useWindowChrome";
 
 /** The desktop app's own start-up screen: "Starting Octo…", or what went wrong with the log tail and Retry. */
 export function HostStatus({ state, retrying, onRetry }: { state: Exclude<HostState, { phase: "ready" }>; retrying: boolean; onRetry: () => void }) {
+  useWindowChrome();
+  const dragStrip = <div data-title-bar data-drag-region aria-hidden className="absolute inset-x-0 top-0 h-bar" />;
   if (state.phase === "starting") {
     return (
-      <main className="grid h-full place-items-center bg-window px-6 text-fg" role="status" aria-live="polite">
+      <main className="relative grid h-full place-items-center bg-window px-6 text-fg" role="status" aria-live="polite">
+        {dragStrip}
         <div className="flex flex-col items-center gap-4 text-center">
           <div className="grid size-10 place-items-center rounded-xl border border-panel-edge bg-panel shadow-panel">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden>
@@ -21,7 +25,8 @@ export function HostStatus({ state, retrying, onRetry }: { state: Exclude<HostSt
     );
   }
   return (
-    <main className="grid h-full place-items-center bg-window px-6 text-fg" aria-labelledby="host-failed-title">
+    <main className="relative grid h-full place-items-center bg-window px-6 text-fg" aria-labelledby="host-failed-title">
+      {dragStrip}
       <div className="w-full max-w-[560px]">
         <h1 id="host-failed-title" className="text-title text-fg">
           Octo could not start

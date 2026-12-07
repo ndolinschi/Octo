@@ -158,13 +158,14 @@ export function Dock() {
 
   return (
     <div ref={ref} className="relative flex min-h-0 min-w-0 flex-1">
+      <div aria-hidden data-drag-region className="absolute inset-x-0 top-0 h-bar phone:hidden" />
       {groups.map((g, i) => {
         const before = groups[i - 1];
         const alone = ws.narrow || ws.maximised !== null;
         return (
           <Fragment key={g.id}>
             {before && !alone && (
-              <Suspense fallback={<div className="w-gutter shrink-0" />}>
+              <Suspense fallback={<div className="mt-bar w-gutter shrink-0" />}>
                 <Divider index={i - 1} value={before.size} preview={preview} />
               </Suspense>
             )}

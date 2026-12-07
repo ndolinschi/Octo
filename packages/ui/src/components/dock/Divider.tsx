@@ -51,11 +51,11 @@ export default function Divider({ index, value, preview }: { index: number; valu
       }}
       onKey={(dx) => ws.resize(index, dx)}
       onReset={() => ws.equalize()}
-      className="group/divider relative w-gutter shrink-0 cursor-col-resize outline-none before:absolute before:-inset-x-1 before:inset-y-0 before:content-[''] focus-visible:shadow-none"
+      className="group/divider relative mt-bar w-gutter shrink-0 cursor-col-resize outline-none before:absolute before:-inset-x-1 before:inset-y-0 before:content-[''] focus-visible:shadow-none"
     >
       <span
         aria-hidden
-        className="absolute top-bar bottom-3 left-1/2 w-0.5 -translate-x-1/2 rounded-full transition-[background-color] duration-fast group-hover/divider:bg-line-strong group-focus-visible/divider:bg-focus group-data-[dragging]/divider:bg-focus"
+        className="absolute top-0 bottom-3 left-1/2 w-0.5 -translate-x-1/2 rounded-full transition-[background-color] duration-fast group-hover/divider:bg-line-strong group-focus-visible/divider:bg-focus group-data-[dragging]/divider:bg-focus"
       />
     </ResizeHandle>
   );
