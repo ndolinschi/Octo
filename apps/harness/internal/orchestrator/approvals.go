@@ -270,6 +270,9 @@ func isEditACP(call acp.ToolCall) bool {
 // in a credential directory) asks unless access is full. accept_edits approves
 // an edit only when every path it names is writable inside the project.
 func (rt *runtime) asksACP(ctx context.Context, call acp.ToolCall) bool {
+	if modDecisionFromContext(ctx) == modes.DecisionAsk {
+		return true
+	}
 	if (call.Kind == "read" || call.Kind == "search") && rt.acpPathsReadable(call) {
 		return false
 	}

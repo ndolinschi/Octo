@@ -117,7 +117,7 @@ func (rt *runtime) runACPOrchestrator(ctx context.Context, orch projectstore.Age
 	}
 	s.applyMode(ctx, rt, client, sessID)
 	s.mu.Lock()
-	s.lastTurnMode = rt.mode
+	s.lastTurnMode = rt.effectiveBaseMode()
 	s.mu.Unlock()
 	endSpan := rt.trackSpan(ctx, orch.ID, "", changes.SourceACPTurn)
 	sent := time.Now()
@@ -143,7 +143,7 @@ func (rt *runtime) runACPOrchestrator(ctx context.Context, orch projectstore.Age
 				s.mu.Unlock()
 				s.applyMode(ctx, rt, client, sessID)
 				s.mu.Lock()
-				s.lastTurnMode = rt.mode
+				s.lastTurnMode = rt.effectiveBaseMode()
 				s.mu.Unlock()
 				stop, err = client.PromptWith(ctx, sessID, prompt2, images, handler)
 			}

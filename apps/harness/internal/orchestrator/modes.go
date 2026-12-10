@@ -642,11 +642,20 @@ const agentModeResumeNote = "Mode: AGENT. You are now in Agent mode (read-write)
 // Ask and Plan always carry their read-only note; Agent carries agentModeResumeNote
 // when switching out of Ask/Plan or when resuming a non-fresh session whose prior
 // mode is unknown, so the agent does not remain stuck in read-only/plan behavior.
+func isWritableBaseMode(m string) bool {
+	switch m {
+	case projectstore.ModeAgent, projectstore.ModeDefault, projectstore.ModeAcceptEdits, projectstore.ModeBypass, projectstore.ModeAutopilot:
+		return true
+	default:
+		return false
+	}
+}
+
 func acpPromptModeNote(turnMode, prevMode string, fresh bool) string {
 	if n := modeNote(turnMode); n != "" {
 		return n
 	}
-	if turnMode == projectstore.ModeAgent && (prevMode == projectstore.ModeAsk || prevMode == projectstore.ModePlan || (!fresh && prevMode == "")) {
+	if isWritableBaseMode(turnMode) && (prevMode == projectstore.ModeAsk || prevMode == projectstore.ModePlan || (!fresh && prevMode == "")) {
 		return agentModeResumeNote
 	}
 	return ""

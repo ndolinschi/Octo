@@ -62,10 +62,13 @@ func ExportZip(spec ModeSpec) (zipBytes []byte, filename string, err error) {
 
 func exportedPluginID(modID string) string {
 	// Ensure the resulting ID conforms to extensions.pluginIDPattern
-	// (lowercase ^[a-z0-9][a-z0-9._-]{1,62}[a-z0-9]$, no "..", "._", or trailing ".").
+	// (lowercase ^[a-z0-9][a-z0-9._-]{1,62}[a-z0-9]$, no "..", "._", or trailing "._-").
 	clean := strings.ReplaceAll(modID, "..", "-")
 	clean = strings.ReplaceAll(clean, "._", "-")
-	clean = strings.TrimRight(clean, ".")
+	clean = strings.TrimRight(clean, "._-")
+	if clean == "" {
+		clean = "custom"
+	}
 	id := "local.mod." + clean
 	if len(id) > 64 {
 		id = strings.TrimRight(id[:64], "._-")

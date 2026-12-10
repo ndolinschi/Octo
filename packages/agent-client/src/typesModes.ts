@@ -52,6 +52,7 @@ export type LocalModRecord = ModeSpec & {
 export type PluginModRecord = ModeSpec & {
   pluginId: string;
   pluginName?: string;
+  qualifiedId?: string;
   enabled?: boolean;
 };
 

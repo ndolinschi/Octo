@@ -5,7 +5,7 @@ import { errorMessage, structuredError } from "../../lib/format";
 import { DEFAULT_SESSION_MODES } from "../../lib/modes";
 import { settingsHref } from "../../lib/route";
 import { useApp } from "../../state/app";
-import { subscribePluginBusEvents } from "../../state/pluginRuntimeBus";
+import { publishPluginBusEvent, subscribePluginBusEvents } from "../../state/pluginRuntimeBus";
 import { Button } from "../primitives/Button";
 import { Dialog } from "../primitives/Dialog";
 import { Glyph } from "../primitives/Glyph";
@@ -30,12 +30,23 @@ export function summarizeToolPolicy(policy?: ModeToolPolicy): string[] {
   if (policy.allow?.length) parts.push(`${policy.allow.length} allow`);
   if (policy.ask?.length) parts.push(`${policy.ask.length} ask`);
   if (policy.deny?.length) parts.push(`${policy.deny.length} deny`);
-  const globs = [...(policy.allow ?? []), ...(policy.ask ?? []), ...(policy.deny ?? [])].flatMap((e) => e.paths ?? []);
+  const globs = [...new Set([...(policy.allow ?? []), ...(policy.ask ?? []), ...(policy.deny ?? [])].flatMap((e) => e.paths ?? []))];
   if (globs.length > 0) {
     const shown = globs.slice(0, 3).join(", ");
     parts.push(globs.length > 3 ? `${shown} +${globs.length - 3}` : shown);
   }
   return parts;
+}
+
+function notifyLocalModesUpdated(id: string, reason: string): void {
+  publishPluginBusEvent({
+    eventId: `ui-modes-${Date.now()}`,
+    seq: 0,
+    type: "modes.updated",
+    source: "ui",
+    timestamp: new Date().toISOString(),
+    payload: { id, reason },
+  });
 }
 
 function triggerZipDownload(data: ArrayBuffer, filename: string, type: string): void {
@@ -99,7 +110,7 @@ export function ModesSection() {
         }
       });
     const unsub = subscribePluginBusEvents((env) => {
-      if (alive && (env.type === "modes.updated" || env.type.startsWith("plugin."))) {
+      if (alive && ((env.type === "modes.updated" && env.source !== "ui") || env.type.startsWith("plugin."))) {
         void fetchModes(true);
       }
     });
@@ -119,15 +130,17 @@ export function ModesSection() {
   const saveMod = async (spec: ModeSpec) => {
     if (!modesApi) return;
     setActionNotice(null);
-    const saved = editor?.mode === "edit" ? await modesApi.update(editor.mod.id, spec) : await modesApi.create(spec);
+    const isEdit = editor?.mode === "edit";
+    const saved = isEdit ? await modesApi.update(editor.mod.id, spec) : await modesApi.create(spec);
     setLoad((prev) => {
       if (prev.status !== "ready") return { status: "ready", local: [saved], plugin: [] };
       const exists = prev.local.some((m) => m.id === saved.id);
       const local = exists ? prev.local.map((m) => (m.id === saved.id ? saved : m)) : [...prev.local, saved];
       return { ...prev, local };
     });
+    notifyLocalModesUpdated(saved.id, isEdit ? "updated" : "created");
     setEditor(null);
-    setActionNotice({ tone: "success", text: `${editor?.mode === "edit" ? "Saved" : "Created"} mod "${saved.name}".` });
+    setActionNotice({ tone: "success", text: `${isEdit ? "Saved" : "Created"} mod "${saved.name}".` });
   };
 
   const runDelete = async (mod: LocalModRecord) => {
@@ -137,6 +150,7 @@ export function ModesSection() {
     try {
       await modesApi.remove(mod.id);
       setLoad((prev) => (prev.status === "ready" ? { ...prev, local: prev.local.filter((m) => m.id !== mod.id) } : prev));
+      notifyLocalModesUpdated(mod.id, "deleted");
       setConfirmDelete(null);
       setActionNotice({ tone: "success", text: `Deleted mod "${mod.name}".` });
     } catch (err) {

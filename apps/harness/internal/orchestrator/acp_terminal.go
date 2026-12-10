@@ -45,7 +45,7 @@ type acpTerminal struct {
 	buf         bytes.Buffer
 	truncated   bool
 	exitStatus  *acp.TerminalExitStatus
-	afterRan    bool
+	afterOnce   sync.Once
 	finalOutput string
 	finalIsErr  bool
 }
@@ -331,42 +331,37 @@ func (s *acpSession) TerminalRelease(ctx context.Context, req acp.TerminalIDPara
 }
 
 func (s *acpSession) ensureTerminalAfterHooks(ctx context.Context, term *acpTerminal) {
-	term.mu.Lock()
-	if term.afterRan {
-		term.mu.Unlock()
-		return
-	}
-	var rawOut string
-	isErr := false
-	if term.shortCirc {
-		rawOut = term.shortOut
-		isErr = term.shortIsErr
-	} else {
-		rawOut = term.buf.String()
-		if term.exitStatus != nil && term.exitStatus.ExitCode != nil && *term.exitStatus.ExitCode != 0 {
-			isErr = true
+	term.afterOnce.Do(func() {
+		term.mu.Lock()
+		var rawOut string
+		isErr := false
+		if term.shortCirc {
+			rawOut = term.shortOut
+			isErr = term.shortIsErr
+		} else {
+			rawOut = term.buf.String()
+			if term.exitStatus != nil && term.exitStatus.ExitCode != nil && *term.exitStatus.ExitCode != 0 {
+				isErr = true
+			}
 		}
-	}
-	term.mu.Unlock()
+		term.mu.Unlock()
 
-	dur := time.Since(term.startedAt).Milliseconds()
-	inv := s.rt.toolInvoker(s.agentID)
-	callReq := middleware.ToolCallRequest{
-		ToolUseID:   term.id,
-		Source:      "acp_terminal",
-		Enforcement: middleware.EnforcementFull,
-		Identity:    term.identity,
-		Input:       term.inputJSON,
-	}
-	finalOut, finalErr := inv.runAfter(ctx, callReq, term.identity, term.inputJSON, rawOut, isErr, dur)
+		dur := time.Since(term.startedAt).Milliseconds()
+		inv := s.rt.toolInvoker(s.agentID)
+		callReq := middleware.ToolCallRequest{
+			ToolUseID:   term.id,
+			Source:      "acp_terminal",
+			Enforcement: middleware.EnforcementFull,
+			Identity:    term.identity,
+			Input:       term.inputJSON,
+		}
+		finalOut, finalErr := inv.runAfter(ctx, callReq, term.identity, term.inputJSON, rawOut, isErr, dur)
 
-	term.mu.Lock()
-	if !term.afterRan {
-		term.afterRan = true
+		term.mu.Lock()
 		term.finalOutput = finalOut
 		term.finalIsErr = finalErr
-	}
-	term.mu.Unlock()
+		term.mu.Unlock()
+	})
 }
 
 func (s *acpSession) storeTerminal(t *acpTerminal) {

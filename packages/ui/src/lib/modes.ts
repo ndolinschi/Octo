@@ -58,6 +58,33 @@ export function findSessionMode(modes: readonly SessionModeInfo[], id: string): 
   return modes.find((m) => m.id === canonical);
 }
 
+export type FetchedSessionModes = {
+  scopeKey: string;
+  modes: readonly SessionModeInfo[];
+  /** Reference of `activeSession.available_modes` at the moment `modes` was fetched/updated. */
+  sessionModesRef: readonly SessionModeInfo[] | undefined;
+};
+
+/**
+ * Resolves the authoritative mode list for a session by preferring fresh `GET .../modes` results
+ * (for example after `modes.updated` or plugin toggles) over an unchanged `activeSession.available_modes`,
+ * while still honoring a newer SSE `session.mode_updated` / `session.updated` list if it arrives later.
+ */
+export function resolveAvailableModes(
+  fetched: FetchedSessionModes | null,
+  scopeKey: string,
+  sessionAvailable: readonly SessionModeInfo[] | undefined,
+): readonly SessionModeInfo[] {
+  if (fetched !== null && fetched.scopeKey === scopeKey) {
+    if (sessionAvailable !== undefined && sessionAvailable.length > 0 && sessionAvailable !== fetched.sessionModesRef) {
+      return sessionAvailable;
+    }
+    if (fetched.modes.length > 0) return fetched.modes;
+  }
+  if (sessionAvailable !== undefined && sessionAvailable.length > 0) return sessionAvailable;
+  return DEFAULT_SESSION_MODES;
+}
+
 /** True when switching into this mode must go through an explicit confirmation dialog (never default / never Shift+Tab). */
 export function requiresModeConfirmation(mode: SessionModeInfo | undefined, modeId: string): boolean {
   const canonical = canonicalSessionMode(modeId);

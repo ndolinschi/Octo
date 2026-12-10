@@ -197,6 +197,15 @@ func TestStoreCRUDAndExportZipRoundTrip(t *testing.T) {
 		t.Fatalf("unexpected exported manifest: %+v", res.Manifest)
 	}
 
+	// Trailing '-' or '_' on a valid mod ID must still produce a valid plugin ID.
+	dashZip, _, err := modes.ExportZip(modes.ModeSpec{ID: "review-", Name: "Dash End"})
+	if err != nil {
+		t.Fatalf("ExportZip(review-): %v", err)
+	}
+	if _, err := extensions.ExtractZip(dashZip, t.TempDir()); err != nil {
+		t.Fatalf("ExtractZip(review-): %v", err)
+	}
+
 	if err := st2.Delete("reviewer"); err != nil {
 		t.Fatalf("Delete: %v", err)
 	}

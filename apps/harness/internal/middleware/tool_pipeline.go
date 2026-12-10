@@ -69,7 +69,7 @@ func NormalizeToolKind(rawName string) ToolKind {
 		return ToolKindWrite
 	case "edit", "edit_file", "patch", "apply_patch":
 		return ToolKindEdit
-	case "bash", "exec", "execute", "shell", "run_command", "run_code",
+	case "bash", "exec", "execute", "shell", "run_command",
 		"terminal/create", "terminal/output", "terminal/wait_for_exit", "terminal/kill", "terminal/release":
 		return ToolKindExec
 	case "web_fetch", "fetch", "http_fetch":

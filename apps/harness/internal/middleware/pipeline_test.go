@@ -392,6 +392,7 @@ func TestNormalizeToolIdentityAndShortCircuitResult(t *testing.T) {
 		{"glob", "", `{"pattern":"**/*.go"}`, ToolKindSearch, "", ""},
 		{"search_files", "", `{"pattern":"foo"}`, ToolKindSearch, "", ""},
 		{"spawn_agent", "", `{"task":"x"}`, ToolKindOther, "", ""},
+		{"run_code", "", `{"code":"return 1"}`, ToolKindOther, "", ""},
 		{"Run tests", "execute", `{"raw_input":{"command":"npm test"}}`, ToolKindExec, "", "npm test"},
 	}
 	for _, tc := range cases {

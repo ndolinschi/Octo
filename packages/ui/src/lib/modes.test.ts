@@ -11,6 +11,7 @@ import {
   nextMode,
   nextSafeSessionMode,
   requiresModeConfirmation,
+  resolveAvailableModes,
   sessionModeNote,
 } from "./modes";
 
@@ -91,4 +92,33 @@ test("enforcementBadge and sessionModeNote", () => {
     }) ?? "",
     /Reviewer/,
   );
+});
+
+test("resolveAvailableModes prefers fresh getModes over stale activeSession.available_modes, and honors newer SSE updates", () => {
+  const initialSessionModes = [
+    ...DEFAULT_SESSION_MODES,
+    { id: "mod:old", label: "Old", group: "mod" as const, source: "local" as const, enforcement: "octo" as const },
+  ];
+  const freshGetModes = [
+    ...DEFAULT_SESSION_MODES,
+    { id: "mod:new", label: "New", group: "mod" as const, source: "local" as const, enforcement: "octo" as const },
+  ];
+  const sseUpdatedModes = [
+    ...DEFAULT_SESSION_MODES,
+    { id: "acp:dontAsk", label: "Don't Ask", group: "native" as const, source: "acp" as const, enforcement: "native" as const },
+  ];
+
+  // Before getModes completes: falls back to session's available_modes.
+  assert.deepEqual(resolveAvailableModes(null, "p1:s1", initialSessionModes), initialSessionModes);
+
+  // After modes.updated triggers getModes(p1) while activeSession.available_modes stays unchanged: prefers fresh getModes!
+  const fetched = { scopeKey: "p1:s1", modes: freshGetModes, sessionModesRef: initialSessionModes };
+  assert.deepEqual(resolveAvailableModes(fetched, "p1:s1", initialSessionModes), freshGetModes);
+
+  // When a newer SSE session.mode_updated replaces activeSession.available_modes with a new array reference: honors SSE!
+  assert.deepEqual(resolveAvailableModes(fetched, "p1:s1", sseUpdatedModes), sseUpdatedModes);
+
+  // When switching to another session scope before its getModes resolves: ignores stale fetched list from p1:s1.
+  assert.deepEqual(resolveAvailableModes(fetched, "p1:s2", initialSessionModes), initialSessionModes);
+  assert.deepEqual(resolveAvailableModes(fetched, "p1:s2", undefined), DEFAULT_SESSION_MODES);
 });

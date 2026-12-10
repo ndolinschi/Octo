@@ -1,7 +1,17 @@
 import type { AccessMode, ModeEnforcement, ProjectMode, SessionModeInfo, SessionModesResponse, TierPolicy } from "@octo/agent-client";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { withComments } from "../../lib/comments";
-import { canonicalSessionMode, DEFAULT_SESSION_MODES, effectiveMode, findSessionMode, modeToSend, nextMode, nextSafeSessionMode } from "../../lib/modes";
+import {
+  canonicalSessionMode,
+  DEFAULT_SESSION_MODES,
+  effectiveMode,
+  findSessionMode,
+  modeToSend,
+  nextMode,
+  nextSafeSessionMode,
+  resolveAvailableModes,
+  type FetchedSessionModes,
+} from "../../lib/modes";
 import { promptText } from "../../lib/transcript";
 import { modelsPatchForSessionChoice, servedModel } from "../../lib/models";
 import { canMoveToWorktree, isDefaultSession, sessionWorkspaceLabel } from "../../lib/sessions/current";
@@ -102,11 +112,17 @@ export function useOrchestratorComposer(tab: TabId): Omit<ComposerProps, "commen
   const [pendingTier, setPendingTier] = useState<TierPolicy | null>(null);
   const [pendingAccess, setPendingAccess] = useState<AccessMode | null>(null);
   const [pendingMode, setPendingMode] = useState<string | null>(null);
-  const [sessionModes, setSessionModes] = useState<SessionModesResponse | null>(null);
+  const [sessionModes, setSessionModes] = useState<{
+    scopeKey: string;
+    res: SessionModesResponse;
+    sessionModesRef: readonly SessionModeInfo[] | undefined;
+  } | null>(null);
   const [modesTick, setModesTick] = useState(0);
   // Parity B3 legacy fallback: the mode chosen for the next message only when talking to an older harness without session modes.
   const [override, setOverride] = useState<ProjectMode | null>(null);
   const sessionBacked = Boolean(!isBotsHost && bridge.getModes && bridge.setMode);
+  const modeScopeKey = `${projectId}:${activeSessionId ?? ""}`;
+  const activeSessionModesRef = useLatest(activeSession?.available_modes);
   const legacyModeValue = effectiveMode(override, project?.mode);
   const orchestratorId = project?.orchestrator_agent_id;
   const orchestrator = orchestratorId ? state.agents[orchestratorId] : undefined;
@@ -124,7 +140,7 @@ export function useOrchestratorComposer(tab: TabId): Omit<ComposerProps, "commen
     void bridge
       .getModes(projectId)
       .then((res) => {
-        if (alive) setSessionModes(res);
+        if (alive) setSessionModes({ scopeKey: modeScopeKey, res, sessionModesRef: activeSessionModesRef.current });
       })
       .catch(() => {
         // Fall back to session record / DEFAULT_SESSION_MODES on older harnesses.
@@ -132,7 +148,7 @@ export function useOrchestratorComposer(tab: TabId): Omit<ComposerProps, "commen
     return () => {
       alive = false;
     };
-  }, [sessionBacked, bridge, projectId, activeSessionId, orchestratorModel, health, modesTick]);
+  }, [sessionBacked, bridge, projectId, activeSessionId, modeScopeKey, orchestratorModel, health, modesTick, activeSessionModesRef]);
   useEffect(() => {
     if (!sessionBacked) return;
     return subscribePluginBusEvents((env) => {
@@ -189,21 +205,23 @@ export function useOrchestratorComposer(tab: TabId): Omit<ComposerProps, "commen
     },
     [comments, bridge.uploadAttachment, projectId, send, override, project?.mode, sessionBacked],
   );
+  const currentScopedModes = sessionModes?.scopeKey === modeScopeKey ? sessionModes : null;
   const availableModes: readonly SessionModeInfo[] = useMemo(() => {
-    if (activeSession?.available_modes && activeSession.available_modes.length > 0) return activeSession.available_modes;
-    if (sessionModes?.modes && sessionModes.modes.length > 0) return sessionModes.modes;
-    return DEFAULT_SESSION_MODES;
-  }, [activeSession?.available_modes, sessionModes?.modes]);
+    const fetched: FetchedSessionModes | null = currentScopedModes
+      ? { scopeKey: currentScopedModes.scopeKey, modes: currentScopedModes.res.modes, sessionModesRef: currentScopedModes.sessionModesRef }
+      : null;
+    return resolveAvailableModes(fetched, modeScopeKey, activeSession?.available_modes);
+  }, [currentScopedModes, modeScopeKey, activeSession?.available_modes]);
 
   const sessionModeValue = useMemo(
-    () => canonicalSessionMode(pendingMode ?? (activeSession?.mode || sessionModes?.current_mode || project?.mode)),
-    [pendingMode, activeSession?.mode, sessionModes?.current_mode, project?.mode],
+    () => canonicalSessionMode(pendingMode ?? (activeSession?.mode || currentScopedModes?.res.current_mode || project?.mode)),
+    [pendingMode, activeSession?.mode, currentScopedModes?.res.current_mode, project?.mode],
   );
 
   const sessionEnforcement: ModeEnforcement = useMemo(() => {
     const matched = findSessionMode(availableModes, sessionModeValue);
-    return activeSession?.mode_enforcement ?? matched?.enforcement ?? sessionModes?.enforcement ?? "octo";
-  }, [activeSession?.mode_enforcement, availableModes, sessionModeValue, sessionModes?.enforcement]);
+    return activeSession?.mode_enforcement ?? matched?.enforcement ?? currentScopedModes?.res.enforcement ?? "octo";
+  }, [activeSession?.mode_enforcement, availableModes, sessionModeValue, currentScopedModes?.res.enforcement]);
 
   const setSessionModeValue = useCallback(
     async (next: string, opts?: { confirmed?: boolean }) => {
@@ -211,17 +229,25 @@ export function useOrchestratorComposer(tab: TabId): Omit<ComposerProps, "commen
       setPendingMode(next);
       try {
         const res = await bridge.setMode(projectId, { mode: next, ...(opts?.confirmed ? { confirmed: true } : {}) });
-        setSessionModes((prev) => ({
-          current_mode: res.current_mode,
-          enforcement: res.enforcement,
-          modes: prev?.modes ?? [...availableModes],
-        }));
+        setSessionModes((prev) => {
+          const prevModes = prev?.scopeKey === modeScopeKey ? prev.res.modes : [...availableModes];
+          const nextModes = res.session?.available_modes ?? prevModes;
+          return {
+            scopeKey: modeScopeKey,
+            res: {
+              current_mode: res.current_mode,
+              enforcement: res.enforcement,
+              modes: nextModes,
+            },
+            sessionModesRef: res.session?.available_modes ?? activeSessionModesRef.current,
+          };
+        });
         if (res.session) applySession({ kind: "upsert", session: res.session });
       } finally {
         setPendingMode(null);
       }
     },
-    [bridge, projectId, availableModes, applySession],
+    [bridge, projectId, modeScopeKey, availableModes, applySession, activeSessionModesRef],
   );
 
   const modeApi = useMemo<ComposerMode | null>(() => {

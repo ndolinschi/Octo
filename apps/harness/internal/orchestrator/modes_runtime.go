@@ -451,6 +451,13 @@ func (o *Orchestrator) syncACPModeUpdate(pid, sid, nativeModeID string) {
 	if canonical == "" {
 		return
 	}
+	if canonical == modes.ModeDefault && (storedMode == "" || storedMode == projectstore.ModeAgent) {
+		info, ierr := db.Info(c)
+		_, _, advertised, _ := o.sessionAdvertisedACPModes(c, db, sid)
+		if ierr != nil || info.Access != projectstore.AccessSupervised || len(advertised) == 0 {
+			return
+		}
+	}
 	if canonical != storedMode {
 		if err := db.SetSessionSettings(c, sid, "", &canonical, nil); err != nil {
 			slog.Warn("acp: sync current_mode_update to sqlite failed", "project", pid, "session", sid, "mode", canonical, "err", err)
