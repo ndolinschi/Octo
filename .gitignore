@@ -26,6 +26,7 @@ apps/harness/octo-mockllm
 node_modules/
 apps/desktop/dist/
 apps/web/dist/
+examples/plugins/*/dist/
 .pnpm-store/
 
 # Local agent worktrees (never committed)

@@ -13,6 +13,12 @@ export type ToolRequest = { projectId: string; tool: "usage"; scope: "project" |
 /** A bot-specific dock tab to open once the bots workspace mounts (e.g. clicking Configure in Settings → Bots). */
 export type BotSectionRequest = { botId: string; section: BotTabSection };
 
+/** A plugin dock panel to open once a workspace mounts (e.g. from Settings → Plugins). */
+export type PluginPanelRequest = { pluginId: string; viewId: string };
+
+/** Resolved project and session of the currently mounted workspace (null when no workspace is mounted). */
+export type ActiveWorkspaceRef = { projectId: string; sessionId: string | null };
+
 /** One palette row offered by the open workspace (tabs and tab actions). */
 /** `search`: text that is searched but not shown (a tool's purpose). */
 export type WorkspaceCommand = { id: string; label: string; detail?: string; search?: string; shortcut?: string; run(): void };
@@ -59,6 +65,10 @@ export type WorkspaceApi = {
   openBot?(botId: string, section?: BotTabSection): void;
   /** Closes every dock tab for a bot (`bot:<id>` and `bot:<id>:config|routines|library`). */
   closeBotTabs?(botId: string): void;
+  /** Opens a runtime plugin dock panel (`plugin:<pluginId>:<viewId>`). */
+  openPlugin?(pluginId: string, viewId: string): void;
+  /** Closes plugin dock tabs for `pluginId` (or a specific `viewId`). */
+  closePluginTabs?(pluginId: string, viewId?: string): void;
   /** Active non-shared worktree workspace id for the focused session, if any. */
   workspaceId?(): string | undefined;
   /** The workspace as it is now, for the palette's tab actions and tab rows (`workspace/paletteCommands`). */
@@ -86,6 +96,16 @@ type NavActions = {
   /** Ask the bots workspace to open a bot-specific Config/Routines/Library dock tab on mount. */
   requestBotSection(botId: string, section: BotTabSection): void;
   takePendingBotSection(): BotSectionRequest | null;
+  /** Ask the next mounted workspace to open a plugin dock panel on mount. */
+  requestPluginPanel(request: PluginPanelRequest): void;
+  takePendingPluginPanel(): PluginPanelRequest | null;
+  /** The open workspace publishes its resolved project and main session id. */
+  setWorkspaceSnapshot(snapshot: ActiveWorkspaceRef | null): void;
+  workspaceSnapshot(): ActiveWorkspaceRef | null;
+  onWorkspaceSnapshot(listener: () => void): () => void;
+  /** Settings registers a closer so plugin actions in Settings can reveal the active workspace. */
+  setCloseSettings(fn: ((requireWorkspaceTarget?: boolean) => boolean) | null): void;
+  closeSettings(requireWorkspaceTarget?: boolean): boolean;
   /** The workspace registers how many unsaved files leaving it would discard. */
   setLeaveGuard(count: (() => number) | null): void;
   unsavedCount(): number;
@@ -112,6 +132,10 @@ export function NavProvider({ children }: { children: ReactNode }) {
   const pending = useRef<TurnRef | null>(null);
   const pendingTool = useRef<ToolRequest | null>(null);
   const pendingBotSection = useRef<BotSectionRequest | null>(null);
+  const pendingPluginPanel = useRef<PluginPanelRequest | null>(null);
+  const wsSnapshot = useRef<ActiveWorkspaceRef | null>(null);
+  const wsSnapshotListeners = useRef(new Set<() => void>());
+  const settingsCloser = useRef<((requireWorkspaceTarget?: boolean) => boolean) | null>(null);
   const listeners = useRef(new Set<Listener>());
   const guard = useRef<(() => number) | null>(null);
   const workspace = useRef<WorkspaceApi | null>(null);
@@ -167,6 +191,31 @@ export function NavProvider({ children }: { children: ReactNode }) {
         pendingBotSection.current = null;
         return p;
       },
+      requestPluginPanel: (request) => {
+        pendingPluginPanel.current = request;
+      },
+      takePendingPluginPanel: () => {
+        const p = pendingPluginPanel.current;
+        pendingPluginPanel.current = null;
+        return p;
+      },
+      setWorkspaceSnapshot: (snapshot) => {
+        const prev = wsSnapshot.current;
+        if (prev?.projectId === snapshot?.projectId && prev?.sessionId === snapshot?.sessionId) return;
+        wsSnapshot.current = snapshot;
+        for (const l of wsSnapshotListeners.current) l();
+      },
+      workspaceSnapshot: () => wsSnapshot.current,
+      onWorkspaceSnapshot: (listener) => {
+        wsSnapshotListeners.current.add(listener);
+        return () => {
+          wsSnapshotListeners.current.delete(listener);
+        };
+      },
+      setCloseSettings: (fn) => {
+        settingsCloser.current = fn;
+      },
+      closeSettings: (requireWorkspaceTarget) => settingsCloser.current?.(requireWorkspaceTarget) ?? false,
       setLeaveGuard: (count) => {
         guard.current = count;
       },

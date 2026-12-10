@@ -11,13 +11,16 @@ import (
 
 	"github.com/anthropics/anthropic-sdk-go/v2"
 
+	"github.com/ndolinschi/Octo/apps/harness/internal/agent"
 	"github.com/ndolinschi/Octo/apps/harness/internal/approval"
 	"github.com/ndolinschi/Octo/apps/harness/internal/changes"
 	"github.com/ndolinschi/Octo/apps/harness/internal/config"
+	"github.com/ndolinschi/Octo/apps/harness/internal/eventbus"
 	"github.com/ndolinschi/Octo/apps/harness/internal/events"
 	"github.com/ndolinschi/Octo/apps/harness/internal/features"
 	"github.com/ndolinschi/Octo/apps/harness/internal/inputs"
 	"github.com/ndolinschi/Octo/apps/harness/internal/memory"
+	"github.com/ndolinschi/Octo/apps/harness/internal/middleware"
 	"github.com/ndolinschi/Octo/apps/harness/internal/plugins"
 	"github.com/ndolinschi/Octo/apps/harness/internal/prices"
 	"github.com/ndolinschi/Octo/apps/harness/internal/projectstore"
@@ -133,6 +136,11 @@ type Options struct {
 	// SessionExt optionally extends specific project sessions (such as __bots__)
 	// with extra tools, prompt sections, and memory write confinement.
 	SessionExt SessionExtension
+	// EventBus receives typed domain events (session.created, harness.turn.*,
+	// harness.stream.chunk, harness.tool.executed).
+	EventBus *eventbus.Bus
+	// Middleware executes harness turn and tool interceptor hooks.
+	Middleware *middleware.Pipeline
 }
 
 // Orchestrator runs project turns: one at a time per main session (several sessions of a project at once,
@@ -661,7 +669,30 @@ func (o *Orchestrator) begin(ctx context.Context, db *projectstore.DB, sid, text
 
 func (o *Orchestrator) runTurn(ctx context.Context, rt *runtime, orch projectstore.Agent) (projectstore.AgentStatus, map[string]any, string) {
 	rt.turnStartedAt = time.Now()
-	res, err := rt.runOrchestrator(ctx, orch)
+	shortCircuit, synthReply, btErr := o.runBeforeTurnHook(ctx, rt, &orch)
+	o.publishBus(eventbus.TopicTurnStarted, rt.pid(), rt.sessionID, map[string]any{
+		"turnId":  rt.turnID,
+		"agentId": orch.ID,
+		"model":   orch.Model,
+		"mode":    rt.mode,
+		"prompt":  rt.redact(rt.request),
+		"isAcp":   rt.isACPOrchestrator(),
+	})
+
+	var (
+		res agent.Result
+		err error
+	)
+	switch {
+	case btErr != nil:
+		err = btErr
+	case shortCircuit:
+		emitSyntheticReply(ctx, rt, orch.ID, synthReply)
+		res = agent.Result{Text: synthReply}
+	default:
+		res, err = rt.runOrchestrator(ctx, orch)
+	}
+
 	status := projectstore.StatusCompleted
 	var problem, notice *usererr.Error
 	switch {
@@ -686,29 +717,41 @@ func (o *Orchestrator) runTurn(ctx context.Context, rt *runtime, orch projectsto
 		}
 		cancel()
 	}
-	if status == projectstore.StatusCompleted && rt.isACPOrchestrator() {
+	if status == projectstore.StatusCompleted && !shortCircuit && rt.isACPOrchestrator() {
 		// A notice, not a failure: the session works without harness tools.
 		notice = o.acp.warning(rt.key())
 	}
 	o.approvals.EndTurn(rt.pid(), rt.turnID)
-	if status == projectstore.StatusCompleted && !rt.modeAborted.Load() {
+	if status == projectstore.StatusCompleted && !shortCircuit && !rt.modeAborted.Load() {
 		if planText := rt.resolveTurnPlan(res.Text); planText != "" && o.savePlan(rt, planText) {
 			rt.turnPlan.Store(true)
 		}
 	}
 	var nextAutopilot string
-	if status == projectstore.StatusCompleted && rt.mode == projectstore.ModeAutopilot && !rt.modeAborted.Load() && ctx.Err() == nil && !o.hasPendingQueue(rt.db, rt.sessionID) {
+	if status == projectstore.StatusCompleted && !shortCircuit && rt.mode == projectstore.ModeAutopilot && !rt.modeAborted.Load() && ctx.Err() == nil && !o.hasPendingQueue(rt.db, rt.sessionID) {
 		var judgeNotice *usererr.Error
 		nextAutopilot, judgeNotice = rt.judgeNextStep(ctx, orch, res.Text)
 		if judgeNotice != nil {
 			notice = judgeNotice
 		}
 	}
+
+	finalReply, turnUsage, errMsg := o.runAfterTurnHook(ctx, rt, orch.ID, status, res, problem, notice)
+	res.Text = finalReply
+
 	finished := rt.finishTurn(orch.ID, status, res.Text, problem, notice)
 	rt.publish(events.ContextUpdated, map[string]any{"project_id": rt.pid()})
 	o.recordExchange(rt, orch.ID, status, res.Text, problem)
 	rt.publishSession(rt.sessionID, false)
 	o.settleTurn(rt, orch.ID, status, res.Text)
+	o.publishBus(eventbus.TopicTurnCompleted, rt.pid(), rt.sessionID, map[string]any{
+		"turnId":     rt.turnID,
+		"agentId":    orch.ID,
+		"status":     string(status),
+		"error":      errMsg,
+		"durationMs": time.Since(rt.turnStartedAt).Milliseconds(),
+		"usage":      turnUsage,
+	})
 	return status, finished, nextAutopilot
 }
 

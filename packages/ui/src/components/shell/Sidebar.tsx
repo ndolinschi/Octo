@@ -6,6 +6,7 @@ import { useApp } from "../../state/app";
 import { MOD_LABEL as MOD } from "../../lib/keys";
 import { ListRow } from "../primitives/ListRow";
 import { SkeletonList } from "../primitives/Skeleton";
+import { PluginSlot } from "../shared/PluginSlot";
 import { usePhone } from "../../lib/phone";
 import { useHost } from "../../state/host";
 
@@ -102,6 +103,10 @@ export function Sidebar(props: {
         </div>
 
         {props.bots && <div className="flex max-h-[45%] min-h-0 shrink-0 flex-col empty:hidden has-[>:empty]:hidden">{props.bots}</div>}
+
+        <div className="flex max-h-[35%] min-h-0 shrink-0 flex-col empty:hidden has-[>:empty]:hidden">
+          <PluginSlot name="sidebar.section" context={{ slot: "sidebar.section", projectId: props.activeProjectId }} />
+        </div>
 
         <div className="flex min-h-0 flex-1 flex-col">
           {props.tree ?? (

@@ -93,8 +93,10 @@ type acpSession struct {
 	// stopping: the turn was cancelled, so the text flushed at the end is flagged stopped.
 	stopping bool
 	// toolRow is the stored tool_use message of each tool call, toolName its tool name.
-	toolRow  map[string]int64
-	toolName map[string]string
+	toolRow         map[string]int64
+	toolName        map[string]string
+	toolStartedAt   map[string]time.Time
+	completedNative []acpNativeCompleted
 	// lastEvent is when anything last arrived from the agent; quiet says
 	// agent.activity already reported the silence; waiting that the agent
 	// waits for the user; stopWatch ends the silence watcher.
@@ -105,6 +107,36 @@ type acpSession struct {
 	stopWatch chan struct{}
 }
 
+type acpNativeCompleted struct {
+	id         string
+	name       string
+	input      json.RawMessage
+	output     string
+	isErr      bool
+	durationMs int64
+}
+
+func acpToolInputJSON(call acp.ToolCall) json.RawMessage {
+	m := map[string]any{}
+	if call.Title != "" {
+		m["title"] = call.Title
+	}
+	if call.Kind != "" {
+		m["kind"] = call.Kind
+	}
+	if len(call.RawInput) > 0 && string(call.RawInput) != "null" {
+		m["raw_input"] = json.RawMessage(call.RawInput)
+	}
+	if len(call.Locations) > 0 {
+		m["locations"] = call.Locations
+	}
+	b, err := json.Marshal(m)
+	if err != nil {
+		return json.RawMessage(`{}`)
+	}
+	return b
+}
+
 // quietAfter is the silence after which an ACP agent is reported as quiet.
 const defaultQuietAfter = 10 * time.Second
 
@@ -113,7 +145,7 @@ func newACPSession(rt *runtime, agentID, label, model string) *acpSession {
 		rt: rt, sink: &agentSink{rt: rt, agentID: agentID, source: projectstore.SourceACP},
 		agentID: agentID, label: label, model: model,
 		open: map[string]bool{}, seen: map[string]bool{}, titles: map[string]string{}, claimed: map[string]bool{},
-		preOK: map[string]int{}, calls: map[string]acp.ToolCall{}, stream: rt.o.secrets.NewStream(rt.pid()), mapped: map[string]string{}, rawIn: map[string]json.RawMessage{}, toolRow: map[string]int64{}, toolName: map[string]string{},
+		preOK: map[string]int{}, calls: map[string]acp.ToolCall{}, stream: rt.o.secrets.NewStream(rt.pid()), mapped: map[string]string{}, rawIn: map[string]json.RawMessage{}, toolRow: map[string]int64{}, toolName: map[string]string{}, toolStartedAt: map[string]time.Time{},
 		thought: rt.o.secrets.NewStream(rt.pid()), lastEvent: time.Now(), stopWatch: make(chan struct{}), since: projectstore.Now(),
 	}
 	rt.activity(agentID, activity.Thinking, "Starting "+label, "")
@@ -310,10 +342,10 @@ func (s *acpSession) AgentText(_ context.Context, text string) {
 
 func (s *acpSession) ToolCall(ctx context.Context, call acp.ToolCall) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.active, s.acted = true, true
 	s.agentErr = nil
 	if s.done {
+		s.mu.Unlock()
 		return
 	}
 	s.flushLocked(ctx)
@@ -321,13 +353,16 @@ func (s *acpSession) ToolCall(ctx context.Context, call acp.ToolCall) {
 	if call.Status.Terminal() {
 		s.finishToolLocked(ctx, call)
 	}
+	obs := s.drainObservedLocked()
+	s.mu.Unlock()
+	s.flushObservedTools(ctx, obs)
 }
 
 func (s *acpSession) ToolCallUpdate(ctx context.Context, up acp.ToolCallUpdate) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.active, s.acted = true, true
 	if s.done {
+		s.mu.Unlock()
 		return
 	}
 	fresh := !s.seen[up.ID]
@@ -340,6 +375,9 @@ func (s *acpSession) ToolCallUpdate(ctx context.Context, up acp.ToolCallUpdate) 
 	if up.Status.Terminal() && s.open[up.ID] {
 		s.finishToolLocked(ctx, up)
 	}
+	obs := s.drainObservedLocked()
+	s.mu.Unlock()
+	s.flushObservedTools(ctx, obs)
 }
 
 // updateToolLocked merges a tool_call_update into what was announced and
@@ -589,7 +627,9 @@ func (s *acpSession) consumePreapproval(path string) bool {
 func (s *acpSession) finish(ctx context.Context, failed bool) {
 	s.mu.Lock()
 	out := s.finishLocked(ctx, failed)
+	obs := s.drainObservedLocked()
 	s.mu.Unlock()
+	s.flushObservedTools(ctx, obs)
 	if out == nil {
 		return
 	}
@@ -737,6 +777,7 @@ func (s *acpSession) startLocked(ctx context.Context, call acp.ToolCall) {
 	s.order = append(s.order, call.ID)
 	s.titles[call.ID] = call.Title + " " + string(call.RawInput)
 	s.open[call.ID] = true
+	s.toolStartedAt[call.ID] = time.Now()
 	s.tail = ""
 	stored, err := s.sink.store(ctx, "assistant", anthropic.NewAssistantMessage(anthropic.NewToolUseBlock(call.ID, persistedInput, name)), false)
 	if err != nil {
@@ -794,6 +835,44 @@ func (s *acpSession) resultLocked(ctx context.Context, id, text string, isErr bo
 	s.sink.ToolFinished(id, isErr)
 	if len(s.open) == 0 {
 		s.rt.activity(s.agentID, activity.Thinking, "Thinking", "")
+	}
+	if _, isMCP := s.mapped[id]; !isMCP {
+		var dur int64
+		if st, ok := s.toolStartedAt[id]; ok {
+			dur = time.Since(st).Milliseconds()
+			delete(s.toolStartedAt, id)
+		}
+		name := s.toolName[id]
+		if name == "" {
+			if call, ok := s.calls[id]; ok {
+				name = firstNonEmpty(call.Kind, call.Title, toolNameFallback)
+			} else {
+				name = toolNameFallback
+			}
+		}
+		s.completedNative = append(s.completedNative, acpNativeCompleted{
+			id:         id,
+			name:       name,
+			input:      acpToolInputJSON(s.calls[id]),
+			output:     text,
+			isErr:      isErr,
+			durationMs: dur,
+		})
+	}
+}
+
+func (s *acpSession) drainObservedLocked() []acpNativeCompleted {
+	if len(s.completedNative) == 0 {
+		return nil
+	}
+	out := s.completedNative
+	s.completedNative = nil
+	return out
+}
+
+func (s *acpSession) flushObservedTools(ctx context.Context, obs []acpNativeCompleted) {
+	for _, item := range obs {
+		s.rt.observeACPToolCompleted(ctx, s.agentID, item.id, item.name, item.input, item.output, item.isErr, item.durationMs)
 	}
 }
 

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useMemo, useState } from "react";
+import { lazy, Suspense, useMemo, useState, type ReactNode } from "react";
 import { Button } from "../primitives/Button";
 import { cn } from "../../lib/cn";
 import { structured } from "../../lib/table";
@@ -23,6 +23,7 @@ import {
 import { type ToolUse, type TurnEnd } from "../../lib/transcript";
 import { stepState } from "../../lib/turnEnding";
 import { HighlightedCode } from "../shared/Markdown";
+import { PluginSlot } from "../shared/PluginSlot";
 import { EditBody } from "./tools/EditBody";
 import { BodyFrame, INSET, useCallTimes, type RawCall } from "./tools/parts";
 import { ReadBody } from "./tools/ReadBody";
@@ -81,10 +82,11 @@ export function ToolDetail({
     [kind, uses, ctx.results],
   );
 
+  let body: ReactNode = null;
   if (kind === "shell") {
     const command = commandOf(use.name, use.input);
-    if (command)
-      return (
+    if (command) {
+      body = (
         <ShellBody
           command={command}
           output={stopped ? null : output}
@@ -95,17 +97,48 @@ export function ToolDetail({
           {...(stopped ? { stopped } : {})}
         />
       );
+    }
   }
-  if (stopped) return <BodyFrame kind="stopped" raw={raw} lead={<span className="text-fg-2">{stopped}</span>} />;
-  if (kind === "read") {
+  if (body === null && stopped) {
+    body = <BodyFrame kind="stopped" raw={raw} lead={<span className="text-fg-2">{stopped}</span>} />;
+  }
+  if (body === null && kind === "read") {
     const target = readTarget(use.name, use.input);
-    if (target) return <ReadBody target={target} content={output} failed={failed} raw={raw} />;
+    if (target) body = <ReadBody target={target} content={output} failed={failed} raw={raw} />;
   }
-  if (kind === "edit" && views.length > 0) return <EditBody views={views} start={times.start} failed={failed} raw={raw} />;
-  if (kind === "skill") return <SkillBody use={use} output={output} failed={failed} raw={raw} />;
+  if (body === null && kind === "edit" && views.length > 0) {
+    body = <EditBody views={views} start={times.start} failed={failed} raw={raw} />;
+  }
+  if (body === null && kind === "skill") {
+    body = <SkillBody use={use} output={output} failed={failed} raw={raw} />;
+  }
   // An ACP delete: the row names the file; the body says what happened (the path and the empty result stay under Raw).
-  if (use.name === "delete" && acpCall(use.name, use.input) && !failed) return <BodyFrame kind="delete" raw={raw} lead={<span>The file was deleted.</span>} />;
-  return <OtherBody use={use} kind={kind} output={output} failed={failed} raw={raw} />;
+  if (body === null && use.name === "delete" && acpCall(use.name, use.input) && !failed) {
+    body = <BodyFrame kind="delete" raw={raw} lead={<span>The file was deleted.</span>} />;
+  }
+  body ??= <OtherBody use={use} kind={kind} output={output} failed={failed} raw={raw} />;
+
+  return (
+    <PluginSlot
+      name="chat.tool.result"
+      context={{
+        slot: "chat.tool.result",
+        toolUse: { id: use.id, name: use.name, input: use.input },
+        ...(result
+          ? {
+              toolResult: {
+                content: result.content,
+                isError: result.is_error,
+                durationMs: result.duration_ms,
+              },
+            }
+          : {}),
+        output,
+        content: output,
+      }}
+      fallback={body}
+    />
+  );
 }
 
 /** Loaded agent skill: shows the skill name and its unwrapped Markdown instructions cleanly. */

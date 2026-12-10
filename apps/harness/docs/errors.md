@@ -203,3 +203,24 @@ is now per session (20 waiting messages of one session).
 | `agent_limit_reached` (same code and action) | `AgentRateLimited(label, details, accounts)` | "<Agent> · <Account> is being rate limited." Hint "Retry in a moment, or pick another account or model."; one login only: "Retry in a moment, or pick another model." | A bare rate limit: HTTP 429 or `RATE_LIMIT_EXCEEDED` with no plan-limit sign. Transient: the agent is **not** shown as at its limit |
 | `conflict` (409) | `AccountFolderNotOwned()` | "Octo did not create this account's folder, so it will not delete it." Hint "Remove the account and keep its folder, then delete the folder yourself if you no longer need it." | `DELETE /v1/providers/{id}/accounts/{account}?delete_folder=true` for a folder Octo did not create (or that is no longer a plain folder at the account's path, or a place it never deletes). Nothing is removed |
 | `login_unavailable` (409; action `recheck_provider`) | `LoginUnavailable(label, command, details)` | "<Agent> cannot be logged in from Octo." Hint "Log in to it in a terminal, then check again."; command: the text to run by hand | The agent has no `auth.login` command, the named method does not exist, or the command did not start. An agent whose CLI is not installed (or too old) gets `agent_not_installed` (`agent_too_old`) from the login route instead, with its install line, and no terminal is started |
+
+## Added for runtime extensions (`octo.plugin/v1`)
+
+`catalogue_extensions.go`, with samples in `TestCatalogueWording`:
+
+| Code (status) | Constructor | When |
+| --- | --- | --- |
+| `extension_zip_too_large` (413) | `ExtensionZipTooLarge` | Compressed `.zip` archive > 25 MiB, single file uncompressed > 25 MiB, total uncompressed > 100 MiB, or > 500 entries |
+| `extension_zip_invalid` (400) | `ExtensionZipInvalid` | Malformed archive, file/directory collision, disallowed entry/depth, or missing multipart `file` part |
+| `extension_path_traversal` (400) | `ExtensionZipPathTraversal` | Archive entry uses unsafe path segments or escapes root |
+| `extension_zip_bomb` (400) | `ExtensionZipBomb` | Decompression ratio exceeds 100:1 past 1 MiB uncompressed |
+| `extension_manifest_invalid` (400) | `ExtensionManifestInvalid` | `plugin.json` validation failure |
+| `extension_legacy_conflict` (409) | `ExtensionLegacyConflict` | Extension ID collides with an existing legacy plugin directory |
+| `extension_permission_denied` (403) | `ExtensionPermissionDenied` | Extension lacks required permission for event emit or RPC |
+| `extension_not_found` (404) | `ExtensionNotFound` | Extension or frontend asset missing |
+| `extension_disabled` (409/503) | `ExtensionDisabled` | RPC or event emission attempted on an inactive extension (`409`), or extension subsystem unavailable (`503`) |
+| `extension_error` (502) | `ExtensionWorkerFailed` | Extension backend process failed or crashed |
+| `extension_rpc_failed` (502/400) | `ExtensionRPCFailed` | Extension JSON-RPC request failed or malformed |
+| `extension_config_invalid` (400) | `ExtensionConfigInvalid` | Extension configuration payload or query parameter invalid |
+| `extension_middleware_aborted` (403/502) | `ExtensionMiddlewareAborted` | Active middleware aborted an HTTP request, turn, or fail-closed response |
+

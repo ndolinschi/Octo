@@ -10,6 +10,7 @@ export const SECTIONS = [
   { id: "bots", label: "Bots" },
   { id: "editor", label: "Code editor" },
   { id: "integrations", label: "Integrations" },
+  { id: "plugins", label: "Plugins" },
   { id: "usage", label: "Usage and budget" },
   { id: "memory", label: "Memory" },
   { id: "commands", label: "Commands and review" },
@@ -255,6 +256,13 @@ export const SETTINGS_INDEX: readonly IndexedRow[] = [
     title: "Integrations",
     description: "Language help, agents and extra tools from plugins",
     keywords: "plugins lsp language server tool server mcp agents",
+  },
+  {
+    section: "plugins",
+    id: "plugins-manager",
+    title: "Plugins",
+    description: "Install, enable, configure, and manage .zip runtime plugins",
+    keywords: "plugins extensions zip upload hooks slots panels",
   },
   {
     section: "commands",

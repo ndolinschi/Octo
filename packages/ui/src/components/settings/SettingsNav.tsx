@@ -1,4 +1,21 @@
-import { Blocks, Bot, Brain, Cpu, Gauge, Info, Palette, Plug, Settings, Shield, Smartphone, SquareCode, Terminal, X, type LucideIcon } from "lucide-react";
+import {
+  Blocks,
+  Bot,
+  Brain,
+  Cpu,
+  Gauge,
+  Info,
+  Palette,
+  Plug,
+  Puzzle,
+  Settings,
+  Shield,
+  Smartphone,
+  SquareCode,
+  Terminal,
+  X,
+  type LucideIcon,
+} from "lucide-react";
 import { useRef, type KeyboardEvent } from "react";
 import { useRowKeys } from "../../lib/hooksMore";
 import { settingsHref } from "../../lib/route";
@@ -23,6 +40,7 @@ const GLYPHS: Record<SectionId, LucideIcon> = {
   bots: Bot,
   editor: SquareCode,
   integrations: Blocks,
+  plugins: Puzzle,
   usage: Gauge,
   memory: Brain,
   commands: Terminal,

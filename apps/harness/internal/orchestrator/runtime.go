@@ -83,6 +83,11 @@ type runtime struct {
 	turnStartedAt time.Time
 	agentPlanMu   sync.Mutex
 	agentPlanPath string
+	// beforeTurn middleware overrides and metadata for the current turn.
+	promptOverridden   bool
+	extraSystemPrompt  string
+	extraContextBlocks []string
+	turnMeta           map[string]any
 }
 
 func (rt *runtime) noteAgentPlanFile(path string) {
@@ -247,6 +252,7 @@ func (rt *runtime) registry(a projectstore.Agent) (*tools.Registry, error) {
 		return nil, err
 	}
 	rt.guardMode(reg)
+	rt.wrapToolMiddleware(reg, a)
 	return reg, nil
 }
 

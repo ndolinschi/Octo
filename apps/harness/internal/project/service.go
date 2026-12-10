@@ -15,6 +15,7 @@ import (
 	"github.com/ndolinschi/Octo/apps/harness/internal/approval"
 	"github.com/ndolinschi/Octo/apps/harness/internal/budget"
 	"github.com/ndolinschi/Octo/apps/harness/internal/config"
+	"github.com/ndolinschi/Octo/apps/harness/internal/eventbus"
 	"github.com/ndolinschi/Octo/apps/harness/internal/events"
 	"github.com/ndolinschi/Octo/apps/harness/internal/inputs"
 	"github.com/ndolinschi/Octo/apps/harness/internal/memory"
@@ -117,6 +118,7 @@ type Defaults struct {
 type Service struct {
 	store    *projectstore.Store
 	hub      *events.Hub
+	bus      *eventbus.Bus
 	turns    Turns
 	mu       sync.RWMutex // guards defaults.Models (SetDefaultTiers)
 	defaults Defaults
@@ -146,6 +148,9 @@ func WithACPAgents(a ACPAgents) ServiceOption { return func(s *Service) { s.acpA
 // unusable models of a project in models_unavailable. Without it nothing is
 // checked.
 func WithProviders(p ProviderSource) ServiceOption { return func(s *Service) { s.provider = p } }
+
+// WithEventBus attaches the typed domain event bus to the project service.
+func WithEventBus(b *eventbus.Bus) ServiceOption { return func(s *Service) { s.bus = b } }
 
 // ValidateModels checks the `acp:` entries of a models overlay (non-empty
 // fields): the agent must be loaded and available, and the model allowed.
@@ -209,6 +214,19 @@ func NewService(store *projectstore.Store, hub *events.Hub, turns Turns, default
 		st.OnDefaultChanged(s.announceProject)
 	}
 	return s
+}
+
+func (s *Service) publishBus(typ, pid, sid string, payload any) {
+	if s == nil || s.bus == nil {
+		return
+	}
+	s.bus.Publish(eventbus.Envelope{
+		Type:      typ,
+		Source:    "harness",
+		ProjectID: pid,
+		SessionID: sid,
+		Payload:   payload,
+	})
 }
 
 // Defaults returns a copy of the current defaults (they can change while the

@@ -28,7 +28,27 @@ const ToolRequestInput = "request_input"
 // Redact replaces the project's stored secret values in s with their marker.
 func (o *Orchestrator) Redact(projectID, s string) string { return o.secrets.Redact(projectID, s) }
 
-func (rt *runtime) redact(s string) string { return rt.o.secrets.Redact(rt.pid(), s) }
+func (rt *runtime) redact(s string) string {
+	if rt == nil || rt.o == nil || rt.o.secrets == nil {
+		return s
+	}
+	return rt.o.secrets.Redact(rt.pid(), s)
+}
+
+func (rt *runtime) redactBytes(b []byte) []byte {
+	if rt == nil || rt.o == nil || rt.o.secrets == nil {
+		return b
+	}
+	redacted := rt.o.secrets.RedactBytes(rt.pid(), b)
+	if len(redacted) == 0 || json.Valid(redacted) {
+		return redacted
+	}
+	quoted, err := json.Marshal(string(redacted))
+	if err != nil {
+		return []byte(`{}`)
+	}
+	return quoted
+}
 
 // redactProblem is a copy of e with the project's secret values removed from
 // every text of it.

@@ -36,10 +36,13 @@ import (
 	"github.com/ndolinschi/Octo/apps/harness/internal/config"
 	"github.com/ndolinschi/Octo/apps/harness/internal/datalock"
 	"github.com/ndolinschi/Octo/apps/harness/internal/diag"
+	"github.com/ndolinschi/Octo/apps/harness/internal/eventbus"
 	"github.com/ndolinschi/Octo/apps/harness/internal/events"
+	"github.com/ndolinschi/Octo/apps/harness/internal/extensions"
 	"github.com/ndolinschi/Octo/apps/harness/internal/features"
 	"github.com/ndolinschi/Octo/apps/harness/internal/limits"
 	"github.com/ndolinschi/Octo/apps/harness/internal/lsp"
+	"github.com/ndolinschi/Octo/apps/harness/internal/middleware"
 	"github.com/ndolinschi/Octo/apps/harness/internal/orchestrator"
 	"github.com/ndolinschi/Octo/apps/harness/internal/prices"
 	"github.com/ndolinschi/Octo/apps/harness/internal/proctree"
@@ -279,6 +282,23 @@ func serve(ctx context.Context, cfg config.Config, addr string) error {
 
 	acptrace.Configure(cfg.DataDir, traceOn(os.Getenv("HARNESS_ACP_TRACE")))
 	hub := events.NewHub()
+	bus := eventbus.New()
+	defer bus.Close()
+	pipe := middleware.NewPipeline(middleware.Options{})
+	extMgr, err := extensions.NewManager(extensions.Options{
+		DataDir:  cfg.DataDir,
+		Bus:      bus,
+		Pipeline: pipe,
+		Children: children,
+	})
+	if err != nil {
+		return fmt.Errorf("init extensions manager: %w", err)
+	}
+	defer func() {
+		shutCtx, shutCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer shutCancel()
+		_ = extMgr.Shutdown(shutCtx)
+	}()
 	// svc exists only after the orchestrator; a probe result can arrive before that.
 	var svcRef atomic.Pointer[project.Service]
 	var orchRef atomic.Pointer[orchestrator.Orchestrator]
@@ -336,6 +356,8 @@ func serve(ctx context.Context, cfg config.Config, addr string) error {
 		MemoryDigest:    true,
 		SessionTitle:    true,
 		Features:        featureStore,
+		EventBus:        bus,
+		Middleware:      pipe,
 
 		BuiltinUnavailable:   builtinReason,
 		OllamaBaseURL:        cfg.OllamaBaseURL,
@@ -354,7 +376,7 @@ func serve(ctx context.Context, cfg config.Config, addr string) error {
 		}
 	})
 	svc := project.NewService(store, hub, orch, project.Defaults{Models: cfg.Models, MaxDepth: config.DefaultMaxDepth, Access: access},
-		project.WithPrices(priceTable), project.WithRouter(octo), project.WithACPAgents(provSvc), project.WithProviders(provSvc))
+		project.WithPrices(priceTable), project.WithRouter(octo), project.WithACPAgents(provSvc), project.WithProviders(provSvc), project.WithEventBus(bus))
 	svc.SetDefaultCompletion(cfg.CompletionMode)
 	svcRef.Store(svc)
 	// A model setting that names an ACP agent must name a loaded, available one.
@@ -459,6 +481,7 @@ func serve(ctx context.Context, cfg config.Config, addr string) error {
 		bridge.WithPlugins(pluginReg), bridge.WithAccounts(accountSvc), bridge.WithLSP(pluginReg, lspMgr), bridge.WithTerminals(termMgr), bridge.WithLimits(limitStore), bridge.WithRouter(octo), bridge.WithFeatures(featureStore),
 		bridge.WithSettings(settingsMgr, isLoopbackAddr(ln.Addr())), bridge.WithBuiltinLoopFunc(builtin), bridge.WithProviders(provSvc), bridge.WithDefaultOrchestrator(orch.DefaultOrchestrator),
 		bridge.WithBots(botsSvc),
+		bridge.WithExtensionsManager(extMgr), bridge.WithEventBus(bus), bridge.WithMiddlewarePipeline(pipe),
 		bridge.WithDiagnostics(func() any {
 			ok, why := builtin()
 			c := cfg
@@ -483,6 +506,9 @@ func serve(ctx context.Context, cfg config.Config, addr string) error {
 		ReadHeaderTimeout: 10 * time.Second,
 		BaseContext:       func(net.Listener) context.Context { return baseCtx },
 	}
+	if err := extMgr.Start(ctx); err != nil {
+		slog.Warn("extensions startup", "err", err)
+	}
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- srv.Serve(ln) }()
 	provSvc.Watch(ctx, providersWatchEvery)
@@ -503,6 +529,10 @@ func serve(ctx context.Context, cfg config.Config, addr string) error {
 	if err := orch.Shutdown(shutdownCtx); err != nil {
 		slog.Error("orchestrator shutdown", "err", err)
 	}
+	if err := extMgr.Shutdown(shutdownCtx); err != nil {
+		slog.Error("extensions shutdown", "err", err)
+	}
+	bus.Close()
 	cmds.Shutdown(shutdownCtx)
 	if err := browserMgr.Shutdown(shutdownCtx); err != nil {
 		slog.Error("browser proxy shutdown", "err", err)

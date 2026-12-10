@@ -12,6 +12,7 @@ import (
 	"github.com/anthropics/anthropic-sdk-go/v2"
 
 	"github.com/ndolinschi/Octo/apps/harness/internal/agent"
+	"github.com/ndolinschi/Octo/apps/harness/internal/eventbus"
 	"github.com/ndolinschi/Octo/apps/harness/internal/events"
 	"github.com/ndolinschi/Octo/apps/harness/internal/projectstore"
 )
@@ -177,6 +178,22 @@ func (s *agentSink) TextDelta(text string) {
 	s.checkpointLocked()
 	s.mu.Unlock()
 	s.rt.publish(events.MessageDelta, map[string]any{"agent_id": s.agentID, "text": text})
+	if s.rt != nil && s.rt.o != nil {
+		if bus := s.rt.o.opts.EventBus; bus != nil && bus.HasSubscribers(eventbus.TopicStreamChunk) {
+			bus.Publish(eventbus.Envelope{
+				Type:      eventbus.TopicStreamChunk,
+				Source:    "harness",
+				ProjectID: s.rt.pid(),
+				SessionID: s.rt.sessionID,
+				Payload: map[string]any{
+					"turnId":  s.rt.turnID,
+					"agentId": s.agentID,
+					"text":    s.rt.redact(text),
+					"kind":    "text",
+				},
+			})
+		}
+	}
 }
 
 // checkpointEvery is how often the text an agent is streaming is written to

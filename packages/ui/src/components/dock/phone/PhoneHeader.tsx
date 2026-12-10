@@ -45,6 +45,7 @@ export default function PhoneHeader() {
     else if (r.kind === "session") ws.openSession(r.sessionId);
     else if (r.kind === "plan") ws.openPlan(r.planId);
     else if (r.kind === "bot") ws.openBot(r.botId, r.section);
+    else if (r.kind === "plugin") ws.openPlugin(r.pluginId, r.viewId);
     else ws.focusChat();
   });
   const info = tabInfo(props.active, infoCtx);

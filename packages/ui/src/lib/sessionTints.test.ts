@@ -87,10 +87,11 @@ test("tabSessionId maps session-pinned terminal and instance tabs, falling back 
   assert.equal(tabSessionId({ kind: "run", name: "lint" }, ctx), "ses_focused");
 });
 
-test("tabSessionId returns null for bot tabs", () => {
+test("tabSessionId returns null for bot and plugin tabs", () => {
   const ctx = baseCtx();
   assert.equal(tabSessionId({ kind: "bot", botId: "bot1" }, ctx), null);
   assert.equal(tabSessionId({ kind: "bot", botId: "bot1", section: "config" }, ctx), null);
+  assert.equal(tabSessionId({ kind: "plugin", pluginId: "octo.turn-auditor", viewId: "inspector" }, ctx), null);
 });
 
 test("tabTintIndex returns tint index for scoped tabs and undefined for untinted tabs", () => {

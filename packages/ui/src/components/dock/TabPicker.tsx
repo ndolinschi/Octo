@@ -1,7 +1,7 @@
 import type { Agent } from "@octo/agent-client";
 import { roleText } from "../../lib/orchestrator";
 import { FileSearch, Plus, SquareArrowOutUpRight } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState, type RefObject } from "react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type RefObject } from "react";
 import { CLOCK_MINUTE_MS } from "../../lib/constants";
 import { errorMessage, structuredError } from "../../lib/format";
 import { useNow } from "../../lib/hooks";
@@ -16,8 +16,9 @@ import { botGlyphState, sortBots, useOptionalBots } from "../../state/bots";
 import { getBotTabState, renderBotAvatar } from "../../state/botTabs";
 import { useCode } from "../../state/code";
 import { useHost } from "../../state/host";
+import { getPluginPanel, listPluginPanels, subscribePluginTabs } from "../../state/pluginTabs";
 import { useProject } from "../../state/project";
-import { allTabs, botTab, CHAT, parseTab, sessionTab, toolTab, type BotTabSection, type ToolTab } from "../../state/workspace/layout";
+import { allTabs, botTab, CHAT, parseTab, pluginTab, sessionTab, toolTab, type BotTabSection, type ToolTab } from "../../state/workspace/layout";
 import { useWorkspace } from "../../state/workspace/WorkspaceProvider";
 import { fileIcon } from "../primitives/fileIcons";
 import { Glyph } from "../primitives/Glyph";
@@ -146,6 +147,7 @@ export function TabPicker({ anchor, onClose }: { anchor: RefObject<HTMLElement |
 
   const botsList = botsCtx?.state.bots;
   const botsEnabled = Boolean(botsCtx?.available) && botsCtx?.state.settings?.enabled !== false;
+  const pluginPanels = useSyncExternalStore(subscribePluginTabs, listPluginPanels, listPluginPanels);
 
   const recentRows = useMemo<PickerRow[]>(() => {
     const isBots = projectId === "__bots__";
@@ -167,6 +169,7 @@ export function TabPicker({ anchor, onClose }: { anchor: RefObject<HTMLElement |
           if (!entry?.visible) return false;
           if (!ref.section && isBots && entry.sessionId === chatSid) return false;
         }
+        if (ref.kind === "plugin" && !getPluginPanel(ref.pluginId, ref.viewId)) return false;
         return true;
       })
       .slice(0, RECENT_SHOWN)
@@ -282,6 +285,22 @@ export function TabPicker({ anchor, onClose }: { anchor: RefObject<HTMLElement |
     [agents, ws],
   );
 
+  const pluginRows = useMemo<PickerRow[]>(
+    () =>
+      pluginPanels.map((p) => {
+        const tabId = pluginTab(p.pluginId, p.viewId);
+        return {
+          id: `plugin:${p.pluginId}:${p.viewId}`,
+          label: p.title,
+          detail: open.has(tabId) ? "open" : p.pluginId,
+          lead: <Glyph icon={GLYPH.plugin} size={14} />,
+          title: `${p.title} (${p.pluginId})`,
+          run: () => ws.openPlugin(p.pluginId, p.viewId),
+        };
+      }),
+    [pluginPanels, open, ws],
+  );
+
   const projectRows = useMemo<PickerRow[]>(
     () =>
       isBotsHost
@@ -356,6 +375,7 @@ export function TabPicker({ anchor, onClose }: { anchor: RefObject<HTMLElement |
           ...(activeBot && botSectionRows.length > 0 ? [{ title: activeBot.name, rows: botSectionRows }] : []),
           { title: "Open", rows: toolRows },
           ...(shownBots.length > 0 ? [{ title: "Bots", rows: shownBots }] : []),
+          ...(pluginRows.length > 0 ? [{ title: "Plugins", rows: pluginRows }] : []),
           ...(sessionRows.length > 0 ? [{ title: "Sessions", rows: sessionRows }] : []),
           { title: "Agents", rows: agentRows },
           ...(projectRows.length > 0 ? [{ title: "Project", rows: projectRows }] : []),
@@ -386,6 +406,7 @@ export function TabPicker({ anchor, onClose }: { anchor: RefObject<HTMLElement |
       botSectionRows,
       toolRows,
       botRows,
+      pluginRows,
       agentRows,
       projectRows,
     ],

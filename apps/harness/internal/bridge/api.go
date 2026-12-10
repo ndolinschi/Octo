@@ -27,7 +27,7 @@ func NewAPI(svc *project.Service, notes *project.Notes, files *project.Files, op
 		o(s)
 	}
 	s.mcp, s.mounts, s.apiToken = nil, nil, ""
-	mux := s.gzip(s.routes())
+	mux := s.gzip(s.httpMiddleware(s.routes()))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mux.ServeHTTP(w, r.WithContext(WithRemoteDevice(r.Context())))
 	})

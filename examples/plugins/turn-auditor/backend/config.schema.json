@@ -1,0 +1,38 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "title": "Turn Auditor Configuration",
+  "description": "Policy and telemetry configuration for the Turn Auditor plugin.",
+  "properties": {
+    "tagPrompt": {
+      "type": "boolean",
+      "title": "Tag System Prompt",
+      "description": "Append an audit note to extraSystemPrompt and mark turn metadata as audited.",
+      "default": true
+    },
+    "promptPrefix": {
+      "type": "string",
+      "title": "Prompt Prefix",
+      "description": "Prefix string added to extraSystemPrompt notes when prompt tagging is enabled.",
+      "default": "[TurnAuditor]"
+    },
+    "blockedToolPatterns": {
+      "type": "array",
+      "title": "Blocked Tool Patterns",
+      "description": "Substrings checked against tool names and serialized arguments; matching calls are aborted before execution.",
+      "items": {
+        "type": "string"
+      },
+      "default": ["rm -rf /"]
+    },
+    "redactPatterns": {
+      "type": "array",
+      "title": "Redact Output Patterns",
+      "description": "Sensitive tokens replaced with [REDACTED_BY_TURN_AUDITOR] in tool execution outputs.",
+      "items": {
+        "type": "string"
+      },
+      "default": ["SECRET_CANARY_TOKEN"]
+    }
+  }
+}

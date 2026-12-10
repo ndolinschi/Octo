@@ -1,0 +1,79 @@
+{
+  "apiVersion": "octo.plugin/v1",
+  "id": "octo.turn-auditor",
+  "name": "Turn Auditor",
+  "version": "1.0.0",
+  "description": "Audits turns, enforces tool policies, redacts sensitive tokens, and renders live inspector telemetry.",
+  "author": "Octo",
+  "permissions": [
+    "middleware:http.request",
+    "middleware:harness.beforeTurn",
+    "middleware:harness.afterTurn",
+    "middleware:harness.beforeToolCall",
+    "middleware:harness.afterToolCall",
+    "events:subscribe",
+    "events:emit",
+    "ui:slots",
+    "ui:toast",
+    "ui:panel",
+    "config:read",
+    "rpc:handle"
+  ],
+  "backend": {
+    "runtime": "process",
+    "command": "node",
+    "args": ["backend/index.mjs"],
+    "timeoutMs": 3000,
+    "configSchema": "backend/config.schema.json",
+    "defaults": {
+      "tagPrompt": true,
+      "promptPrefix": "[TurnAuditor]",
+      "blockedToolPatterns": ["rm -rf /"],
+      "redactPatterns": ["SECRET_CANARY_TOKEN"]
+    }
+  },
+  "frontend": {
+    "entry": "frontend/index.js",
+    "styles": ["frontend/style.css"],
+    "slots": ["header.actions", "chat.turn.footer", "chat.tool.result", "dock.panel"],
+    "panels": [
+      {
+        "id": "inspector",
+        "title": "Turn Auditor"
+      }
+    ]
+  },
+  "subscribedEvents": ["session.created", "harness.turn.started", "harness.tool.executed", "harness.turn.completed"],
+  "middlewareHooks": [
+    {
+      "hook": "http.request",
+      "priority": 100,
+      "timeoutMs": 1000,
+      "failMode": "open"
+    },
+    {
+      "hook": "harness.beforeTurn",
+      "priority": 100,
+      "timeoutMs": 1500,
+      "failMode": "open"
+    },
+    {
+      "hook": "harness.beforeToolCall",
+      "priority": 50,
+      "timeoutMs": 1500,
+      "failMode": "open"
+    },
+    {
+      "hook": "harness.afterToolCall",
+      "priority": 100,
+      "timeoutMs": 1500,
+      "failMode": "open"
+    },
+    {
+      "hook": "harness.afterTurn",
+      "priority": 100,
+      "timeoutMs": 1500,
+      "failMode": "open"
+    }
+  ]
+}

@@ -164,6 +164,19 @@ func samples() map[string]*Error {
 		"BotNotFound":                 BotNotFound("bot not found"),
 		"BotInvalidRequest":           BotInvalidRequest("name is required"),
 		"BotRemoteForbidden":          BotRemoteForbidden("remote devices may only toggle routine enabled"),
+		"ExtensionZipTooLarge":        ExtensionZipTooLarge("archive exceeds 25 MiB limit"),
+		"ExtensionZipInvalid":         ExtensionZipInvalid("zip: not a valid zip file"),
+		"ExtensionZipPathTraversal":   ExtensionZipPathTraversal("unsafe segment in ../escape"),
+		"ExtensionZipBomb":            ExtensionZipBomb("entry exceeds compression ratio limit"),
+		"ExtensionManifestInvalid":    ExtensionManifestInvalid("missing apiVersion"),
+		"ExtensionLegacyConflict":     ExtensionLegacyConflict("plugins/foo/plugin.json already exists"),
+		"ExtensionPermissionDenied":   ExtensionPermissionDenied("plugin lacks rpc:handle permission"),
+		"ExtensionNotFound":           ExtensionNotFound("plugin octo.missing not found"),
+		"ExtensionDisabled":           ExtensionDisabled("plugin octo.demo is not active"),
+		"ExtensionWorkerFailed":       ExtensionWorkerFailed("process exited with status 1"),
+		"ExtensionRPCFailed":          ExtensionRPCFailed("method not found: foo"),
+		"ExtensionConfigInvalid":      ExtensionConfigInvalid("config must be a JSON object"),
+		"ExtensionMiddlewareAborted":  ExtensionMiddlewareAborted("blocked by policy"),
 	}
 }
 
