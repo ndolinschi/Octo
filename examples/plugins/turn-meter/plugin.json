@@ -1,0 +1,129 @@
+{
+  "apiVersion": "octo.plugin/v1",
+  "id": "turn-meter",
+  "name": "Turn Meter",
+  "version": "1.0.0",
+  "description": "Tracks turn and tool execution statistics and exposes Code Mode tools under plugins.turnMeter.*",
+  "author": "Octo",
+  "permissions": [
+    "events:subscribe",
+    "tools:provide"
+  ],
+  "backend": {
+    "runtime": "process",
+    "command": "node",
+    "args": ["backend/index.mjs"],
+    "timeoutMs": 3000,
+    "defaults": {
+      "maxRecent": 50
+    }
+  },
+  "subscribedEvents": [
+    "harness.turn.started",
+    "harness.turn.completed",
+    "harness.tool.executed"
+  ],
+  "tools": [
+    {
+      "name": "stats",
+      "description": "Return turn and tool execution counters collected since plugin start or last reset.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "includeRecent": {
+            "type": "boolean",
+            "description": "Include recent tool execution records (default false)"
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "turnsStarted": { "type": "integer" },
+          "turnsCompleted": { "type": "integer" },
+          "toolCalls": { "type": "integer" },
+          "toolErrors": { "type": "integer" },
+          "totalToolDurationMs": { "type": "integer" },
+          "byTool": {
+            "type": "object",
+            "additionalProperties": { "type": "integer" }
+          },
+          "recent": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "toolName": { "type": "string" },
+                "isError": { "type": "boolean" },
+                "durationMs": { "type": "integer" },
+                "source": { "type": "string" }
+              },
+              "required": ["toolName", "isError", "durationMs"]
+            }
+          }
+        },
+        "required": [
+          "turnsStarted",
+          "turnsCompleted",
+          "toolCalls",
+          "toolErrors",
+          "totalToolDurationMs",
+          "byTool"
+        ]
+      },
+      "readOnly": true,
+      "timeoutMs": 3000
+    },
+    {
+      "name": "topTools",
+      "description": "Return the most frequently called tools sorted by call count descending.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "description": "Maximum number of tools to return (default 5)"
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "tools": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": { "type": "string" },
+                "calls": { "type": "integer" },
+                "errors": { "type": "integer" },
+                "avgDurationMs": { "type": "number" }
+              },
+              "required": ["name", "calls", "errors", "avgDurationMs"]
+            }
+          }
+        },
+        "required": ["tools"]
+      },
+      "readOnly": true,
+      "timeoutMs": 3000
+    },
+    {
+      "name": "reset",
+      "description": "Reset all turn and tool execution counters to zero.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "reset": { "type": "boolean" }
+        },
+        "required": ["reset"]
+      },
+      "readOnly": false,
+      "timeoutMs": 3000
+    }
+  ]
+}
