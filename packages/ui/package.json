@@ -21,19 +21,19 @@
     "format": "prettier --write --ignore-path ../../.prettierignore \"src/**/*.{ts,tsx,css}\" \"*.json\""
   },
   "dependencies": {
-    "@dicebear/bottts-neutral": "^9.4.2",
+    "@dicebear/bottts-neutral": "^9.4.3",
     "@dicebear/core": "^9.4.3",
-    "@dicebear/glass": "^9.4.2",
-    "@dicebear/shapes": "^9.4.2",
-    "@dicebear/thumbs": "^9.4.2",
-    "@iconify-json/vscode-icons": "^1.2.100",
+    "@dicebear/glass": "^9.4.3",
+    "@dicebear/shapes": "^9.4.3",
+    "@dicebear/thumbs": "^9.4.3",
+    "@iconify-json/vscode-icons": "^1.2.105",
     "@octo/agent-client": "workspace:*",
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/xterm": "^6.0.0",
     "clsx": "^2.1.1",
-    "lucide-react": "^1.71.0",
+    "lucide-react": "^1.88.0",
     "mermaid": "^12.4.0",
-    "monaco-editor": "0.57.0",
+    "monaco-editor": "0.58.0",
     "react-markdown": "^10.1.0",
     "remark-gfm": "^4.0.1",
     "vscode-icons-js": "^11.6.1"
@@ -43,7 +43,7 @@
     "react-dom": "^19.1.0"
   },
   "devDependencies": {
-    "@types/react": "^19.1.8",
+    "@types/react": "^19.3.3",
     "@types/react-dom": "^19.1.6",
     "tsx": "^4.20.5",
     "typescript": "~6.0.3"
