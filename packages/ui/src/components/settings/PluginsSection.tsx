@@ -17,6 +17,7 @@ import { Presence } from "../primitives/Presence";
 import { SkeletonList } from "../primitives/Skeleton";
 import { PluginSlot } from "../shared/PluginSlot";
 import { LoadErrorRow, SettingsGroup, SettingsRow } from "./parts";
+import { PluginInstallConfirm, PluginTrustNotice } from "./PluginInstallTrust";
 import { PluginDropzone, PluginRow, type ConfigSession } from "./PluginParts";
 
 type LoadState = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; extensions: ExtensionRecord[] };
@@ -284,10 +285,7 @@ export function PluginsSection() {
             onPick={() => fileInputRef.current?.open()}
             onArchive={requestInstallArchive}
           />
-          <Notice tone="warn" form="block" title="Only install plugins you trust">
-            Plugin frontends run in Octo&apos;s page context with no sandbox isolation, and plugin backends run locally with your user account&apos;s
-            permissions.
-          </Notice>
+          <PluginTrustNotice />
           {installNotice && <Notice tone={installNotice.tone}>{installNotice.text}</Notice>}
         </div>
       </SettingsGroup>
@@ -331,36 +329,12 @@ export function PluginsSection() {
 
       <PluginSlot name="settings.plugin" context={{ slot: "settings.plugin" }} />
 
-      <Presence show={pendingArchive !== null}>
-        {pendingArchive && (
-          <Dialog
-            title="Install plugin?"
-            description="Review the trust model before installing and activating this plugin."
-            width="sm"
-            onClose={() => {
-              if (!installing) setPendingArchive(null);
-            }}
-            footer={
-              <>
-                <Button variant="quiet" size="sm" disabled={installing} onClick={() => setPendingArchive(null)}>
-                  Cancel
-                </Button>
-                <Button variant="primary" size="sm" loading={installing} disabled={installing} onClick={() => void installArchive(pendingArchive)}>
-                  Install plugin
-                </Button>
-              </>
-            }
-          >
-            <div data-plugin-install-trust className="flex flex-col gap-3">
-              <p className="font-mono text-xs break-all text-fg-2">{pendingArchive.name}</p>
-              <Notice tone="warn" form="block" title="Security notice">
-                Plugin frontends run directly in the page context with no isolation, and plugin backends run with your user permissions. Only continue if you
-                trust the author of this archive.
-              </Notice>
-            </div>
-          </Dialog>
-        )}
-      </Presence>
+      <PluginInstallConfirm
+        file={pendingArchive}
+        installing={installing}
+        onCancel={() => setPendingArchive(null)}
+        onInstall={(file) => void installArchive(file)}
+      />
 
       <Presence show={confirmUninstall !== null}>
         {confirmUninstall && (

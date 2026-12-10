@@ -4,8 +4,8 @@ import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { AppContextProvider } from "../../state/app";
-import { policyToRuleRows, ruleRowsToPolicy, slugifyModId, validateModDraft } from "./ModEditorDialog";
-import { ModesSection, summarizeToolPolicy } from "./ModesSection";
+import { policyToRuleRows, ruleRowsToPolicy, slugifyModId, summarizeToolPolicy, validateModDraft } from "./modDraft";
+import { ModesSection } from "./ModesSection";
 
 test("ModEditorDialog helpers convert policy rules cleanly and validate drafts", () => {
   assert.equal(slugifyModId("Docs Writer!"), "docs-writer");

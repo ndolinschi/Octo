@@ -99,32 +99,6 @@ type runtime struct {
 	acpReportedUsage atomic.Bool
 }
 
-func (rt *runtime) resolveActiveMode() {
-	if rt == nil || rt.o == nil {
-		return
-	}
-	if spec, ok := rt.o.resolveMod(rt.mode); ok {
-		rt.activeMod = spec
-		rt.baseMode = spec.EffectiveBaseMode()
-		if spec.Model != "" {
-			rt.models.Orchestrator = rt.o.EffectiveOrchestrator(spec.Model)
-		}
-		return
-	}
-	rt.activeMod = nil
-	rt.baseMode = rt.o.effectiveBaseMode(rt.mode)
-}
-
-func (rt *runtime) effectiveBaseMode() string {
-	if rt.o != nil {
-		return rt.o.effectiveBaseMode(rt.mode)
-	}
-	if rt.baseMode != "" {
-		return rt.baseMode
-	}
-	return rt.mode
-}
-
 func (rt *runtime) noteAgentPlanFile(path string) {
 	p := strings.TrimSpace(path)
 	if p == "" {
@@ -388,21 +362,9 @@ func (rt *runtime) runAgent(ctx context.Context, a projectstore.Agent, history [
 	if err != nil {
 		return agent.Result{}, err
 	}
-	systemPrompt := rt.systemPrompt(a)
-	if rt.codeMode && rt.o.opts.CodeMode != nil {
-		runCodeTool, promptSection, cmErr := rt.o.opts.CodeMode.BuildRunCode(rt.buildCodeModeContext(a, reg))
-		if cmErr != nil {
-			return agent.Result{}, cmErr
-		}
-		cmReg := tools.NewRegistry()
-		if err := cmReg.Register(runCodeTool); err != nil {
-			return agent.Result{}, err
-		}
-		rt.wrapToolMiddleware(cmReg, a)
-		reg = cmReg
-		if strings.TrimSpace(promptSection) != "" {
-			systemPrompt = systemPrompt + "\n\n" + strings.TrimSpace(promptSection) + "\n"
-		}
+	reg, systemPrompt, err := rt.applyCodeMode(a, reg, rt.systemPrompt(a))
+	if err != nil {
+		return agent.Result{}, err
 	}
 	sink := &agentSink{rt: rt, agentID: a.ID}
 	loop := agent.Loop{

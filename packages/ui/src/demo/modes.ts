@@ -3,149 +3,19 @@ import {
   type Bridge,
   type ExportedModZip,
   type LocalModRecord,
-  type ModeEnforcement,
   type ModeSpec,
   type ModesApi,
   type PluginModRecord,
-  type SessionModeInfo,
   type SessionModesResponse,
   type SetSessionModeInput,
   type SetSessionModeResult,
 } from "@octo/agent-client";
+import { buildStoredZip } from "./demoZip";
+import { buildAvailableModes as buildModes, SEEDED_LOCAL_MODS, SEEDED_PLUGIN_MODS } from "./modesCatalog";
 import { clone, emit, type ProjectRecord } from "./store";
 
 const DELAY_MS = 40;
 const delay = () => new Promise((r) => setTimeout(r, DELAY_MS));
-
-const SEEDED_LOCAL_MODS: LocalModRecord[] = [
-  {
-    id: "reviewer",
-    name: "Reviewer",
-    icon: "eye",
-    description: "Read-only code review mode with strict write/exec blocks",
-    baseMode: "plan",
-    systemPrompt: "Focus on correctness, security, edge cases, and maintainability. Do not modify files.",
-    toolPolicy: {
-      allow: [{ toolKind: "read" }, { toolKind: "search" }],
-      deny: [{ toolKind: "write" }, { toolKind: "edit" }, { toolKind: "exec" }],
-      ask: [{ toolKind: "fetch", reason: "Confirm external doc lookups during review" }],
-    },
-    createdAt: "2026-12-09T10:00:00Z",
-    updatedAt: "2026-12-09T10:00:00Z",
-  },
-  {
-    id: "docs-writer",
-    name: "Docs writer",
-    icon: "book",
-    description: "May edit Markdown files only; blocks code changes and commands",
-    baseMode: "accept_edits",
-    systemPrompt: "Keep documentation concise, accurate, and aligned with the codebase.",
-    toolPolicy: {
-      allow: [
-        { toolKind: "read" },
-        { toolKind: "search" },
-        { toolKind: "write", paths: ["*.md", "docs/**"] },
-        { toolKind: "edit", paths: ["*.md", "docs/**"] },
-      ],
-      deny: [{ toolKind: "write" }, { toolKind: "edit" }, { toolKind: "exec" }],
-    },
-    createdAt: "2026-12-09T11:30:00Z",
-    updatedAt: "2026-12-09T11:30:00Z",
-  },
-];
-
-const SEEDED_PLUGIN_MODS: PluginModRecord[] = [
-  {
-    id: "test-fixer",
-    name: "Test fixer",
-    icon: "flask",
-    description: "Edits *_test.* files and runs test suites",
-    baseMode: "accept_edits",
-    pluginId: "octo.mods-pack",
-    pluginName: "Mods Pack",
-    enabled: true,
-    systemPrompt: "Fix failing tests without altering production logic unless explicitly approved.",
-    toolPolicy: {
-      allow: [{ toolKind: "read" }, { toolKind: "search" }, { toolKind: "edit", paths: ["*_test.*", "*.test.*"] }, { toolKind: "exec" }],
-      deny: [{ toolKind: "write" }, { toolKind: "edit" }],
-    },
-  },
-];
-
-/** Minimal stored (uncompressed) ZIP archive builder so Export .zip produces a real octo.plugin/v1 bundle in demo mode. */
-function crc32(bytes: Uint8Array): number {
-  let crc = 0xffffffff;
-  for (const byte of bytes) {
-    crc ^= byte;
-    for (let i = 0; i < 8; i += 1) {
-      crc = (crc >>> 1) ^ (0xedb88320 & -(crc & 1));
-    }
-  }
-  return (crc ^ 0xffffffff) >>> 0;
-}
-
-function buildStoredZip(files: readonly { name: string; content: string }[]): ArrayBuffer {
-  const enc = new TextEncoder();
-  const locals: Uint8Array[] = [];
-  const centrals: Uint8Array[] = [];
-  let offset = 0;
-
-  for (const file of files) {
-    const nameBytes = enc.encode(file.name);
-    const dataBytes = enc.encode(file.content);
-    const sum = crc32(dataBytes);
-
-    const local = new Uint8Array(30 + nameBytes.length + dataBytes.length);
-    const lv = new DataView(local.buffer);
-    lv.setUint32(0, 0x04034b50, true);
-    lv.setUint16(4, 20, true);
-    lv.setUint32(14, sum, true);
-    lv.setUint32(18, dataBytes.length, true);
-    lv.setUint32(22, dataBytes.length, true);
-    lv.setUint16(26, nameBytes.length, true);
-    local.set(nameBytes, 30);
-    local.set(dataBytes, 30 + nameBytes.length);
-    locals.push(local);
-
-    const central = new Uint8Array(46 + nameBytes.length);
-    const cv = new DataView(central.buffer);
-    cv.setUint32(0, 0x02014b50, true);
-    cv.setUint16(4, 20, true);
-    cv.setUint16(6, 20, true);
-    cv.setUint32(16, sum, true);
-    cv.setUint32(20, dataBytes.length, true);
-    cv.setUint32(24, dataBytes.length, true);
-    cv.setUint16(28, nameBytes.length, true);
-    cv.setUint32(42, offset, true);
-    central.set(nameBytes, 46);
-    centrals.push(central);
-
-    offset += local.length;
-  }
-
-  const cdSize = centrals.reduce((n, b) => n + b.length, 0);
-  const eocd = new Uint8Array(22);
-  const ev = new DataView(eocd.buffer);
-  ev.setUint32(0, 0x06054b50, true);
-  ev.setUint16(8, files.length, true);
-  ev.setUint16(10, files.length, true);
-  ev.setUint32(12, cdSize, true);
-  ev.setUint32(16, offset, true);
-
-  const total = offset + cdSize + eocd.length;
-  const out = new Uint8Array(total);
-  let pos = 0;
-  for (const b of locals) {
-    out.set(b, pos);
-    pos += b.length;
-  }
-  for (const b of centrals) {
-    out.set(b, pos);
-    pos += b.length;
-  }
-  out.set(eocd, pos);
-  return out.buffer;
-}
 
 export function withDemoModes(base: Bridge, records: Map<string, ProjectRecord>): Bridge {
   const localMods = new Map<string, LocalModRecord>(SEEDED_LOCAL_MODS.map((m) => [m.id, clone(m)]));
@@ -153,93 +23,7 @@ export function withDemoModes(base: Bridge, records: Map<string, ProjectRecord>)
   /** Keyed by `${projectId}:${sessionId ?? ""}` -> persisted session mode id. */
   const sessionModeState = new Map<string, string>();
 
-  const isAcpProject = (rec: ProjectRecord) => rec.project.models.orchestrator.startsWith("acp:");
-
-  const buildAvailableModes = (rec: ProjectRecord): SessionModeInfo[] => {
-    const acp = isAcpProject(rec);
-    const nativeOrOcto: ModeEnforcement = acp ? "native" : "octo";
-    const builtins: SessionModeInfo[] = [
-      {
-        id: "default",
-        label: "Ask before edits",
-        description: "Prompts before file edits and shell commands",
-        group: "builtin",
-        source: acp ? "acp" : "builtin",
-        enforcement: nativeOrOcto,
-        requires_confirmation: false,
-      },
-      {
-        id: "accept_edits",
-        label: "Accept edits",
-        description: "Auto-approves in-project file edits; asks before commands",
-        group: "builtin",
-        source: acp ? "acp" : "builtin",
-        enforcement: nativeOrOcto,
-        requires_confirmation: false,
-      },
-      {
-        id: "plan",
-        label: "Plan",
-        description: "Read-only exploration; produces a plan for you to approve",
-        group: "builtin",
-        source: acp ? "acp" : "builtin",
-        enforcement: nativeOrOcto,
-        requires_confirmation: false,
-      },
-      {
-        id: "bypass",
-        label: "Bypass permissions",
-        description: "Runs edits and commands without asking",
-        group: "builtin",
-        source: acp ? "acp" : "builtin",
-        enforcement: nativeOrOcto,
-        requires_confirmation: true,
-      },
-    ];
-
-    const natives: SessionModeInfo[] = acp
-      ? [
-          {
-            id: "acp:dontAsk",
-            label: "Don't Ask (Claude Code)",
-            description: "Native agent mode that denies unapproved prompts without interrupting",
-            icon: "terminal",
-            group: "native",
-            source: "acp",
-            enforcement: "native",
-            native_id: "dontAsk",
-          },
-        ]
-      : [];
-
-    const mods: SessionModeInfo[] = [
-      ...[...localMods.values()].map((m): SessionModeInfo => ({
-        id: `mod:${m.id}`,
-        label: m.name,
-        ...(m.description ? { description: m.description } : {}),
-        ...(m.icon ? { icon: m.icon } : {}),
-        group: "mod",
-        source: "local",
-        enforcement: "octo",
-        requires_confirmation: m.baseMode === "bypass",
-        ...(m.baseMode ? { base_mode: m.baseMode } : {}),
-      })),
-      ...pluginMods.map((m): SessionModeInfo => ({
-        id: `ext:${m.pluginId}:${m.id}`,
-        label: m.name,
-        ...(m.description ? { description: m.description } : {}),
-        ...(m.icon ? { icon: m.icon } : {}),
-        group: "mod",
-        source: "plugin",
-        enforcement: "octo",
-        requires_confirmation: m.baseMode === "bypass",
-        plugin_id: m.pluginId,
-        ...(m.baseMode ? { base_mode: m.baseMode } : {}),
-      })),
-    ];
-
-    return [...builtins, ...natives, ...mods];
-  };
+  const buildAvailableModes = (rec: ProjectRecord) => buildModes(rec, localMods.values(), pluginMods);
 
   const getRec = (projectId: string): ProjectRecord => {
     const rec = records.get(projectId);
