@@ -420,11 +420,12 @@ func (s *Service) SetDefaultSession(ctx context.Context, pid, sid string) (orche
 
 // SessionPatch is PATCH /sessions/{sid}.
 type SessionPatch struct {
-	Title    *string `json:"title"`
-	Archived *bool   `json:"archived"`
-	Memory   *string `json:"memory"`
-	Model    *string `json:"model"`
-	Mode     *string `json:"mode"`
+	Title     *string `json:"title"`
+	Archived  *bool   `json:"archived"`
+	Memory    *string `json:"memory"`
+	Model     *string `json:"model"`
+	Mode      *string `json:"mode"`
+	Confirmed bool    `json:"confirmed"`
 }
 
 // PatchSessionWith is PATCH /sessions/{sid}: title, archive flag, and for a main session its memory mode, model
@@ -450,6 +451,9 @@ func (s *Service) PatchSessionWith(ctx context.Context, pid, sid string, in Sess
 	if in.Mode != nil && *in.Mode != "" {
 		if err := validMode(in.Mode); err != nil {
 			return orchestrator.SessionView{}, err
+		}
+		if *in.Mode == projectstore.ModeBypass && !in.Confirmed {
+			return orchestrator.SessionView{}, of(KindInvalid, usererr.SessionRefused("mode_confirmation_required", "", "set confirmed: true to enable bypass mode"))
 		}
 	}
 	model := ""

@@ -23,22 +23,23 @@ const (
 
 // Record is the persisted and API-visible metadata for an installed plugin.
 type Record struct {
-	ID           string          `json:"id"`
-	Name         string          `json:"name"`
-	Version      string          `json:"version"`
-	APIVersion   string          `json:"apiVersion"`
-	Description  string          `json:"description,omitempty"`
-	Author       string          `json:"author,omitempty"`
-	Status       Status          `json:"status"`
-	Enabled      bool            `json:"enabled"`
-	Permissions  []string        `json:"permissions"`
-	Manifest     Manifest        `json:"manifest"`
-	Config       map[string]any  `json:"config"`
-	ConfigSchema json.RawMessage `json:"configSchema,omitempty"`
-	InstalledAt  time.Time       `json:"installedAt"`
-	UpdatedAt    time.Time       `json:"updatedAt"`
-	LastError    string          `json:"lastError,omitempty"`
-	InstallDir   string          `json:"-"`
+	ID               string          `json:"id"`
+	Name             string          `json:"name"`
+	Version          string          `json:"version"`
+	APIVersion       string          `json:"apiVersion"`
+	Description      string          `json:"description,omitempty"`
+	Author           string          `json:"author,omitempty"`
+	Status           Status          `json:"status"`
+	Enabled          bool            `json:"enabled"`
+	Permissions      []string        `json:"permissions"`
+	Manifest         Manifest        `json:"manifest"`
+	Config           map[string]any  `json:"config"`
+	ConfigSchema     json.RawMessage `json:"configSchema,omitempty"`
+	InstalledAt      time.Time       `json:"installedAt"`
+	UpdatedAt        time.Time       `json:"updatedAt"`
+	LastError        string          `json:"lastError,omitempty"`
+	ValidationErrors []string        `json:"validationErrors,omitempty"`
+	InstallDir       string          `json:"-"`
 }
 
 // Clone returns a deep-enough copy with non-nil slices and maps.
@@ -53,6 +54,9 @@ func (r Record) Clone() Record {
 	cp.Config = cloneMap(r.Config)
 	if len(r.ConfigSchema) > 0 {
 		cp.ConfigSchema = slices.Clone(r.ConfigSchema)
+	}
+	if len(r.ValidationErrors) > 0 {
+		cp.ValidationErrors = slices.Clone(r.ValidationErrors)
 	}
 	return cp
 }
@@ -247,6 +251,8 @@ func cloneManifest(m Manifest) Manifest {
 	cp.Permissions = slices.Clone(m.Permissions)
 	cp.SubscribedEvents = slices.Clone(m.SubscribedEvents)
 	cp.MiddlewareHooks = slices.Clone(m.MiddlewareHooks)
+	cp.Modes = cloneModeSpecs(m.Modes)
+	cp.Tools = cloneToolSpecs(m.Tools)
 	if m.Backend != nil {
 		b := *m.Backend
 		b.Args = slices.Clone(m.Backend.Args)

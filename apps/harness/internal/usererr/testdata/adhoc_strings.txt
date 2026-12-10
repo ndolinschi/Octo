@@ -110,7 +110,6 @@ project/parallel.go|invalid|workspace.kind must be shared or worktree
 project/parallel.go|notFound|session
 project/plans.go|Error.Message|some files changed outside the harness since their last recorded change; nothing was changed
 project/plans.go|invalid|message_id must be the id of one of this conversation's user requests
-project/plans.go|invalid|mode must be %q, %q, %q or %q
 project/plans.go|notFound|plan
 project/queue.go|invalid|text is required
 project/queue.go|notFound|queued message

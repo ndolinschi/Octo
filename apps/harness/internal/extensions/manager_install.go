@@ -102,3 +102,33 @@ func mergeInitialConfig(m Manifest, prevCfg map[string]any, hasPrev bool) map[st
 	}
 	return out
 }
+
+// Uninstall disables the plugin, deletes its persisted record and files, and
+// emits plugin.uninstalled.
+func (m *Manager) Uninstall(ctx context.Context, id string) error {
+	unlock := m.lockOp(id)
+	defer unlock()
+
+	rec, ok := m.store.Get(id)
+	if !ok {
+		return fmt.Errorf("%w: plugin %q", ErrNotFound, id)
+	}
+	m.stopPlugin(ctx, id)
+
+	if err := m.store.Delete(id); err != nil {
+		return err
+	}
+	if rec.InstallDir != "" {
+		_ = os.RemoveAll(rec.InstallDir)
+	}
+	if CheckLegacyConflict(m.opts.DataDir, id) == nil {
+		_ = os.RemoveAll(filepath.Join(m.opts.DataDir, "plugins", id))
+	}
+	m.emit(eventbus.TopicPluginUninstalled, "", "", map[string]any{
+		"id":       id,
+		"pluginId": id,
+		"version":  rec.Version,
+	})
+	m.emitModesUpdated(id, rec, "plugin_uninstalled")
+	return nil
+}

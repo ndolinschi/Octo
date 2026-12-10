@@ -90,3 +90,10 @@ func saveSessionSettings(ctx context.Context, db *projectstore.DB, in *projectst
 	}
 	return db.SetSessionsSettings(ctx, db.SessionsSettings(ctx).Merge(*in))
 }
+
+func saveCodeMode(ctx context.Context, db *projectstore.DB, in *bool) error {
+	if in == nil {
+		return nil
+	}
+	return db.SetCodeMode(ctx, *in)
+}

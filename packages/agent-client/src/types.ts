@@ -4,6 +4,7 @@ import type { FileChange, QueuedMessage } from "./typesChanges";
 import type { Approval, ApprovalDecision, ApprovalRuleCreatedEvent, ApprovalRuleDeletedEvent, FormValue, InputRequest } from "./typesForms";
 import type { Task, TaskFact } from "./typesMemory";
 import type { Plan } from "./typesParity";
+import type { SessionModeUpdatedEvent } from "./typesModes";
 import type { ProjectSession, Workspace } from "./typesSessions";
 
 /** A button the UI can offer for a failure (decision 94b); an absent `action` means none. */
@@ -101,6 +102,8 @@ export type ProjectInput = {
   network?: "off" | "on";
   /** Parity B2: web_fetch may reach private and loopback addresses. */
   network_private?: boolean;
+  /** Code Mode: expose a single sandboxed `run_code` TypeScript tool instead of individual tool definitions (off by default). */
+  code_mode?: boolean;
 };
 
 /** Whether the project remembers automatically: `off` asks before saving; `allow` saves; `review` asks on each item; `blocked` disables memory. */
@@ -182,6 +185,8 @@ export type Project = ProjectSummary & {
   models_unavailable?: ModelIssue[];
   /** Parity B12: whether the orchestrator takes images: true for the built-in loop, what the ACP agent advertised once it ran, null before that. */
   accepts_images?: boolean | null;
+  /** Code Mode: expose a single sandboxed `run_code` TypeScript tool instead of individual tool definitions (off by default). */
+  code_mode?: boolean;
 };
 
 export type Agent = {
@@ -533,6 +538,10 @@ export type TurnFinishedEvent = ErrorFields & {
   error: string | null;
   /** A standing notice of a completed turn (an agent that ran without Octo's tools), in structured form. */
   notice?: ErrorInfo;
+  /** True when a Plan mode turn finished with a pending plan ready for user approval. */
+  plan_ready?: boolean;
+  /** Plan id associated with `plan_ready: true`. */
+  plan_id?: string;
 };
 
 export type AgentCompactedEvent = {
@@ -548,7 +557,7 @@ export type AgentCompactedEvent = {
 };
 
 /** Parity B3/B5/B6/B7 events. */
-export type PlanCreatedEvent = { type: "plan.created"; seq: number; plan: Plan };
+export type PlanCreatedEvent = { type: "plan.created"; seq: number; plan: Plan; suggested_next_modes?: string[] };
 export type PlanApprovedEvent = { type: "plan.approved"; seq: number; plan: Plan };
 export type ConversationRewoundEvent = { type: "conversation.rewound"; seq: number; message_id: number; request_text: string };
 /** A queued message was injected into the running turn at a tool boundary. */
@@ -754,6 +763,7 @@ type AnyBridgeEvent =
   | SessionUpdatedEvent
   | SessionCurrentEvent
   | SessionDefaultEvent
+  | SessionModeUpdatedEvent
   | WorkspaceUpdatedEvent
   | FactRememberedEvent
   | FactForgottenEvent
@@ -1156,3 +1166,4 @@ export * from "./typesForms";
 export * from "./typesMemory";
 export * from "./typesSessions";
 export * from "./typesContext";
+export * from "./typesModes";

@@ -69,3 +69,14 @@ type CompactionHandler interface {
 type ErrorHandler interface {
 	AgentError(ctx context.Context, err AgentError)
 }
+
+// TerminalHandler is implemented by handlers that serve ACP terminal/*
+// requests (terminal/create, terminal/output, terminal/wait_for_exit,
+// terminal/kill, terminal/release).
+type TerminalHandler interface {
+	TerminalCreate(ctx context.Context, req TerminalCreateParams) (string, error)
+	TerminalOutput(ctx context.Context, req TerminalIDParams) (TerminalOutputResult, error)
+	TerminalWaitForExit(ctx context.Context, req TerminalIDParams) (TerminalExitStatus, error)
+	TerminalKill(ctx context.Context, req TerminalIDParams) error
+	TerminalRelease(ctx context.Context, req TerminalIDParams) error
+}

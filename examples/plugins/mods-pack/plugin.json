@@ -1,0 +1,77 @@
+{
+  "apiVersion": "octo.plugin/v1",
+  "id": "octo.mods-pack",
+  "name": "Octo Mods Pack",
+  "version": "1.0.0",
+  "description": "Bundled specialist modes: Reviewer (read-only), Docs writer (*.md only), and Test fixer (*_test.* + test execution).",
+  "author": "Octo",
+  "permissions": [],
+  "modes": [
+    {
+      "id": "reviewer",
+      "name": "Reviewer",
+      "icon": "eye",
+      "description": "Read-only code review mode focused on correctness, edge cases, and security.",
+      "baseMode": "plan",
+      "systemPrompt": "You are in Reviewer mode. Inspect the codebase read-only and deliver a structured code review covering correctness, edge cases, security, and maintainability with exact file paths and line numbers. Never modify files or run mutating commands.",
+      "toolPolicy": {
+        "allow": [
+          { "toolKind": "read" },
+          { "toolKind": "search" }
+        ],
+        "deny": [
+          { "toolKind": "write", "reason": "Reviewer mode is read-only; writing files is disabled." },
+          { "toolKind": "edit", "reason": "Reviewer mode is read-only; editing files is disabled." },
+          { "toolKind": "exec", "reason": "Reviewer mode is read-only; shell execution is disabled." }
+        ],
+        "ask": [
+          { "toolKind": "fetch", "reason": "Confirm external web fetches during review." }
+        ]
+      }
+    },
+    {
+      "id": "docs-writer",
+      "name": "Docs writer",
+      "icon": "book-open",
+      "description": "Write and edit Markdown documentation (*.md) while protecting source code from changes.",
+      "baseMode": "accept_edits",
+      "systemPrompt": "You are in Docs writer mode. Read the codebase freely to keep documentation accurate, but only create or edit Markdown (*.md) files. Write concise, factual documentation grounded in the implementation.",
+      "toolPolicy": {
+        "allow": [
+          { "toolKind": "read" },
+          { "toolKind": "search" },
+          { "toolKind": "write", "paths": ["*.md"] },
+          { "toolKind": "edit", "paths": ["*.md"] }
+        ],
+        "deny": [
+          { "toolKind": "write", "reason": "Docs writer mode may only write Markdown (*.md) files." },
+          { "toolKind": "edit", "reason": "Docs writer mode may only edit Markdown (*.md) files." },
+          { "toolKind": "exec", "reason": "Docs writer mode does not run shell commands." }
+        ]
+      }
+    },
+    {
+      "id": "test-fixer",
+      "name": "Test fixer",
+      "icon": "flask-conical",
+      "description": "Edit only test files (*_test.*) and run tests without modifying production code.",
+      "baseMode": "default",
+      "systemPrompt": "You are in Test fixer mode. Diagnose failing tests by reading both production and test code, then edit only test files (*_test.*) and run tests to verify fixes. If production code has a defect, report it clearly instead of editing non-test files.",
+      "toolPolicy": {
+        "allow": [
+          { "toolKind": "read" },
+          { "toolKind": "search" },
+          { "toolKind": "write", "paths": ["*_test.*"] },
+          { "toolKind": "edit", "paths": ["*_test.*"] }
+        ],
+        "ask": [
+          { "toolKind": "exec", "reason": "Confirm test runner commands before execution." }
+        ],
+        "deny": [
+          { "toolKind": "write", "reason": "Test fixer mode may only write test files (*_test.*)." },
+          { "toolKind": "edit", "reason": "Test fixer mode may only edit test files (*_test.*)." }
+        ]
+      }
+    }
+  ]
+}

@@ -95,7 +95,12 @@ export type HttpOnlyMethod =
   | "listWorkerProcesses"
   | "stopWorkerProcess"
   | "restartWorkerProcess"
-  | "openTerminal";
+  | "openTerminal"
+  | "modes"
+  | "getModes"
+  | "setMode"
+  | "getSessionModes"
+  | "setSessionMode";
 export type BridgeMethod = Exclude<keyof Bridge, "subscribe" | "openLanguageServer" | HttpOnlyMethod>;
 /** `fields`: a refused form answer's messages by property id (dynamic forms, decision 4); absent otherwise. */
 export type WireError = {

@@ -80,6 +80,15 @@ function resolveLifecycle(mod: unknown): { activate?: ActivateFn; deactivate?: D
   };
 }
 
+function resolveDisposer(value: unknown): (() => unknown) | undefined {
+  if (typeof value === "function") return value as () => unknown;
+  if (typeof value === "object" && value !== null && "dispose" in value && typeof (value as { dispose?: unknown }).dispose === "function") {
+    const obj = value as { dispose(): unknown };
+    return () => obj.dispose();
+  }
+  return undefined;
+}
+
 function safeCall(fn: (() => unknown) | undefined): void {
   if (!fn) return;
   try {
@@ -214,7 +223,7 @@ export function createPluginLoader(options: PluginLoaderOptions): PluginLoader {
           inFlightSdk.delete(record.id);
         }
       }
-      const userDisposer = typeof maybeDisposer === "function" ? (maybeDisposer as () => unknown) : undefined;
+      const userDisposer = resolveDisposer(maybeDisposer);
 
       if (!isCurrentToken(record.id, token)) {
         safeCall(userDisposer);
@@ -223,7 +232,10 @@ export function createPluginLoader(options: PluginLoaderOptions): PluginLoader {
         return false;
       }
 
+      let disposed = false;
       const dispose = () => {
+        if (disposed) return;
+        disposed = true;
         safeCall(userDisposer);
         safeCall(deactivate);
         cleanupPartial();

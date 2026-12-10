@@ -40,6 +40,7 @@ import { demoProviders } from "./providers";
 import { createDemoNote, docOf, listed, patchDemoNote, seedNotes } from "./notes";
 import { orbitLive } from "./orbit";
 import { withDemoCommands } from "./commands";
+import { withDemoModes } from "./modes";
 import { withDemoTerminals } from "./terminal";
 import { withDemoSessions } from "./sessions";
 import { withDemoBranches } from "./branches";
@@ -122,6 +123,7 @@ function makeProject(input: ProjectInput, createdAt: number): ProjectRecord {
       models: { ...DEFAULT_MODELS, ...input.models },
       max_depth: input.max_depth ?? 3,
       access: input.access ?? "supervised",
+      code_mode: input.code_mode === true,
       memory: { context: "full", recent_exchanges: 5, auto_memory: "off", ...input.memory },
       orchestrator_agent_id: orchestrator.id,
       ...(input.budget_usd ? { budget_usd: input.budget_usd, spent_usd: 0 } : {}),
@@ -229,6 +231,7 @@ function seed(): ProjectRecord[] {
   docs.project.budget_usd = 25;
   docs.project.spent_usd = 21.4;
   docs.project.models.tier_policy = "ceiling";
+  docs.project.code_mode = true;
   startScript(docs, now - 9 * HOUR, async (ctx) => {
     await docsHistory(ctx);
     ctx.t = Math.max(ctx.t, now - 50 * 60_000);
@@ -590,6 +593,7 @@ export function createDemoBridge(options: DemoOptions = {}): Bridge {
       if (patch.instructions !== undefined) p.instructions = patch.instructions;
       if (patch.max_depth !== undefined) p.max_depth = patch.max_depth;
       if (patch.access !== undefined) p.access = patch.access;
+      if (patch.code_mode !== undefined) p.code_mode = patch.code_mode;
       if (patch.memory !== undefined) p.memory = { context: "full", recent_exchanges: 5, auto_memory: "off", ...p.memory, ...patch.memory };
       if (patch.models) p.models = { ...p.models, ...patch.models };
       if (patch.budget_usd !== undefined) {
@@ -981,17 +985,20 @@ export function createDemoBridge(options: DemoOptions = {}): Bridge {
       };
     },
   };
-  const wrapped = withDemoBranches(
-    withDemoSide(
-      withDemoSlash(
-        withDemoTerminals(
-          withDemoCommands(withDemoReview(withDemoSessions(withDemoParity(withDemoV7(bridge, records), records), records), records), records),
+  const wrapped = withDemoModes(
+    withDemoBranches(
+      withDemoSide(
+        withDemoSlash(
+          withDemoTerminals(
+            withDemoCommands(withDemoReview(withDemoSessions(withDemoParity(withDemoV7(bridge, records), records), records), records), records),
+            records,
+          ),
           records,
         ),
         records,
+        sideModeFromUrl(),
       ),
       records,
-      sideModeFromUrl(),
     ),
     records,
   );

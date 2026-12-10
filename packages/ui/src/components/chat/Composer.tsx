@@ -29,7 +29,7 @@ import { IconButton } from "../primitives/IconButton";
 import { Presence } from "../primitives/Presence";
 import { withAttachments } from "./attachments";
 import type { ComposerMenuHandle, MenuPick } from "./ComposerMenu";
-import { modeNote } from "../../lib/modes";
+import { findSessionMode, sessionModeNote } from "../../lib/modes";
 import { foldersLabel, ModelChip } from "./ComposerChips";
 import type { ComposerMode } from "./composerMode";
 import type { QueuedMessage } from "./ComposerPills";
@@ -112,8 +112,10 @@ export type ComposerProps = {
   tier: { value: TierPolicy; choose(policy: TierPolicy): Promise<void> } | null;
   /** Null when the harness has no modes. */
   mode?: ComposerMode | null;
-  /** v7 permissions mode (Ask first / Accept edits / Allow all); null when not connected to a project. */
+  /** v7 permissions mode (Ask first / Accept edits / Allow all); null when unified into session modes or not connected. */
   access?: { value: AccessMode; choose(next: AccessMode): Promise<void> } | null;
+  /** True when Code Mode (`run_code` sandboxed TypeScript tool) is enabled for this project. */
+  codeMode?: boolean;
   /** The session this composer sends to, shown in the "+" menu (with "Move to worktree…" when supported). */
   session?:
     | (ComposerSession & {
@@ -234,7 +236,7 @@ const ComposerView = forwardRef<ComposerHandle, ComposerProps>(function Composer
       fill: (value) => place(value),
       addFiles: (files) => addAttachedFiles(files),
       refinePlan: () => {
-        modeChoose?.("plan");
+        void Promise.resolve(modeChoose?.("plan")).catch(() => undefined);
         area.current?.focus();
       },
     }),
@@ -539,6 +541,7 @@ const ComposerView = forwardRef<ComposerHandle, ComposerProps>(function Composer
     return entries;
   }, [folders, sessionProp]);
   const action = props.running ? (hasContent ? "queue" : "stop") : "send";
+  const activeModeNote = props.mode ? sessionModeNote(props.mode.value, findSessionMode(props.mode.modes, props.mode.value)) : null;
   // The mode, model and folder chips: on the control row, and (direction 7, phone) in the "+" menu, which shows them there only.
   const chips = (
     <>
@@ -546,9 +549,12 @@ const ComposerView = forwardRef<ComposerHandle, ComposerProps>(function Composer
         <Suspense fallback={<span aria-hidden className="h-7 w-20 shrink-0 @max-[460px]/composer:w-7" />}>
           <ModeChip
             value={props.mode.value}
+            enforcement={props.mode.enforcement}
+            modes={props.mode.modes}
+            sessionBacked={props.mode.sessionBacked}
             isDefault={props.mode.isDefault}
             onChoose={props.mode.choose}
-            onMakeDefault={() => void props.mode?.makeDefault().catch(() => undefined)}
+            onMakeDefault={props.mode.makeDefault ? () => void props.mode?.makeDefault?.().catch(() => undefined) : undefined}
             bare={false}
             disabled={disabled}
             onOpenChange={onChip}
@@ -571,6 +577,7 @@ const ComposerView = forwardRef<ComposerHandle, ComposerProps>(function Composer
           value={model.value}
           title={model.title}
           unavailable={model.unavailable === true}
+          {...(props.codeMode ? { codeMode: true } : {})}
           onChoose={chooseModel}
           onChooseUnverified={(value) => chooseModel(value, true)}
           openRequest={modelRequest}
@@ -585,6 +592,15 @@ const ComposerView = forwardRef<ComposerHandle, ComposerProps>(function Composer
           disabled={disabled}
           onOpenChange={onChip}
         />
+      )}
+      {props.codeMode && (
+        <span
+          data-code-mode-badge
+          title="Code Mode is enabled for this project: tools are invoked through a sandboxed run_code TypeScript tool."
+          className="inline-flex h-ctl-xs shrink-0 items-center rounded-full bg-seg-track px-2 font-mono text-xs text-fg-2 shadow-[inset_0_0_0_1px_var(--octo-line)]"
+        >
+          Code
+        </span>
       )}
     </>
   );
@@ -677,7 +693,7 @@ const ComposerView = forwardRef<ComposerHandle, ComposerProps>(function Composer
           Still stopping — a running command has to finish
         </p>
       )}
-      {props.mode && modeNote(props.mode.value) && <p className="mb-2 px-3 text-sm text-fg-3">{modeNote(props.mode.value)}</p>}
+      {activeModeNote && <p className="mb-2 px-3 text-sm text-fg-3">{activeModeNote}</p>}
       {attach.note && (
         <Notice>
           <span className="text-fg-2">{attach.note}</span>

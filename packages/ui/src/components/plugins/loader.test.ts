@@ -1,4 +1,4 @@
-import type { ExtensionManifest, ExtensionRecord, ExtensionsApi } from "@octo/agent-client";
+import type { ExtensionManifest } from "@octo/agent-client";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
@@ -10,62 +10,7 @@ import { clearToasts, getToastsSnapshot } from "../../state/toasts";
 import { PluginSlot } from "../shared/PluginSlot";
 import { createPluginSdk, ensurePluginHostBridge, isValidPluginTopic, isValidTopicPattern, matchTopicPattern, type PluginContext } from "./hostSdk";
 import { createPluginLoader } from "./loader";
-
-function sampleExtension(over: Partial<ExtensionRecord> = {}): ExtensionRecord {
-  const id = over.id ?? "octo.sample";
-  return {
-    id,
-    name: "Sample Plugin",
-    version: "1.0.0",
-    apiVersion: "octo.plugin/v1",
-    status: "active",
-    enabled: true,
-    permissions: ["ui:slots", "ui:panel", "ui:toast", "events:subscribe", "events:emit", "config:read", "config:write", "rpc:handle"],
-    manifest: {
-      apiVersion: "octo.plugin/v1",
-      id,
-      name: "Sample Plugin",
-      version: "1.0.0",
-      permissions: ["ui:slots", "ui:panel", "ui:toast", "events:subscribe", "events:emit", "config:read", "config:write", "rpc:handle"],
-      frontend: {
-        entry: "frontend/index.js",
-        styles: ["frontend/style.css"],
-        slots: ["header.actions"],
-        panels: [{ id: "main", title: "Sample Panel" }],
-      },
-    },
-    config: {},
-    installedAt: "2026-12-08T00:00:00Z",
-    updatedAt: "2026-12-08T00:00:00Z",
-    ...over,
-  };
-}
-
-function stubExtensionsApi(over: Partial<ExtensionsApi> = {}): ExtensionsApi {
-  const record = sampleExtension();
-  return {
-    list: async () => [record],
-    get: async () => record,
-    installZip: async () => record,
-    enable: async () => record,
-    disable: async () => record,
-    uninstall: async () => ({ deleted: true, id: record.id }),
-    getConfig: async () => ({ config: { enabled: true } }),
-    setConfig: async (_id, config) => ({ ...record, config }),
-    fetchAssetText: async (_id, path) => (path.endsWith(".css") ? ".sample { color: var(--octo-fg); }" : "export function activate() {}"),
-    callRpc: async <T = unknown>() => ({ ok: true }) as T,
-    emitEvent: async (id, input) => ({
-      eventId: "ev_1",
-      seq: 1,
-      type: input.type as `ext.${string}`,
-      source: `plugin:${id}`,
-      timestamp: "2026-12-08T00:00:00Z",
-      payload: input.payload,
-    }),
-    subscribeEvents: () => () => undefined,
-    ...over,
-  };
-}
+import { sampleExtension, stubExtensionsApi } from "./testFixtures";
 
 test("topic pattern and plugin topic helpers match Go eventbus rules", () => {
   assert.equal(isValidTopicPattern("*"), true);

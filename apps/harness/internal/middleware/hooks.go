@@ -113,6 +113,67 @@ type TurnContext struct {
 	AbortReason        string         `json:"abortReason,omitempty"`
 }
 
+// Enforcement describes how strongly middleware hooks apply to a tool invocation.
+type Enforcement string
+
+const (
+	// EnforcementFull indicates Octo mediates the tool execution (built-in loop,
+	// MCP, ACP fs/*, ACP terminal/*, ACP session/request_permission, Code Mode).
+	EnforcementFull Enforcement = "full"
+	// EnforcementDisplayOnly indicates an external ACP agent executed the tool
+	// internally and reported it via tool_call/tool_call_update; afterToolCall
+	// output mutations affect display and persisted transcript only.
+	EnforcementDisplayOnly Enforcement = "display-only"
+)
+
+// ToolKind is the canonical, agent-agnostic category of a tool call.
+type ToolKind string
+
+const (
+	ToolKindRead   ToolKind = "read"
+	ToolKindWrite  ToolKind = "write"
+	ToolKindEdit   ToolKind = "edit"
+	ToolKindExec   ToolKind = "exec"
+	ToolKindFetch  ToolKind = "fetch"
+	ToolKindSearch ToolKind = "search"
+	ToolKindOther  ToolKind = "other"
+)
+
+// ValidToolKind reports whether k is one of the 7 canonical tool kinds.
+func ValidToolKind(k ToolKind) bool {
+	switch k {
+	case ToolKindRead, ToolKindWrite, ToolKindEdit, ToolKindExec, ToolKindFetch, ToolKindSearch, ToolKindOther:
+		return true
+	default:
+		return false
+	}
+}
+
+// ToolIdentity normalizes tool identity across built-in, MCP, ACP, and Code Mode.
+type ToolIdentity struct {
+	AgentID  string   `json:"agentId"`
+	ToolKind ToolKind `json:"toolKind"`
+	Path     string   `json:"path,omitempty"`
+	Command  string   `json:"command,omitempty"`
+	RawName  string   `json:"rawName"`
+}
+
+// ToolResult holds a synthetic tool response when HookBeforeToolCall short-circuits.
+type ToolResult struct {
+	Output  string `json:"output"`
+	IsError bool   `json:"isError,omitempty"`
+}
+
+// TurnUsage holds token and cost totals reported for a turn.
+// Nil on AfterTurnContext when an ACP agent reported no usage (marshals as null).
+type TurnUsage struct {
+	InputTokens      int64    `json:"inputTokens"`
+	OutputTokens     int64    `json:"outputTokens"`
+	CacheReadTokens  int64    `json:"cacheReadTokens,omitempty"`
+	CacheWriteTokens int64    `json:"cacheWriteTokens,omitempty"`
+	CostUSD          *float64 `json:"costUsd,omitempty"`
+}
+
 // AfterTurnContext is the payload for HookAfterTurn.
 type AfterTurnContext struct {
 	ProjectID  string         `json:"projectId,omitempty"`
@@ -123,36 +184,43 @@ type AfterTurnContext struct {
 	ReplyText  string         `json:"replyText,omitempty"`
 	Error      string         `json:"error,omitempty"`
 	Notice     string         `json:"notice,omitempty"`
-	Usage      any            `json:"usage,omitempty"`
+	Usage      *TurnUsage     `json:"usage"`
 	DurationMs int64          `json:"durationMs,omitempty"`
 	Metadata   map[string]any `json:"metadata,omitempty"`
 }
 
 // ToolCallContext is the payload for HookBeforeToolCall.
 type ToolCallContext struct {
-	ProjectID  string          `json:"projectId,omitempty"`
-	SessionID  string          `json:"sessionId,omitempty"`
-	AgentID    string          `json:"agentId,omitempty"`
-	TurnID     string          `json:"turnId,omitempty"`
-	ToolUseID  string          `json:"toolUseId,omitempty"`
-	ToolName   string          `json:"toolName"`
-	Input      json.RawMessage `json:"input,omitempty"`
-	Source     string          `json:"source,omitempty"` // "builtin" | "mcp" | "acp"
-	PolicyOnly bool            `json:"policyOnly,omitempty"`
-	DenyReason string          `json:"denyReason,omitempty"`
+	ProjectID   string          `json:"projectId,omitempty"`
+	SessionID   string          `json:"sessionId,omitempty"`
+	AgentID     string          `json:"agentId,omitempty"`
+	TurnID      string          `json:"turnId,omitempty"`
+	ToolUseID   string          `json:"toolUseId,omitempty"`
+	ToolName    string          `json:"toolName"`
+	Input       json.RawMessage `json:"input,omitempty"`
+	Source      string          `json:"source,omitempty"` // "builtin" | "mcp" | "acp" | "acp_fs" | "acp_terminal" | "codemode"
+	PolicyOnly  bool            `json:"policyOnly,omitempty"`
+	Enforcement Enforcement     `json:"enforcement,omitempty"`
+	Identity    ToolIdentity    `json:"identity"`
+	Mode        string          `json:"mode,omitempty"`
+	DenyReason  string          `json:"denyReason,omitempty"`
+	Result      *ToolResult     `json:"result,omitempty"`
 }
 
 // AfterToolCallContext is the payload for HookAfterToolCall.
 type AfterToolCallContext struct {
-	ProjectID  string          `json:"projectId,omitempty"`
-	SessionID  string          `json:"sessionId,omitempty"`
-	AgentID    string          `json:"agentId,omitempty"`
-	TurnID     string          `json:"turnId,omitempty"`
-	ToolUseID  string          `json:"toolUseId,omitempty"`
-	ToolName   string          `json:"toolName"`
-	Input      json.RawMessage `json:"input,omitempty"`
-	Output     string          `json:"output,omitempty"`
-	IsError    bool            `json:"isError,omitempty"`
-	DurationMs int64           `json:"durationMs,omitempty"`
-	Source     string          `json:"source,omitempty"`
+	ProjectID   string          `json:"projectId,omitempty"`
+	SessionID   string          `json:"sessionId,omitempty"`
+	AgentID     string          `json:"agentId,omitempty"`
+	TurnID      string          `json:"turnId,omitempty"`
+	ToolUseID   string          `json:"toolUseId,omitempty"`
+	ToolName    string          `json:"toolName"`
+	Input       json.RawMessage `json:"input,omitempty"`
+	Output      string          `json:"output,omitempty"`
+	IsError     bool            `json:"isError,omitempty"`
+	DurationMs  int64           `json:"durationMs,omitempty"`
+	Source      string          `json:"source,omitempty"`
+	Enforcement Enforcement     `json:"enforcement,omitempty"`
+	Identity    ToolIdentity    `json:"identity"`
+	Mode        string          `json:"mode,omitempty"`
 }

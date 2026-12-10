@@ -201,6 +201,9 @@ func (a *agent) runScript(ctx context.Context, prompt string) string {
 		stop, _ := a.liveScript(ctx, cwd, request)
 		return stop
 	}
+	if stop, handled := a.runHookMarkers(ctx, cwd, request); handled {
+		return stop
+	}
 	a.say("I'll look at the project first. ")
 	switch {
 	case has(MarkerDieAtOnce):

@@ -197,6 +197,7 @@ export function createExtensionsApi(ctx: ExtensionsClientContext): ExtensionsApi
       }
       return ev as PluginEventEnvelope;
     },
+    reportError: async (id, input) => parseExtensionRecord(await request("POST", `${extPath(id)}/error`, input)),
     subscribeEvents(onEvent, onError, onOpen) {
       let lastSeq = 0;
       const forwardError = onError ? (err: unknown) => onError(toStreamError(err)) : undefined;

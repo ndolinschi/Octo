@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -16,6 +15,7 @@ import (
 	"github.com/ndolinschi/Octo/apps/harness/internal/acp"
 	"github.com/ndolinschi/Octo/apps/harness/internal/approval"
 	"github.com/ndolinschi/Octo/apps/harness/internal/events"
+	"github.com/ndolinschi/Octo/apps/harness/internal/modes"
 	"github.com/ndolinschi/Octo/apps/harness/internal/projectstore"
 	"github.com/ndolinschi/Octo/apps/harness/internal/tools"
 	"github.com/ndolinschi/Octo/apps/harness/internal/tools/local"
@@ -66,10 +66,14 @@ func modeNote(mode string) string {
 }
 
 func (rt *runtime) modeSection() string {
-	if n := modeNote(rt.mode); n != "" {
-		return "\n" + n + "\n"
+	var b strings.Builder
+	if n := modeNote(rt.effectiveBaseMode()); n != "" {
+		b.WriteString("\n" + n + "\n")
 	}
-	return ""
+	if rt.activeMod != nil && strings.TrimSpace(rt.activeMod.SystemPrompt) != "" {
+		b.WriteString("\nMode (" + rt.activeMod.Name + "):\n" + strings.TrimSpace(rt.activeMod.SystemPrompt) + "\n")
+	}
+	return b.String()
 }
 
 // planSection pins an approved plan in the system prompt.
@@ -82,7 +86,8 @@ func (rt *runtime) planSection() string {
 
 // readOnlyMode: ask and plan turns change nothing.
 func (rt *runtime) readOnlyMode() bool {
-	return rt.mode == projectstore.ModeAsk || rt.mode == projectstore.ModePlan
+	base := rt.effectiveBaseMode()
+	return base == projectstore.ModeAsk || base == projectstore.ModePlan
 }
 
 // modeRefusal is the tool error of a refused call.
@@ -91,34 +96,63 @@ func (rt *runtime) modeRefusal(what string) string {
 		what, rt.mode)
 }
 
-// guardMode makes the registry read-only for ask and plan turns, in the tool
-// gate itself (the prompt asks for the same, but does not enforce it): write
-// tools, delegation and shell commands that are not on the read-only list are
-// refused with a message. It runs after the other guards, so a refused call
-// raises no approval.
+// guardMode enforces read-only modes (ask/plan) and active Mod ToolPolicy rules
+// at the tool gate itself (before approvals, so a refused call never raises an
+// approval card). When a Mod's ToolPolicy explicitly allows a call (e.g. Docs
+// writer allowing *.md under baseMode "plan"), it overrides the read-only block.
 func (rt *runtime) guardMode(reg *tools.Registry) {
-	if !rt.readOnlyMode() {
+	hasModPolicy := rt.activeMod != nil && rt.activeMod.ToolPolicy != nil
+	if !rt.readOnlyMode() && !hasModPolicy {
 		return
 	}
-	refuse := func(what string) func(tools.Handler) tools.Handler {
-		return func(tools.Handler) tools.Handler {
-			return func(context.Context, json.RawMessage) (string, bool, error) {
-				return rt.modeRefusal(what), true, nil
+	guardOrRefuse := func(toolName, what string) func(tools.Handler) tools.Handler {
+		return func(next tools.Handler) tools.Handler {
+			return func(ctx context.Context, input json.RawMessage) (string, bool, error) {
+				if hasModPolicy {
+					dec, reason := rt.modPolicyForTool(toolName, input)
+					switch dec {
+					case modes.DecisionDeny:
+						if reason == "" {
+							reason = fmt.Sprintf("Blocked by mode %q policy.", rt.activeMod.Name)
+						}
+						return reason, true, nil
+					case modes.DecisionAllow, modes.DecisionAsk:
+						return next(withModDecision(ctx, dec), input)
+					}
+				}
+				if rt.readOnlyMode() {
+					return rt.modeRefusal(what), true, nil
+				}
+				return next(ctx, input)
 			}
 		}
 	}
-	reg.Decorate(local.ToolWriteFile, refuse("writing files"))
-	reg.Decorate(local.ToolEdit, refuse("editing files"))
-	reg.Decorate(ToolSpawnAgent, refuse("delegating to a sub-agent"))
+	reg.Decorate(local.ToolWriteFile, guardOrRefuse(local.ToolWriteFile, "writing files"))
+	reg.Decorate(local.ToolEdit, guardOrRefuse(local.ToolEdit, "editing files"))
+	reg.Decorate(ToolSpawnAgent, guardOrRefuse(ToolSpawnAgent, "delegating to a sub-agent"))
 	for _, name := range []string{ToolWriteNote, ToolSaveNote, ToolDeleteNote} {
-		reg.Decorate(name, refuse("writing notes"))
+		reg.Decorate(name, guardOrRefuse(name, "writing notes"))
 	}
 	reg.Decorate(local.ToolBash, func(next tools.Handler) tools.Handler {
 		return func(ctx context.Context, input json.RawMessage) (string, bool, error) {
-			var in struct{ Command string }
-			_ = json.Unmarshal(input, &in)
-			if !rt.readOnlyCommand(in.Command) {
-				return rt.modeRefusal("this shell command (only simple read-only commands such as ls, cat, grep, git status or git diff run)"), true, nil
+			if hasModPolicy {
+				dec, reason := rt.modPolicyForTool(local.ToolBash, input)
+				switch dec {
+				case modes.DecisionDeny:
+					if reason == "" {
+						reason = fmt.Sprintf("Blocked by mode %q policy.", rt.activeMod.Name)
+					}
+					return reason, true, nil
+				case modes.DecisionAllow, modes.DecisionAsk:
+					return next(withModDecision(ctx, dec), input)
+				}
+			}
+			if rt.readOnlyMode() {
+				var in struct{ Command string }
+				_ = json.Unmarshal(input, &in)
+				if !rt.readOnlyCommand(in.Command) {
+					return rt.modeRefusal("this shell command (only simple read-only commands such as ls, cat, grep, git status or git diff run)"), true, nil
+				}
 			}
 			return next(ctx, input)
 		}
@@ -539,9 +573,15 @@ func inferAgentModeFromReadOnly(cur string) string {
 // (always, as a second line).
 func (s *orchSession) applyMode(ctx context.Context, rt *runtime, client *acp.Client, sessID string) {
 	s.mu.Lock()
-	modes, cur, base := s.modes, s.curMode, s.baseMode
+	advModes, cur, base := s.modes, s.curMode, s.baseMode
 	s.mu.Unlock()
-	target := sessionModeTarget(rt.readOnlyMode(), rt.mode, func() string { return rt.accessMode(ctx) }, modes, base)
+	target := ""
+	if rt.o != nil && (strings.HasPrefix(rt.mode, modes.PrefixACPMode) || rt.activeMod != nil || modes.IsBuiltinMode(rt.mode)) {
+		target = rt.o.resolveACPTargetMode(rt.mode, advModes)
+	}
+	if target == "" {
+		target = sessionModeTarget(rt.readOnlyMode(), rt.effectiveBaseMode(), func() string { return rt.accessMode(ctx) }, advModes, base)
+	}
 	if target == "" && !rt.readOnlyMode() {
 		target = inferAgentModeFromReadOnly(cur)
 	}
@@ -602,11 +642,20 @@ const agentModeResumeNote = "Mode: AGENT. You are now in Agent mode (read-write)
 // Ask and Plan always carry their read-only note; Agent carries agentModeResumeNote
 // when switching out of Ask/Plan or when resuming a non-fresh session whose prior
 // mode is unknown, so the agent does not remain stuck in read-only/plan behavior.
+func isWritableBaseMode(m string) bool {
+	switch m {
+	case projectstore.ModeAgent, projectstore.ModeDefault, projectstore.ModeAcceptEdits, projectstore.ModeBypass, projectstore.ModeAutopilot:
+		return true
+	default:
+		return false
+	}
+}
+
 func acpPromptModeNote(turnMode, prevMode string, fresh bool) string {
 	if n := modeNote(turnMode); n != "" {
 		return n
 	}
-	if turnMode == projectstore.ModeAgent && (prevMode == projectstore.ModeAsk || prevMode == projectstore.ModePlan || (!fresh && prevMode == "")) {
+	if isWritableBaseMode(turnMode) && (prevMode == projectstore.ModeAsk || prevMode == projectstore.ModePlan || (!fresh && prevMode == "")) {
 		return agentModeResumeNote
 	}
 	return ""
@@ -689,21 +738,24 @@ func isCancelledPlanText(text string) bool {
 }
 
 // savePlan stores the result of a plan-mode turn as a plan and reports whether
-// a plan was stored.
-func (o *Orchestrator) savePlan(rt *runtime, text string) bool {
+// a plan was stored, returning the created Plan.
+func (o *Orchestrator) savePlan(rt *runtime, text string) (projectstore.Plan, bool) {
 	text = strings.TrimSpace(rt.redact(text))
 	if text == "" || isCancelledPlanText(text) {
-		return false
+		return projectstore.Plan{}, false
 	}
 	c, cancel := dbCtx(context.Background())
 	defer cancel()
 	p, err := rt.db.AddPlan(c, rt.turnID, text)
 	if err != nil {
 		rt.logErr("store plan", err)
-		return false
+		return projectstore.Plan{}, false
 	}
-	rt.publish(events.PlanCreated, map[string]any{"plan": p})
-	return true
+	rt.publish(events.PlanCreated, map[string]any{
+		"plan":                 p,
+		"suggested_next_modes": []string{modes.ModeAcceptEdits, modes.ModeDefault},
+	})
+	return p, true
 }
 
 // LatestPlan is the default session's newest plan (projectstore.ErrNotFound: none).
@@ -744,28 +796,5 @@ func (o *Orchestrator) ListSessionPlans(ctx context.Context, pid, sid string) ([
 // at the top of the context. ErrTurnInProgress while a turn runs;
 // projectstore.ErrNotFound and ErrPlanNotPending for the plan.
 func (o *Orchestrator) ApprovePlan(ctx context.Context, pid, planID string) (projectstore.Plan, projectstore.Message, error) {
-	db, err := o.store.Get(ctx, pid)
-	if err != nil {
-		return projectstore.Plan{}, projectstore.Message{}, err
-	}
-	p, err := db.Plan(ctx, planID)
-	if err != nil {
-		return p, projectstore.Message{}, err
-	}
-	if p.Status != projectstore.PlanPending {
-		return p, projectstore.Message{}, ErrPlanNotPending
-	}
-	if p.SessionID != "" && o.RunningSession(pid, p.SessionID) || p.SessionID == "" && o.Running(pid) {
-		return p, projectstore.Message{}, ErrTurnInProgress
-	}
-	// The approved plan runs in the session that made it.
-	msg, err := o.StartWith(ctx, pid, approvePrompt, StartOpts{SessionID: p.SessionID, Mode: projectstore.ModeAgent, PlanText: p.Text})
-	if err != nil {
-		return p, msg, err
-	}
-	if p, err = db.ApprovePlan(ctx, planID); err != nil && !errors.Is(err, projectstore.ErrPlanNotPending) {
-		return p, msg, err
-	}
-	o.hub.Publish(pid, events.PlanApproved, map[string]any{"plan": p})
-	return p, msg, nil
+	return o.ApprovePlanWithMode(ctx, pid, planID, "", false, false)
 }

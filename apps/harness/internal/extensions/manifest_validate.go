@@ -130,8 +130,8 @@ func validateFrontend(m *Manifest, rootDir string) error {
 		}
 		seenSlots[slot] = true
 	}
-	if len(f.Panels) > 0 && !m.HasPermission(PermUIPanel) && !m.HasPermission(PermUISlots) {
-		return fmt.Errorf("%w: frontend.panels requires %q or %q permission", ErrManifestInvalid, PermUIPanel, PermUISlots)
+	if len(f.Panels) > 0 && !m.HasPermission(PermUIPanel) {
+		return fmt.Errorf("%w: frontend.panels requires %q permission", ErrManifestInvalid, PermUIPanel)
 	}
 	seenPanels := make(map[string]bool, len(f.Panels))
 	for _, p := range f.Panels {

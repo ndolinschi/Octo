@@ -17,6 +17,7 @@ import { Presence } from "../primitives/Presence";
 import { SkeletonList } from "../primitives/Skeleton";
 import { PluginSlot } from "../shared/PluginSlot";
 import { LoadErrorRow, SettingsGroup, SettingsRow } from "./parts";
+import { PluginInstallConfirm, PluginTrustNotice } from "./PluginInstallTrust";
 import { PluginDropzone, PluginRow, type ConfigSession } from "./PluginParts";
 
 type LoadState = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; extensions: ExtensionRecord[] };
@@ -32,6 +33,7 @@ export function PluginsSection() {
   const [load, setLoad] = useState<LoadState>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
   const [installing, setInstalling] = useState(false);
+  const [pendingArchive, setPendingArchive] = useState<File | null>(null);
   const [installNotice, setInstallNotice] = useState<{ tone: "success" | "error"; text: string } | null>(null);
   const [configSession, setConfigSession] = useState<ConfigSession | null>(null);
   const [confirmUninstall, setConfirmUninstall] = useState<ExtensionRecord | null>(null);
@@ -126,13 +128,22 @@ export function PluginsSection() {
     else setAttempt((n) => n + 1);
   }, [health, appRetry]);
 
-  const installArchive = useCallback(
-    async (file: File) => {
+  const requestInstallArchive = useCallback(
+    (file: File) => {
       if (!extensionsApi || installingRef.current || installing || health !== "online") return;
       if (!file.name.toLowerCase().endsWith(".zip")) {
         setInstallNotice({ tone: "error", text: `Expected a .zip archive, got "${file.name}".` });
         return;
       }
+      setInstallNotice(null);
+      setPendingArchive(file);
+    },
+    [extensionsApi, installing, health],
+  );
+
+  const installArchive = useCallback(
+    async (file: File) => {
+      if (!extensionsApi || installingRef.current || installing || health !== "online") return;
       installingRef.current = true;
       setInstalling(true);
       setInstallNotice(null);
@@ -140,12 +151,14 @@ export function PluginsSection() {
         const buf = await file.arrayBuffer();
         const installed = await extensionsApi.installZip(new Uint8Array(buf), { enable: true });
         notifyPluginRecord(installed);
+        setPendingArchive(null);
         setInstallNotice({
           tone: "success",
           text: `Installed ${installed.name} v${installed.version}.`,
         });
         await fetchList(true);
       } catch (err) {
+        setPendingArchive(null);
         setInstallNotice({
           tone: "error",
           text: structuredError(err)?.message ?? errorMessage(err),
@@ -159,12 +172,12 @@ export function PluginsSection() {
   );
 
   const handleFiles = useCallback(
-    async (files: File[]) => {
+    (files: File[]) => {
       const [first] = files;
       if (!first) return;
-      await installArchive(first);
+      requestInstallArchive(first);
     },
-    [installArchive],
+    [requestInstallArchive],
   );
 
   const handleToggle = useCallback(
@@ -265,13 +278,14 @@ export function PluginsSection() {
     <div data-plugins-settings id="row-plugins-manager" className="flex scroll-mt-6 flex-col gap-6">
       <SettingsGroup label="Install">
         <div className="flex flex-col gap-3 px-settings-inset py-4">
-          <FileInput ref={fileInputRef} accept=".zip,application/zip" label="Choose plugin .zip archive" onFiles={(files) => void handleFiles(files)} />
+          <FileInput ref={fileInputRef} accept=".zip,application/zip" label="Choose plugin .zip archive" onFiles={handleFiles} />
           <PluginDropzone
             installing={installing}
             disabled={installing || health !== "online"}
             onPick={() => fileInputRef.current?.open()}
-            onArchive={(file) => void installArchive(file)}
+            onArchive={requestInstallArchive}
           />
+          <PluginTrustNotice />
           {installNotice && <Notice tone={installNotice.tone}>{installNotice.text}</Notice>}
         </div>
       </SettingsGroup>
@@ -314,6 +328,13 @@ export function PluginsSection() {
       </SettingsGroup>
 
       <PluginSlot name="settings.plugin" context={{ slot: "settings.plugin" }} />
+
+      <PluginInstallConfirm
+        file={pendingArchive}
+        installing={installing}
+        onCancel={() => setPendingArchive(null)}
+        onInstall={(file) => void installArchive(file)}
+      />
 
       <Presence show={confirmUninstall !== null}>
         {confirmUninstall && (

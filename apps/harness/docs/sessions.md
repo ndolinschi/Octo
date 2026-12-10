@@ -116,12 +116,23 @@ Every event about a session's work carries `session_id`: `message.*`, `tool.*`, 
 `turn.finished` (also `agent_id` = the session's root), `queue.updated`, `approval.*` and `input.*` (the items' `session_id`),
 `context.updated`, `plan.*`, `conversation.*`, `session.*`. The project stream keeps one `seq`.
 
-- `session.created {session}`, `session.updated {session}` (state, title, archive, queue, counts; `{session_id, deleted: true}`
-  after a delete), `agent.created {agent}` for a new session's root.
+- `session.created {session}`, `session.updated {session}` (state, title, archive, queue, counts, `mode_enforcement`, `available_modes`; `{session_id, deleted: true}` after a delete), `agent.created {agent}` for a new session's root.
+- `session.mode_updated {session_id, mode, enforcement, available_modes?}` whenever the session's active mode changes via `PUT /mode` or an ACP agent's `current_mode_update` notification.
 - `session.default {session_id, previous_session_id}`, then `session.current` with the same fields (old name), then
   `project.updated {project}` (its `orchestrator_agent_id` is the new default's root).
 - `project.attention` gains `sessions: [{session_id, needs_you, approvals, inputs, failed}]`; the project summary gains
   `sessions: {total, running, queued, needs_you, failed}` and `status` is `running` while any session runs.
+- `plan.created` carries `suggested_next_modes: ["accept_edits", "default"]`, and `turn.finished` carries `plan_ready: true, plan_id` when a Plan turn produces a pending plan.
+
+## Per-session Modes & Mods
+
+Each main session persists its active mode in `sessions.mode` (SQLite schema 15, no schema migration required):
+
+- **Built-in modes**: `default` (ask before edits & commands -> effective access `supervised`), `accept_edits` (auto-approve in-project edits), `plan` (read-only + approvable plan), `bypass` (auto-approve all; never default; requires `confirmed: true` and is refused on paired remote devices). Legacy modes (`agent`, `ask`, `autopilot`) remain accepted for backwards compatibility.
+- **Custom Mods**: local Mods (`mod:<id>` from `{dataDir}/mods.json`) and active plugin Mods (`ext:<pluginId>:<modeId>` from `plugin.json` `modes[]`) carry `baseMode`, `systemPrompt`, and `toolPolicy` (`allow`/`deny`/`ask` rules by `toolKind` and path glob).
+- **Native ACP vs Octo-enforced**: `GET /v1/projects/{pid}/sessions/{sid}/modes` (and default-session alias `GET /v1/projects/{pid}/modes`) marks each mode `enforcement: "native"` when the ACP agent advertises a matching native mode (`availableModes`) or `"octo"` when enforced by Octo, and surfaces any agent-specific native modes as `acp:<nativeId>`.
+- **Switching**: `PUT /v1/projects/{pid}/sessions/{sid}/mode` (and `PUT /v1/projects/{pid}/mode`) with `{mode, confirmed?}` persists to `sessions.mode`, calls live `session/set_mode` on idle ACP sessions, and publishes `session.mode_updated` + `session.updated`.
+- **Plan approval with mode switch**: `POST /v1/projects/{pid}/plans/{id}/approve` accepts optional `{next_mode?, confirmed?}` (e.g. `accept_edits` or `default`) to switch the session mode before running the approved plan.
 
 ## What carries over (`/clear`)
 

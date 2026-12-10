@@ -64,6 +64,7 @@ type wireMiddlewareResult struct {
 	Action     middleware.Action              `json:"action"`
 	Payload    json.RawMessage                `json:"payload,omitempty"`
 	Response   *middleware.HTTPResponseResult `json:"response,omitempty"`
+	Result     *middleware.ToolResult         `json:"result,omitempty"`
 	StatusCode int                            `json:"statusCode,omitempty"`
 	Status     int                            `json:"status,omitempty"`
 	Headers    map[string]string              `json:"headers,omitempty"`
@@ -107,6 +108,12 @@ func decodeMiddlewareResult(hook string, raw json.RawMessage, origPayload any) (
 		}
 		payload = decoded
 	}
+	if hook == middleware.HookBeforeToolCall && w.Result != nil {
+		tc := fromOrig[middleware.ToolCallContext](payload)
+		resCopy := *w.Result
+		tc.Result = &resCopy
+		payload = tc
+	}
 
 	return middleware.Result{
 		Action:   act,
@@ -139,13 +146,22 @@ func decodeHookPayload(hook string, raw json.RawMessage, origPayload any) (any, 
 	case middleware.HookAfterTurn:
 		v := fromOrig[middleware.AfterTurnContext](origPayload)
 		v.Metadata = maps.Clone(v.Metadata)
-		if u, ok := v.Usage.(map[string]any); ok {
-			v.Usage = maps.Clone(u)
+		if v.Usage != nil {
+			cp := *v.Usage
+			if cp.CostUSD != nil {
+				c := *cp.CostUSD
+				cp.CostUSD = &c
+			}
+			v.Usage = &cp
 		}
 		return v, json.Unmarshal(raw, &v)
 	case middleware.HookBeforeToolCall:
 		v := fromOrig[middleware.ToolCallContext](origPayload)
 		v.Input = slices.Clone(v.Input)
+		if v.Result != nil {
+			cp := *v.Result
+			v.Result = &cp
+		}
 		return v, json.Unmarshal(raw, &v)
 	case middleware.HookAfterToolCall:
 		v := fromOrig[middleware.AfterToolCallContext](origPayload)

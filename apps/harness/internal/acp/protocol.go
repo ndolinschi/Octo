@@ -13,23 +13,28 @@ const ProtocolVersion = 1
 
 // Methods.
 const (
-	methodInitialize  = "initialize"
-	methodSessionNew  = "session/new"
-	methodSessionLoad = "session/load"
-	methodPrompt      = "session/prompt"
-	methodCancel      = "session/cancel"
-	methodAuth        = "authenticate"
-	methodSetModel    = "session/set_model"
-	methodSetConfig   = "session/set_config_option"
-	methodSetMode     = "session/set_mode"
-	methodUpdate      = "session/update"
-	methodPermission  = "session/request_permission"
-	methodReadFile    = "fs/read_text_file"
-	methodWriteFile   = "fs/write_text_file"
-	codeMethodMissing = -32601
-	codeInvalidParams = -32602
-	codeInternal      = -32603
-	codeServerError   = -32000
+	methodInitialize      = "initialize"
+	methodSessionNew      = "session/new"
+	methodSessionLoad     = "session/load"
+	methodPrompt          = "session/prompt"
+	methodCancel          = "session/cancel"
+	methodAuth            = "authenticate"
+	methodSetModel        = "session/set_model"
+	methodSetConfig       = "session/set_config_option"
+	methodSetMode         = "session/set_mode"
+	methodUpdate          = "session/update"
+	methodPermission      = "session/request_permission"
+	methodReadFile        = "fs/read_text_file"
+	methodWriteFile       = "fs/write_text_file"
+	methodTerminalCreate  = "terminal/create"
+	methodTerminalOutput  = "terminal/output"
+	methodTerminalWait    = "terminal/wait_for_exit"
+	methodTerminalKill    = "terminal/kill"
+	methodTerminalRelease = "terminal/release"
+	codeMethodMissing     = -32601
+	codeInvalidParams     = -32602
+	codeInternal          = -32603
+	codeServerError       = -32000
 )
 
 // StopReason says why a prompt turn ended.
@@ -338,6 +343,35 @@ type WriteTextFileParams struct {
 	SessionID string `json:"sessionId"`
 	Path      string `json:"path"`
 	Content   string `json:"content"`
+}
+
+// TerminalCreateParams is terminal/create.
+type TerminalCreateParams struct {
+	SessionID       string   `json:"sessionId"`
+	Command         string   `json:"command"`
+	Args            []string `json:"args,omitempty"`
+	Env             []EnvVar `json:"env,omitempty"`
+	Cwd             string   `json:"cwd,omitempty"`
+	OutputByteLimit *int     `json:"outputByteLimit,omitempty"`
+}
+
+// TerminalIDParams identifies a managed terminal for output, wait_for_exit, kill, and release.
+type TerminalIDParams struct {
+	SessionID  string `json:"sessionId"`
+	TerminalID string `json:"terminalId"`
+}
+
+// TerminalExitStatus describes how a terminal command exited.
+type TerminalExitStatus struct {
+	ExitCode *int   `json:"exitCode,omitempty"`
+	Signal   string `json:"signal,omitempty"`
+}
+
+// TerminalOutputResult is the response of terminal/output.
+type TerminalOutputResult struct {
+	Output     string              `json:"output"`
+	Truncated  bool                `json:"truncated"`
+	ExitStatus *TerminalExitStatus `json:"exitStatus,omitempty"`
 }
 
 // CompactionStatus is a session compaction's lifecycle state (ACP compaction_update

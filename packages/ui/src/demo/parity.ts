@@ -7,7 +7,6 @@ import {
   type ContextOverview,
   type Message,
   type Plan,
-  type ProjectMode,
   type RequestHit,
   type RewindFile,
   type RewindReport,
@@ -179,7 +178,7 @@ export function withDemoParity(base: Bridge, records: Map<string, ProjectRecord>
     return parts.join("\n");
   };
 
-  const startTurn = (id: string, text: string, opts?: { mode?: ProjectMode }) =>
+  const startTurn = (id: string, text: string, opts?: { mode?: string }) =>
     base.sendOrQueueMessage?.(id, text, opts) ?? base.sendMessage(id, text).then((message) => ({ message }));
 
   /** A plan-mode turn ends with a plan once its script is done. */
@@ -198,9 +197,10 @@ export function withDemoParity(base: Bridge, records: Map<string, ProjectRecord>
     const { rec, d } = demo(id);
     const running = rec.turn !== null;
     const sent = await startTurn(id, text, opts);
+    const activeMode = opts?.mode ?? rec.project.mode;
     if (!running && sent.message) {
       if (APPROVALS_DEMO.test(text)) raiseApprovals(rec, d);
-      if (opts?.mode === "plan") planWhenDone(id, sent.message.id);
+      if (activeMode === "plan") planWhenDone(id, sent.message.id);
     }
     return sent;
   };
@@ -239,7 +239,7 @@ export function withDemoParity(base: Bridge, records: Map<string, ProjectRecord>
       const latest = d.plans[0];
       return latest ? clone(latest) : null;
     },
-    approvePlan: async (id, planId) => {
+    approvePlan: async (id, planId, opts) => {
       await delay();
       const { rec, d } = demo(id);
       const idx = d.plans.findIndex((p) => p.id === planId);
@@ -250,9 +250,10 @@ export function withDemoParity(base: Bridge, records: Map<string, ProjectRecord>
       const approved: Plan = { ...found, status: "approved", approved_at: iso() };
       d.plans[idx] = approved;
       emit(rec, { type: "plan.approved", plan: clone(approved) });
-      const sent = await startTurn(id, "The plan above is approved. Carry it out.", { mode: "agent" });
+      const nextMode = opts?.next_mode ?? "default";
+      const sent = await startTurn(id, "The plan above is approved. Carry it out.", { mode: nextMode });
       if (!sent.message) throw new BridgeError(409, "turn_in_progress", "a turn is running");
-      return { plan: clone(approved), message: sent.message };
+      return { plan: clone(approved), message: sent.message, mode: nextMode };
     },
 
     // B2, B4 — approvals and rules

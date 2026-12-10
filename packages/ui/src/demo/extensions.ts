@@ -6,21 +6,9 @@ import {
   type PluginEventEnvelope,
   type PluginEventType,
 } from "@octo/agent-client";
+import { seedUnverifiedExtension, showPluginErrorDemo } from "./extensionErrorSeed";
+import type { StoredDemoExtension } from "./extensionTypes";
 import { clone } from "./store";
-
-type StoredDemoExtension = {
-  record: ExtensionRecord;
-  assets: Map<string, string>;
-  stats: {
-    httpRequests: number;
-    turnsStarted: number;
-    turnsCompleted: number;
-    toolCalls: number;
-    blockedTools: number;
-    redactions: number;
-    eventsReceived: number;
-  };
-};
 
 const DEMO_ENTRY_JS = `
 export function activate(sdk) {
@@ -314,6 +302,10 @@ export function createDemoExtensions(pluginsOn: boolean, delay: () => Promise<un
   if (pluginsOn) {
     const seeded = seedDemoExtension();
     store.set(seeded.record.id, seeded);
+    if (showPluginErrorDemo()) {
+      const unverified = seedUnverifiedExtension();
+      store.set(unverified.record.id, unverified);
+    }
   }
 
   let seq = 0;
@@ -522,6 +514,20 @@ export function createDemoExtensions(pluginsOn: boolean, delay: () => Promise<un
         ...(input.sessionId !== undefined ? { sessionId: input.sessionId } : {}),
         ...(input.correlationId !== undefined ? { correlationId: input.correlationId } : {}),
       });
+    },
+    reportError: async (id, input) => {
+      await delay();
+      const entry = getEntry(id);
+      entry.record = {
+        ...entry.record,
+        status: "error",
+        enabled: false,
+        lastError: input.error,
+        ...(input.validationErrors ? { validationErrors: [...input.validationErrors] } : {}),
+        updatedAt: new Date().toISOString(),
+      };
+      emitBus("plugin.error", "host", { id: entry.record.id, pluginId: entry.record.id, error: input.error });
+      return clone(entry.record);
     },
     subscribeEvents: (onEvent, _onError, onOpen) => {
       listeners.add(onEvent);

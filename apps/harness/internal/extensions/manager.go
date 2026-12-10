@@ -155,10 +155,18 @@ func (m *Manager) enableLocked(ctx context.Context, id string) (Record, error) {
 		return Record{}, fmt.Errorf("%w: manager closed", ErrWorkerFailed)
 	}
 	if rec.Status == StatusActive && rec.Enabled && (rec.Manifest.Backend == nil || m.worker(id) != nil) {
+		if permErrs := ValidatePermissions(rec.Manifest, rec.InstallDir); len(permErrs) > 0 {
+			m.stopPlugin(ctx, id)
+			return m.failValidation(rec, permErrs)
+		}
 		return rec, nil
 	}
 	// Clean up any stale registrations before re-enabling.
 	m.stopPlugin(ctx, id)
+
+	if permErrs := ValidatePermissions(rec.Manifest, rec.InstallDir); len(permErrs) > 0 {
+		return m.failValidation(rec, permErrs)
+	}
 
 	var w BackendWorker
 	if rec.Manifest.Backend != nil {
@@ -213,61 +221,13 @@ func (m *Manager) enableLocked(ctx context.Context, id string) (Record, error) {
 	rec.Status = StatusActive
 	rec.Enabled = true
 	rec.LastError = ""
+	rec.ValidationErrors = nil
 	rec.UpdatedAt = m.opts.Now().UTC()
 	if err := m.store.Put(rec); err != nil {
 		m.stopPlugin(ctx, id)
 		return Record{}, err
 	}
 	m.emitLifecycle(eventbus.TopicPluginActivated, rec)
+	m.emitModesUpdated(id, rec, "plugin_activated")
 	return rec.Clone(), nil
-}
-
-// Disable stops an active plugin and removes its hooks and subscriptions.
-func (m *Manager) Disable(ctx context.Context, id string) (Record, error) {
-	unlock := m.lockOp(id)
-	defer unlock()
-
-	rec, ok := m.store.Get(id)
-	if !ok {
-		return Record{}, fmt.Errorf("%w: plugin %q", ErrNotFound, id)
-	}
-	m.stopPlugin(ctx, id)
-
-	rec.Status = StatusDisabled
-	rec.Enabled = false
-	rec.UpdatedAt = m.opts.Now().UTC()
-	if err := m.store.Put(rec); err != nil {
-		return Record{}, err
-	}
-	m.emitLifecycle(eventbus.TopicPluginDeactivated, rec)
-	return rec.Clone(), nil
-}
-
-// Uninstall disables the plugin, deletes its persisted record and files, and
-// emits plugin.uninstalled.
-func (m *Manager) Uninstall(ctx context.Context, id string) error {
-	unlock := m.lockOp(id)
-	defer unlock()
-
-	rec, ok := m.store.Get(id)
-	if !ok {
-		return fmt.Errorf("%w: plugin %q", ErrNotFound, id)
-	}
-	m.stopPlugin(ctx, id)
-
-	if err := m.store.Delete(id); err != nil {
-		return err
-	}
-	if rec.InstallDir != "" {
-		_ = os.RemoveAll(rec.InstallDir)
-	}
-	if CheckLegacyConflict(m.opts.DataDir, id) == nil {
-		_ = os.RemoveAll(filepath.Join(m.opts.DataDir, "plugins", id))
-	}
-	m.emit(eventbus.TopicPluginUninstalled, "", "", map[string]any{
-		"id":       id,
-		"pluginId": id,
-		"version":  rec.Version,
-	})
-	return nil
 }

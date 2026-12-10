@@ -65,6 +65,8 @@ const (
 	SessionCreated = "session.created"
 	SessionUpdated = "session.updated"
 	SessionCurrent = "session.current"
+	// SessionModeUpdated says a session's active mode, enforcement, or advertised modes changed.
+	SessionModeUpdated = "session.mode_updated"
 	// SessionDefault says another main session became the project's default (published before SessionCurrent,
 	// its old name, which carries the same fields).
 	SessionDefault = "session.default"

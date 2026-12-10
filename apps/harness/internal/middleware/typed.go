@@ -46,7 +46,10 @@ func (p *Pipeline) RunAfterTurn(ctx context.Context, in AfterTurnContext) (After
 func (p *Pipeline) RunBeforeToolCall(ctx context.Context, in ToolCallContext) (ToolCallContext, Result, error) {
 	res, err := p.Run(ctx, HookBeforeToolCall, in)
 	out := unwrapPayload(res.Payload, in)
-	if (res.Action == ActionAbort || res.Action == ActionShortCircuit) && out.DenyReason == "" {
+	if res.Action == ActionAbort && out.DenyReason == "" {
+		out.DenyReason = res.Reason
+	}
+	if res.Action == ActionShortCircuit && out.Result == nil && out.DenyReason == "" {
 		out.DenyReason = res.Reason
 	}
 	return out, res, err

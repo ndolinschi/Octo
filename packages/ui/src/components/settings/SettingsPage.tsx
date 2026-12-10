@@ -37,6 +37,7 @@ import { UI_VERSION } from "../../lib/version";
 
 const IntegrationsView = lazy(() => import("./IntegrationsView").then((m) => ({ default: m.IntegrationsView })));
 const PluginsSection = lazy(() => import("./PluginsSection").then((m) => ({ default: m.PluginsSection })));
+const ModesSection = lazy(() => import("./ModesSection").then((m) => ({ default: m.ModesSection })));
 const BotsSection = lazy(() => import("./BotsSection").then((m) => ({ default: m.BotsSection })));
 
 /** `projectId` is the project that was open when Settings was opened (null from Home): the per-project sections start on it. */
@@ -45,6 +46,11 @@ const CONTENT: Record<SectionId, (projectId: string | null) => ReactNode> = {
   appearance: () => <AppearanceSection />,
   providers: () => <ProvidersSection />,
   models: (projectId) => <ModelsSection projectId={projectId} />,
+  modes: () => (
+    <Suspense fallback={<SkeletonList count={4} size="lg" />}>
+      <ModesSection />
+    </Suspense>
+  ),
   bots: () => (
     <Suspense fallback={<SkeletonList count={4} size="lg" />}>
       <BotsSection />

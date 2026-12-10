@@ -38,17 +38,22 @@ func (m *Manager) registerHooksAndSubs(rec Record, w BackendWorker) error {
 			}
 		}
 	}
-	if m.opts.Bus != nil && w != nil && len(rec.Manifest.SubscribedEvents) > 0 && rec.Manifest.HasPermission(PermEventsSubscribe) {
-		pluginID := rec.ID
-		selfSource := "plugin:" + pluginID
-		m.opts.Bus.Subscribe(pluginID, rec.Manifest.SubscribedEvents, eventbus.DefaultBuffer, func(env eventbus.Envelope) {
-			if env.Source == selfSource {
-				return
-			}
-			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-			defer cancel()
-			_ = w.DeliverEvent(ctx, env)
-		})
+	if len(rec.Manifest.SubscribedEvents) > 0 {
+		if !rec.Manifest.HasPermission(PermEventsSubscribe) {
+			return fmt.Errorf("%w: subscribedEvents requires %q permission", ErrPermissionDenied, PermEventsSubscribe)
+		}
+		if m.opts.Bus != nil && w != nil {
+			pluginID := rec.ID
+			selfSource := "plugin:" + pluginID
+			m.opts.Bus.Subscribe(pluginID, rec.Manifest.SubscribedEvents, eventbus.DefaultBuffer, func(env eventbus.Envelope) {
+				if env.Source == selfSource {
+					return
+				}
+				ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+				defer cancel()
+				_ = w.DeliverEvent(ctx, env)
+			})
+		}
 	}
 	return nil
 }
@@ -102,6 +107,25 @@ func (m *Manager) handleWorkerCrash(id string, crashed BackendWorker, crashErr e
 		"pluginId": id,
 		"error":    crashErr.Error(),
 	})
+}
+
+func (m *Manager) failValidation(rec Record, validationErrors []string) (Record, error) {
+	summary := strings.Join(validationErrors, "; ")
+	err := fmt.Errorf("%w: %s", ErrPermissionDenied, summary)
+	rec.Status = StatusError
+	rec.Enabled = false
+	rec.LastError = summary
+	rec.ValidationErrors = append([]string(nil), validationErrors...)
+	rec.UpdatedAt = m.opts.Now().UTC()
+	_ = m.store.Put(rec)
+	m.emit(eventbus.TopicPluginError, "", "", map[string]any{
+		"id":               rec.ID,
+		"pluginId":         rec.ID,
+		"error":            summary,
+		"validationErrors": rec.ValidationErrors,
+		"extension":        rec.Clone(),
+	})
+	return rec.Clone(), err
 }
 
 func (m *Manager) failPlugin(rec Record, err error) (Record, error) {

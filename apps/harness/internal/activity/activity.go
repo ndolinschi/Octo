@@ -54,6 +54,8 @@ func ForTool(name string, input json.RawMessage) string {
 			return command(a.Command)
 		}
 		return "Running a command"
+	case "run_code":
+		return "Running code"
 	case "read_file":
 		return "Reading " + path(a.Path)
 	case "write_file":

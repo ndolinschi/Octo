@@ -13,6 +13,7 @@ export function ModelChip(
     title?: string | undefined;
     unavailable?: boolean;
     short?: boolean;
+    codeMode?: boolean;
     onChoose(value: string): void;
     onChooseUnverified?: (value: string) => void;
   },
@@ -25,6 +26,7 @@ export function ModelChip(
       onChooseUnverified={props.onChooseUnverified}
       bare={props.bare}
       {...(props.short ? { short: true } : {})}
+      {...(props.codeMode ? { codeMode: true } : {})}
       disabled={props.disabled}
       side="top"
       warn={props.unavailable === true}

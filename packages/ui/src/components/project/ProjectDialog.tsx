@@ -24,6 +24,7 @@ import { Field } from "../primitives/Field";
 import { FieldRow } from "../primitives/FieldRow";
 import { IconButton } from "../primitives/IconButton";
 import { Notice } from "../primitives/Notice";
+import { Switch } from "../primitives/Switch";
 import { TextArea, TextField } from "../primitives/TextField";
 import { notReady } from "../../lib/errors/modelReadiness";
 import { ApprovalRules } from "./ApprovalRules";
@@ -74,6 +75,7 @@ export function ProjectDialog(props: { project?: Project; onClose(): void; onSub
   const [budget, setBudget] = useState(props.project?.budget_usd ? String(props.project.budget_usd) : "");
   const [policy, setPolicy] = useState<TierPolicy>(props.project?.models.tier_policy ?? "auto");
   const [access, setAccess] = useState<AccessMode>(props.project?.access ?? (editing ? "full" : "supervised"));
+  const [codeMode, setCodeMode] = useState<boolean>(props.project?.code_mode === true);
   const router = config?.router === true;
   const list = providers.status === "ready" ? providers.list : null;
   const unrunnable = list
@@ -183,6 +185,7 @@ export function ProjectDialog(props: { project?: Project; onClose(): void; onSub
         models: changedModels,
         max_depth: parsedDepth,
         access,
+        code_mode: codeMode,
         ...budgetPatch,
       });
       created.current = true;
@@ -500,6 +503,17 @@ export function ProjectDialog(props: { project?: Project; onClose(): void; onSub
             options={ACCESS_MODES.map((m) => ({ id: m, label: ACCESS_LABEL[m], title: ACCESS_DETAIL[m] }))}
           />
         </Field>
+        <div className="flex items-start justify-between gap-4 rounded-md bg-raised px-3 py-3">
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <label htmlFor={`${id}-code-mode`} className="text-sm font-medium text-fg">
+              Code Mode
+            </label>
+            <p className="text-xs text-fg-3">
+              Expose a single sandboxed <code className="font-mono text-fg-2">run_code</code> TypeScript tool instead of individual tool definitions.
+            </p>
+          </div>
+          <Switch id={`${id}-code-mode`} label="Code Mode" checked={codeMode} onChange={setCodeMode} />
+        </div>
         {props.project && <ApprovalRules projectId={props.project.id} />}
         {/* Decision 2026-11-15: a model that cannot run is said calmly with the way forward; Create stays on. */}
         {issues.map((issue) => (

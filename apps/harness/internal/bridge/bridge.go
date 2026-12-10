@@ -18,6 +18,7 @@ import (
 	"github.com/ndolinschi/Octo/apps/harness/internal/extensions"
 	"github.com/ndolinschi/Octo/apps/harness/internal/mcp"
 	"github.com/ndolinschi/Octo/apps/harness/internal/middleware"
+	"github.com/ndolinschi/Octo/apps/harness/internal/modes"
 	"github.com/ndolinschi/Octo/apps/harness/internal/plugins"
 	"github.com/ndolinschi/Octo/apps/harness/internal/project"
 	"github.com/ndolinschi/Octo/apps/harness/internal/review"
@@ -52,6 +53,7 @@ type Server struct {
 	logins     AgentLogins
 	bots       *bots.Service
 	extMgr     *extensions.Manager
+	modesStore *modes.Store
 	eventBus   *eventbus.Bus
 	middleware *middleware.Pipeline
 
@@ -102,6 +104,9 @@ func WithPlugins(src PluginSource) Option { return func(s *Server) { s.plugins =
 // WithExtensionsManager mounts the runtime extension manager for /v1/extensions routes.
 func WithExtensionsManager(m *extensions.Manager) Option { return func(s *Server) { s.extMgr = m } }
 
+// WithModesStore mounts the local Mods store for /v1/modes routes.
+func WithModesStore(st *modes.Store) Option { return func(s *Server) { s.modesStore = st } }
+
 // WithEventBus attaches the typed domain event bus for GET /v1/extensions/events SSE.
 func WithEventBus(b *eventbus.Bus) Option { return func(s *Server) { s.eventBus = b } }
 
@@ -151,6 +156,7 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("GET /v1/config", s.config)
 	mux.HandleFunc("GET /v1/plugins", s.listPlugins)
 	s.extensionRoutes(mux)
+	s.modeRoutes(mux)
 	if s.settings != nil {
 		mux.HandleFunc("GET /v1/settings", s.getSettings)
 		mux.HandleFunc("PUT /v1/settings", s.putSettings)

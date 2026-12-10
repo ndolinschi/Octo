@@ -26,6 +26,7 @@ type BackendWorker interface {
 	InvokeHook(ctx context.Context, hook string, payload any) (middleware.Result, error)
 	DeliverEvent(ctx context.Context, env eventbus.Envelope) error
 	CallRPC(ctx context.Context, method string, params json.RawMessage) (json.RawMessage, error)
+	CallTool(ctx context.Context, name string, input json.RawMessage, meta ToolCallMeta) (output string, isError bool, err error)
 	UpdateConfig(ctx context.Context, cfg map[string]any) error
 	Close(ctx context.Context) error
 }
@@ -163,6 +164,26 @@ func (w *ProcessWorker) CallRPC(ctx context.Context, method string, params json.
 		"method": method,
 		"params": params,
 	})
+}
+
+// CallTool invokes tool/call on the worker process for a manifest-declared plugin tool.
+func (w *ProcessWorker) CallTool(ctx context.Context, name string, input json.RawMessage, meta ToolCallMeta) (string, bool, error) {
+	c, err := w.awaitConn(ctx)
+	if err != nil {
+		return "", false, err
+	}
+	if len(input) == 0 {
+		input = json.RawMessage(`{}`)
+	}
+	resRaw, err := c.call(ctx, "tool/call", map[string]any{
+		"name":    name,
+		"input":   input,
+		"context": meta,
+	})
+	if err != nil {
+		return "", false, err
+	}
+	return decodeToolCallResult(resRaw)
 }
 
 // UpdateConfig pushes updated config to the worker and saves it for restarts.

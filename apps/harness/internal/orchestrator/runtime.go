@@ -16,6 +16,7 @@ import (
 	"github.com/ndolinschi/Octo/apps/harness/internal/agent"
 	"github.com/ndolinschi/Octo/apps/harness/internal/config"
 	"github.com/ndolinschi/Octo/apps/harness/internal/events"
+	"github.com/ndolinschi/Octo/apps/harness/internal/modes"
 	"github.com/ndolinschi/Octo/apps/harness/internal/projectstore"
 	"github.com/ndolinschi/Octo/apps/harness/internal/tools"
 	"github.com/ndolinschi/Octo/apps/harness/internal/tools/local"
@@ -88,6 +89,14 @@ type runtime struct {
 	extraSystemPrompt  string
 	extraContextBlocks []string
 	turnMeta           map[string]any
+	// Active Mod resolved from rt.mode (nil for built-in/legacy/native modes).
+	activeMod *modes.ModeSpec
+	baseMode  string
+	// codeMode reflects the project's code_mode setting at turn start.
+	codeMode       bool
+	codeModePrompt string
+	// acpReportedUsage is set to true once an ACP agent reports actual token or cost usage.
+	acpReportedUsage atomic.Bool
 }
 
 func (rt *runtime) noteAgentPlanFile(path string) {
@@ -123,18 +132,18 @@ func (o *Orchestrator) newRuntime(ctx context.Context, db *projectstore.DB) (*ru
 	if err != nil {
 		return nil, err
 	}
-	models := config.DefaultModels()
+	modelsCfg := config.DefaultModels()
 	if p := o.smallModel.Load(); p != nil {
-		models.Small = *p
+		modelsCfg.Small = *p
 	}
-	if err := json.Unmarshal([]byte(info.ModelsJSON), &models); err != nil {
+	if err := json.Unmarshal([]byte(info.ModelsJSON), &modelsCfg); err != nil {
 		return nil, fmt.Errorf("project models: %w", err)
 	}
-	if models.Completion == "" && o.completionMode() == config.CompletionSmall {
-		models.Completion = config.CompletionSmall
+	if modelsCfg.Completion == "" && o.completionMode() == config.CompletionSmall {
+		modelsCfg.Completion = config.CompletionSmall
 	}
 	// Chosen per turn, never stored.
-	models.Orchestrator = o.EffectiveOrchestrator(models.Orchestrator)
+	modelsCfg.Orchestrator = o.EffectiveOrchestrator(modelsCfg.Orchestrator)
 	folders, err := db.Folders(ctx)
 	if err != nil {
 		return nil, err
@@ -144,10 +153,21 @@ func (o *Orchestrator) newRuntime(ctx context.Context, db *projectstore.DB) (*ru
 		return nil, err
 	}
 	mode := info.Mode
-	if !projectstore.ValidMode(mode) {
+	if !projectstore.ValidSessionMode(mode) {
 		mode = projectstore.ModeAgent
 	}
-	return &runtime{o: o, db: db, info: info, models: models, folders: folders, notes: notes, mode: mode}, nil
+	rt := &runtime{
+		o:        o,
+		db:       db,
+		info:     info,
+		models:   modelsCfg,
+		folders:  folders,
+		notes:    notes,
+		mode:     mode,
+		codeMode: db.CodeMode(ctx),
+	}
+	rt.resolveActiveMode()
+	return rt, nil
 }
 
 // newSessionRuntime is newRuntime for a turn of one main session: the session's model and mode (when it chose
@@ -162,8 +182,9 @@ func (o *Orchestrator) newSessionRuntime(ctx context.Context, db *projectstore.D
 		if model != "" {
 			rt.models.Orchestrator = o.EffectiveOrchestrator(model)
 		}
-		if projectstore.ValidMode(mode) {
+		if projectstore.ValidSessionMode(mode) {
 			rt.mode = mode
+			rt.resolveActiveMode()
 		}
 	}
 	if info, err := db.SessionInfoOf(ctx, sid); err == nil && info.Workspace != nil && info.Workspace.Kind == "worktree" {
@@ -341,12 +362,16 @@ func (rt *runtime) runAgent(ctx context.Context, a projectstore.Agent, history [
 	if err != nil {
 		return agent.Result{}, err
 	}
+	reg, systemPrompt, err := rt.applyCodeMode(a, reg, rt.systemPrompt(a))
+	if err != nil {
+		return agent.Result{}, err
+	}
 	sink := &agentSink{rt: rt, agentID: a.ID}
 	loop := agent.Loop{
 		Client:    rt.o.opts.Client,
 		Registry:  reg,
 		Model:     a.Model,
-		System:    rt.systemPrompt(a),
+		System:    systemPrompt,
 		MaxTurns:  rt.o.opts.MaxTurns,
 		Stream:    rt.o.opts.Stream,
 		SessionID: a.ID,

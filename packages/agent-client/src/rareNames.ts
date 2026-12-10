@@ -143,6 +143,10 @@ export const RARE_METHODS = [
   "recheckProvider",
   "setProviderCustomModels",
   "setProviderPrefs",
+  "getModes",
+  "setMode",
+  "getSessionModes",
+  "setSessionMode",
 ] as const;
 
 export type RareMethod = (typeof RARE_METHODS)[number];

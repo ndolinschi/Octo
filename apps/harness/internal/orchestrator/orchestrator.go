@@ -21,8 +21,10 @@ import (
 	"github.com/ndolinschi/Octo/apps/harness/internal/inputs"
 	"github.com/ndolinschi/Octo/apps/harness/internal/memory"
 	"github.com/ndolinschi/Octo/apps/harness/internal/middleware"
+	"github.com/ndolinschi/Octo/apps/harness/internal/modes"
 	"github.com/ndolinschi/Octo/apps/harness/internal/plugins"
 	"github.com/ndolinschi/Octo/apps/harness/internal/prices"
+	"github.com/ndolinschi/Octo/apps/harness/internal/proctree"
 	"github.com/ndolinschi/Octo/apps/harness/internal/projectstore"
 	"github.com/ndolinschi/Octo/apps/harness/internal/router"
 	"github.com/ndolinschi/Octo/apps/harness/internal/secrets"
@@ -141,6 +143,16 @@ type Options struct {
 	EventBus *eventbus.Bus
 	// Middleware executes harness turn and tool interceptor hooks.
 	Middleware *middleware.Pipeline
+	// Modes holds user-created local Mods ({dataDir}/mods.json).
+	Modes *modes.Store
+	// PluginModes supplies modes contributed by active runtime extensions.
+	PluginModes PluginModeSource
+	// PluginTools supplies tools contributed by active runtime extensions.
+	PluginTools PluginToolSource
+	// CodeMode builds the run_code tool when a project enables code_mode.
+	CodeMode CodeModeFactory
+	// Children tracks spawned managed subprocesses (ACP terminals) for crash reaping.
+	Children *proctree.Ledger
 }
 
 // Orchestrator runs project turns: one at a time per main session (several sessions of a project at once,
@@ -639,8 +651,9 @@ func (o *Orchestrator) begin(ctx context.Context, db *projectstore.DB, sid, text
 	if opts.Command != AutopilotCommand {
 		o.resetAutopilotSteps(rt.key())
 	}
-	if projectstore.ValidMode(opts.Mode) {
+	if projectstore.ValidSessionMode(opts.Mode) {
 		rt.mode = opts.Mode
+		rt.resolveActiveMode()
 	}
 	rt.planText = opts.PlanText
 	o.memoryOf(db).ExpireStale(ctx)
@@ -722,9 +735,13 @@ func (o *Orchestrator) runTurn(ctx context.Context, rt *runtime, orch projectsto
 		notice = o.acp.warning(rt.key())
 	}
 	o.approvals.EndTurn(rt.pid(), rt.turnID)
+	var savedPlan *projectstore.Plan
 	if status == projectstore.StatusCompleted && !shortCircuit && !rt.modeAborted.Load() {
-		if planText := rt.resolveTurnPlan(res.Text); planText != "" && o.savePlan(rt, planText) {
-			rt.turnPlan.Store(true)
+		if planText := rt.resolveTurnPlan(res.Text); planText != "" {
+			if p, ok := o.savePlan(rt, planText); ok {
+				rt.turnPlan.Store(true)
+				savedPlan = &p
+			}
 		}
 	}
 	var nextAutopilot string
@@ -740,6 +757,10 @@ func (o *Orchestrator) runTurn(ctx context.Context, rt *runtime, orch projectsto
 	res.Text = finalReply
 
 	finished := rt.finishTurn(orch.ID, status, res.Text, problem, notice)
+	if savedPlan != nil {
+		finished["plan_ready"] = true
+		finished["plan_id"] = savedPlan.ID
+	}
 	rt.publish(events.ContextUpdated, map[string]any{"project_id": rt.pid()})
 	o.recordExchange(rt, orch.ID, status, res.Text, problem)
 	rt.publishSession(rt.sessionID, false)

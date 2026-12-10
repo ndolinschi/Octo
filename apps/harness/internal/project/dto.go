@@ -83,6 +83,9 @@ type Project struct {
 	// (a message with images then asks the agent, and 422 images_unsupported
 	// refuses it).
 	AcceptsImages *bool `json:"accepts_images"`
+	// CodeMode enables the sandboxed TypeScript run_code tool instead of exposing
+	// individual tool definitions (off by default).
+	CodeMode bool `json:"code_mode"`
 }
 
 func (s *Service) load(ctx context.Context, db *projectstore.DB) (Project, error) {
@@ -156,6 +159,7 @@ func (s *Service) load(ctx context.Context, db *projectstore.DB) (Project, error
 			(a.Error != nil && *a.Error != "" && !strings.HasPrefix(*a.Error, "warning:"))
 	}
 	p.SessionSettings = db.SessionsSettings(ctx)
+	p.CodeMode = db.CodeMode(ctx)
 	// Read last: a project whose orchestrator row says idle is still running until
 	// turn.finished has been published (see Orchestrator.finish).
 	active := s.turns.Active(info.ID)

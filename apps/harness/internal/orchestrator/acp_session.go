@@ -4,14 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/ndolinschi/Octo/apps/harness/internal/activity"
-	"github.com/ndolinschi/Octo/apps/harness/internal/events"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
+
+	"github.com/ndolinschi/Octo/apps/harness/internal/activity"
+	"github.com/ndolinschi/Octo/apps/harness/internal/events"
 
 	"github.com/anthropics/anthropic-sdk-go/v2"
 
@@ -105,10 +106,12 @@ type acpSession struct {
 	prompting bool // the prompt was sent
 	waiting   bool
 	stopWatch chan struct{}
+	terminals map[string]*acpTerminal
 }
 
 type acpNativeCompleted struct {
 	id         string
+	acpKind    string
 	name       string
 	input      json.RawMessage
 	output     string
@@ -350,12 +353,14 @@ func (s *acpSession) ToolCall(ctx context.Context, call acp.ToolCall) {
 	}
 	s.flushLocked(ctx)
 	s.startLocked(ctx, call)
+	var pending *acpNativeCompleted
 	if call.Status.Terminal() {
-		s.finishToolLocked(ctx, call)
+		pending = s.finishToolLocked(ctx, call)
 	}
-	obs := s.drainObservedLocked()
 	s.mu.Unlock()
-	s.flushObservedTools(ctx, obs)
+	if pending != nil {
+		s.completeNativeTool(ctx, *pending)
+	}
 }
 
 func (s *acpSession) ToolCallUpdate(ctx context.Context, up acp.ToolCallUpdate) {
@@ -372,12 +377,14 @@ func (s *acpSession) ToolCallUpdate(ctx context.Context, up acp.ToolCallUpdate) 
 	} else {
 		s.updateToolLocked(ctx, up)
 	}
+	var pending *acpNativeCompleted
 	if up.Status.Terminal() && s.open[up.ID] {
-		s.finishToolLocked(ctx, up)
+		pending = s.finishToolLocked(ctx, up)
 	}
-	obs := s.drainObservedLocked()
 	s.mu.Unlock()
-	s.flushObservedTools(ctx, obs)
+	if pending != nil {
+		s.completeNativeTool(ctx, *pending)
+	}
 }
 
 // updateToolLocked merges a tool_call_update into what was announced and
@@ -427,6 +434,9 @@ func (s *acpSession) updateToolLocked(ctx context.Context, up acp.ToolCallUpdate
 // Usage maps a usage_update: the window goes on the agent, the growth in used
 // tokens and the increase in (USD) cost become one usage row.
 func (s *acpSession) Usage(_ context.Context, u acp.Usage) {
+	if u.Used > 0 || u.Cost != nil {
+		s.rt.acpReportedUsage.Store(true)
+	}
 	s.mu.Lock()
 	delta := u.Used - s.lastUsed
 	s.lastUsed = u.Used
@@ -646,6 +656,9 @@ func (s *acpSession) finish(ctx context.Context, failed bool) {
 // PromptUsage implements acp.PromptUsageHandler: the usage an agent reports
 // with the end of a prompt.
 func (s *acpSession) PromptUsage(_ context.Context, u acp.PromptUsage) {
+	if u.InputTokens > 0 || u.OutputTokens > 0 || u.TotalTokens > 0 || u.ThoughtTokens > 0 {
+		s.rt.acpReportedUsage.Store(true)
+	}
 	s.mu.Lock()
 	s.reported = &u
 	s.mu.Unlock()
@@ -674,6 +687,7 @@ func (s *acpSession) finishLocked(ctx context.Context, failed bool) *agent.Usage
 	if s.done {
 		return nil
 	}
+	s.closeAllTerminalsLocked()
 	// A turn that was cancelled keeps the text it had written, flagged stopped.
 	s.stopping = ctx.Err() != nil
 	if !failed && !s.stopping && len(s.modeDenied) > 0 {
@@ -681,7 +695,7 @@ func (s *acpSession) finishLocked(ctx context.Context, failed bool) *agent.Usage
 		if isCancelledPlanText(tail) || (tail == "" && len(s.all) == 0) {
 			s.rt.modeAborted.Store(true)
 			modeLabel := "Read-only"
-			switch s.rt.mode {
+			switch s.rt.effectiveBaseMode() {
 			case projectstore.ModePlan:
 				modeLabel = "Plan"
 			case projectstore.ModeAsk:
@@ -819,61 +833,6 @@ func (s *acpSession) restoreToolInputLocked(ctx context.Context, merged acp.Tool
 	}
 	s.toolName[merged.ID] = name
 	s.rt.publish(events.MessageUpdated, map[string]any{"message": m})
-}
-
-func (s *acpSession) finishToolLocked(ctx context.Context, up acp.ToolCallUpdate) {
-	text := flattenContent(up.Content)
-	if text == "" {
-		text = string(up.Status)
-	}
-	s.resultLocked(ctx, up.ID, text, up.Status == acp.ToolFailed)
-}
-
-func (s *acpSession) resultLocked(ctx context.Context, id, text string, isErr bool) {
-	delete(s.open, id)
-	s.persist(ctx, "user", anthropic.NewUserMessage(anthropic.NewToolResultBlock(id, s.rt.o.opts.Limits.CapResult(text), isErr)))
-	s.sink.ToolFinished(id, isErr)
-	if len(s.open) == 0 {
-		s.rt.activity(s.agentID, activity.Thinking, "Thinking", "")
-	}
-	if _, isMCP := s.mapped[id]; !isMCP {
-		var dur int64
-		if st, ok := s.toolStartedAt[id]; ok {
-			dur = time.Since(st).Milliseconds()
-			delete(s.toolStartedAt, id)
-		}
-		name := s.toolName[id]
-		if name == "" {
-			if call, ok := s.calls[id]; ok {
-				name = firstNonEmpty(call.Kind, call.Title, toolNameFallback)
-			} else {
-				name = toolNameFallback
-			}
-		}
-		s.completedNative = append(s.completedNative, acpNativeCompleted{
-			id:         id,
-			name:       name,
-			input:      acpToolInputJSON(s.calls[id]),
-			output:     text,
-			isErr:      isErr,
-			durationMs: dur,
-		})
-	}
-}
-
-func (s *acpSession) drainObservedLocked() []acpNativeCompleted {
-	if len(s.completedNative) == 0 {
-		return nil
-	}
-	out := s.completedNative
-	s.completedNative = nil
-	return out
-}
-
-func (s *acpSession) flushObservedTools(ctx context.Context, obs []acpNativeCompleted) {
-	for _, item := range obs {
-		s.rt.observeACPToolCompleted(ctx, s.agentID, item.id, item.name, item.input, item.output, item.isErr, item.durationMs)
-	}
 }
 
 func (s *acpSession) persist(ctx context.Context, role string, msg anthropic.MessageParam) {

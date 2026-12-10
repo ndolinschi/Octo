@@ -433,7 +433,17 @@ export function ModelPickerPanel(props: ModelPickerProps & { anchor: RefObject<H
           </>
         }
       />
-      {props.footer && !agent && <div className="shrink-0 border-t border-line px-3 py-1.5">{props.footer}</div>}
+      {(props.footer || props.codeMode) && !agent && (
+        <div className="flex shrink-0 flex-col gap-1 border-t border-line px-3 py-1.5">
+          {props.codeMode && (
+            <div data-code-mode-indicator className="flex items-center justify-between gap-2 text-xs text-fg-2">
+              <span>Code Mode active</span>
+              <span className="font-mono text-fg-3">run_code</span>
+            </div>
+          )}
+          {props.footer}
+        </div>
+      )}
     </Popover>
   );
 }

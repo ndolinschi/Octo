@@ -3,8 +3,8 @@ packages:
   - "apps/desktop"
   - "apps/web"
 
-# monaco-editor pins dompurify 3.4.15 (5 low advisories, fixed in 3.4.17); same minor, same API.
+# monaco-editor pins dompurify 3.4.15 (5 low advisories fixed in 3.4.17; GHSA-hrxw-jjj6-2g2j high advisory fixed in 3.5.0); same major, same API.
 # cross-spawn < 7.1.0 (via eslint, dev only): command injection on Windows batch files (critical advisory).
 overrides:
   cross-spawn: ^7.1.2
-  dompurify: 3.4.18
+  dompurify: 3.5.1

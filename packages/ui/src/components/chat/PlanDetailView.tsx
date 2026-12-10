@@ -22,7 +22,7 @@ export type PlanDetailViewProps = {
   onCopy(plan: Plan): void;
   onOpenInTab?: ((plan: Plan) => void) | undefined;
   onFocusChat?: (() => void) | undefined;
-  onApprove(plan: Plan): void;
+  onApprove(plan: Plan, nextMode?: "accept_edits" | "default"): void;
 };
 
 /**
@@ -45,7 +45,7 @@ export const PlanDetailView = memo(function PlanDetailView(props: PlanDetailView
           <h2 className="min-w-0 truncate text-heading text-fg" title={shown.title}>
             {shown.title}
           </h2>
-          <span className="shrink-0 text-xs text-fg-3">{approved ? "Approved" : "Approve it to start the work"}</span>
+          <span className="shrink-0 text-xs text-fg-3">{approved ? "Approved" : "Approve to start"}</span>
         </div>
         <div className="flex shrink-0 items-center gap-1">
           <Button variant="quiet" size="sm" onClick={() => onCopy(plan)}>
@@ -65,8 +65,11 @@ export const PlanDetailView = memo(function PlanDetailView(props: PlanDetailView
                   Back to chat
                 </Button>
               )}
-              <Button variant="primary" size="sm" disabled={busy || running} loading={busy} onClick={() => onApprove(plan)}>
-                Approve and run
+              <Button variant="secondary" size="sm" disabled={busy || running} onClick={() => onApprove(plan, "default")}>
+                Approve &amp; Default
+              </Button>
+              <Button variant="primary" size="sm" disabled={busy || running} loading={busy} onClick={() => onApprove(plan, "accept_edits")}>
+                Approve &amp; Accept edits
               </Button>
             </>
           )}

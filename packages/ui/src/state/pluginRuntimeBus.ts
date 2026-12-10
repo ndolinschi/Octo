@@ -1,4 +1,5 @@
 import type { ExtensionRecord, PluginEventEnvelope } from "@octo/agent-client";
+import { useCallback, useSyncExternalStore } from "react";
 
 export type PluginRuntimeBridge = {
   applyRecord(record: ExtensionRecord): void;
@@ -9,6 +10,47 @@ export type PluginRuntimeBridge = {
 let activeBridge: PluginRuntimeBridge | null = null;
 const eventListeners = new Set<(event: PluginEventEnvelope) => void>();
 const reconnectListeners = new Set<() => void>();
+const frontendErrors = new Map<string, string>();
+const frontendErrorListeners = new Set<() => void>();
+
+function notifyFrontendErrors(): void {
+  for (const listener of [...frontendErrorListeners]) {
+    try {
+      listener();
+    } catch {
+      // Isolate individual subscribers from runtime error updates.
+    }
+  }
+}
+
+/** Records a frontend `activate(sdk)` or permission error so Settings -> Plugins never shows the plugin as active. */
+export function setPluginFrontendError(pluginId: string, message: string): void {
+  if (frontendErrors.get(pluginId) === message) return;
+  frontendErrors.set(pluginId, message);
+  notifyFrontendErrors();
+}
+
+/** Clears a recorded frontend activation error when a plugin reloads cleanly or unloads. */
+export function clearPluginFrontendError(pluginId: string): void {
+  if (!frontendErrors.delete(pluginId)) return;
+  notifyFrontendErrors();
+}
+
+export function getPluginFrontendError(pluginId: string): string | null {
+  return frontendErrors.get(pluginId) ?? null;
+}
+
+export function subscribePluginFrontendErrors(listener: () => void): () => void {
+  frontendErrorListeners.add(listener);
+  return () => {
+    frontendErrorListeners.delete(listener);
+  };
+}
+
+export function usePluginFrontendError(pluginId: string): string | null {
+  const getSnapshot = useCallback(() => getPluginFrontendError(pluginId), [pluginId]);
+  return useSyncExternalStore(subscribePluginFrontendErrors, getSnapshot, getSnapshot);
+}
 
 /**
  * Registers the active `PluginRuntimeHost` lifecycle bridge so Settings actions in the same

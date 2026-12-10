@@ -47,3 +47,46 @@ test("runSlash /btw queues the question and opens the side tool tab", async () =
   assert.equal(takeSideQuestion("prj_btw"), "How does backoff work?");
   assert.equal(takeSideQuestion("prj_btw"), null);
 });
+
+test("runSlash /mode switches safe session modes and blocks unconfirmed bypass", async () => {
+  const chosen: string[] = [];
+  const notes: { kind: string; text?: string }[] = [];
+  const base = {
+    bridge: {} as Bridge,
+    projectId: "prj_mode",
+    mode: {
+      value: "default",
+      enforcement: "octo" as const,
+      sessionBacked: true,
+      isDefault: true,
+      modes: [
+        { id: "default", label: "Ask before edits", group: "builtin" as const, source: "builtin" as const, enforcement: "octo" as const },
+        { id: "plan", label: "Plan", group: "builtin" as const, source: "builtin" as const, enforcement: "octo" as const },
+        {
+          id: "bypass",
+          label: "Bypass permissions",
+          group: "builtin" as const,
+          source: "builtin" as const,
+          enforcement: "octo" as const,
+          requires_confirmation: true,
+        },
+      ],
+      choose: (m: string) => {
+        chosen.push(m);
+      },
+      cycle: () => undefined,
+    },
+    openModel: () => undefined,
+    openTool: () => undefined,
+    openSettings: () => undefined,
+    push: (note: { kind: string; text?: string }) => notes.push(note),
+    rewindLast: undefined,
+  };
+
+  assert.equal(await runSlash(base, "mode", "plan"), true);
+  assert.deepEqual(chosen, ["plan"]);
+
+  assert.equal(await runSlash(base, "mode", "bypass"), true);
+  assert.deepEqual(chosen, ["plan"]);
+  assert.match(notes[0]?.text ?? "", /requires confirmation/i);
+});

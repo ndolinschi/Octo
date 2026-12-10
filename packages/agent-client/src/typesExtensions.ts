@@ -4,6 +4,7 @@
  */
 
 import type { BridgeError } from "./client";
+import type { ModeSpec } from "./typesModes";
 
 export type ExtensionSlotName = "sidebar.section" | "header.actions" | "chat.tool.result" | "chat.turn.footer" | "dock.panel" | "settings.plugin";
 
@@ -25,7 +26,8 @@ export type ExtensionPermission =
   | "ui:panel"
   | "config:read"
   | "config:write"
-  | "rpc:handle";
+  | "rpc:handle"
+  | "tools:provide";
 
 export type ExtensionStatus = "installed" | "active" | "disabled" | "error";
 
@@ -40,6 +42,15 @@ export type ExtensionPanelSpec = {
   id: string;
   title: string;
   icon?: string;
+};
+
+export type ExtensionToolSpec = {
+  name: string;
+  description: string;
+  inputSchema?: Record<string, unknown>;
+  outputSchema?: Record<string, unknown>;
+  readOnly?: boolean;
+  timeoutMs?: number;
 };
 
 export type ExtensionBackendSpec = {
@@ -70,6 +81,8 @@ export type ExtensionManifest = {
   frontend?: ExtensionFrontendSpec;
   subscribedEvents?: string[];
   middlewareHooks?: ExtensionHookSpec[];
+  modes?: ModeSpec[];
+  tools?: ExtensionToolSpec[];
 };
 
 export type ExtensionRecord = {
@@ -88,6 +101,7 @@ export type ExtensionRecord = {
   installedAt: string;
   updatedAt: string;
   lastError?: string;
+  validationErrors?: string[];
 };
 
 export type PluginEventBase<TType extends string, TPayload> = {
@@ -181,6 +195,7 @@ export type PluginEventEnvelope =
   | PluginEventBase<"plugin.uninstalled", PluginLifecyclePayload>
   | PluginEventBase<"plugin.error", PluginErrorPayload>
   | PluginEventBase<"plugin.config.updated", PluginConfigUpdatedPayload>
+  | PluginEventBase<"modes.updated", Record<string, unknown>>
   | PluginEventBase<"session.created", HarnessSessionCreatedPayload>
   | PluginEventBase<"harness.turn.started", HarnessTurnStartedPayload>
   | PluginEventBase<"harness.stream.chunk", HarnessStreamChunkPayload>
@@ -197,6 +212,7 @@ export const CORE_PLUGIN_EVENT_TYPES = [
   "plugin.uninstalled",
   "plugin.error",
   "plugin.config.updated",
+  "modes.updated",
   "session.created",
   "harness.turn.started",
   "harness.stream.chunk",
@@ -212,6 +228,11 @@ export type EmitPluginEventInput = {
   payload?: unknown;
 };
 
+export type ReportPluginErrorInput = {
+  error: string;
+  validationErrors?: string[];
+};
+
 export interface ExtensionsApi {
   list(): Promise<ExtensionRecord[]>;
   get(id: string): Promise<ExtensionRecord>;
@@ -224,5 +245,6 @@ export interface ExtensionsApi {
   fetchAssetText(id: string, assetPath: string): Promise<string>;
   callRpc<T = unknown>(id: string, method: string, params?: unknown): Promise<T>;
   emitEvent(id: string, input: EmitPluginEventInput): Promise<PluginEventEnvelope>;
+  reportError?(id: string, input: ReportPluginErrorInput): Promise<ExtensionRecord>;
   subscribeEvents(onEvent: (event: PluginEventEnvelope) => void, onError?: (err: BridgeError) => void, onOpen?: () => void): () => void;
 }

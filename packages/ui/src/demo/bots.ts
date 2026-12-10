@@ -145,7 +145,7 @@ type DemoBotsRuntime = {
   listInputs(sessionId?: string): InputRequest[];
   submitInput(inputId: string, answer: InputAnswer): void;
   sendDefaultMessage(text: string): Message;
-  sendSessionMessage(sessionId: string, text: string, opts?: { mode?: "agent" | "autopilot" | "ask" | "plan"; attachments?: string[] }): Message;
+  sendSessionMessage(sessionId: string, text: string, opts?: { mode?: string; attachments?: string[] }): Message;
   stopDefault(): void;
   stopSession(sessionId: string): Bot | undefined;
   listFiles(folder: string, path: string): FileEntry[];

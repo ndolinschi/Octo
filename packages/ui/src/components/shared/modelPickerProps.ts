@@ -34,6 +34,8 @@ export type ModelPickerProps = {
   openRequest?: { n: number; query: string } | undefined;
   /** A line under the top-level list (the composer puts "Routing: Auto" here when a router is connected, decision 91e). */
   footer?: ReactNode;
+  /** True when the project's Code Mode is active (shows a compact indicator inside the picker). */
+  codeMode?: boolean;
   className?: string;
   children?: ReactNode;
 };

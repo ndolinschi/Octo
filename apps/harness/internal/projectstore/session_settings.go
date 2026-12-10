@@ -89,3 +89,24 @@ func (d *DB) SetSessionsSettings(ctx context.Context, s SessionsSettings) error 
 	}
 	return d.SetSetting(ctx, SettingSessions, string(b))
 }
+
+// SettingCodeMode is the project_settings key of the per-project Code Mode flag (default false).
+const SettingCodeMode = "code_mode"
+
+// CodeMode reports whether Code Mode is enabled for the project (false by default).
+func (d *DB) CodeMode(ctx context.Context) bool {
+	raw, ok, err := d.Setting(ctx, SettingCodeMode)
+	if err != nil || !ok {
+		return false
+	}
+	return raw == "true" || raw == "1"
+}
+
+// SetCodeMode stores whether Code Mode is enabled for the project.
+func (d *DB) SetCodeMode(ctx context.Context, enabled bool) error {
+	val := "false"
+	if enabled {
+		val = "true"
+	}
+	return d.SetSetting(ctx, SettingCodeMode, val)
+}

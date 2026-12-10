@@ -5,9 +5,11 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strings"
 
 	"github.com/ndolinschi/Octo/apps/harness/internal/eventbus"
 	"github.com/ndolinschi/Octo/apps/harness/internal/middleware"
+	"github.com/ndolinschi/Octo/apps/harness/internal/modes"
 )
 
 // APIVersion is the only supported plugin manifest schema version.
@@ -33,6 +35,7 @@ const (
 	PermConfigRead               = "config:read"
 	PermConfigWrite              = "config:write"
 	PermRPCHandle                = "rpc:handle"
+	PermToolsProvide             = "tools:provide"
 )
 
 var (
@@ -65,6 +68,7 @@ var (
 		PermConfigRead:               true,
 		PermConfigWrite:              true,
 		PermRPCHandle:                true,
+		PermToolsProvide:             true,
 	}
 
 	allowedSlots = map[string]bool{
@@ -79,17 +83,19 @@ var (
 
 // Manifest describes a .zip-installed Octo plugin (plugin.json).
 type Manifest struct {
-	APIVersion       string        `json:"apiVersion"`
-	ID               string        `json:"id"`
-	Name             string        `json:"name"`
-	Version          string        `json:"version"`
-	Description      string        `json:"description,omitempty"`
-	Author           string        `json:"author,omitempty"`
-	Permissions      []string      `json:"permissions"`
-	Backend          *BackendSpec  `json:"backend,omitempty"`
-	Frontend         *FrontendSpec `json:"frontend,omitempty"`
-	SubscribedEvents []string      `json:"subscribedEvents,omitempty"`
-	MiddlewareHooks  []HookSpec    `json:"middlewareHooks,omitempty"`
+	APIVersion       string           `json:"apiVersion"`
+	ID               string           `json:"id"`
+	Name             string           `json:"name"`
+	Version          string           `json:"version"`
+	Description      string           `json:"description,omitempty"`
+	Author           string           `json:"author,omitempty"`
+	Permissions      []string         `json:"permissions"`
+	Backend          *BackendSpec     `json:"backend,omitempty"`
+	Frontend         *FrontendSpec    `json:"frontend,omitempty"`
+	SubscribedEvents []string         `json:"subscribedEvents,omitempty"`
+	MiddlewareHooks  []HookSpec       `json:"middlewareHooks,omitempty"`
+	Modes            []modes.ModeSpec `json:"modes,omitempty"`
+	Tools            []ToolSpec       `json:"tools,omitempty"`
 }
 
 // BackendSpec configures a plugin's isolated subprocess runtime.
@@ -201,6 +207,15 @@ func ParseAndValidate(data []byte, rootDir string) (Manifest, error) {
 	}
 	if err := validateHooks(&m); err != nil {
 		return Manifest{}, err
+	}
+	if err := validateModes(&m); err != nil {
+		return Manifest{}, err
+	}
+	if err := validateTools(&m); err != nil {
+		return Manifest{}, err
+	}
+	if permErrs := ValidatePermissions(m, rootDir); len(permErrs) > 0 {
+		return Manifest{}, fmt.Errorf("%w: %s", ErrManifestInvalid, strings.Join(permErrs, "; "))
 	}
 	m.EnsureNonNilSlices()
 	return m, nil

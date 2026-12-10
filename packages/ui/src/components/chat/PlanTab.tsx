@@ -80,12 +80,12 @@ export function PlanTab(props: { planId: string }) {
     });
   }, [onEvent, projectId, sessionId]);
 
-  const approve = async () => {
+  const approve = async (nextMode: "accept_edits" | "default" = "accept_edits") => {
     if (!plan || !bridge.approvePlan || busy) return;
     setBusy(true);
     setProblem(null);
     try {
-      const result = await bridge.approvePlan(projectId, plan.id);
+      const result = await bridge.approvePlan(projectId, plan.id, { next_mode: nextMode });
       setPlanTabState(projectId, result.plan, planTitle(result.plan.text).title);
     } catch (e) {
       const known = planError(errorCode(e));
@@ -123,7 +123,7 @@ export function PlanTab(props: { planId: string }) {
       problem={problem}
       onCopy={(p) => copyText(p.text)}
       onFocusChat={ws ? () => ws.focusChat() : undefined}
-      onApprove={() => void approve()}
+      onApprove={(_p, nextMode) => void approve(nextMode)}
     />
   );
 }

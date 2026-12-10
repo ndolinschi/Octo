@@ -7,43 +7,7 @@ import { getPluginPanel, isPluginPanelAllowed, unregisterPluginPanels } from "..
 import { clearToasts, getToastsSnapshot } from "../../state/toasts";
 import type { PluginContext } from "./hostSdk";
 import { createPluginRuntimeHost } from "./runtimeHost";
-
-function makeExtension(over: Partial<ExtensionRecord> = {}): ExtensionRecord {
-  const id = over.id ?? "octo.sample";
-  return {
-    id,
-    name: "Sample Plugin",
-    version: "1.0.0",
-    apiVersion: "octo.plugin/v1",
-    status: "active",
-    enabled: true,
-    permissions: ["ui:slots", "ui:panel", "ui:toast", "events:subscribe"],
-    manifest: {
-      apiVersion: "octo.plugin/v1",
-      id,
-      name: "Sample Plugin",
-      version: "1.0.0",
-      permissions: ["ui:slots", "ui:panel", "ui:toast", "events:subscribe"],
-      frontend: {
-        entry: "frontend/index.js",
-        styles: ["frontend/style.css"],
-        slots: ["header.actions"],
-        panels: [{ id: "main", title: "Sample Panel" }],
-      },
-    },
-    config: {},
-    installedAt: "2026-12-08T00:00:00Z",
-    updatedAt: "2026-12-08T00:00:00Z",
-    ...over,
-  };
-}
-
-async function flushAsync(): Promise<void> {
-  for (let i = 0; i < 6; i += 1) {
-    await Promise.resolve();
-  }
-  await new Promise((resolve) => setTimeout(resolve, 0));
-}
+import { flushAsync, makeExtension } from "./testFixtures";
 
 function createHarness(initialStatus: ExtensionRecord["status"] = "active") {
   let record = makeExtension({ status: initialStatus, enabled: initialStatus === "active" });

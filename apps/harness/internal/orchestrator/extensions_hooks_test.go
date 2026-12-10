@@ -434,7 +434,7 @@ func TestBeforeToolCallGuardsModeOnMutatedArgsAndSiblingIsolation(t *testing.T) 
 		OwnerID: "p1", Hook: middleware.HookBeforeToolCall, Priority: 60,
 		Handler: func(_ context.Context, payload any) (middleware.Result, error) {
 			tc := payload.(middleware.ToolCallContext)
-			if tc.Source == "acp" && tc.PolicyOnly && strings.Contains(string(tc.Input), "blocked.txt") {
+			if strings.HasPrefix(tc.Source, "acp") && strings.Contains(string(tc.Input), "blocked.txt") {
 				return middleware.Result{Action: middleware.ActionAbort, Reason: "acp path blocked"}, nil
 			}
 			return middleware.Result{Action: middleware.ActionContinue}, nil
@@ -650,7 +650,7 @@ func TestSecretRedactionInTurnHooksAndBus(t *testing.T) {
 	}
 
 	seenAfterIn, seenAfterOut = "", ""
-	rt.observeACPToolCompleted(context.Background(), "acp-1", "tu-acp", "bash", json.RawMessage(`{"cmd":"`+secretVal+`"}`), "out "+secretVal, false, 15)
+	_, _ = rt.observeACPToolCompleted(context.Background(), "acp-1", "tu-acp", "execute", "bash", json.RawMessage(`{"cmd":"`+secretVal+`"}`), "out "+secretVal, false, 15)
 	if strings.Contains(seenAfterIn, secretVal) || !strings.Contains(seenAfterIn, secrets.Mask) {
 		t.Fatalf("ACP afterToolCall received unredacted input: %s", seenAfterIn)
 	}

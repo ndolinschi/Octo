@@ -10,8 +10,8 @@ import (
 )
 
 func validMode(m *string) error {
-	if m != nil && !projectstore.ValidMode(*m) {
-		return invalid("mode must be %q, %q, %q or %q", projectstore.ModeAgent, projectstore.ModeAutopilot, projectstore.ModeAsk, projectstore.ModePlan)
+	if m != nil && !projectstore.ValidSessionMode(*m) {
+		return of(KindInvalid, usererr.Generic("invalid_request", "invalid mode "+*m))
 	}
 	return nil
 }
@@ -25,12 +25,36 @@ func (s *Service) LatestPlan(ctx context.Context, pid string) (projectstore.Plan
 	return s.turns.LatestPlan(ctx, pid)
 }
 
+type planModeApprover interface {
+	ApprovePlanWithMode(ctx context.Context, pid, planID, nextMode string, confirmed, isRemote bool) (projectstore.Plan, projectstore.Message, error)
+}
+
 // ApprovePlan approves a plan and starts an agent turn with it pinned.
 func (s *Service) ApprovePlan(ctx context.Context, pid, planID string) (projectstore.Plan, projectstore.Message, error) {
+	return s.ApprovePlanWithMode(ctx, pid, planID, "", false, false)
+}
+
+// ApprovePlanWithMode approves a plan, optionally switches the session mode to
+// nextMode (e.g. "accept_edits" or "default"), and starts execution.
+func (s *Service) ApprovePlanWithMode(ctx context.Context, pid, planID, nextMode string, confirmed, isRemote bool) (projectstore.Plan, projectstore.Message, error) {
 	if _, err := s.db(ctx, pid); err != nil {
 		return projectstore.Plan{}, projectstore.Message{}, err
 	}
-	p, msg, err := s.turns.ApprovePlan(ctx, pid, planID)
+	var (
+		p   projectstore.Plan
+		msg projectstore.Message
+		err error
+	)
+	if nextMode != "" {
+		if a, ok := s.turns.(planModeApprover); ok {
+			p, msg, err = a.ApprovePlanWithMode(ctx, pid, planID, nextMode, confirmed, isRemote)
+		} else {
+			p, msg, err = s.turns.ApprovePlan(ctx, pid, planID)
+		}
+	} else {
+		p, msg, err = s.turns.ApprovePlan(ctx, pid, planID)
+	}
+	var se *orchestrator.SessionError
 	switch {
 	case errors.Is(err, projectstore.ErrNotFound):
 		return p, msg, notFound("plan")
@@ -40,8 +64,31 @@ func (s *Service) ApprovePlan(ctx context.Context, pid, planID string) (projects
 		return p, msg, turnInProgress()
 	case errors.Is(err, orchestrator.ErrNoSlot):
 		return p, msg, slotsFull(s, pid)
+	case errors.As(err, &se):
+		return p, msg, sessionModeErr(se)
 	}
 	return p, msg, err
+}
+
+func sessionModeErr(se *orchestrator.SessionError) error {
+	switch se.Code {
+	case "mode_not_found":
+		if se.User != nil {
+			return of(KindNotFound, se.User)
+		}
+		return of(KindNotFound, usererr.SessionRefused(se.Code, "", se.Message))
+	case "bypass_remote_denied":
+		if se.User != nil {
+			return of(KindForbidden, se.User)
+		}
+		return of(KindForbidden, usererr.SessionRefused(se.Code, "", se.Message))
+	case "mode_confirmation_required":
+		if se.User != nil {
+			return of(KindInvalid, se.User)
+		}
+		return of(KindInvalid, usererr.SessionRefused(se.Code, "", se.Message))
+	}
+	return sessionErr(se)
 }
 
 // Rewind cuts the conversation back to a user request and restores the files the later turns changed
