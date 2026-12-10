@@ -34,6 +34,8 @@ var rules = []rule{
 	{"*", "/v1/remote", ClassDeny},
 	{"*", "/v1/remote/**", ClassDeny},
 	{"*", "/v1/providers/**", ClassDeny},
+	{"*", "/v1/extensions", ClassDeny},
+	{"*", "/v1/extensions/**", ClassDeny},
 	{"*", "/mcp", ClassDeny},
 	{"*", "/mcp/**", ClassDeny},
 	{"POST", "/v1/projects", ClassDeny},

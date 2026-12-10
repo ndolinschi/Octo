@@ -441,6 +441,9 @@ func (rt *runtime) acpTurnPrompt(ctx context.Context, s *orchSession, orch proje
 		return "", errors.New("no user message to send")
 	}
 	request := messageText(msgs[last])
+	if rt.promptOverridden {
+		request = rt.request
+	}
 	if msgs[last].Command != "" && msgs[last].Command != AutopilotCommand {
 		// An agent slash command is sent as the whole prompt: agents take a command only when
 		// the prompt starts with it. A new session's briefing waits for the next request.
@@ -524,6 +527,16 @@ func (rt *runtime) acpTurnPrompt(ctx context.Context, s *orchSession, orch proje
 	if noMCP != nil && fresh {
 		b.WriteString("(Note: the harness tools are unavailable in this session.)\n")
 	}
+	if !fresh {
+		if extra := strings.TrimSpace(rt.extraSystemPrompt); extra != "" {
+			b.WriteString(extra + "\n\n")
+		}
+	}
+	for _, blk := range rt.extraContextBlocks {
+		if t := strings.TrimSpace(blk); t != "" {
+			b.WriteString(t + "\n\n")
+		}
+	}
 	if rt.planText != "" {
 		b.WriteString("Approved plan (pinned; the user approved it, carry it out and report against it):\n" + rt.planText + "\n\n")
 	}
@@ -592,6 +605,11 @@ Harness tools: the harness gives you an MCP server named "octo-harness" with spa
 			b.WriteString("\n")
 		}
 	}
+	if extra := strings.TrimSpace(rt.extraSystemPrompt); extra != "" {
+		b.WriteString("\n\n")
+		b.WriteString(extra)
+		b.WriteString("\n")
+	}
 	return b.String()
 }
 
@@ -609,7 +627,7 @@ func messageText(m projectstore.Message) string {
 // MCPHandler is the harness's MCP server for ACP orchestrators, to be mounted
 // by the bridge at mcp.PathPrefix.
 func (o *Orchestrator) MCPHandler(version string) *mcp.Server {
-	return mcp.NewServer(o.acp.tokens, mcpBackend{o: o}, version)
+	return mcp.NewServer(o.acp.tokens, mcpBackend{o: o}, version, mcp.WithMiddleware(o.opts.Middleware))
 }
 
 // SetBridgeURL tells the orchestrator where the bridge listens (a loopback
@@ -687,6 +705,7 @@ func (b mcpBackend) Call(ctx context.Context, bind mcp.Binding, name string, arg
 		id = projectstore.NewID("mcp")
 	}
 	cctx = tools.WithToolUseID(cctx, id)
+	cctx = withToolSource(cctx, "mcp")
 	text, isErr, err := agent.CallTool(cctx, reg, name, args, rt.o.opts.Limits)
 	if err != nil {
 		if router.IsBudget(err) {

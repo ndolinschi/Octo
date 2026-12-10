@@ -13,6 +13,7 @@ import (
 
 	"github.com/ndolinschi/Octo/apps/harness/internal/acp"
 	"github.com/ndolinschi/Octo/apps/harness/internal/changes"
+	"github.com/ndolinschi/Octo/apps/harness/internal/eventbus"
 	"github.com/ndolinschi/Octo/apps/harness/internal/events"
 	"github.com/ndolinschi/Octo/apps/harness/internal/plugins"
 	"github.com/ndolinschi/Octo/apps/harness/internal/projectstore"
@@ -244,7 +245,15 @@ func (o *Orchestrator) publishSession(ctx context.Context, db *projectstore.DB, 
 	if created {
 		typ = events.SessionCreated
 	}
-	o.hub.Publish(db.ID(), typ, map[string]any{"session": o.SessionView(c, db, info)})
+	view := o.SessionView(c, db, info)
+	o.hub.Publish(db.ID(), typ, map[string]any{"session": view})
+	if created {
+		o.publishBus(eventbus.TopicSessionCreated, db.ID(), info.ID, map[string]any{
+			"session":   view,
+			"sessionId": info.ID,
+			"kind":      string(info.Kind),
+		})
+	}
 }
 
 // endedView is the session.updated payload of a main session whose turn is ending, as it is once the turn is over
@@ -274,7 +283,13 @@ func (rt *runtime) registerAgentSession(ctx context.Context, a projectstore.Agen
 		rt.logErr("create agent session", err)
 		return
 	}
-	rt.o.hub.Publish(rt.pid(), events.SessionCreated, map[string]any{"session": rt.o.SessionView(c, rt.db, info)})
+	view := rt.o.SessionView(c, rt.db, info)
+	rt.o.hub.Publish(rt.pid(), events.SessionCreated, map[string]any{"session": view})
+	rt.o.publishBus(eventbus.TopicSessionCreated, rt.pid(), info.ID, map[string]any{
+		"session":   view,
+		"sessionId": info.ID,
+		"kind":      string(info.Kind),
+	})
 }
 
 // ---- new session, default ----

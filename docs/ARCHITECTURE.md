@@ -357,7 +357,9 @@ Generated from `go list -json ./...` (imports and test files) with a hand-writte
 | `datalock` | One harness per data directory (OS lock on `harness.lock`) | - | `cmd/harness` | 4 / 118 | 2 |
 | `diag` | The diagnostics report (`harness doctor`, `GET /v1/diagnostics`), scrubbed log ring of 200 lines | `acptrace`, `childenv`, `plugins` | `cmd/harness` | 2 / 613 | 1 |
 | `diff` | Line counts added/removed between two texts (Myers, bounded) | - | `changes`, `orchestrator` | 2 / 159 | 2 |
+| `eventbus` | Typed pub/sub domain and plugin event bus with wildcards and sequence numbers | - | `bridge`, `cmd/harness`, `extensions`, `orchestrator`, `project` | 4 / 431 | 1 |
 | `events` | Per-project event hub with a monotonic `seq` | - | `cmd/harness`, `commands`, `orchestrator`, `project` +2 | 1 / 197 | 1 |
+| `extensions` | Runtime `.zip` plugins (`octo.plugin/v1`): zip hardening, manifest validation, state, `ProcessWorker`, lifecycle manager | `childenv`, `eventbus`, `middleware`, `proctree` | `bridge`, `cmd/harness` | 15 / 2757 | 4 |
 | `fakeacp` | Scripted ACP agent for tests and demos (`examples/fakeacp`) | - | `examples/fakeacp` | 13 / 2724 | 1 |
 | `fakelsp` | Scripted language server for tests | `lsp` | - | 1 / 137 | - |
 | `fakerouter` | Stand-in Octo router for tests (health, result headers, call records, route, outcomes) | - | - | 5 / 632 | - |
@@ -369,15 +371,16 @@ Generated from `go list -json ./...` (imports and test files) with a hand-writte
 | `instructions` | Reads AGENTS.md / CLAUDE.md of the project folders for the built-in loop | `tools/local` | `orchestrator`, `project` | 1 / 321 | 1 |
 | `limits` | Latest rate-limit headers per provider and model (memory only) | - | `bridge`, `cmd/harness` | 1 / 141 | 1 |
 | `lsp` | Language-server processes and the stdio relay (frames, never interprets LSP) | `childenv` | `bridge`, `cmd/harness`, `fakelsp` | 7 / 791 | 5 |
-| `mcp` | Small MCP server (Streamable HTTP) that gives an ACP orchestrator the harness's tools | - | `bridge`, `orchestrator` | 2 / 317 | 1 |
+| `mcp` | Small MCP server (Streamable HTTP) that gives an ACP orchestrator the harness's tools | `middleware` | `bridge`, `orchestrator` | 2 / 317 | 1 |
 | `mcprelay` | `harness mcp-relay`: stdio-to-HTTP bridge for agents that only speak stdio MCP | - | `cmd/harness` | 1 / 191 | 1 |
 | `memory` | Orchestrator memory: task records, memory files, search shaping, digest merge, redaction | `projectstore` | `orchestrator`, `project` | 9 / 2069 | 5 |
+| `middleware` | Ordered HTTP, MCP RPC, turn, and tool middleware pipeline with open/closed fail modes | - | `bridge`, `cmd/harness`, `extensions`, `mcp`, `orchestrator` | 3 / 616 | 1 |
 | `mockllm` | Scripted Anthropic-compatible Messages server (`examples/mockllm`) | - | `examples/mockllm` | 13 / 1507 | 4 |
 | `notemd` | Markdown form of a note (front matter + body) and the description index | - | `orchestrator`, `project`, `projectstore` | 1 / 500 | 1 |
 | `orchestrator` | Turns per main session, sub-agents, `spawn_agent` incl. `tier: auto`, outcomes and escalation, ACP host and orchestrator, approvals glue, queue, compaction, memory window, side question, modes, recovery | `acp`, `activity`, `agent`, `approval`, `attachments` +23 | `bridge`, `cmd/harness`, `project` | 66 / 17627 | 82 |
 | `permission` | The one place that answers an ACP agent's permission request | `acp` | `orchestrator` | 1 / 87 | 1 |
 | `prices` | Optional `prices.toml` of the harness (never the router's) | - | `budget`, `cmd/harness`, `orchestrator`, `project` | 1 / 194 | 1 |
-| `proctree` | Stops a child with everything it started; `children.json` ledger for leftovers | - | `cmd/harness`, `commands`, `terminal` | 5 / 337 | 1 |
+| `proctree` | Stops a child with everything it started; `children.json` ledger for leftovers | - | `cmd/harness`, `commands`, `extensions`, `terminal` | 5 / 337 | 1 |
 | `projcfg` | Shapes of per-project settings kept outside the project row (commands, review config) | - | `commands`, `project`, `review` | 2 / 301 | 2 |
 | `project` | Service layer between bridge and orchestrator/store: validation, defaults, files, notes, sessions, branches, workspaces, usage, imports | `approval`, `attachments`, `budget`, `changes`, `completion` +19 | `bridge`, `cmd/harness` | 27 / 5501 | 1 |
 | `projectstore` | SQLite: `registry.sqlite` and one `project.sqlite` per project, migrations (schema 16), backups | `attachments`, `notemd`, `usererr` | `approval`, `bridge`, `budget`, `changes` +7 | 48 / 9470 | 26 |
@@ -516,6 +519,7 @@ reads three keys of `harness.env` and writes the router's config fragments; the 
 | Orchestrator, sub-agents, tiers | `internal/{orchestrator,agent,anthropicclient}` | `apps/harness/docs/architecture.md` | `apps/harness/scripts/e2e-router.sh` (three sub-agents on one budget key) |
 | Orchestrator on an ACP agent, MCP | `internal/{acp,permission,mcp,mcprelay}`, `internal/orchestrator/acp_*.go`; `apps/harness/docs/acp-orchestrator.md` | `apps/harness/docs/acp-orchestrator.md` | `apps/harness/scripts/e2e-acp-orchestrator.sh` |
 | Plugins, agent manifests, login probes | `internal/plugins`, `apps/harness/plugins-examples/` | `apps/harness/docs/providers.md`, `plugins-examples/` | `apps/harness/scripts/test-subscriptions.sh` (live, needs the CLIs and accounts) |
+| Runtime extensions (`.zip` plugins, middleware, event bus, ESM UI) | `internal/{extensions,middleware,eventbus}`, `internal/bridge/extensions*.go`; client `packages/agent-client/src/{extensionsClient,typesExtensions}.ts`; UI `packages/ui/src/components/plugins/`, `packages/ui/src/components/shared/`, `packages/ui/src/components/settings/PluginsSection.tsx`; sample `examples/plugins/turn-auditor/` | `apps/harness/docs/extensions.md` | `go test ./internal/{extensions,middleware,eventbus,bridge,orchestrator}` (`TestExtensionsFullStackE2EWithTurnAuditor`) |
 | Agent accounts (several logins of one agent), login button, usage limits | `internal/{accounts,agentlogin}`, `internal/plugins/{accounts,accounts_types,manifest_accounts,limits}.go`, `internal/bridge/{accounts,agent_login}.go`, `internal/orchestrator/{acp_accounts,acp_limits}.go`; UI `packages/ui/src/components/settings/AgentAccountsPane.tsx`, `settings/accounts` (rows, Log in, login sheet), `components/chat/LimitChooser.tsx`, `lib/providers/accounts.ts` | `apps/harness/docs/providers.md` (primary), `acp-orchestrator.md`, `errors.md` | `go test ./internal/{accounts,agentlogin,plugins,orchestrator}`; `e2e-accounts.sh` (scripted agent only) |
 | Child process environment | `internal/childenv` | `apps/harness/docs/providers.md` (allow-list) | `go test ./internal/childenv` |
 | Language servers | `internal/{lsp,fakelsp}`; UI `packages/ui/src/lsp` | `apps/harness/docs/README.md` | `go test` (real `gopls` test when installed) |
@@ -590,6 +594,7 @@ beats the file; flags beat both. Test-only variables (`OCTO_FAKEACP_*`, `OCTO_FA
 | `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `GEMINI_CLI_HOME`, `GEMINI_FORCE_FILE_STORAGE`, `XDG_DATA_HOME` (account isolation) | none | `plugins-examples/subscription-agents/plugin.json` (`accounts.env`, `accounts.extraEnv`), `internal/plugins/accounts.go` | **Set by the harness for the child process of an extra account of an agent**, to that account's folder (`XDG_DATA_HOME` for Devin; `GEMINI_FORCE_FILE_STORAGE=true` through `extraEnv`); never read from the harness's own environment. The one exception is the existing `OCTO_CODEX_HOME` above. `CODEX_HOME` and `XDG_*` stay in the child allow-list as before; `GEMINI_*` is dropped from a child by the filter, but a manifest's `env` is applied after it, so the account's value reaches that child only |
 | `OCTO_ROUTER_ENABLED`, `OCTO_ROUTER_UPSTREAM_KEY`, `OCTO_ROUTER_BASE_URL` | off, empty, empty | stored by the harness (settings, restart); **read by the desktop shell** | Never passed to child processes |
 | `OCTO_MCP_TOKEN`, `OCTO_PICK_START` | internal | `internal/orchestrator`, `internal/bridge/pickfolder.go` | Set by the harness for its own children (the MCP relay; the Windows folder dialog). Not for users |
+| `OCTO_PLUGIN_ID`, `OCTO_PLUGIN_VERSION`, `OCTO_PLUGIN_DATA_DIR`, `OCTO_PLUGIN_CONFIG` | set per extension worker | `internal/extensions/worker_proc.go` | Set by the harness for runtime extension backend subprocesses (plugin ID, version, `{data-dir}/plugins-data/<id>/`, JSON config) alongside the `childenv` allow-listed environment (`apps/harness/docs/extensions.md`) |
 
 Read only to find a display, a shell or a home: `DISPLAY`, `WAYLAND_DISPLAY` (folder dialog), `SHELL`, `COMSPEC` (terminal), `XDG_DATA_HOME`, `APPDATA` (`doctor`).
 

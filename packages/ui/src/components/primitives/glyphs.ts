@@ -13,6 +13,7 @@ import {
   MessageCircleQuestionMark,
   MessagesSquare,
   Notebook,
+  Puzzle,
   Settings,
   SquareTerminal,
   Terminal,
@@ -59,6 +60,8 @@ export const GLYPH = {
   run: Terminal,
   /** A plan from Plan mode opened in its own reading tab. */
   plan: ClipboardList,
+  /** A runtime plugin dock panel tab. */
+  plugin: Puzzle,
   /** Settings, app-wide and per project: one gear (the tooltip says which). */
   settings: Settings,
 } satisfies Record<string, LucideIcon>;

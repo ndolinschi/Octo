@@ -16,6 +16,7 @@ export type TintableTabRef =
   | { kind: "terminal"; terminalId: string }
   | { kind: "tool"; tool: string }
   | { kind: "bot"; botId: string; section?: string | undefined }
+  | { kind: "plugin"; pluginId: string; viewId: string }
   | { kind: "file"; key?: string }
   | { kind: "browser"; browserId?: string }
   | { kind: "run"; name?: string };
@@ -89,6 +90,7 @@ export function tabSessionId(ref: TintableTabRef | null, ctx: TabSessionContext)
     case "run":
       return nonEmpty(ctx.instanceSessionId?.(ref)) ?? nonEmpty(ctx.focusedSessionId);
     case "bot":
+    case "plugin":
       return null;
   }
 }

@@ -42,6 +42,7 @@ import {
   type Group,
   type Layout,
   planTab,
+  pluginTab,
   toolTab,
   type TabId,
 } from "./layout";
@@ -748,4 +749,18 @@ test("openBackground adds the Plans tab without taking focus from Chat, and is a
   }
   assert.equal(full.groups.length, 4);
   assert.equal(openBackground(full, plans, { newAfter: full.focused, size: 0.25 }), full);
+});
+
+test("pluginTab and parseTab support runtime plugin dock panels and layout serialization", () => {
+  const tab = pluginTab("octo.turn-auditor", "inspector");
+  assert.equal(tab, "plugin:octo.turn-auditor:inspector");
+  assert.deepEqual(parseTab(tab), { kind: "plugin", pluginId: "octo.turn-auditor", viewId: "inspector" });
+  assert.deepEqual(parseTab("plugin:org.sample:sub:view"), { kind: "plugin", pluginId: "org.sample", viewId: "sub:view" });
+  for (const bad of ["plugin:", "plugin:onlyid", "plugin:onlyid:", "plugin::view"]) {
+    assert.equal(parseTab(bad), null, bad);
+  }
+  const layout = open(initialLayout(), tab, { group: initialLayout().focused });
+  const roundTripped = deserialize(serialize(layout));
+  assert.ok(roundTripped);
+  assert.equal(allTabs(roundTripped).includes(tab), true);
 });

@@ -1,5 +1,5 @@
 import { focusSoon, focusSurfaceSoon } from "../../lib/focus";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useMediaQuery, useLatest } from "../../lib/hooks";
 import { botHref, hrefFor } from "../../lib/route";
 import { jsonCodec, loadPref, newTabTargetCodec, numberCodec, PREFS, readPref, usePersistentState, writePref } from "../../lib/storage";
@@ -15,6 +15,7 @@ import { planTitle } from "../../lib/planTitle";
 import { findBotTabBySession, getBotTabState, hasBotTabs, useBotTabsStructureRevision } from "../botTabs";
 import { updateBrowserTabState } from "../browserTabs";
 import { dropPlansFromTurn, planBelongsToSession, setPlanTabState } from "../planTabs";
+import { getPluginPanel, isPluginPanelAllowed, usePluginTabsRevision } from "../pluginTabs";
 import { closeTerminalTab, getTerminalTabState, terminalTabName, updateTerminalTabState } from "../terminalTabs";
 import { hasQueuedSession } from "./sessionsStart";
 import * as L from "./layout";
@@ -156,6 +157,10 @@ export type WorkspaceValue = {
   openBot(botId: string, section?: L.BotTabSection): void;
   /** Closes every dock tab for a bot (`bot:<id>` and `bot:<id>:config|routines|library`). */
   closeBotTabs(botId: string): void;
+  /** Opens (or focuses) a runtime plugin dock panel (`plugin:<pluginId>:<viewId>`). */
+  openPlugin(pluginId: string, viewId: string): void;
+  /** Closes every dock tab for `pluginId` (or a specific `viewId`). */
+  closePluginTabs(pluginId: string, viewId?: string): void;
   /** Opens (or focuses) a tab in a given group. */
   openIn(tab: TabId, groupId: string): void;
   /** Removes a tab without asking (a restored file that no longer exists). */
@@ -212,6 +217,7 @@ function tabAllowed(ref: L.TabRef | null, tabFlags: TabFeatureFlags, memoryBlock
   if (ref?.kind === "terminal") return tabFlags.terminal;
   if (ref?.kind === "tool") return isTabEnabled(tabFlags, ref.tool, { memoryBlocked }) && (!botsHost || BOTS_HOST_TOOLS.has(ref.tool));
   if (ref?.kind === "bot") return !hasBotTabs() || Boolean(getBotTabState(ref.botId)?.visible);
+  if (ref?.kind === "plugin") return isPluginPanelAllowed(ref.pluginId, ref.viewId);
   return true;
 }
 
@@ -286,6 +292,7 @@ export function WorkspaceProvider({
   const { projectId, project, state, clearSide, synced, parallel, onEvent } = useProject();
   const botsHost = projectId === "__bots__";
   const botTabsRev = useBotTabsStructureRevision();
+  const pluginTabsRev = usePluginTabsRevision();
   // Decision 96: `#/p/<pid>/s/<sid>` shows that session; `#/p/<pid>` the one shown last here, else the default.
   const [picked, setChatSessionState] = useState<{ id: string | null; stored: boolean }>(() =>
     routeSessionId !== null ? { id: routeSessionId, stored: false } : { id: loadPref(PREFS.lastSession(projectId), lastSessionCodec), stored: true },
@@ -889,6 +896,19 @@ export function WorkspaceProvider({
         });
         if (tabs.length) commit(L.close(layoutRef.current, tabs));
       },
+      openPlugin: (pluginId, viewId) => {
+        const tab = L.pluginTab(pluginId, viewId);
+        openSide(tab, fileFraction());
+        ensureRoomy(tab);
+        focusSurfaceSoon(() => document.getElementById(`${domId(tab)}-panel`));
+      },
+      closePluginTabs: (pluginId, viewId) => {
+        const tabs = L.allTabs(layoutRef.current).filter((t) => {
+          const ref = L.parseTab(t);
+          return ref?.kind === "plugin" && ref.pluginId === pluginId && (viewId === undefined || ref.viewId === viewId);
+        });
+        if (tabs.length) commit(L.close(layoutRef.current, tabs));
+      },
       canClose: (tab) => canCloseTab(layout, tab),
       requestClose,
       confirmClose: () => {
@@ -910,6 +930,7 @@ export function WorkspaceProvider({
           const name = getBotTabState(r.botId)?.name ?? "Bot";
           return r.section ? `${r.section[0]?.toUpperCase() ?? ""}${r.section.slice(1)} / ${name}` : name;
         }
+        if (r?.kind === "plugin") return getPluginPanel(r.pluginId, r.viewId)?.title ?? r.viewId;
         return undefined;
       },
       canMoveToOtherSide: (tab) => {
@@ -1073,6 +1094,7 @@ export function WorkspaceProvider({
     projectId,
     botsHost,
     botTabsRev,
+    pluginTabsRev,
     project,
     tabFlags,
     chatRoot,
@@ -1212,6 +1234,8 @@ export function WorkspaceProvider({
       const botReq = nav.takePendingBotSection();
       if (botReq) valueRef.current.openBot(botReq.botId, botReq.section);
     }
+    const pluginReq = nav.takePendingPluginPanel();
+    if (pluginReq) valueRef.current.openPlugin(pluginReq.pluginId, pluginReq.viewId);
     const asked = nav.takePendingTool(projectId);
     if (!asked || !isTabEnabled(tabFlags, asked.tool)) return;
     memory.set(L.toolTab(asked.tool), USAGE_VIEW, { ...DEFAULT_USAGE_VIEW, scope: asked.scope });
@@ -1224,7 +1248,7 @@ export function WorkspaceProvider({
     const memoryBlocked = project?.memory?.auto_memory === "blocked";
     const next = L.prune(layoutRef.current, (tab) => tabAllowed(L.parseTab(tab), tabFlags, memoryBlocked, botsHost));
     if (next !== layoutRef.current) commit(next, { route: false });
-  }, [tabFlags, project?.memory?.auto_memory, botsHost, botTabsRev, commit]);
+  }, [tabFlags, project?.memory?.auto_memory, botsHost, botTabsRev, pluginTabsRev, commit]);
 
   useEffect(() => {
     if (!agentsLoaded || !project) return;
@@ -1249,7 +1273,7 @@ export function WorkspaceProvider({
       return tabAllowed(ref, tabFlags, memoryBlocked, botsHost);
     });
     if (next !== layoutRef.current) commit(next, { route: false });
-  }, [agentsLoaded, project, tabFlags, state.agents, state.sessions.list, synced, botsHost, botTabsRev, commit]);
+  }, [agentsLoaded, project, tabFlags, state.agents, state.sessions.list, synced, botsHost, botTabsRev, pluginTabsRev, commit]);
 
   useEffect(() => {
     const onReset = (event: Event) => {
@@ -1268,7 +1292,14 @@ export function WorkspaceProvider({
   const keyTarget = useCallback(() => focusedTab() ?? L.focusedGroup(layoutRef.current).active, []);
   useTabKeys(valueRef, keyTarget);
 
-  /* ---------- palette ---------- */
+  /* ---------- palette & runtime snapshot ---------- */
+
+  const focusedSession = sessionOf(lastConversation, chatSession, botsHost) ?? chatSession;
+  const resolvedSessionId = focusedSession ?? state.sessions.defaultId ?? null;
+  useLayoutEffect(() => {
+    nav.setWorkspaceSnapshot({ projectId, sessionId: resolvedSessionId });
+  }, [nav, projectId, resolvedSessionId]);
+  useLayoutEffect(() => () => nav.setWorkspaceSnapshot(null), [nav]);
 
   useEffect(() => {
     const api: WorkspaceApi = {
@@ -1281,6 +1312,8 @@ export function WorkspaceProvider({
       openFile: (folder, path, line) => code.current?.openFile?.(folder, path, line),
       openBot: (id, section) => valueRef.current.openBot(id, section),
       closeBotTabs: (id) => valueRef.current.closeBotTabs(id),
+      openPlugin: (pluginId, viewId) => valueRef.current.openPlugin(pluginId, viewId),
+      closePluginTabs: (pluginId, viewId) => valueRef.current.closePluginTabs(pluginId, viewId),
       workspaceId: () => {
         const sid = focusedSessionRef.current;
         const ws = sid ? sessionsRef.current.find((s) => s.id === sid)?.workspace?.id : undefined;

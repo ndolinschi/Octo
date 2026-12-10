@@ -74,6 +74,11 @@ How you work:
 			b.WriteString("\n")
 		}
 	}
+	if extra := strings.TrimSpace(rt.extraSystemPrompt); extra != "" {
+		b.WriteString("\n\n")
+		b.WriteString(extra)
+		b.WriteString("\n")
+	}
 	// Notes change whenever write_note runs, so they come last: everything above
 	// stays byte-identical and the prompt-cache prefix (tools + static system)
 	// survives a note change.

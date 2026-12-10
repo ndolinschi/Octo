@@ -2,6 +2,7 @@ import { RARE_METHODS, type RareMethod } from "./rareNames";
 import { abortingReads } from "./readDeadline";
 import { watchStream } from "./streamWatch";
 import type { BotsApi } from "./bots";
+import type { ExtensionsApi } from "./typesExtensions";
 import type { RemoteAccessApi } from "./remoteAccess";
 import type { AdhocCommandInput, CommandRun, CommandSuggestion, StartedCommandRun, WorkerProcess } from "./commands";
 import type {
@@ -406,6 +407,8 @@ export interface Bridge {
   remoteAccess?(): Promise<RemoteAccessApi>;
   /** Bots (Hub-and-Spoke always-on teammates): `/v1/bots` and `/v1/bot-skills`, loaded on first use. Optional. */
   bots?: BotsApi;
+  /** Runtime extensions (`.zip`-installable plugins, middleware, event bus): `/v1/extensions`, loaded on first use. Optional. */
+  readonly extensions?: ExtensionsApi;
   /**
    * Decision 53: every provider (API key, router, agent CLIs) with its state and models. Optional: a harness that
    * predates `GET /v1/providers` answers 404, and the UI then derives the list from the config and the plugins.
@@ -846,6 +849,7 @@ export type HttpBridge = Bridge &
       | "removeAgentAccount"
       | "startAgentLogin"
       | "bots"
+      | "extensions"
     >
   >;
 
@@ -989,6 +993,57 @@ export function createHttpBridge(options: HttpBridgeOptions): HttpBridge {
     },
   });
 
+  const binaryFetch = () => abortingReads(options.fetchBinary ?? globalBinaryFetch());
+  let extensionsMod: Promise<ExtensionsApi> | undefined;
+  const loadExtensions = () => {
+    extensionsMod ??= import("./extensionsClient").then((m) =>
+      m.createExtensionsApi({
+        request,
+        unwrap,
+        base,
+        token,
+        binaryFetch,
+        fail: toBridgeError,
+        openStream: sessionDeps().openStream,
+        timers,
+        streamStaleMs: options.streamStaleMs,
+      }),
+    );
+    extensionsMod.catch(() => (extensionsMod = undefined));
+    return extensionsMod;
+  };
+  const subscribeExtensions: ExtensionsApi["subscribeEvents"] = (onEvent, onError, onOpen) => {
+    let closed = false;
+    let unsub: (() => void) | undefined;
+    void loadExtensions().then(
+      (api) => {
+        if (closed) return;
+        try {
+          unsub = api.subscribeEvents(onEvent, onError, onOpen);
+        } catch (e) {
+          onError?.(e instanceof BridgeError ? e : new BridgeError(0, "stream_error", e instanceof Error ? e.message : String(e)));
+        }
+      },
+      (e: unknown) => {
+        if (!closed) {
+          onError?.(e instanceof BridgeError ? e : new BridgeError(0, "stream_error", e instanceof Error ? e.message : String(e)));
+        }
+      },
+    );
+    return () => {
+      closed = true;
+      unsub?.();
+      unsub = undefined;
+    };
+  };
+  const extensions = new Proxy({ subscribeEvents: subscribeExtensions } as ExtensionsApi, {
+    get(target, prop) {
+      if (prop === "subscribeEvents") return target.subscribeEvents;
+      if (typeof prop !== "string" || prop === "then" || prop === "toJSON") return undefined;
+      return (...args: never[]) => loadExtensions().then((api) => (api[prop as Exclude<keyof ExtensionsApi, "subscribeEvents">] as Forward)(...args));
+    },
+  });
+
   return {
     // The keys come from RARE_METHODS and `createRareMethods` returns exactly that Pick, so each forwarder has its method's type.
     ...(forwarded as Pick<Bridge, RareMethod> &
@@ -1052,6 +1107,7 @@ export function createHttpBridge(options: HttpBridgeOptions): HttpBridge {
     listProviders: () => request("GET", "/v1/providers") as Promise<ProvidersResponse>,
     remoteAccess: async () => (await import("./remoteAccess")).remoteAccessApi(request),
     bots,
+    extensions,
     // Only the editor and terminal tab open SSE sessions: each session module is its own lazy chunk.
     openLanguageServer: async (id, serverId, opts) => (await import("./lspSession")).openLspSession(sessionDeps(), p(id), serverId, opts),
     openTerminal: async (id, opts) => (await import("./terminalSession")).openTerminalSession(sessionDeps(), p(id), opts),

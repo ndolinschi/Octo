@@ -1,10 +1,11 @@
-import { useMemo } from "react";
+import { useMemo, useSyncExternalStore } from "react";
 import type { FileKey } from "../../lib/files";
 import { getBotTabState, useBotTabsRevision } from "../../state/botTabs";
 import { getBrowserTabPins, getBrowserTabState, useBrowserTabsRevision } from "../../state/browserTabs";
 import { useCode } from "../../state/code";
 import { useOptionalComments } from "../../state/comments";
 import { getPlanTabState, hasPendingPlanForSession, usePlanTabsRevision } from "../../state/planTabs";
+import { getPluginPanel, getPluginTabsRevision, subscribePluginTabs } from "../../state/pluginTabs";
 import { useProject } from "../../state/project";
 import { getTerminalTabState, useTerminalTabsRevision } from "../../state/terminalTabs";
 import { toolTab, type TabId } from "../../state/workspace/layout";
@@ -13,12 +14,14 @@ import type { tabInfo } from "./tabInfo";
 
 export type TabInfoContext = Parameters<typeof tabInfo>[1];
 
+const NOOP_SUBSCRIBE = () => () => undefined;
+
 /**
- * Subscribes to the four external tab-metadata stores (browser, terminal, plan, bot) and builds the
+ * Subscribes to the external tab-metadata stores (browser, terminal, plan, bot, plugin) and builds the
  * shared `tabInfo` context used by `TabStrip`, `TabPicker`, `PhoneHeader`, and `PhoneMoreSheet`.
  */
 export function useTabInfoContext(options?: {
-  /** Tabs currently being rendered; when provided, bot revisions and pending-plan checks are scoped to them. */
+  /** Tabs currently being rendered; when provided, bot/plugin revisions and pending-plan checks are scoped to them. */
   tabs?: readonly TabId[] | undefined;
 }): TabInfoContext {
   const ws = useWorkspace();
@@ -28,12 +31,18 @@ export function useTabInfoContext(options?: {
 
   const tabs = options?.tabs;
   const watchBots = tabs === undefined || projectId === "__bots__" || tabs.some((t) => t.startsWith("bot:"));
+  const watchPlugins = tabs === undefined || tabs.some((t) => t.startsWith("plugin:"));
   const checkPlans = tabs === undefined || tabs.includes(toolTab("plans"));
 
   const browserRev = useBrowserTabsRevision(projectId);
   const terminalRev = useTerminalTabsRevision(projectId);
   const planRev = usePlanTabsRevision(projectId);
   const botRev = useBotTabsRevision(watchBots);
+  const pluginRev = useSyncExternalStore(
+    watchPlugins ? subscribePluginTabs : NOOP_SUBSCRIBE,
+    () => (watchPlugins ? getPluginTabsRevision() : 0),
+    () => (watchPlugins ? getPluginTabsRevision() : 0),
+  );
 
   const focusedSessionId = ws.focusedSessionId ?? state.sessions.defaultId;
   const hasPendingPlan = checkPlans && hasPendingPlanForSession(projectId, focusedSessionId);
@@ -49,6 +58,7 @@ export function useTabInfoContext(options?: {
     void terminalRev;
     void planRev;
     void botRev;
+    void pluginRev;
     return {
       state,
       projectName,
@@ -66,12 +76,14 @@ export function useTabInfoContext(options?: {
       plan: (id: string) => getPlanTabState(projectId, id),
       hasPendingPlan,
       bot: (id: string) => getBotTabState(id),
+      plugin: (pluginId: string, viewId: string) => getPluginPanel(pluginId, viewId),
     };
   }, [
     browserRev,
     terminalRev,
     planRev,
     botRev,
+    pluginRev,
     state,
     projectName,
     orchestratorId,

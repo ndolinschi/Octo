@@ -35,6 +35,7 @@ import { deleteDemo, ensureSeeded, listDemoFiles, mkdirDemo, readDemoFile, readD
 import { genericTurn } from "./generic";
 import { infraAcpTurn, ledgerShowcase, pastHistory } from "./history";
 import { demoLanguageServers, demoPlugins } from "./plugins";
+import { createDemoExtensions } from "./extensions";
 import { demoProviders } from "./providers";
 import { createDemoNote, docOf, listed, patchDemoNote, seedNotes } from "./notes";
 import { orbitLive } from "./orbit";
@@ -1002,6 +1003,10 @@ export function createDemoBridge(options: DemoOptions = {}): Bridge {
   };
   const firstProjectId = atlasId ?? records.values().next().value?.project.id;
   const withBots = withDemoBots(wrapped, firstProjectId);
-  const withBytes: Bridge & FileBytesReader = { ...withBots, readFileBytes };
+  const withBytes: Bridge & FileBytesReader = {
+    ...withBots,
+    readFileBytes,
+    extensions: createDemoExtensions(pluginsOn, delay),
+  };
   return withBytes;
 }

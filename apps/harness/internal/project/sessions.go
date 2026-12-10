@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/ndolinschi/Octo/apps/harness/internal/eventbus"
 	"github.com/ndolinschi/Octo/apps/harness/internal/events"
 	"github.com/ndolinschi/Octo/apps/harness/internal/orchestrator"
 	"github.com/ndolinschi/Octo/apps/harness/internal/projectstore"
@@ -395,7 +396,13 @@ func (s *Service) clearProjectSessionsLocked(ctx context.Context, pid string, db
 	for _, id := range removedIDs {
 		s.hub.Publish(pid, events.SessionUpdated, map[string]any{"session_id": id, "deleted": true})
 	}
-	s.hub.Publish(pid, events.SessionCreated, map[string]any{"session": s.turns.SessionView(ctx, db, def)})
+	defView := s.turns.SessionView(ctx, db, def)
+	s.hub.Publish(pid, events.SessionCreated, map[string]any{"session": defView})
+	s.publishBus(eventbus.TopicSessionCreated, pid, def.ID, map[string]any{
+		"session":   defView,
+		"sessionId": def.ID,
+		"kind":      string(def.Kind),
+	})
 	s.hub.Publish(pid, events.SessionDefault, map[string]any{"session_id": def.ID})
 	s.hub.Publish(pid, events.SessionCurrent, map[string]any{"session_id": def.ID})
 	s.hub.Publish(pid, "memory.updated", map[string]any{"deleted": true})
@@ -579,6 +586,11 @@ func (s *Service) ImportSessions(ctx context.Context, pid string, refs []ImportS
 		v := s.turns.SessionView(ctx, db, info)
 		out.Imported = append(out.Imported, v)
 		s.hub.Publish(pid, events.SessionCreated, map[string]any{"session": v})
+		s.publishBus(eventbus.TopicSessionCreated, pid, v.ID, map[string]any{
+			"session":   v,
+			"sessionId": v.ID,
+			"kind":      string(v.Kind),
+		})
 		s.hub.Publish(pid, "memory.updated", map[string]any{"session_id": v.ID, "imported": true})
 	}
 	if len(out.Imported) > 0 {

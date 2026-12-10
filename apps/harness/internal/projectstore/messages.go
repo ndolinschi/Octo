@@ -255,13 +255,13 @@ func (d *DB) UpdateMessageContent(ctx context.Context, id int64, contentJSON []b
 	if n, _ := res.RowsAffected(); n == 0 {
 		return Message{}, ErrNotFound
 	}
-	var agentID, role, created string
+	var agentID, role, created, command, sid string
 	var stopped bool
-	if err := d.sql.QueryRowContext(ctx, `SELECT agent_id, role, created_at, stopped FROM messages WHERE id = ?`, id).Scan(&agentID, &role, &created, &stopped); err != nil {
+	if err := d.sql.QueryRowContext(ctx, `SELECT agent_id, role, created_at, stopped, command, session_id FROM messages WHERE id = ?`, id).Scan(&agentID, &role, &created, &stopped, &command, &sid); err != nil {
 		return Message{}, err
 	}
 	m := newMessage(id, agentID, role, contentJSON, created)
-	m.Stopped = stopped
+	m.Stopped, m.Command, m.SessionID = stopped, command, sid
 	return m, nil
 }
 

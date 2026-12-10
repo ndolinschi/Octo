@@ -78,7 +78,9 @@ the module map of [`docs/ARCHITECTURE.md`](../../../docs/ARCHITECTURE.md#module-
 | `internal/datalock` | One harness per data directory (OS lock on `harness.lock`) |
 | `internal/diag` | The diagnostics report (`harness doctor`, `GET /v1/diagnostics`), scrubbed log ring of 200 lines |
 | `internal/diff` | Line counts added/removed between two texts (Myers, bounded) |
+| `internal/eventbus` | Typed pub/sub domain and plugin event bus with wildcards and sequence numbers |
 | `internal/events` | Per-project event hub with a monotonic `seq` |
+| `internal/extensions` | Runtime `.zip` plugins (`octo.plugin/v1`): archive validation, manifest, state store, `ProcessWorker`, manager (`extensions.md`) |
 | `internal/fakeacp` | Scripted ACP agent for tests and demos (`examples/fakeacp`) |
 | `internal/fakelsp` | Scripted language server for tests |
 | `internal/fakerouter` | Stand-in Octo router for tests (health, result headers, call records, route, outcomes) |
@@ -93,6 +95,7 @@ the module map of [`docs/ARCHITECTURE.md`](../../../docs/ARCHITECTURE.md#module-
 | `internal/mcp` | Small MCP server (Streamable HTTP) that gives an ACP orchestrator the harness's tools |
 | `internal/mcprelay` | `harness mcp-relay`: stdio-to-HTTP bridge for agents that only speak stdio MCP |
 | `internal/memory` | Orchestrator memory: task records, memory files, search shaping, digest merge, redaction |
+| `internal/middleware` | Ordered HTTP, MCP RPC, turn, and tool middleware pipeline with open/closed fail modes |
 | `internal/mockllm` | Scripted Anthropic-compatible Messages server (`examples/mockllm`) |
 | `internal/notemd` | Markdown form of a note (front matter + body) and the description index |
 | `internal/orchestrator` | Turns per main session, sub-agents, `spawn_agent` incl. `tier: auto`, outcomes and escalation, ACP host and orchestrator, approvals glue, queue, compaction, memory window, side question, modes, recovery |

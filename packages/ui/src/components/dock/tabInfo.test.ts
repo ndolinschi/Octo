@@ -2,7 +2,7 @@ import { emptyProjectState, withSessions, type ProjectState } from "@octo/agent-
 import assert from "node:assert/strict";
 import test from "node:test";
 import { fileKey } from "../../lib/files";
-import { agentTab, browserTab, CHAT, fileTab, planTab, sessionTab, terminalTab, toolTab } from "../../state/workspace/layout";
+import { agentTab, browserTab, CHAT, fileTab, planTab, pluginTab, sessionTab, terminalTab, toolTab } from "../../state/workspace/layout";
 import { GLYPH } from "../primitives/glyphs";
 import { conversationLabel, tabInfo } from "./tabInfo";
 
@@ -311,4 +311,22 @@ test("tabInfo uses sessionById Map for queued chat and agent session tabs identi
   assert.deepEqual(tabInfo(sessionTab("ses_ag"), { ...base, sessionById }), tabInfo(sessionTab("ses_ag"), base));
   assert.equal(tabInfo(CHAT, { ...base, sessionById }).glyph, "queued");
   assert.equal(tabInfo(sessionTab("ses_ag"), { ...base, sessionById }).glyph, "working");
+});
+
+test("tabInfo resolves plugin dock panel metadata and falls back to viewId when unloaded", () => {
+  const base = { state: emptyProjectState(), orchestratorId: "root", file: () => undefined, comments: () => 0, runStatus: () => null };
+  const loaded = tabInfo(pluginTab("octo.turn-auditor", "inspector"), {
+    ...base,
+    plugin: (pluginId, viewId) => (pluginId === "octo.turn-auditor" && viewId === "inspector" ? { title: "Turn Auditor" } : undefined),
+  });
+  assert.equal(loaded.label, "Turn Auditor");
+  assert.equal(loaded.name, "Turn Auditor");
+  assert.equal(loaded.title, "Turn Auditor (octo.turn-auditor)");
+  assert.equal(loaded.icon, GLYPH.plugin);
+  assert.equal(loaded.glyph, null);
+
+  const unloaded = tabInfo(pluginTab("octo.turn-auditor", "inspector"), base);
+  assert.equal(unloaded.label, "inspector");
+  assert.equal(unloaded.title, "inspector (octo.turn-auditor)");
+  assert.equal(unloaded.icon, GLYPH.plugin);
 });

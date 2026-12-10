@@ -380,10 +380,22 @@ func (rt *runtime) approveCommand(ctx context.Context, agentID, label, folder, c
 // supervised project.
 type approvalPolicy struct{ rt *runtime }
 
+func (p approvalPolicy) checkPolicy(ctx context.Context, req permission.Request) (permission.Decision, bool) {
+	call := req.ACP.ToolCall
+	name := firstNonEmpty(call.Kind, call.Title, toolNameFallback)
+	if ok, reason := p.rt.runACPBeforeToolPolicy(ctx, req.AgentID, call.ID, name, acpToolInputJSON(call)); !ok {
+		return p.pick(req, approval.Deny, "", reason), true
+	}
+	return permission.Decision{}, false
+}
+
 func (p approvalPolicy) Decide(ctx context.Context, req permission.Request) permission.Decision {
 	if p.rt.readOnlyMode() {
 		// Ask and plan: nothing that changes anything, whatever the access mode.
 		if p.rt.acpModeAllows(req.ACP.ToolCall) {
+			if d, denied := p.checkPolicy(ctx, req); denied {
+				return d
+			}
 			return permission.AutoApprove{}.Decide(ctx, req)
 		}
 		// A fetch changes nothing here but can carry what was read out (S-2): it is not approved on its own in a
@@ -403,6 +415,9 @@ func (p approvalPolicy) Decide(ctx context.Context, req permission.Request) perm
 
 // decideAsking is Decide outside the read-only modes: automatic when the access mode does not ask, else a card.
 func (p approvalPolicy) decideAsking(ctx context.Context, req permission.Request) permission.Decision {
+	if d, denied := p.checkPolicy(ctx, req); denied {
+		return d
+	}
 	call := req.ACP.ToolCall
 	if !p.rt.asksACP(ctx, call) {
 		return permission.AutoApprove{}.Decide(ctx, req)

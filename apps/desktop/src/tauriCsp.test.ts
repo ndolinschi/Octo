@@ -27,7 +27,7 @@ test("the webview has a strict Content-Security-Policy", () => {
   assert.equal(typeof csp, "string");
   const d = directives(csp as string);
   assert.deepEqual(d.get("default-src"), ["'self'"]);
-  assert.deepEqual(d.get("script-src"), ["'self'"]);
+  assert.deepEqual(d.get("script-src"), ["'self'", "blob:"]);
   assert.deepEqual(d.get("object-src"), ["'none'"]);
   // Data reaches out only to this computer: the harness bridge on loopback and Tauri's IPC.
   for (const v of d.get("connect-src") ?? [])

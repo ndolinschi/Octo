@@ -34,6 +34,7 @@ import { turnSig, useTurnWindow } from "./useTurnWindow";
 const turnBanner = readyLazy(() => import("./TurnBanner").then((m) => m.TurnBanner));
 export const TurnBanner = turnBanner.Component;
 import { Notice } from "../primitives/Notice";
+import { PluginSlot } from "../shared/PluginSlot";
 const ErrorNotice = lazy(() => import("../shared/ErrorNotice").then((m) => ({ default: m.ErrorNotice })));
 const PlanList = lazy(() => import("./LivePanels").then((m) => ({ default: m.PlanList })));
 const ThinkingRow = lazy(() => import("./LivePanels").then((m) => ({ default: m.ThinkingRow })));
@@ -137,6 +138,7 @@ export const Transcript = memo(function Transcript(props: {
     return () => window.removeEventListener("keydown", onKey);
   }, [props.watched]);
   const { state, steered, projectId, running: projectRunning } = useProject();
+  const sessionId = useSessionScope()?.sessionId ?? state.sessions.currentId ?? null;
   // G5: the person pressed Stop and the harness has not ended the turn yet.
   const stopping = useStopping(projectId, projectRunning) !== null;
   // Isolate token-level streaming re-renders inside StreamingReply; Transcript only tracks whether a stream exists.
@@ -380,6 +382,8 @@ export const Transcript = memo(function Transcript(props: {
                 now={last ? now : minute}
                 end={end}
                 footer={isOrchestrator}
+                projectId={projectId}
+                sessionId={sessionId}
                 usage={last ? usageLine : null}
                 // R2 checkpoints: "Restore to here" under a reply cuts the request after it (none after the newest reply).
                 restoreTo={isOrchestrator && props.onRewind ? turns[i + 1]?.prompt?.id : undefined}
@@ -661,6 +665,8 @@ const AssistantTurn = memo(function AssistantTurn(props: {
   /** How the turn ended (null while it runs or when unknown). */
   end?: TurnEnd;
   footer?: boolean;
+  projectId?: string | null | undefined;
+  sessionId?: string | null | undefined;
   /** "model · in / out" of the newest finished turn (decision 86 d). */
   usage?: string | null;
   /** R2 checkpoints: the request after this reply, which "Restore to here" cuts; none for the newest reply. */
@@ -784,6 +790,23 @@ const AssistantTurn = memo(function AssistantTurn(props: {
               ? { to: props.restoreTo, name: restoreName(promptText(turn.prompt)), busy: props.restoreBusy === true, run: props.onRestore }
               : null
           }
+        />
+      )}
+      {props.footer && !live && (turn.prompt !== null || reply.length > 0) && (
+        <PluginSlot
+          name="chat.turn.footer"
+          context={{
+            slot: "chat.turn.footer",
+            turnId: turn.prompt?.id ?? null,
+            projectId: props.projectId ?? null,
+            sessionId: props.sessionId ?? null,
+            data: {
+              agentId: props.agentId,
+              usage: props.usage ?? null,
+              turnKey: turn.key,
+              replyLength: reply.length,
+            },
+          }}
         />
       )}
     </article>

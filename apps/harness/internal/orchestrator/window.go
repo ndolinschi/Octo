@@ -543,6 +543,7 @@ func (rt *runtime) orchestratorHistory(ctx context.Context, orch projectstore.Ag
 		}
 		if save {
 			rt.setReceipt(as.receipt)
+			h = rt.applyTurnPromptOverrides(h)
 		}
 		return h, nil
 	}
@@ -558,8 +559,53 @@ func (rt *runtime) orchestratorHistory(ctx context.Context, orch projectstore.Ag
 		r := Receipt{TurnID: rt.turnID, Mode: memory.ContextFull, RecentExchanges: st.RecentExchanges, CreatedAt: projectstore.Now(), MessageCount: len(h)}
 		r.add(ReceiptBlock{Name: BlockHistory, Tokens: projectstore.EstimateTokens(chars), Count: len(h), IDs: []string{}})
 		rt.setReceipt(r)
+		h = rt.applyTurnPromptOverrides(h)
 	}
 	return h, nil
+}
+
+func (rt *runtime) applyTurnPromptOverrides(h []anthropic.MessageParam) []anthropic.MessageParam {
+	if !rt.promptOverridden && len(rt.extraContextBlocks) == 0 {
+		return h
+	}
+	out := slices.Clone(h)
+	for i := len(out) - 1; i >= 0; i-- {
+		if out[i].OfUser == nil {
+			continue
+		}
+		blocks := slices.Clone(out[i].OfUser.Content)
+		lastText := -1
+		for j := len(blocks) - 1; j >= 0; j-- {
+			if blocks[j].OfText != nil {
+				lastText = j
+				break
+			}
+		}
+		if rt.promptOverridden {
+			if lastText >= 0 {
+				blocks[lastText] = anthropic.NewTextBlock(rt.request)
+			} else {
+				blocks = append(blocks, anthropic.NewTextBlock(rt.request))
+				lastText = len(blocks) - 1
+			}
+		}
+		var extra []anthropic.ContentBlockParamUnion
+		for _, blk := range rt.extraContextBlocks {
+			if t := strings.TrimSpace(blk); t != "" {
+				extra = append(extra, anthropic.NewTextBlock(t))
+			}
+		}
+		if len(extra) > 0 {
+			if lastText >= 0 {
+				blocks = slices.Insert(blocks, lastText, extra...)
+			} else {
+				blocks = append(extra, blocks...)
+			}
+		}
+		out[i] = anthropic.NewUserMessage(blocks...)
+		break
+	}
+	return out
 }
 
 // setReceipt keeps the turn's receipt and stores it.

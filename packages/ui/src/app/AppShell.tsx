@@ -5,7 +5,7 @@ import { loadPref, PREFS, sidebarViewCodec } from "../lib/storage";
 import { useEscape, useMediaQuery } from "../lib/hooks";
 import { palette as paletteGate } from "../lib/typeahead";
 import { visibleComposer } from "../lib/focus";
-import { navigate, resolveProjectRoute, settingsHref, useBotRoute, useGuardedRoute, useSettingsSection } from "../lib/route";
+import { navigate, parseBotHash, parseHash, resolveProjectRoute, settingsHref, useBotRoute, useGuardedRoute, useSettingsSection } from "../lib/route";
 import { useRouteFocus } from "./routeFocus";
 import { useProviders } from "../lib/providers/useProviders";
 import { startupOpensLast, useStoredMotion } from "../components/settings/prefs";
@@ -93,6 +93,9 @@ const BotRouteWorkspace = lazy(() => botsHostChunk.then((m) => m ?? loadBotsHost
 const ProjectPreload = lazy(() => import("../state/projectPreload"));
 /** Direction 7: the phone layout's frame (the top bar off a project, keyboard and touch helpers); its own chunk, only in that mode. */
 const PhoneChrome = lazy(() => import("./phone/PhoneChrome"));
+/** Runtime .zip plugin host and corner toast stack (loaded lazily outside initial bundle). */
+const PluginRuntimeHost = lazy(() => import("../components/plugins/PluginRuntimeHost").then((m) => ({ default: m.PluginRuntimeHost })));
+const ToastLayer = lazy(() => import("../components/shared/ToastLayer").then((m) => ({ default: m.ToastLayer })));
 
 export function AppShell() {
   return (
@@ -105,7 +108,7 @@ export function AppShell() {
 }
 
 function Shell() {
-  const { health, projects, bridge, refreshProjects, demo } = useApp();
+  const { health, projects, bridge, refreshProjects, demo, theme } = useApp();
   const host = useHost();
   const nav = useNav();
   const tabFlags = useTabFlags();
@@ -138,6 +141,29 @@ function Shell() {
   useEffect(() => {
     if (settings === null) beforeSettings.current = window.location.hash || "#/";
   }, [settings, route, botRouteKey]);
+  useEffect(() => {
+    if (settings === null) {
+      nav.setCloseSettings(null);
+      return;
+    }
+    nav.setCloseSettings((requireWorkspaceTarget = false) => {
+      const target = beforeSettings.current;
+      if (parseHash(target).projectId !== null || parseBotHash(target) !== null) {
+        window.location.hash = target;
+        return true;
+      }
+      if (openProject) {
+        navigate(openProject);
+        return true;
+      }
+      if (!requireWorkspaceTarget) {
+        window.location.hash = target;
+        return true;
+      }
+      return false;
+    });
+    return () => nav.setCloseSettings(null);
+  }, [settings, openProject, nav]);
   const [connectTarget, setConnectTarget] = useState<string | null>(null);
   const [useAnyway, setUseAnyway] = useState<(() => void) | null>(null);
   const openConnect = (id: string, anyway?: () => void) => {
@@ -526,6 +552,10 @@ function Shell() {
           <Suspense fallback={null}>
             <ShortcutsSheet />
             <DesktopNotifier />
+            <ToastLayer />
+            {!host.remoteDevice && bridge.extensions && (
+              <PluginRuntimeHost projectId={shown.projectId} sessionId={shown.sessionId} theme={theme} health={health} />
+            )}
           </Suspense>
           <Suspense fallback={null}>
             <BotsHost

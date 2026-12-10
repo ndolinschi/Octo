@@ -2,6 +2,7 @@ package orchestrator
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -56,6 +57,10 @@ func (s *acpSession) WriteTextFile(ctx context.Context, req acp.WriteTextFilePar
 	}
 	if s.rt.readOnlyMode() {
 		return errors.New(s.rt.modeRefusal("writing files"))
+	}
+	inputJSON, _ := json.Marshal(map[string]any{"folder": label, "path": rel})
+	if ok, reason := s.rt.runACPBeforeToolPolicy(ctx, s.agentID, "", approval.ToolWriteFile, inputJSON); !ok {
+		return errors.New(reason)
 	}
 	if !s.consumePreapproval(req.Path) {
 		if ok, note := s.rt.approveWrite(ctx, s.agentID, s.label, approval.ToolWriteFile, label, abs, rel, req.Content); !ok {

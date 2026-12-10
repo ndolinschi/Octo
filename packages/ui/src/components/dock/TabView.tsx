@@ -1,16 +1,20 @@
 import { sessionRoot } from "@octo/agent-client";
-import { lazy, memo, Suspense, useCallback, useState, type ComponentType, type ReactNode } from "react";
+import { lazy, memo, Suspense, useCallback, useState, useSyncExternalStore, type ComponentType, type ReactNode } from "react";
 import { readyLazy } from "../../lib/readyLazy";
 import { registerWarm } from "../../lib/warm";
 import { resolveSessionRoute } from "../../lib/route";
 import { sessionTabMode } from "../../lib/sessions/current";
 import { isTabEnabled } from "../../lib/tabFlags";
 import { useBotTabBySession } from "../../state/botTabs";
+import { getPluginPanel, subscribePluginTabs, type PluginPanelEntry } from "../../state/pluginTabs";
 import { SessionScope } from "../../state/session";
 import { useTabFlags } from "../../state/tabFlags";
 import { FileViewSkeleton } from "../files/EditorSkeleton";
 import { useProject } from "../../state/project";
+import { EmptyState } from "../primitives/EmptyState";
 import { FloatRoomContext } from "../primitives/floatRoom";
+import { PluginErrorBoundary } from "../shared/PluginErrorBoundary";
+import { PluginSlot } from "../shared/PluginSlot";
 import { parseTab, type BotTabSection, type TabId } from "../../state/workspace/layout";
 import { FloatingBlockContext, useFloatingHere } from "../../state/workspace/useFloatingHere";
 import { ConversationView } from "../chat/ConversationView";
@@ -125,6 +129,50 @@ function BotDockTab(props: { botId: string; section?: "config" | "routines" | "l
   );
 }
 
+function PluginPanelSurface({ panel, projectId, sessionId }: { panel: PluginPanelEntry; projectId: string; sessionId: string | null }) {
+  const rendered = panel.render({
+    slot: "dock.panel",
+    pluginId: panel.pluginId,
+    viewId: panel.viewId,
+    projectId,
+    sessionId,
+  });
+  if (rendered === null || rendered === undefined || rendered === false) return null;
+  return rendered as ReactNode;
+}
+
+function PluginDockTab({ pluginId, viewId }: { pluginId: string; viewId: string }) {
+  const { projectId, state } = useProject();
+  const ws = useOptionalWorkspace();
+  const sessionId = ws?.focusedSessionId ?? state.sessions.defaultId ?? null;
+  const panel = useSyncExternalStore(
+    subscribePluginTabs,
+    () => getPluginPanel(pluginId, viewId),
+    () => getPluginPanel(pluginId, viewId),
+  );
+  if (!panel) {
+    return (
+      <PluginErrorBoundary pluginId={pluginId} slot="dock.panel">
+        <PluginSlot
+          name="dock.panel"
+          pluginId={pluginId}
+          context={{ slot: "dock.panel", pluginId, viewId, projectId, sessionId }}
+          fallback={
+            <div className="flex h-full min-h-0 flex-col">
+              <EmptyState title="Plugin panel unavailable">{`Enable ${pluginId} in Settings to view this panel.`}</EmptyState>
+            </div>
+          }
+        />
+      </PluginErrorBoundary>
+    );
+  }
+  return (
+    <PluginErrorBoundary pluginId={pluginId} slot="dock.panel" label={panel.title}>
+      <PluginPanelSurface panel={panel} projectId={projectId} sessionId={sessionId} />
+    </PluginErrorBoundary>
+  );
+}
+
 /** The view behind a tab. The Files tab is the file view with no file open yet. */
 export const TabView = memo(function TabView({ tab }: { tab: TabId }) {
   const { project } = useProject();
@@ -158,6 +206,8 @@ export const TabView = memo(function TabView({ tab }: { tab: TabId }) {
       );
     case "bot":
       return <BotDockTab botId={ref.botId} section={ref.section} tab={tab} />;
+    case "plugin":
+      return <PluginDockTab pluginId={ref.pluginId} viewId={ref.viewId} />;
     case "browser":
       if (!tabFlags.browser) return null;
       return (

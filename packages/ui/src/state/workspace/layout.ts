@@ -26,7 +26,8 @@ export type TabRef =
   | { kind: "run"; name: string }
   | { kind: "session"; sessionId: string }
   | { kind: "plan"; planId: string }
-  | { kind: "bot"; botId: string; section?: BotTabSection | undefined };
+  | { kind: "bot"; botId: string; section?: BotTabSection | undefined }
+  | { readonly kind: "plugin"; readonly pluginId: string; readonly viewId: string };
 
 // The brand is applied here and nowhere else: every call site below has just validated or built the string.
 const brand = (id: string) => id as TabId;
@@ -63,6 +64,8 @@ export const sessionTab = (sessionId: string): TabId => brand(`session:${session
 export const planTab = (planId: string): TabId => brand(`plan:${planId}`);
 /** One Bot opened as a multi-instance dock tab (chat when section is omitted, or a dedicated Config/Routines/Library tab). */
 export const botTab = (botId: string, section?: BotTabSection): TabId => brand(section ? `bot:${botId}:${section}` : `bot:${botId}`);
+/** A runtime plugin's custom dock panel tab. */
+export const pluginTab = (pluginId: string, viewId: string): TabId => brand(`plugin:${pluginId}:${viewId}`);
 
 /** What a tab id refers to; null for any string that is not a tab id (stored layouts, DOM attributes). */
 export function parseTab(id: string): TabRef | null {
@@ -82,6 +85,16 @@ export function parseTab(id: string): TabRef | null {
     const botId = rest.slice(0, sep);
     const sec = rest.slice(sep + 1);
     if (botId && (sec === "config" || sec === "routines" || sec === "library")) return { kind: "bot", botId, section: sec };
+    return null;
+  }
+  if (id.startsWith("plugin:") && id.length > 7) {
+    const rest = id.slice(7);
+    const sep = rest.indexOf(":");
+    if (sep > 0 && sep < rest.length - 1) {
+      const pluginId = rest.slice(0, sep);
+      const viewId = rest.slice(sep + 1);
+      if (pluginId && viewId) return { kind: "plugin", pluginId, viewId };
+    }
     return null;
   }
   const key = id.startsWith("file:") ? parseFileKey(id.slice(5)) : null;

@@ -12,6 +12,7 @@ import { type FileKey, splitKey } from "../../lib/files";
 import type { GlyphState } from "../../lib/stateGlyph";
 import { terminalTabName } from "../../state/terminalTabs";
 import { findBotTabBySession, getBotSectionMeta, getBotTabState, type BotTabEntry } from "../../state/botTabs";
+import { getPluginPanel } from "../../state/pluginTabs";
 
 export type TabInfo = {
   /** Shown on the tab (long file names are shortened in the middle). */
@@ -208,6 +209,8 @@ export function tabInfo(
     hasPendingPlan?: boolean;
     /** Bot tab metadata (cached name and live state). */
     bot?(botId: string): BotTabEntry | undefined;
+    /** Plugin dock panel metadata (cached title and optional icon). */
+    plugin?(pluginId: string, viewId: string): { title: string; icon?: string | undefined } | undefined;
   },
 ): TabInfo {
   const ref = parseTab(tab);
@@ -306,6 +309,19 @@ export function tabInfo(
   }
   if (ref.kind === "bot") {
     return botTabInfo(ctx.bot?.(ref.botId) ?? getBotTabState(ref.botId), ref.section);
+  }
+  if (ref.kind === "plugin") {
+    const panel = ctx.plugin?.(ref.pluginId, ref.viewId) ?? getPluginPanel(ref.pluginId, ref.viewId);
+    const title = panel?.title || ref.viewId;
+    return {
+      label: title,
+      name: title,
+      title: `${title} (${ref.pluginId})`,
+      icon: GLYPH.plugin,
+      status: null,
+      glyph: null,
+      comments: 0,
+    };
   }
   const f = ctx.file(ref.key);
   const { folder, path } = splitKey(ref.key);

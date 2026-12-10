@@ -64,5 +64,9 @@ func (rt *runtime) sideRegistry() (*tools.Registry, error) {
 			return b.String(), false, nil
 		},
 	})
-	return reg, err
+	if err != nil {
+		return nil, err
+	}
+	rt.wrapToolMiddleware(reg, projectstore.Agent{})
+	return reg, nil
 }

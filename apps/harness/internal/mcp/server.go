@@ -14,7 +14,10 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
+
+	"github.com/ndolinschi/Octo/apps/harness/internal/middleware"
 )
 
 // PathPrefix is where the bridge mounts the server; a session's endpoint is
@@ -60,15 +63,30 @@ type Instructor interface {
 	Instructions(b Binding) string
 }
 
-// Server is the http.Handler.
-type Server struct {
-	tokens  *Tokens
-	backend Backend
-	version string
+// ServerOption configures an MCP Server.
+type ServerOption func(*Server)
+
+// WithMiddleware attaches a middleware pipeline for rpc.request and rpc.response hooks.
+func WithMiddleware(p *middleware.Pipeline) ServerOption {
+	return func(s *Server) { s.Middleware = p }
 }
 
-func NewServer(tokens *Tokens, backend Backend, version string) *Server {
-	return &Server{tokens: tokens, backend: backend, version: version}
+// Server is the http.Handler.
+type Server struct {
+	tokens     *Tokens
+	backend    Backend
+	version    string
+	Middleware *middleware.Pipeline
+}
+
+func NewServer(tokens *Tokens, backend Backend, version string, opts ...ServerOption) *Server {
+	s := &Server{tokens: tokens, backend: backend, version: version}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(s)
+		}
+	}
+	return s
 }
 
 type rpcRequest struct {
@@ -130,8 +148,91 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusAccepted)
 		return
 	}
-	result, rpcErr := s.dispatch(r.Context(), b, req)
+	result, rpcErr := s.dispatchWithMiddleware(r.Context(), b, req)
 	writeRPC(w, req.ID, result, rpcErr, http.StatusOK)
+}
+
+func (s *Server) dispatchWithMiddleware(ctx context.Context, b Binding, req rpcRequest) (any, *rpcError) {
+	if s.Middleware != nil && s.Middleware.HasHooks(middleware.HookRPCRequest) {
+		in := middleware.RPCContext{
+			ProjectID: b.ProjectID,
+			SessionID: b.SessionID,
+			Method:    req.Method,
+			Params:    slices.Clone(req.Params),
+		}
+		out, res, err := s.Middleware.RunRPCRequest(ctx, in)
+		if err != nil || res.Action == middleware.ActionAbort {
+			msg := out.Error
+			if msg == "" {
+				msg = res.Reason
+			}
+			if msg == "" && err != nil {
+				msg = err.Error()
+			}
+			if msg == "" {
+				msg = "request blocked by middleware"
+			}
+			return nil, &rpcError{Code: -32001, Message: msg}
+		}
+		if res.Action == middleware.ActionShortCircuit {
+			if out.Error != "" {
+				return nil, &rpcError{Code: -32001, Message: out.Error}
+			}
+			if len(out.Result) > 0 && json.Valid(out.Result) {
+				return json.RawMessage(out.Result), nil
+			}
+			return map[string]any{}, nil
+		}
+		if out.Method != "" {
+			req.Method = out.Method
+		}
+		if len(out.Params) > 0 && json.Valid(out.Params) {
+			req.Params = out.Params
+		}
+	}
+
+	result, rpcErr := s.dispatch(ctx, b, req)
+
+	if s.Middleware != nil && s.Middleware.HasHooks(middleware.HookRPCResponse) {
+		var rawRes json.RawMessage
+		if result != nil {
+			if bRes, err := json.Marshal(result); err == nil {
+				rawRes = bRes
+			}
+		}
+		in := middleware.RPCContext{
+			ProjectID: b.ProjectID,
+			SessionID: b.SessionID,
+			Method:    req.Method,
+			Params:    slices.Clone(req.Params),
+			Result:    rawRes,
+		}
+		if rpcErr != nil {
+			in.Error = rpcErr.Message
+		}
+		out, res, err := s.Middleware.RunRPCResponse(ctx, in)
+		if err != nil || res.Action == middleware.ActionAbort {
+			msg := res.Reason
+			if msg == "" && err != nil {
+				msg = err.Error()
+			}
+			if msg == "" {
+				msg = "blocked by middleware"
+			}
+			return nil, &rpcError{Code: -32001, Message: msg}
+		}
+		switch {
+		case out.Error != "":
+			if rpcErr == nil || out.Error != rpcErr.Message {
+				rpcErr = &rpcError{Code: -32000, Message: out.Error}
+			}
+			result = nil
+		case len(out.Result) > 0 && json.Valid(out.Result):
+			result = json.RawMessage(out.Result)
+			rpcErr = nil
+		}
+	}
+	return result, rpcErr
 }
 
 func (s *Server) dispatch(ctx context.Context, b Binding, req rpcRequest) (any, *rpcError) {

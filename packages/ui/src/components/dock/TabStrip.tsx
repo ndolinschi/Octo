@@ -29,6 +29,7 @@ import { Button } from "../primitives/Button";
 import { IconButton } from "../primitives/IconButton";
 import { Glyph } from "../primitives/Glyph";
 import { StateGlyph } from "../primitives/StateGlyph";
+import { PluginSlot } from "../shared/PluginSlot";
 /** The "+" picker and the all-tabs list load when first opened (their own chunks); the picker is warmed on idle and on intent. */
 const pickerPart = readyLazy(() => import("./TabPicker").then((m) => m.TabPicker));
 const TabPicker = pickerPart.Component;
@@ -419,6 +420,7 @@ export function TabStrip(props: {
               />
             </Suspense>
           )}
+          <PluginSlot name="header.actions" context={{ slot: "header.actions", projectId }} />
           <ProjectActions />
         </>
       )}
