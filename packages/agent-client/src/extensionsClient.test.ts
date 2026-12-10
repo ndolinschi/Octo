@@ -579,6 +579,8 @@ test("PluginEventEnvelope narrows cleanly across all core domain events and cust
         return `err:${ev.payload.error ?? ev.payload.message ?? ""}`;
       case "plugin.config.updated":
         return `cfg:${ev.payload.id ?? ""}`;
+      case "modes.updated":
+        return "modes:updated";
       case "session.created":
         return `ses:${ev.payload.sessionId ?? ""}`;
       case "harness.turn.started":

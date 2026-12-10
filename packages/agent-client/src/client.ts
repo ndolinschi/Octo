@@ -3,6 +3,7 @@ import { abortingReads } from "./readDeadline";
 import { watchStream } from "./streamWatch";
 import type { BotsApi } from "./bots";
 import type { ExtensionsApi } from "./typesExtensions";
+import type { ModesApi, SessionModesResponse, SetSessionModeInput, SetSessionModeResult } from "./typesModes";
 import type { RemoteAccessApi } from "./remoteAccess";
 import type { AdhocCommandInput, CommandRun, CommandSuggestion, StartedCommandRun, WorkerProcess } from "./commands";
 import type {
@@ -71,7 +72,6 @@ import type {
   ApprovalRule,
   CompactResult,
   Plan,
-  ProjectMode,
   RequestHit,
   RewindReport,
   ChangeDetail,
@@ -409,6 +409,8 @@ export interface Bridge {
   bots?: BotsApi;
   /** Runtime extensions (`.zip`-installable plugins, middleware, event bus): `/v1/extensions`, loaded on first use. Optional. */
   readonly extensions?: ExtensionsApi;
+  /** Local Mods CRUD and plugin `.zip` export (`/v1/modes`), loaded on first use. Optional. */
+  readonly modes?: ModesApi;
   /**
    * Decision 53: every provider (API key, router, agent CLIs) with its state and models. Optional: a harness that
    * predates `GET /v1/providers` answers 404, and the UI then derives the list from the config and the plugins.
@@ -418,7 +420,7 @@ export interface Bridge {
    * that predates them keeps compiling; hosts check for presence.
    */
   /** Like sendMessage, but a message sent while a turn runs is queued (202) and resolves as `{ queued }`. */
-  sendOrQueueMessage?(projectId: string, text: string, opts?: { mode?: ProjectMode; attachments?: string[] }): Promise<SendResult>;
+  sendOrQueueMessage?(projectId: string, text: string, opts?: { mode?: string; attachments?: string[] }): Promise<SendResult>;
   /**
    * Parity B12: stores one image (raw bytes; the harness decides the type by sniffing and refuses above 5 MB: 413
    * `attachment_too_large`, 415 `unsupported_media_type`). Optional like the v7 members.
@@ -450,8 +452,16 @@ export interface Bridge {
    * an older harness answered 404 `not_found`, which this client also turns into `null`).
    */
   getLatestPlan?(projectId: string): Promise<Plan | null>;
-  /** Approves a plan and starts an `agent` turn with it pinned; 409 `plan_not_pending` / `turn_in_progress`. */
-  approvePlan?(projectId: string, planId: string): Promise<{ plan: Plan; message: Message }>;
+  /** Approves a plan, optionally switching the session's mode (`next_mode`), and starts a turn; 409 `plan_not_pending` / `turn_in_progress`. */
+  approvePlan?(
+    projectId: string,
+    planId: string,
+    opts?: { next_mode?: string; confirmed?: boolean },
+  ): Promise<{ plan: Plan; message?: Message; mode?: string }>;
+  /** Per-session / default-session available modes and current mode (`GET /v1/projects/{pid}/modes`). */
+  getModes?(projectId: string): Promise<SessionModesResponse>;
+  /** Switches the default session's persisted mode (`PUT /v1/projects/{pid}/mode`). */
+  setMode?(projectId: string, input: SetSessionModeInput): Promise<SetSessionModeResult>;
   /** Parity B5: cut the conversation back to a request and restore the files after it (see {@link RewindReport}). */
   rewind?(projectId: string, input: { message_id: number; dry_run?: boolean }): Promise<RewindReport>;
   /** Parity B7 (`POST /v1/projects/{id}/compact`; "Compact now" is hidden without it): summarise the conversation now; 409 `nothing_to_compact` / `compact_unsupported` / `turn_in_progress`. */
@@ -553,7 +563,7 @@ export interface Bridge {
    * A message to a main session: it starts that session's turn, or waits in its queue (`waiting_for`: its own turn, or a
    * free slot under the running caps). The same timeout and read-back as `sendOrQueueMessage`. 409 `queue_full`.
    */
-  sendSessionMessage(projectId: string, sessionId: string, text: string, opts?: { mode?: ProjectMode; attachments?: string[] }): Promise<SendResult>;
+  sendSessionMessage(projectId: string, sessionId: string, text: string, opts?: { mode?: string; attachments?: string[] }): Promise<SendResult>;
   /** `GET /v1/sessions`: main sessions across projects, newest activity first, each with its project. */
   listAllSessions(params?: AllSessionsParams): Promise<GlobalSession[]>;
   /** One main session's queue (the project routes of the same name act on the default session). */
@@ -564,7 +574,7 @@ export interface Bridge {
   resumeSessionQueue?(projectId: string, sessionId: string): Promise<void>;
   sendSessionQueuedNow?(projectId: string, sessionId: string, queueId: string, opts?: { interrupt?: boolean }): Promise<void>;
   steerSessionQueued?(projectId: string, sessionId: string, queueId: string): Promise<{ steered: boolean }>;
-  /** One main session's context report, compaction, rewind, latest plan and export (the project routes act on the default). */
+  /** One main session's context report, compaction, rewind, latest plan, modes and export (the project routes act on the default). */
   getSessionContext?(projectId: string, sessionId: string): Promise<ContextOverview | ContextBreakdown>;
   compactSession?(projectId: string, sessionId: string): Promise<CompactResult | CompactSentToAgent>;
   /** `/clear` of one session: the answer is the new session (the default when the cleared one was). */
@@ -572,6 +582,8 @@ export interface Bridge {
   rewindSession?(projectId: string, sessionId: string, input: { message_id: number; dry_run?: boolean }): Promise<RewindReport>;
   listSessionPlans?(projectId: string, sessionId: string): Promise<Plan[]>;
   getSessionLatestPlan?(projectId: string, sessionId: string): Promise<Plan | null>;
+  getSessionModes?(projectId: string, sessionId: string): Promise<SessionModesResponse>;
+  setSessionMode?(projectId: string, sessionId: string, input: SetSessionModeInput): Promise<SetSessionModeResult>;
   exportSessionUrl?(projectId: string, sessionId: string): string;
   exportSession?(projectId: string, sessionId: string): Promise<BlobLike>;
   /** A message to a sub-agent's session; 409 `steer_unsupported`, `not_continuable`, `not_running`, `builtin_loop_unavailable`, `not_agent_session`. */
@@ -719,6 +731,7 @@ export const BRIDGE_EVENT_TYPES: readonly BridgeEventType[] = [
   "session.updated",
   "session.current",
   "session.default",
+  "session.mode_updated",
   "workspace.updated",
   "fact.remembered",
   "fact.forgotten",
@@ -850,6 +863,7 @@ export type HttpBridge = Bridge &
       | "startAgentLogin"
       | "bots"
       | "extensions"
+      | "modes"
     >
   >;
 
@@ -1044,6 +1058,19 @@ export function createHttpBridge(options: HttpBridgeOptions): HttpBridge {
     },
   });
 
+  let modesMod: Promise<ModesApi> | undefined;
+  const loadModes = () => {
+    modesMod ??= import("./modesClient").then((m) => m.createModesApi({ request, unwrap, base, token, binaryFetch, fail: toBridgeError }));
+    modesMod.catch(() => (modesMod = undefined));
+    return modesMod;
+  };
+  const modes = new Proxy({} as ModesApi, {
+    get(_target, prop) {
+      if (typeof prop !== "string" || prop === "then" || prop === "toJSON") return undefined;
+      return (...args: never[]) => loadModes().then((api) => (api[prop as keyof ModesApi] as Forward)(...args));
+    },
+  });
+
   return {
     // The keys come from RARE_METHODS and `createRareMethods` returns exactly that Pick, so each forwarder has its method's type.
     ...(forwarded as Pick<Bridge, RareMethod> &
@@ -1108,6 +1135,7 @@ export function createHttpBridge(options: HttpBridgeOptions): HttpBridge {
     remoteAccess: async () => (await import("./remoteAccess")).remoteAccessApi(request),
     bots,
     extensions,
+    modes,
     // Only the editor and terminal tab open SSE sessions: each session module is its own lazy chunk.
     openLanguageServer: async (id, serverId, opts) => (await import("./lspSession")).openLspSession(sessionDeps(), p(id), serverId, opts),
     openTerminal: async (id, opts) => (await import("./terminalSession")).openTerminalSession(sessionDeps(), p(id), opts),

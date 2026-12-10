@@ -25,6 +25,8 @@ const SCOPED = [
   ["rewind", "rewindSession"],
   ["listPlans", "listSessionPlans"],
   ["getLatestPlan", "getSessionLatestPlan"],
+  ["getModes", "getSessionModes"],
+  ["setMode", "setSessionMode"],
   ["exportConversationUrl", "exportSessionUrl"],
   ["exportConversation", "exportSession"],
 ] as const satisfies readonly (readonly [keyof Bridge, keyof Bridge])[];

@@ -170,6 +170,51 @@ test("PluginRow renders metadata, permission chips, error notice, and inline sch
   assert.equal((disabledHtml.match(/\bdisabled=""/g) ?? []).length, 3);
 });
 
+test("PluginRow renders validationErrors and frontend activation errors as Error status instead of Active", () => {
+  const record: ExtensionRecord = {
+    id: "octo.missing-perms",
+    name: "Missing Perms",
+    version: "1.0.0",
+    apiVersion: "octo.plugin/v1",
+    status: "active",
+    enabled: true,
+    permissions: ["ui:slots"],
+    manifest: {
+      apiVersion: "octo.plugin/v1",
+      id: "octo.missing-perms",
+      name: "Missing Perms",
+      version: "1.0.0",
+      permissions: ["ui:slots"],
+      modes: [{ id: "rev", name: "Reviewer", baseMode: "plan" }],
+      tools: [{ name: "stats", description: "Return stats" }],
+    },
+    config: {},
+    installedAt: "2026-12-08T00:00:00Z",
+    updatedAt: "2026-12-08T00:00:00Z",
+    validationErrors: ['Missing permission "events:subscribe" required by subscribedEvents'],
+  };
+
+  const html = renderToStaticMarkup(
+    createElement(PluginRow, {
+      record,
+      configuring: false,
+      configSession: null,
+      onToggle: async () => undefined,
+      onOpenConfigure: async () => undefined,
+      onCloseConfigure: () => undefined,
+      onSaveConfig: async () => undefined,
+      onRequestUninstall: () => undefined,
+    }),
+  );
+
+  assert.match(html, /Error/);
+  assert.doesNotMatch(html, />Active</);
+  assert.match(html, /Permission validation failed/);
+  assert.match(html, /events:subscribe/);
+  assert.match(html, /1 mod/);
+  assert.match(html, /1 tool/);
+});
+
 test("PluginDropzone ignores dragover and drop when disabled, and PluginsSection refreshes list on SSE reconnect", async () => {
   const keys = [
     "IS_REACT_ACT_ENVIRONMENT",
@@ -787,7 +832,7 @@ test("PluginsSection delegates SSE to active pluginRuntimeBridge and notifies it
   const doc = new FakeDocument();
   const textOf = (node: FakeNode): string => {
     if (node instanceof FakeText) return node._text;
-    return node.childNodes.map(textOf).join("");
+    return node.childNodes.length > 0 ? node.childNodes.map(textOf).join("") : node._text;
   };
   const findAll = (root: FakeNode, pred: (el: FakeElement) => boolean): FakeElement[] => {
     const out: FakeElement[] = [];
@@ -1005,7 +1050,7 @@ test("PluginsSection delegates SSE to active pluginRuntimeBridge and notifies it
       assert.equal(appliedRecords.length, 2);
       assert.equal(appliedRecords[1]?.id, "hello.easy");
 
-      // (c2) Installing a .zip notifies bridge.applyRecord(installed) immediately.
+      // (c2) Dropping a .zip opens the trust confirmation dialog; confirming installs and notifies bridge.applyRecord(installed).
       const dropEl = findAll(container, (el) => el.hasAttribute("data-plugin-dropzone"))[0];
       assert.ok(dropEl);
       await act(async () => {
@@ -1015,6 +1060,20 @@ test("PluginsSection delegates SSE to active pluginRuntimeBridge and notifies it
             files: [{ name: "hello-added.zip", arrayBuffer: async () => new Uint8Array([80, 75, 5, 6]).buffer }],
           },
         });
+        await flush();
+      });
+      assert.equal(
+        appliedRecords.some((r) => r.id === "hello.added"),
+        false,
+        "plugin must not install before confirming the security/trust notice",
+      );
+      const installDialog = findAll(doc.body, (el) => el.getAttribute("role") === "dialog")[0];
+      assert.ok(installDialog);
+      assert.match(textOf(installDialog), /page context with no isolation/i);
+      const confirmInstallBtn = findAll(installDialog, (el) => el.tagName === "BUTTON" && textOf(el).trim() === "Install plugin")[0];
+      assert.ok(confirmInstallBtn);
+      await act(async () => {
+        confirmInstallBtn.bubble("click", { button: 0 });
         await flush();
       });
       assert.equal(
@@ -1029,7 +1088,7 @@ test("PluginsSection delegates SSE to active pluginRuntimeBridge and notifies it
         rowUninstallBtn.bubble("click", { button: 0 });
         await flush();
       });
-      const dialogEl = findAll(doc.body, (el) => el.getAttribute("role") === "dialog")[0];
+      const dialogEl = findAll(doc.body, (el) => el.getAttribute("role") === "dialog").at(-1);
       assert.ok(dialogEl);
       const confirmBtn = findAll(dialogEl, (el) => el.tagName === "BUTTON" && textOf(el).trim() === "Uninstall")[0];
       assert.ok(confirmBtn);

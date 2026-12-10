@@ -207,14 +207,14 @@ export function PlansPane() {
   );
 
   const handleApprove = useCallback(
-    (plan: Plan) => {
+    (plan: Plan, nextMode: "accept_edits" | "default" = "accept_edits") => {
       const approvePlan = bridge.approvePlan;
       if (!approvePlan || busyIdRef.current !== null) return;
       const reqScope = scopeKey;
       updateScope(reqScope, (cur) => ({ ...cur, busyId: plan.id, problem: null }));
       void (async () => {
         try {
-          const result = await approvePlan(projectId, plan.id);
+          const result = await approvePlan(projectId, plan.id, { next_mode: nextMode });
           setPlanTabState(projectId, result.plan, planTitle(result.plan.text).title);
           if (!mountedRef.current || scopeRef.current !== reqScope) return;
           updateScope(reqScope, (cur) => ({ ...cur, plans: upsertPlan(cur.plans, result.plan), busyId: null }));

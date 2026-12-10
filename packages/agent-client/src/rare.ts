@@ -46,7 +46,6 @@ import type {
   ImportableSession,
   ImportSessionsResult,
   ProjectSession,
-  ProjectMode,
   MoveToWorktreeResult,
   BranchesResult,
   RepoBranches,
@@ -82,6 +81,7 @@ import type {
   SlashCommands,
   UsageReport,
 } from "./types";
+import type { SessionModesResponse, SetSessionModeResult } from "./typesModes";
 import { BridgeError, type AbortSignalLike, type BinaryFetchLike, type BlobLike, type Bridge, type FetchResponseLike, type TimersLike } from "./client";
 import type { RareMethod } from "./rareNames";
 import { globalTimers, STREAM_STALE_MS, watchStream } from "./streamWatch";
@@ -245,7 +245,7 @@ export function createRareMethods({
     }
   };
   /** The body of a send that may queue: a mode and attachments only when given. */
-  const sendPayload = (text: string, opts: { mode?: ProjectMode; attachments?: string[] } | undefined) => {
+  const sendPayload = (text: string, opts: { mode?: string; attachments?: string[] } | undefined) => {
     const payload: Record<string, unknown> = { text };
     if (opts?.mode) payload.mode = opts.mode;
     if (opts?.attachments && opts.attachments.length > 0) payload.attachments = opts.attachments;
@@ -383,7 +383,12 @@ export function createRareMethods({
     getLimits: () => unwrap<Limit[]>(request("GET", "/v1/limits"), "limits"),
     listPlans: (id) => unwrap<Plan[]>(request("GET", `${p(id)}/plans`), "plans"),
     getLatestPlan: (id) => latestPlan(`${p(id)}/plans/latest`),
-    approvePlan: (id, planId) => request("POST", `${p(id)}/plans/${encodeURIComponent(planId)}/approve`) as Promise<{ plan: Plan; message: Message }>,
+    approvePlan: (id, planId, opts) =>
+      request(
+        "POST",
+        `${p(id)}/plans/${encodeURIComponent(planId)}/approve`,
+        opts && (opts.next_mode !== undefined || opts.confirmed !== undefined) ? opts : undefined,
+      ) as Promise<{ plan: Plan; message?: Message; mode?: string }>,
     rewind: (id, input) => request("POST", `${p(id)}/rewind`, input) as Promise<RewindReport>,
     compactNow: (id) => request("POST", `${p(id)}/compact`) as Promise<CompactResult | CompactSentToAgent>,
     getSlashCommands: (id) => request("GET", `${p(id)}/slash-commands`) as Promise<SlashCommands>,
@@ -689,5 +694,9 @@ export function createRareMethods({
     recheckProvider: async (id) => asProvider(await request("POST", `/v1/providers/${encodeURIComponent(id)}/recheck`), id),
     setProviderCustomModels: async (id, models) => asProvider(await request("PUT", `/v1/providers/${encodeURIComponent(id)}/custom-models`, { models }), id),
     setProviderPrefs: async (id, prefs) => asProvider(await request("PUT", `/v1/providers/${encodeURIComponent(id)}/prefs`, prefs), id),
+    getModes: (id) => request("GET", `${p(id)}/modes`) as Promise<SessionModesResponse>,
+    setMode: (id, input) => request("PUT", `${p(id)}/mode`, input) as Promise<SetSessionModeResult>,
+    getSessionModes: (id, sid) => request("GET", `${s(id, sid)}/modes`) as Promise<SessionModesResponse>,
+    setSessionMode: (id, sid, input) => request("PUT", `${s(id, sid)}/mode`, input) as Promise<SetSessionModeResult>,
   };
 }

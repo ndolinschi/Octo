@@ -723,6 +723,23 @@ function reduce(state: ProjectState, event: BridgeEvent): ProjectState {
     case "session.default":
     case "session.current":
       return { ...state, sessions: withDefault(state.sessions, event.session_id) };
+    case "session.mode_updated": {
+      const sid = event.session_id ?? state.sessions.defaultId;
+      if (!sid) return state;
+      const idx = state.sessions.list.findIndex((s) => s.id === sid);
+      if (idx < 0) return state;
+      const cur = state.sessions.list[idx];
+      if (!cur) return state;
+      const nextSession: ProjectSession = {
+        ...cur,
+        mode: event.mode,
+        mode_enforcement: event.enforcement,
+        ...(event.available_modes !== undefined ? { available_modes: event.available_modes } : {}),
+      };
+      const list = state.sessions.list.slice();
+      list[idx] = nextSession;
+      return { ...state, sessions: { ...state.sessions, list } };
+    }
     case "fact.remembered":
     case "fact.forgotten":
       return state; // views refetch (getLatestPlan, the transcript, getContext) or read the event themselves

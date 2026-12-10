@@ -1,7 +1,18 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { planError } from "./modeLabels";
-import { effectiveMode, modeNote, modeToSend, nextMode } from "./modes";
+import {
+  DEFAULT_SESSION_MODES,
+  canonicalSessionMode,
+  effectiveMode,
+  enforcementBadge,
+  modeNote,
+  modeToSend,
+  nextMode,
+  nextSafeSessionMode,
+  requiresModeConfirmation,
+  sessionModeNote,
+} from "./modes";
 
 test("Shift+Tab cycles agent, autopilot, ask, plan and back", () => {
   assert.equal(nextMode("agent"), "autopilot");
@@ -38,4 +49,46 @@ test("plan errors", () => {
   assert.equal(planError("plan_not_pending")?.refresh, true);
   assert.equal(planError("turn_in_progress")?.refresh, false);
   assert.equal(planError("other"), null);
+});
+
+test("Shift+Tab cycles safe built-in session modes and never lands on Bypass", () => {
+  assert.equal(canonicalSessionMode(""), "default");
+  assert.equal(canonicalSessionMode("agent"), "default");
+  assert.equal(nextSafeSessionMode("default", DEFAULT_SESSION_MODES), "accept_edits");
+  assert.equal(nextSafeSessionMode("accept_edits", DEFAULT_SESSION_MODES), "plan");
+  assert.equal(nextSafeSessionMode("plan", DEFAULT_SESSION_MODES), "default");
+  // Cycling out of bypass returns safely to default.
+  assert.equal(nextSafeSessionMode("bypass", DEFAULT_SESSION_MODES), "default");
+});
+
+test("requiresModeConfirmation flags bypass and bypass-based mods", () => {
+  const bypass = DEFAULT_SESSION_MODES.find((m) => m.id === "bypass");
+  const plan = DEFAULT_SESSION_MODES.find((m) => m.id === "plan");
+  assert.equal(requiresModeConfirmation(bypass, "bypass"), true);
+  assert.equal(requiresModeConfirmation(undefined, "bypass"), true);
+  assert.equal(
+    requiresModeConfirmation({ id: "mod:yolo", label: "YOLO", group: "mod", source: "local", enforcement: "octo", base_mode: "bypass" }, "mod:yolo"),
+    true,
+  );
+  assert.equal(requiresModeConfirmation(plan, "plan"), false);
+});
+
+test("enforcementBadge and sessionModeNote", () => {
+  assert.equal(enforcementBadge("native"), "Native");
+  assert.equal(enforcementBadge("octo"), "Enforced by Octo");
+  assert.equal(sessionModeNote("default"), null);
+  assert.equal(sessionModeNote("accept_edits"), null);
+  assert.match(sessionModeNote("plan") ?? "", /read-only/);
+  assert.match(sessionModeNote("bypass") ?? "", /without asking/i);
+  assert.match(
+    sessionModeNote("mod:reviewer", {
+      id: "mod:reviewer",
+      label: "Reviewer",
+      description: "Read-only code review",
+      group: "mod",
+      source: "local",
+      enforcement: "octo",
+    }) ?? "",
+    /Reviewer/,
+  );
 });

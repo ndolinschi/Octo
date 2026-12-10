@@ -10,7 +10,6 @@ import {
   type NotePatch,
   type Project,
   type ProjectInput,
-  type ProjectMode,
   type ProjectSession,
   type ProjectState,
   type SendResult,
@@ -48,13 +47,13 @@ type ProjectValue = {
   /** Parallel sessions (schema 15): the harness addresses each main session; a conversation is one session's. */
   parallel: boolean;
   /** A message to main session `sessionId` (it starts its turn or waits in its queue), with the same read-back as `send`. */
-  sendIn(sessionId: string, text: string, opts?: { mode?: ProjectMode; attachments?: string[] }): Promise<SendResult>;
+  sendIn(sessionId: string, text: string, opts?: { mode?: string; attachments?: string[] }): Promise<SendResult>;
   /** Stops main session `sessionId`'s turn (and pauses its queue). */
   cancelIn(sessionId: string): Promise<void>;
   reload(): Promise<void>;
   ensureMessages(agentId: string): void;
-  /** `mode` (parity B3) overrides the project's default for this message only. */
-  send(text: string, opts?: { mode?: ProjectMode; attachments?: string[] }): Promise<void>;
+  /** `mode` overrides the session/project default for this message when needed. */
+  send(text: string, opts?: { mode?: string; attachments?: string[] }): Promise<void>;
   cancel(): Promise<void>;
   /** The texts `message.steered` named this session: those user messages landed in a running turn (parity B6). */
   steered: readonly string[];

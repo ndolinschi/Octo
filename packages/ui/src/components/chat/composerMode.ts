@@ -1,4 +1,17 @@
-import type { ProjectMode } from "@octo/agent-client";
+import type { ModeEnforcement, SessionModeInfo } from "@octo/agent-client";
 
-/** Parity B3: the mode of the next message. `isDefault`: it is the project's own default, not a choice for this message. */
-export type ComposerMode = { value: ProjectMode; isDefault: boolean; choose(mode: ProjectMode): void; cycle(): void; makeDefault(): Promise<void> };
+/**
+ * Active mode state for the composer pill and Shift+Tab cycling.
+ * When `sessionBacked` is true, changes persist to the session via `PUT .../mode` and sync via `session.mode_updated`.
+ */
+export type ComposerMode = {
+  value: string;
+  enforcement: ModeEnforcement;
+  modes: readonly SessionModeInfo[];
+  sessionBacked: boolean;
+  isDefault: boolean;
+  busy?: boolean;
+  choose(mode: string, opts?: { confirmed?: boolean }): Promise<void> | void;
+  cycle(): void;
+  makeDefault?: (() => Promise<void>) | undefined;
+};

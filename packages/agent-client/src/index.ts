@@ -11,3 +11,4 @@ export * from "./remoteAccess";
 export * from "./readDeadline";
 export * from "./bots";
 export * from "./typesExtensions";
+export * from "./typesModes";

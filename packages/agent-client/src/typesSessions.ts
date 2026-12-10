@@ -1,5 +1,6 @@
-import type { Agent, Message, ProjectMode, SummarySource } from "./types";
+import type { Agent, Message, SummarySource } from "./types";
 import type { QueuedMessage } from "./typesChanges";
+import type { ModeEnforcement, SessionModeInfo } from "./typesModes";
 
 // Sessions (M4) and project sessions. Re-exported from types.ts.
 
@@ -87,6 +88,10 @@ export type ProjectSession = {
   memory?: "on" | "read" | "off";
   memory_inherited?: boolean;
   mode?: string;
+  /** Whether the session's active mode is enforced natively by an ACP agent or by Octo. */
+  mode_enforcement?: ModeEnforcement;
+  /** Modes advertised for this session (built-ins, ACP native modes, and active mods). */
+  available_modes?: SessionModeInfo[];
   queued?: number;
   queue_paused?: boolean;
   needs_you?: boolean;
@@ -169,7 +174,7 @@ export type NewSessionInput = {
   workspace?: { kind: "shared" } | { kind: "worktree"; branch?: string; base_ref?: string; carry_changes?: boolean } | { id: string };
   memory?: "project" | "on" | "read" | "off";
   model?: string;
-  mode?: ProjectMode;
+  mode?: string;
   make_default?: boolean;
   /** The first message, sent at once. */
   text?: string;

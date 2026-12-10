@@ -1,6 +1,6 @@
 import { BridgeError, type ExtensionRecord, type ExtensionsApi, type PluginEventEnvelope } from "@octo/agent-client";
 import { errorMessage } from "../../lib/format";
-import { publishPluginBusEvent, publishPluginBusReconnect } from "../../state/pluginRuntimeBus";
+import { clearPluginFrontendError, publishPluginBusEvent, publishPluginBusReconnect, setPluginFrontendError } from "../../state/pluginRuntimeBus";
 import { markPluginTabsSynced } from "../../state/pluginTabs";
 import { pushToast } from "../../state/toasts";
 import { matchTopicPattern, type PluginWorkspaceSnapshot } from "./hostSdk";
@@ -114,17 +114,28 @@ export function createPluginRuntimeHost(options: PluginRuntimeHostOptions): Plug
     ...(loaderOverrides?.revokeBlobUrl !== undefined ? { revokeBlobUrl: loaderOverrides.revokeBlobUrl } : {}),
     ...(loaderOverrides?.injectStyle !== undefined ? { injectStyle: loaderOverrides.injectStyle } : {}),
     onError: (pluginId, err) => {
+      const msg = errorMessage(err);
+      setPluginFrontendError(pluginId, msg);
+      void extensions.reportError?.(pluginId, { error: msg, validationErrors: [msg] }).catch(() => {
+        // Frontend error is already recorded locally in pluginRuntimeBus and shown in Settings -> Plugins.
+      });
       pushToast({
         title: `Plugin error (${pluginId})`,
-        message: errorMessage(err),
+        message: msg,
         tone: "err",
       });
     },
   });
 
   const unloadAndClose = (pluginId: string): void => {
+    clearPluginFrontendError(pluginId);
     loader.unloadPlugin(pluginId);
     onClosePluginTabs?.(pluginId);
+  };
+
+  const loadWithClear = async (record: ExtensionRecord): Promise<boolean> => {
+    clearPluginFrontendError(record.id);
+    return loader.loadPlugin(record);
   };
 
   const pushHookWarning = (pluginId: string, hook: string, detail: string | null): void => {
@@ -153,7 +164,15 @@ export function createPluginRuntimeHost(options: PluginRuntimeHostOptions): Plug
       if (!state.alive || seq !== syncSeq) return;
       needsSyncOnOpen = false;
       const shouldSkip = (id: string): boolean => getGen(id) !== (startGen.get(id) ?? 0);
-      await loader.syncPlugins(list, shouldSkip, (prunedId) => onClosePluginTabs?.(prunedId));
+      for (const rec of list) {
+        if (!shouldSkip(rec.id) && rec.status === "active" && !loader.isLoaded(rec.id)) {
+          clearPluginFrontendError(rec.id);
+        }
+      }
+      await loader.syncPlugins(list, shouldSkip, (prunedId) => {
+        clearPluginFrontendError(prunedId);
+        onClosePluginTabs?.(prunedId);
+      });
       if (state.alive && seq === syncSeq) markPluginTabsSynced(true);
     } catch {
       if (state.alive && seq === syncSeq) needsSyncOnOpen = true;
@@ -167,7 +186,7 @@ export function createPluginRuntimeHost(options: PluginRuntimeHostOptions): Plug
     if (!state.alive) return;
     bumpGen(record.id);
     if (record.status === "active" && record.manifest.frontend?.entry) {
-      void loader.loadPlugin(record);
+      void loadWithClear(record);
       return;
     }
     unloadAndClose(record.id);
@@ -183,7 +202,7 @@ export function createPluginRuntimeHost(options: PluginRuntimeHostOptions): Plug
     (env) => {
       if (!state.alive) return;
 
-      if (env.type.startsWith("plugin.")) {
+      if (env.type.startsWith("plugin.") || env.type === "modes.updated") {
         publishPluginBusEvent(env);
       }
 
@@ -200,7 +219,7 @@ export function createPluginRuntimeHost(options: PluginRuntimeHostOptions): Plug
         const embedded = extractExtensionRecord(env.payload);
         if (embedded) {
           bumpGen(embedded.id);
-          if (embedded.status === "active") void loader.loadPlugin(embedded);
+          if (embedded.status === "active") void loadWithClear(embedded);
           return;
         }
         const id = extractPluginId(env.payload);

@@ -1,13 +1,14 @@
-import type { AccessMode, ProjectMode, TierPolicy } from "@octo/agent-client";
+import type { AccessMode, ModeEnforcement, ProjectMode, SessionModeInfo, SessionModesResponse, TierPolicy } from "@octo/agent-client";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { withComments } from "../../lib/comments";
-import { effectiveMode, modeToSend, nextMode } from "../../lib/modes";
+import { canonicalSessionMode, DEFAULT_SESSION_MODES, effectiveMode, findSessionMode, modeToSend, nextMode, nextSafeSessionMode } from "../../lib/modes";
 import { promptText } from "../../lib/transcript";
 import { modelsPatchForSessionChoice, servedModel } from "../../lib/models";
 import { canMoveToWorktree, isDefaultSession, sessionWorkspaceLabel } from "../../lib/sessions/current";
 import { useApp } from "../../state/app";
 import { updateBotFromTab, useBotTabBySession } from "../../state/botTabs";
 import { useOptionalComments } from "../../state/comments";
+import { subscribePluginBusEvents } from "../../state/pluginRuntimeBus";
 import { useProject } from "../../state/project";
 import { useOptionalWorkspace } from "../../state/workspace/WorkspaceProvider";
 import type { ComposerMode, ComposerProps } from "./Composer";
@@ -79,7 +80,7 @@ function useQueue(memory: TabMemory | undefined, tab: TabId) {
 /**
  * Everything a composer that talks to the orchestrator needs (the Chat tab's and the floating one over files): send
  * with pending code comments, stop, queue, offline reason, the draft kept in the tab memory under `tab`, the model
- * (optimistic, rolled back on failure), the router's tier policy and the context meter.
+ * (optimistic, rolled back on failure), the router's tier policy, unified session modes and the context meter.
  */
 export function useOrchestratorComposer(tab: TabId): Omit<ComposerProps, "comments"> & { commentCount: number; designNoteCount: number } {
   const { health, config, bridge } = useApp();
@@ -100,9 +101,13 @@ export function useOrchestratorComposer(tab: TabId): Omit<ComposerProps, "commen
   const [pending, setPending] = useState<string | null>(null);
   const [pendingTier, setPendingTier] = useState<TierPolicy | null>(null);
   const [pendingAccess, setPendingAccess] = useState<AccessMode | null>(null);
-  // Parity B3: the mode chosen for the next message only; it resets once that message is sent.
+  const [pendingMode, setPendingMode] = useState<string | null>(null);
+  const [sessionModes, setSessionModes] = useState<SessionModesResponse | null>(null);
+  const [modesTick, setModesTick] = useState(0);
+  // Parity B3 legacy fallback: the mode chosen for the next message only when talking to an older harness without session modes.
   const [override, setOverride] = useState<ProjectMode | null>(null);
-  const modeValue = effectiveMode(override, project?.mode);
+  const sessionBacked = Boolean(!isBotsHost && bridge.getModes && bridge.setMode);
+  const legacyModeValue = effectiveMode(override, project?.mode);
   const orchestratorId = project?.orchestrator_agent_id;
   const orchestrator = orchestratorId ? state.agents[orchestratorId] : undefined;
   const messages = orchestratorId ? state.messages[orchestratorId] : undefined;
@@ -111,6 +116,31 @@ export function useOrchestratorComposer(tab: TabId): Omit<ComposerProps, "commen
   const queue = useQueue(memory, key);
   const draft = useMemo(() => (memory ? draftOf(memory, key) : undefined), [memory, key]);
   useEffect(() => applyCrossProjectDraft(draft, projectId, activeSessionId), [draft, projectId, activeSessionId]);
+  // Refresh per-session available modes when session, orchestrator model, or installed plugins/mods change.
+  const orchestratorModel = project?.models.orchestrator;
+  useEffect(() => {
+    if (!sessionBacked || !bridge.getModes || health !== "online") return;
+    let alive = true;
+    void bridge
+      .getModes(projectId)
+      .then((res) => {
+        if (alive) setSessionModes(res);
+      })
+      .catch(() => {
+        // Fall back to session record / DEFAULT_SESSION_MODES on older harnesses.
+      });
+    return () => {
+      alive = false;
+    };
+  }, [sessionBacked, bridge, projectId, activeSessionId, orchestratorModel, health, modesTick]);
+  useEffect(() => {
+    if (!sessionBacked) return;
+    return subscribePluginBusEvents((env) => {
+      if (env.type === "modes.updated" || env.type === "plugin.activated" || env.type === "plugin.deactivated" || env.type === "plugin.uninstalled") {
+        setModesTick((n) => n + 1);
+      }
+    });
+  }, [sessionBacked]);
   // G4: "Add to chat" (editor, file tree) appends a file mention to this draft and brings the composer up.
   const focusChat = ws?.focusChat;
   const embeddedBot = isBotsHost && tab.startsWith("bot:");
@@ -145,7 +175,7 @@ export function useOrchestratorComposer(tab: TabId): Omit<ComposerProps, "commen
       const withCode = prepared ? withComments(text, prepared.block) : text;
       const body = preparedDesign ? (withCode.trim() ? `${withCode.trim()}\n\n${preparedDesign.block}` : preparedDesign.block) : withCode;
       const attachments = [...(extra?.attachments ?? []), ...(preparedDesign?.attachments ?? [])];
-      const mode = modeToSend(override, project?.mode);
+      const mode = sessionBacked ? null : modeToSend(override, project?.mode);
       const opts = { ...(mode ? { mode } : {}), ...(attachments.length ? { attachments } : {}) };
       await send(body, Object.keys(opts).length ? opts : undefined);
       prepared?.commit();
@@ -155,25 +185,89 @@ export function useOrchestratorComposer(tab: TabId): Omit<ComposerProps, "commen
           getStagedDesignNotes(projectId).filter((n) => !preparedDesign.sentIds.has(n.id)),
         );
       }
-      setOverride(null);
+      if (!sessionBacked) setOverride(null);
     },
-    [comments, bridge.uploadAttachment, projectId, send, override, project?.mode],
+    [comments, bridge.uploadAttachment, projectId, send, override, project?.mode, sessionBacked],
   );
+  const availableModes: readonly SessionModeInfo[] = useMemo(() => {
+    if (activeSession?.available_modes && activeSession.available_modes.length > 0) return activeSession.available_modes;
+    if (sessionModes?.modes && sessionModes.modes.length > 0) return sessionModes.modes;
+    return DEFAULT_SESSION_MODES;
+  }, [activeSession?.available_modes, sessionModes?.modes]);
+
+  const sessionModeValue = useMemo(
+    () => canonicalSessionMode(pendingMode ?? (activeSession?.mode || sessionModes?.current_mode || project?.mode)),
+    [pendingMode, activeSession?.mode, sessionModes?.current_mode, project?.mode],
+  );
+
+  const sessionEnforcement: ModeEnforcement = useMemo(() => {
+    const matched = findSessionMode(availableModes, sessionModeValue);
+    return activeSession?.mode_enforcement ?? matched?.enforcement ?? sessionModes?.enforcement ?? "octo";
+  }, [activeSession?.mode_enforcement, availableModes, sessionModeValue, sessionModes?.enforcement]);
+
+  const setSessionModeValue = useCallback(
+    async (next: string, opts?: { confirmed?: boolean }) => {
+      if (!bridge.setMode) return;
+      setPendingMode(next);
+      try {
+        const res = await bridge.setMode(projectId, { mode: next, ...(opts?.confirmed ? { confirmed: true } : {}) });
+        setSessionModes((prev) => ({
+          current_mode: res.current_mode,
+          enforcement: res.enforcement,
+          modes: prev?.modes ?? [...availableModes],
+        }));
+        if (res.session) applySession({ kind: "upsert", session: res.session });
+      } finally {
+        setPendingMode(null);
+      }
+    },
+    [bridge, projectId, availableModes, applySession],
+  );
+
   const modeApi = useMemo<ComposerMode | null>(() => {
+    if (sessionBacked) {
+      return {
+        value: sessionModeValue,
+        enforcement: sessionEnforcement,
+        modes: availableModes,
+        sessionBacked: true,
+        isDefault: sessionModeValue === "default",
+        busy: pendingMode !== null,
+        choose: setSessionModeValue,
+        cycle: () => {
+          const next = nextSafeSessionMode(sessionModeValue, availableModes);
+          if (next !== sessionModeValue) void setSessionModeValue(next).catch(() => undefined);
+        },
+      };
+    }
     // Without plan approval the harness predates modes: no chip.
     if (!bridge.approvePlan) return null;
     const projectDefault = project?.mode ?? "agent";
     return {
-      value: modeValue,
-      isDefault: modeValue === projectDefault,
-      choose: setOverride,
+      value: legacyModeValue,
+      enforcement: "octo",
+      modes: DEFAULT_SESSION_MODES,
+      sessionBacked: false,
+      isDefault: legacyModeValue === projectDefault,
+      choose: (m) => setOverride(m as ProjectMode),
       cycle: () => setOverride((cur) => nextMode(effectiveMode(cur, project?.mode))),
       makeDefault: async () => {
-        await update({ mode: modeValue });
+        await update({ mode: legacyModeValue });
         setOverride(null);
       },
     };
-  }, [bridge.approvePlan, modeValue, project?.mode, update]);
+  }, [
+    sessionBacked,
+    sessionModeValue,
+    sessionEnforcement,
+    availableModes,
+    pendingMode,
+    setSessionModeValue,
+    bridge.approvePlan,
+    legacyModeValue,
+    project?.mode,
+    update,
+  ]);
 
   // The next queued message goes out once per completed turn (not after a failure or a stop); a send that fails puts it
   // back, where its pill shows it is still waiting.
@@ -306,22 +400,24 @@ export function useOrchestratorComposer(tab: TabId): Omit<ComposerProps, "commen
             }
           : null,
       mode: modeApi,
-      access: project
-        ? {
-            value: pendingAccess ?? botEntry?.accessMode ?? project.access ?? "supervised",
-            choose: async (next) => {
-              const cur = botEntry?.accessMode ?? project.access ?? "supervised";
-              if (next === cur) return;
-              setPendingAccess(next);
-              try {
-                if (botEntry) await updateBotFromTab(botEntry.id, { access_mode: next });
-                else await update({ access: next });
-              } finally {
-                setPendingAccess(null);
-              }
-            },
-          }
-        : null,
+      access:
+        project && !sessionBacked
+          ? {
+              value: pendingAccess ?? botEntry?.accessMode ?? project.access ?? "supervised",
+              choose: async (next) => {
+                const cur = botEntry?.accessMode ?? project.access ?? "supervised";
+                if (next === cur) return;
+                setPendingAccess(next);
+                try {
+                  if (botEntry) await updateBotFromTab(botEntry.id, { access_mode: next });
+                  else await update({ access: next });
+                } finally {
+                  setPendingAccess(null);
+                }
+              },
+            }
+          : null,
+      codeMode: !isBotsHost && project?.code_mode === true,
       session: sessionProp,
       onSend,
       acceptsImages: project?.accepts_images,
@@ -358,6 +454,7 @@ export function useOrchestratorComposer(tab: TabId): Omit<ComposerProps, "commen
       running,
       servedTitle,
       serverQueue,
+      sessionBacked,
       sessionProp,
       update,
     ],

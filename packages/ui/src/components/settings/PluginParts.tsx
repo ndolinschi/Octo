@@ -14,6 +14,7 @@ import { useSchemaForm } from "../shared/useSchemaForm";
 import { SaveStatus } from "./parts";
 import { buildPluginConfigPayload, preparePluginConfigForm, type PreparedPluginConfigForm } from "./pluginConfigForm";
 import { useSave } from "./useSave";
+import { usePluginFrontendError } from "../../state/pluginRuntimeBus";
 
 export function PluginDropzone({
   installing,
@@ -93,12 +94,13 @@ export type ConfigSession = {
   revision: number;
 };
 
-function statusPresentation(record: ExtensionRecord): { label: string; toneClass: string; dotClass: string } {
+function statusPresentation(record: ExtensionRecord, hasFrontendError: boolean): { label: string; toneClass: string; dotClass: string } {
+  if (record.status === "error" || hasFrontendError || (record.validationErrors?.length ?? 0) > 0) {
+    return { label: "Error", toneClass: "text-err", dotClass: "bg-err" };
+  }
   switch (record.status) {
     case "active":
       return { label: "Active", toneClass: "text-ok", dotClass: "bg-ok" };
-    case "error":
-      return { label: "Error", toneClass: "text-err", dotClass: "bg-err" };
     case "disabled":
       return { label: "Disabled", toneClass: "text-fg-3", dotClass: "border border-fg-3" };
     default:
@@ -116,10 +118,14 @@ function summarizeCapabilities(record: ExtensionRecord): string[] {
   const slots = record.manifest.frontend?.slots ?? [];
   const panels = record.manifest.frontend?.panels ?? [];
   const events = record.manifest.subscribedEvents ?? [];
+  const modes = record.manifest.modes ?? [];
+  const tools = record.manifest.tools ?? [];
   if (hooks.length > 0) parts.push(`${hooks.length} ${hooks.length === 1 ? "hook" : "hooks"}`);
   if (slots.length > 0) parts.push(`${slots.length} ${slots.length === 1 ? "slot" : "slots"}`);
   if (panels.length > 0) parts.push(`${panels.length} ${panels.length === 1 ? "panel" : "panels"}`);
   if (events.length > 0) parts.push(`${events.length} ${events.length === 1 ? "event" : "events"}`);
+  if (modes.length > 0) parts.push(`${modes.length} ${modes.length === 1 ? "mod" : "mods"}`);
+  if (tools.length > 0) parts.push(`${tools.length} ${tools.length === 1 ? "tool" : "tools"}`);
   if (record.manifest.backend) parts.push(`Backend: ${record.manifest.backend.runtime}`);
   return parts;
 }
@@ -255,7 +261,9 @@ export function PluginRow({
   const [saveState, runSave] = useSave();
   const [loadingConfig, setLoadingConfig] = useState(false);
   const [configLoadError, setConfigLoadError] = useState<string | null>(null);
-  const status = statusPresentation(record);
+  const frontendError = usePluginFrontendError(record.id);
+  const validationErrors = record.validationErrors ?? [];
+  const status = statusPresentation(record, frontendError !== null);
   const summary = summarizeCapabilities(record);
   const busy = saveState.kind === "saving";
 
@@ -345,9 +353,29 @@ export function PluginRow({
         </div>
       )}
 
-      {record.lastError && (
+      {validationErrors.length > 0 && (
+        <div className="pl-8" data-plugin-validation-errors={record.id}>
+          <Notice tone="error" form="block" title="Permission validation failed">
+            <ul className="list-disc pl-4">
+              {validationErrors.map((err) => (
+                <li key={err}>{err}</li>
+              ))}
+            </ul>
+          </Notice>
+        </div>
+      )}
+
+      {record.lastError && !validationErrors.includes(record.lastError) && (
         <div className="pl-8">
           <Notice tone="error">{record.lastError}</Notice>
+        </div>
+      )}
+
+      {frontendError && frontendError !== record.lastError && !validationErrors.includes(frontendError) && (
+        <div className="pl-8" data-plugin-frontend-error={record.id}>
+          <Notice tone="error" form="block" title="Frontend activation failed">
+            {frontendError}
+          </Notice>
         </div>
       )}
 

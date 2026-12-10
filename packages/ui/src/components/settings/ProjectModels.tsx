@@ -4,6 +4,7 @@ import { modelsPatchForSessionChoice } from "../../lib/models";
 import { chipLabel, useHiddenModels } from "../../lib/providers";
 import { Button } from "../primitives/Button";
 import { Select } from "../primitives/Select";
+import { Switch } from "../primitives/Switch";
 import { useHarnessSettings } from "./harnessSettings";
 import { ModelsProblem } from "./ModelsProblem";
 import { modelOptions, MODEL_ROWS, TIERS_NOTE, type ModelRow } from "./modelRows";
@@ -36,8 +37,33 @@ export function ProjectModels(props: { project: Project; list: ProviderList; upd
           return <ProjectModelRow key={row.id} row={row} {...props} defaultValue={typeof d === "string" && d !== "" ? d : null} />;
         })}
         <ProjectJudgeRow {...props} />
+        <ProjectCodeModeRow project={props.project} update={props.update} />
       </SettingsGroup>
     </>
+  );
+}
+
+function ProjectCodeModeRow(props: { project: Project; update(id: string, patch: Partial<ProjectInput>): Promise<void> }) {
+  const [saved, run] = useSave();
+  const id = useId();
+  const enabled = props.project.code_mode === true;
+  return (
+    <SettingsRow
+      rowId="project-code-mode"
+      title="Code Mode"
+      htmlFor={id}
+      description="Replace individual tool schemas with a single sandboxed run_code TypeScript tool for this project."
+      status={<SaveStatus state={saved} />}
+      inlineControl
+      control={
+        <Switch
+          id={id}
+          label={`Code Mode for ${props.project.name}`}
+          checked={enabled}
+          onChange={(next) => void run(() => props.update(props.project.id, { code_mode: next }))}
+        />
+      }
+    />
   );
 }
 
