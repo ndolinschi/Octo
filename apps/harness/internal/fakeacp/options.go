@@ -135,13 +135,32 @@ type options struct {
 }
 
 func optionsFromEnv(args []string) options {
+	modesEnv := os.Getenv(EnvModes)
 	o := options{
 		auth: os.Getenv(EnvAuth), loginFile: os.Getenv(EnvLoginFile),
 		via: os.Getenv(EnvModelsVia), refuseUnk: os.Getenv(EnvRefuseModel) == "1",
 		loadSession: os.Getenv(EnvLoadSession) == "1", loadFail: os.Getenv(EnvLoadFail) == "1", mcpHTTP: os.Getenv(EnvMCPHTTP) == "1",
 		mcpReject: os.Getenv(EnvMCPReject) == "1", promptUsage: os.Getenv(EnvPromptUsage), unique: os.Getenv(EnvUniqueSessions) == "1",
-		modesOn: os.Getenv(EnvModes) == "1", commands: parseCommandList(os.Getenv(EnvCommands)), promptImage: os.Getenv(EnvPromptImage) == "1",
+		modesOn: modesEnv == "1", commands: parseCommandList(os.Getenv(EnvCommands)), promptImage: os.Getenv(EnvPromptImage) == "1",
 		compactMode: os.Getenv(EnvCompact),
+	}
+	switch modesEnv {
+	case "claude":
+		o.modeList = []map[string]string{
+			{"id": "default", "name": "Default", "description": "Ask before edits and commands"},
+			{"id": "acceptEdits", "name": "Accept Edits", "description": "Auto-approve edits"},
+			{"id": "plan", "name": "Plan", "description": "Read-only planning"},
+			{"id": "bypassPermissions", "name": "Bypass Permissions", "description": "Auto-approve all tools"},
+		}
+		o.startMode = "default"
+	case "claude+custom":
+		o.modeList = []map[string]string{
+			{"id": "default", "name": "Default"},
+			{"id": "acceptEdits", "name": "Accept Edits"},
+			{"id": "plan", "name": "Plan"},
+			{"id": "customReview", "name": "Custom Review", "description": "Agent-specific native mode"},
+		}
+		o.startMode = "default"
 	}
 	for _, m := range strings.Split(os.Getenv(EnvModels), ",") {
 		if m = strings.TrimSpace(m); m != "" {

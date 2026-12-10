@@ -17,11 +17,13 @@ const (
 	TopicPluginError         = "plugin.error"
 	TopicPluginConfigUpdated = "plugin.config.updated"
 
-	TopicSessionCreated = "session.created"
-	TopicTurnStarted    = "harness.turn.started"
-	TopicStreamChunk    = "harness.stream.chunk"
-	TopicToolExecuted   = "harness.tool.executed"
-	TopicTurnCompleted  = "harness.turn.completed"
+	TopicSessionCreated     = "session.created"
+	TopicSessionModeChanged = "session.mode.changed"
+	TopicModesUpdated       = "modes.updated"
+	TopicTurnStarted        = "harness.turn.started"
+	TopicStreamChunk        = "harness.stream.chunk"
+	TopicToolExecuted       = "harness.tool.executed"
+	TopicTurnCompleted      = "harness.turn.completed"
 )
 
 // Envelope is the canonical wire and in-memory wrapper for every event

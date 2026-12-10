@@ -357,6 +357,7 @@ func applyPayloadPins(current, next any, pins payloadPins) any {
 		}
 		v.ProjectID, v.SessionID, v.AgentID, v.TurnID = orig.ProjectID, orig.SessionID, orig.AgentID, orig.TurnID
 		v.ToolUseID, v.ToolName, v.Source, v.PolicyOnly = orig.ToolUseID, orig.ToolName, orig.Source, orig.PolicyOnly
+		v.Enforcement, v.Identity, v.Mode = orig.Enforcement, orig.Identity, orig.Mode
 		if orig.PolicyOnly {
 			v.Input = slices.Clone(orig.Input)
 		}
@@ -368,6 +369,7 @@ func applyPayloadPins(current, next any, pins payloadPins) any {
 		}
 		v.ProjectID, v.SessionID, v.AgentID, v.TurnID = orig.ProjectID, orig.SessionID, orig.AgentID, orig.TurnID
 		v.ToolUseID, v.ToolName, v.Source = orig.ToolUseID, orig.ToolName, orig.Source
+		v.Enforcement, v.Identity, v.Mode = orig.Enforcement, orig.Identity, orig.Mode
 		return v
 	}
 	return next

@@ -145,10 +145,28 @@ func (c *Client) applyUpdate(r *run, kind string, raw json.RawMessage) {
 	}
 }
 
+func isSessionRequestMethod(method string) bool {
+	switch method {
+	case methodPermission, methodReadFile, methodWriteFile,
+		methodTerminalCreate, methodTerminalOutput, methodTerminalWait,
+		methodTerminalKill, methodTerminalRelease:
+		return true
+	default:
+		return false
+	}
+}
+
 func (c *Client) request(_ context.Context, method string, params json.RawMessage) (any, *RPCError) {
 	r := c.current()
-	if r == nil && (method == methodPermission || method == methodReadFile || method == methodWriteFile) {
+	if r == nil && isSessionRequestMethod(method) {
 		return nil, &RPCError{Code: codeServerError, Message: "no active session"}
+	}
+	pctx := context.Background()
+	if r != nil {
+		pctx = r.permCtx
+		if pctx == nil {
+			pctx = r.ctx
+		}
 	}
 	switch method {
 	case methodPermission:
@@ -158,10 +176,6 @@ func (c *Client) request(_ context.Context, method string, params json.RawMessag
 		}
 		if c.cancelling.Load() {
 			return permissionResult{Outcome: permissionOutcome{Outcome: "cancelled"}}, nil
-		}
-		pctx := r.permCtx
-		if pctx == nil {
-			pctx = r.ctx
 		}
 		id := r.h.RequestPermission(pctx, req)
 		if pctx.Err() != nil {
@@ -189,7 +203,75 @@ func (c *Client) request(_ context.Context, method string, params json.RawMessag
 		if err := json.Unmarshal(params, &req); err != nil {
 			return nil, invalidParams(err)
 		}
-		if err := r.h.WriteTextFile(r.ctx, req); err != nil {
+		if err := r.h.WriteTextFile(pctx, req); err != nil {
+			return nil, &RPCError{Code: codeServerError, Message: err.Error()}
+		}
+		return struct{}{}, nil
+	case methodTerminalCreate:
+		th, ok := r.h.(TerminalHandler)
+		if !ok {
+			return nil, &RPCError{Code: codeMethodMissing, Message: "method not found: " + method}
+		}
+		var req TerminalCreateParams
+		if err := json.Unmarshal(params, &req); err != nil {
+			return nil, invalidParams(err)
+		}
+		tid, err := th.TerminalCreate(pctx, req)
+		if err != nil {
+			return nil, &RPCError{Code: codeServerError, Message: err.Error()}
+		}
+		return map[string]string{"terminalId": tid}, nil
+	case methodTerminalOutput:
+		th, ok := r.h.(TerminalHandler)
+		if !ok {
+			return nil, &RPCError{Code: codeMethodMissing, Message: "method not found: " + method}
+		}
+		var req TerminalIDParams
+		if err := json.Unmarshal(params, &req); err != nil {
+			return nil, invalidParams(err)
+		}
+		res, err := th.TerminalOutput(r.ctx, req)
+		if err != nil {
+			return nil, &RPCError{Code: codeServerError, Message: err.Error()}
+		}
+		return res, nil
+	case methodTerminalWait:
+		th, ok := r.h.(TerminalHandler)
+		if !ok {
+			return nil, &RPCError{Code: codeMethodMissing, Message: "method not found: " + method}
+		}
+		var req TerminalIDParams
+		if err := json.Unmarshal(params, &req); err != nil {
+			return nil, invalidParams(err)
+		}
+		res, err := th.TerminalWaitForExit(pctx, req)
+		if err != nil {
+			return nil, &RPCError{Code: codeServerError, Message: err.Error()}
+		}
+		return res, nil
+	case methodTerminalKill:
+		th, ok := r.h.(TerminalHandler)
+		if !ok {
+			return nil, &RPCError{Code: codeMethodMissing, Message: "method not found: " + method}
+		}
+		var req TerminalIDParams
+		if err := json.Unmarshal(params, &req); err != nil {
+			return nil, invalidParams(err)
+		}
+		if err := th.TerminalKill(r.ctx, req); err != nil {
+			return nil, &RPCError{Code: codeServerError, Message: err.Error()}
+		}
+		return struct{}{}, nil
+	case methodTerminalRelease:
+		th, ok := r.h.(TerminalHandler)
+		if !ok {
+			return nil, &RPCError{Code: codeMethodMissing, Message: "method not found: " + method}
+		}
+		var req TerminalIDParams
+		if err := json.Unmarshal(params, &req); err != nil {
+			return nil, invalidParams(err)
+		}
+		if err := th.TerminalRelease(r.ctx, req); err != nil {
 			return nil, &RPCError{Code: codeServerError, Message: err.Error()}
 		}
 		return struct{}{}, nil

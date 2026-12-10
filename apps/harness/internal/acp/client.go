@@ -107,8 +107,9 @@ func (c *Client) initialize(ctx context.Context, timeout time.Duration) error {
 	err := c.conn.call(ctx, methodInitialize, initializeParams{
 		ProtocolVersion: ProtocolVersion,
 		ClientCapabilities: clientCapabilities{
-			FS:      fsCapabilities{ReadTextFile: true, WriteTextFile: true},
-			Session: &sessionCapabilities{Compaction: &struct{}{}},
+			FS:       fsCapabilities{ReadTextFile: true, WriteTextFile: true},
+			Terminal: true,
+			Session:  &sessionCapabilities{Compaction: &struct{}{}},
 		},
 		ClientInfo: implementation{Name: ClientName, Version: ClientVersion},
 	}, &res)

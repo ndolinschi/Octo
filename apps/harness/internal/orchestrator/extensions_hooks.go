@@ -15,6 +15,7 @@ import (
 	"github.com/ndolinschi/Octo/apps/harness/internal/eventbus"
 	"github.com/ndolinschi/Octo/apps/harness/internal/events"
 	"github.com/ndolinschi/Octo/apps/harness/internal/middleware"
+	"github.com/ndolinschi/Octo/apps/harness/internal/modes"
 	"github.com/ndolinschi/Octo/apps/harness/internal/projectstore"
 	"github.com/ndolinschi/Octo/apps/harness/internal/tools"
 	"github.com/ndolinschi/Octo/apps/harness/internal/usererr"
@@ -22,17 +23,12 @@ import (
 
 const hookExecTimeout = 5 * time.Second
 
-type toolSourceKey struct{}
-
 func withToolSource(ctx context.Context, src string) context.Context {
-	return context.WithValue(ctx, toolSourceKey{}, src)
+	return middleware.WithToolSource(ctx, src)
 }
 
 func toolSource(ctx context.Context) string {
-	if s, ok := ctx.Value(toolSourceKey{}).(string); ok && s != "" {
-		return s
-	}
-	return "builtin"
+	return middleware.ToolSource(ctx)
 }
 
 func (o *Orchestrator) publishBus(typ, pid, sid string, payload any) {
@@ -48,16 +44,11 @@ func (o *Orchestrator) publishBus(typ, pid, sid string, payload any) {
 	})
 }
 
-type turnUsageSummary struct {
-	InputTokens      int64    `json:"inputTokens"`
-	OutputTokens     int64    `json:"outputTokens"`
-	CacheReadTokens  int64    `json:"cacheReadTokens,omitempty"`
-	CacheWriteTokens int64    `json:"cacheWriteTokens,omitempty"`
-	CostUSD          *float64 `json:"costUsd,omitempty"`
-}
-
-func buildTurnUsage(ctx context.Context, rt *runtime, res agent.Result) turnUsageSummary {
-	out := turnUsageSummary{
+func buildTurnUsage(ctx context.Context, rt *runtime, res agent.Result) *middleware.TurnUsage {
+	if rt != nil && rt.isACPOrchestrator() && !rt.acpReportedUsage.Load() {
+		return nil
+	}
+	out := &middleware.TurnUsage{
 		InputTokens:      res.Usage.InputTokens,
 		OutputTokens:     res.Usage.OutputTokens,
 		CacheReadTokens:  res.Usage.CacheReadTokens,
@@ -143,8 +134,9 @@ func applyTurnMutations(rt *runtime, orch *projectstore.Agent, tc middleware.Tur
 	if len(tc.ExtraContextBlocks) > 0 {
 		rt.extraContextBlocks = slices.Clone(tc.ExtraContextBlocks)
 	}
-	if tc.Mode != "" && projectstore.ValidMode(tc.Mode) {
+	if tc.Mode != "" && projectstore.ValidSessionMode(tc.Mode) {
 		rt.mode = tc.Mode
+		rt.resolveActiveMode()
 	}
 	if tc.Model != "" && tc.Model != orch.Model {
 		orch.Model = tc.Model
@@ -155,7 +147,7 @@ func applyTurnMutations(rt *runtime, orch *projectstore.Agent, tc middleware.Tur
 	}
 }
 
-func (o *Orchestrator) runAfterTurnHook(ctx context.Context, rt *runtime, orchID string, status projectstore.AgentStatus, res agent.Result, problem, notice *usererr.Error) (string, turnUsageSummary, string) {
+func (o *Orchestrator) runAfterTurnHook(ctx context.Context, rt *runtime, orchID string, status projectstore.AgentStatus, res agent.Result, problem, notice *usererr.Error) (string, *middleware.TurnUsage, string) {
 	redactedReply := rt.redact(res.Text)
 	afterCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), hookExecTimeout)
 	defer cancel()
@@ -276,153 +268,76 @@ func (rt *runtime) wrapToolMiddleware(reg *tools.Registry, a projectstore.Agent)
 	}
 	pipe := rt.o.opts.Middleware
 	bus := rt.o.opts.EventBus
-	if pipe == nil && bus == nil {
+	hasModPolicy := rt.activeMod != nil && rt.activeMod.ToolPolicy != nil
+	if pipe == nil && bus == nil && !hasModPolicy {
 		return
 	}
+	inv := rt.toolInvoker(a.ID)
 	for _, d := range reg.All() {
 		toolName := d.Name
 		reg.Decorate(toolName, func(next tools.Handler) tools.Handler {
 			return func(ctx context.Context, input json.RawMessage) (string, bool, error) {
 				src := toolSource(ctx)
 				toolUseID := tools.ToolUseID(ctx)
-				finalInput := input
 				rawIn := normalizeJSONInput(input)
-
-				if pipe != nil && pipe.HasHooks(middleware.HookBeforeToolCall) {
-					inCtx := middleware.ToolCallContext{
-						ProjectID: rt.pid(),
-						SessionID: rt.sessionID,
-						AgentID:   a.ID,
-						TurnID:    strconv.FormatInt(rt.turnID, 10),
-						ToolUseID: toolUseID,
-						ToolName:  toolName,
-						Input:     rawIn,
-						Source:    src,
-					}
-					outCtx, res, err := pipe.RunBeforeToolCall(ctx, inCtx)
-					if ctx.Err() != nil {
-						return "", false, ctx.Err()
-					}
-					if err != nil || res.Action == middleware.ActionAbort || res.Action == middleware.ActionShortCircuit {
-						reason := firstString(outCtx.DenyReason, res.Reason)
-						if reason == "" && err != nil {
-							reason = err.Error()
-						}
-						if reason == "" {
-							reason = "Blocked by tool policy."
-						}
-						return rt.redact(reason), true, nil
-					}
-					if len(outCtx.Input) > 0 && json.Valid(outCtx.Input) {
-						finalInput = outCtx.Input
-						rawIn = outCtx.Input
-					}
-				}
-
-				start := time.Now()
-				out, isErr, err := next(ctx, finalInput)
+				ident := middleware.NormalizeToolIdentity(a.ID, toolName, "", rawIn)
+				outcome, err := inv.Invoke(ctx, middleware.ToolCallRequest{
+					ToolUseID:   toolUseID,
+					Source:      src,
+					Enforcement: middleware.EnforcementFull,
+					Identity:    ident,
+					Input:       rawIn,
+				}, func(execCtx context.Context, mutatedIn json.RawMessage) (string, bool, error) {
+					return next(execCtx, mutatedIn)
+				})
 				if err != nil {
 					return "", false, err
 				}
-				durationMs := time.Since(start).Milliseconds()
-				out = rt.redact(out)
-
-				if pipe != nil && pipe.HasHooks(middleware.HookAfterToolCall) {
-					afterCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), hookExecTimeout)
-					afterIn := middleware.AfterToolCallContext{
-						ProjectID:  rt.pid(),
-						SessionID:  rt.sessionID,
-						AgentID:    a.ID,
-						TurnID:     strconv.FormatInt(rt.turnID, 10),
-						ToolUseID:  toolUseID,
-						ToolName:   toolName,
-						Input:      rt.redactBytes(rawIn),
-						Output:     out,
-						IsError:    isErr,
-						DurationMs: durationMs,
-						Source:     src,
-					}
-					afterOut, _, afterErr := pipe.RunAfterToolCall(afterCtx, afterIn)
-					cancel()
-					if afterErr == nil {
-						out = rt.redact(afterOut.Output)
-						isErr = afterOut.IsError
-					}
-				}
-
-				rt.o.emitToolExecuted(rt.pid(), rt.sessionID, rt.turnID, a.ID, toolUseID, toolName, rt.redactJSON(rawIn), isErr, durationMs, src)
-				return out, isErr, nil
+				return outcome.Output, outcome.IsError, nil
 			}
 		})
 	}
 }
 
-func (rt *runtime) runACPBeforeToolPolicy(ctx context.Context, agentID, toolUseID, toolName string, input json.RawMessage) (bool, string) {
-	if rt == nil || rt.o == nil || rt.o.opts.Middleware == nil || !rt.o.opts.Middleware.HasHooks(middleware.HookBeforeToolCall) {
-		return true, ""
-	}
-	inCtx := middleware.ToolCallContext{
-		ProjectID:  rt.pid(),
-		SessionID:  rt.sessionID,
-		AgentID:    agentID,
-		TurnID:     strconv.FormatInt(rt.turnID, 10),
-		ToolUseID:  toolUseID,
-		ToolName:   toolName,
-		Input:      normalizeJSONInput(input),
-		Source:     "acp",
-		PolicyOnly: true,
-	}
-	outCtx, res, err := rt.o.opts.Middleware.RunBeforeToolCall(ctx, inCtx)
-	if err != nil || res.Action == middleware.ActionAbort || res.Action == middleware.ActionShortCircuit {
-		reason := firstString(outCtx.DenyReason, res.Reason)
-		if reason == "" && err != nil {
-			reason = err.Error()
-		}
-		if reason == "" {
-			reason = "Blocked by tool policy."
-		}
-		return false, rt.redact(reason)
-	}
-	return true, ""
-}
-
-func (rt *runtime) observeACPToolCompleted(ctx context.Context, agentID, toolUseID, toolName string, input json.RawMessage, output string, isErr bool, durationMs int64) {
+func (rt *runtime) runACPBeforeToolPolicy(ctx context.Context, agentID, toolUseID, acpKind, toolName string, input json.RawMessage) (bool, string, modes.PolicyDecision) {
 	if rt == nil || rt.o == nil {
-		return
+		return true, "", modes.DecisionUnmatched
 	}
 	rawIn := normalizeJSONInput(input)
-	safeOut := rt.redact(output)
-	if pipe := rt.o.opts.Middleware; pipe != nil && pipe.HasHooks(middleware.HookAfterToolCall) {
-		afterCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), hookExecTimeout)
-		_, _, _ = pipe.RunAfterToolCall(afterCtx, middleware.AfterToolCallContext{
-			ProjectID:  rt.pid(),
-			SessionID:  rt.sessionID,
-			AgentID:    agentID,
-			TurnID:     strconv.FormatInt(rt.turnID, 10),
-			ToolUseID:  toolUseID,
-			ToolName:   toolName,
-			Input:      rt.redactBytes(rawIn),
-			Output:     safeOut,
-			IsError:    isErr,
-			DurationMs: durationMs,
-			Source:     "acp",
-		})
-		cancel()
+	ident := middleware.NormalizeToolIdentity(agentID, toolName, acpKind, rawIn)
+	inv := rt.toolInvoker(agentID)
+	res, err := inv.checkBefore(ctx, middleware.ToolCallRequest{
+		ToolUseID:   toolUseID,
+		Source:      "acp",
+		Enforcement: middleware.EnforcementFull,
+		PolicyOnly:  true,
+		Identity:    ident,
+		Input:       rawIn,
+	})
+	if err != nil {
+		return false, rt.redact(err.Error()), modes.DecisionUnmatched
 	}
-	rt.o.emitToolExecuted(rt.pid(), rt.sessionID, rt.turnID, agentID, toolUseID, toolName, rt.redactJSON(rawIn), isErr, durationMs, "acp")
+	if res.aborted {
+		return false, res.abortReason, modes.DecisionDeny
+	}
+	return true, "", res.modDecision
 }
 
-func (o *Orchestrator) emitToolExecuted(pid, sid string, turnID int64, agentID, toolUseID, toolName string, input any, isErr bool, durationMs int64, src string) {
-	o.publishBus(eventbus.TopicToolExecuted, pid, sid, map[string]any{
-		"turnId":     turnID,
-		"agentId":    agentID,
-		"toolUseId":  toolUseID,
-		"toolName":   toolName,
-		"input":      input,
-		"isError":    isErr,
-		"durationMs": durationMs,
-		"source":     src,
-	})
+func (rt *runtime) observeACPToolCompleted(ctx context.Context, agentID, toolUseID, acpKind, toolName string, input json.RawMessage, output string, isErr bool, durationMs int64) (string, bool) {
+	if rt == nil || rt.o == nil {
+		return output, isErr
+	}
+	rawIn := normalizeJSONInput(input)
+	ident := middleware.NormalizeToolIdentity(agentID, toolName, acpKind, rawIn)
+	inv := rt.toolInvoker(agentID)
+	req := middleware.ToolCallRequest{
+		ToolUseID:   toolUseID,
+		Source:      "acp",
+		Enforcement: middleware.EnforcementDisplayOnly,
+		Identity:    ident,
+		Input:       rawIn,
+	}
+	return inv.runAfter(ctx, req, ident, rawIn, output, isErr, durationMs)
 }
 
 func (rt *runtime) redactJSON(raw json.RawMessage) any {

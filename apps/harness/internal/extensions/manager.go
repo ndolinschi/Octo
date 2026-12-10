@@ -155,10 +155,18 @@ func (m *Manager) enableLocked(ctx context.Context, id string) (Record, error) {
 		return Record{}, fmt.Errorf("%w: manager closed", ErrWorkerFailed)
 	}
 	if rec.Status == StatusActive && rec.Enabled && (rec.Manifest.Backend == nil || m.worker(id) != nil) {
+		if permErrs := ValidatePermissions(rec.Manifest, rec.InstallDir); len(permErrs) > 0 {
+			m.stopPlugin(ctx, id)
+			return m.failValidation(rec, permErrs)
+		}
 		return rec, nil
 	}
 	// Clean up any stale registrations before re-enabling.
 	m.stopPlugin(ctx, id)
+
+	if permErrs := ValidatePermissions(rec.Manifest, rec.InstallDir); len(permErrs) > 0 {
+		return m.failValidation(rec, permErrs)
+	}
 
 	var w BackendWorker
 	if rec.Manifest.Backend != nil {
@@ -213,12 +221,16 @@ func (m *Manager) enableLocked(ctx context.Context, id string) (Record, error) {
 	rec.Status = StatusActive
 	rec.Enabled = true
 	rec.LastError = ""
+	rec.ValidationErrors = nil
 	rec.UpdatedAt = m.opts.Now().UTC()
 	if err := m.store.Put(rec); err != nil {
 		m.stopPlugin(ctx, id)
 		return Record{}, err
 	}
 	m.emitLifecycle(eventbus.TopicPluginActivated, rec)
+	if len(rec.Manifest.Modes) > 0 {
+		m.emit(eventbus.TopicModesUpdated, "", "", map[string]any{"pluginId": id, "reason": "plugin_activated"})
+	}
 	return rec.Clone(), nil
 }
 
@@ -240,6 +252,47 @@ func (m *Manager) Disable(ctx context.Context, id string) (Record, error) {
 		return Record{}, err
 	}
 	m.emitLifecycle(eventbus.TopicPluginDeactivated, rec)
+	if len(rec.Manifest.Modes) > 0 {
+		m.emit(eventbus.TopicModesUpdated, "", "", map[string]any{"pluginId": id, "reason": "plugin_deactivated"})
+	}
+	return rec.Clone(), nil
+}
+
+// RecordFrontendError persists a runtime frontend activation/permission error
+// reported by the UI host, stops the plugin so it never stays green/"active"
+// with broken slots, and emits plugin.error.
+func (m *Manager) RecordFrontendError(ctx context.Context, id, errMsg string, validationErrors []string) (Record, error) {
+	unlock := m.lockOp(id)
+	defer unlock()
+
+	rec, ok := m.store.Get(id)
+	if !ok {
+		return Record{}, fmt.Errorf("%w: plugin %q", ErrNotFound, id)
+	}
+	m.stopPlugin(ctx, id)
+
+	rec.Status = StatusError
+	rec.Enabled = false
+	rec.LastError = errMsg
+	if len(validationErrors) > 0 {
+		rec.ValidationErrors = append([]string(nil), validationErrors...)
+	} else if errMsg != "" {
+		rec.ValidationErrors = []string{errMsg}
+	}
+	rec.UpdatedAt = m.opts.Now().UTC()
+	if err := m.store.Put(rec); err != nil {
+		return Record{}, err
+	}
+	m.emit(eventbus.TopicPluginError, "", "", map[string]any{
+		"id":               rec.ID,
+		"pluginId":         rec.ID,
+		"error":            rec.LastError,
+		"validationErrors": rec.ValidationErrors,
+		"extension":        rec.Clone(),
+	})
+	if len(rec.Manifest.Modes) > 0 {
+		m.emit(eventbus.TopicModesUpdated, "", "", map[string]any{"pluginId": id, "reason": "plugin_error"})
+	}
 	return rec.Clone(), nil
 }
 
@@ -269,5 +322,8 @@ func (m *Manager) Uninstall(ctx context.Context, id string) error {
 		"pluginId": id,
 		"version":  rec.Version,
 	})
+	if len(rec.Manifest.Modes) > 0 {
+		m.emit(eventbus.TopicModesUpdated, "", "", map[string]any{"pluginId": id, "reason": "plugin_uninstalled"})
+	}
 	return nil
 }

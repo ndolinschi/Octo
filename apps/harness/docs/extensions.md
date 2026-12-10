@@ -86,31 +86,65 @@ Each enabled extension with a `backend` runs as an isolated subprocess (`proctre
 | `rpc.request` | Around `mcp.Server.dispatch` | Inspect/mutate MCP method/params; `short_circuit` or `abort` (`-32001`) (never sees MCP bearer token) |
 | `rpc.response` | After `mcp.Server.dispatch` | Inspect/rewrite MCP result or error, or `abort` (JSON-RPC `-32001`) |
 | `harness.beforeTurn` | Top of `Orchestrator.runTurn` (outside `o.qmu`/`o.mu`) | Observe redacted `Prompt`; mutate `Prompt`, `Mode`, `Model`, append `ExtraSystemPrompt` & `ExtraContextBlocks` (built-in and ACP), set `Metadata`, `short_circuit` (`SyntheticReply`), or `abort` |
-| `harness.afterTurn` | Before `finishTurn` / `recordExchange` (with `context.WithoutCancel` so cancelled turns notify) | Observe redacted `ReplyText`, `Status`, `Usage`, `DurationMs`, `Metadata`; rewrite `ReplyText` (preserving non-text blocks and emitting `message.updated`) |
-| `harness.beforeToolCall` | Wraps built-in & MCP tool definitions outside `guardMode` and `guardTools`; `PolicyOnly: true` for ACP `request_permission` and `fs/write_text_file` | Mutate tool input (then validated by `guardMode`; locked when `PolicyOnly`) or deny/abort (`(denyReason, true, nil)`, preserving sibling parallel tool calls and propagating context cancellation) |
-| `harness.afterToolCall` | After `guardTools` PostWrite + `rt.redact`, before `lim.CapResult`; observational for native ACP tools | Observe redacted `Input`/`Output`; redact/transform output and `isError` flag |
+| `harness.afterTurn` | Before `finishTurn` / `recordExchange` (with `context.WithoutCancel` so cancelled turns notify) | Observe redacted `ReplyText`, `Status`, `Usage` (`*TurnUsage`, explicitly `null` when an ACP agent reports no token/cost usage), `DurationMs`, `Metadata`; rewrite `ReplyText` (preserving non-text blocks and emitting `message.updated`) |
+| `harness.beforeToolCall` | Normalized `middleware.ToolInvoker` pipeline wrapping built-in tools, MCP tools, Code Mode bindings, ACP `fs/read_text_file`, ACP `fs/write_text_file`, ACP `terminal/create`, and ACP `session/request_permission` (`policyOnly: true`) | Carries normalized `identity: {agentId, toolKind, path?, command?, rawName}`, `enforcement: "full" \| "display-only"`, and `mode`. Supports `continue` (optionally mutating `input` when `!policyOnly`), `abort` with `reason`, or `short_circuit` with synthetic `result: {output, isError}` |
+| `harness.afterToolCall` | After tool execution + secret redaction on built-in, MCP, Code Mode, ACP `fs/*`, ACP `terminal/output`/`terminal/wait_for_exit` (`enforcement: "full"`), and BEFORE persisting/streaming native ACP `tool_call_update` results (`enforcement: "display-only"`) | Observe redacted `Input`/`Output`, `identity`, `enforcement`, `mode`; redact/replace `output` and `isError` (re-redacted against project secrets) |
 
-Fail-open (`failMode: "open"`, default) logs and emits `plugin.error` on timeout/error while continuing; fail-closed (`failMode: "closed"`, requires `middleware:hardGate`) aborts the pipeline. Partial middleware hook payloads overlay onto the current payload while immutable identity fields are pinned across chained plugins.
+Canonical `ToolKind` values (7): `read`, `write`, `edit`, `exec`, `fetch`, `search`, `other`.
+
+Fail-open (`failMode: "open"`, default) logs and emits `plugin.error` on timeout/error while continuing; fail-closed (`failMode: "closed"`, requires `middleware:hardGate`) aborts the pipeline. Partial middleware hook payloads overlay onto the current payload while immutable identity fields (`projectId`, `sessionId`, `agentId`, `turnId`, `toolUseId`, `toolName`, `source`, `policyOnly`, `enforcement`, `identity`, `mode`) are pinned across chained plugins.
+
+## Per-agent capability matrix (hooks & modes)
+
+A single plugin written against `identity.toolKind`, `identity.path`, `identity.command`, and `enforcement` works across both the built-in agent loop and ACP agents. Where an external ACP CLI runs a tool internally without calling Octo's `fs/*` or `terminal/*` client RPCs, `beforeToolCall` fires on `session/request_permission` (`full`, `policyOnly: true`) and `afterToolCall` fires on `tool_call_update` (`display-only`) before transcript persistence.
+
+| Agent | `beforeTurn` / `afterTurn` | Tool hooks (`fs/*`, `terminal/*`, MCP, built-in) | Tool hooks (CLI-internal tools) | Modes (native ACP vs Octo-enforced) |
+| --- | --- | --- | --- | --- |
+| **Built-in loop** | Full (`usage` populated) | **Full** (`abort`, `mutate`, `short_circuit`, `afterToolCall` redact/replace) | N/A (all tools mediated by Octo) | **Enforced by Octo** (`default`, `accept_edits`, `plan`, `bypass`, Mods) |
+| **Claude Code** (ACP) | Full (`usage` populated when reported, else `null`) | **Full** on `fs/read_text_file`, `fs/write_text_file`, `terminal/*`, `octo-harness` MCP (`spawn_agent`, `run_code`, notes, memory) | `session/request_permission` (**full**, `policyOnly: true`); `tool_call_update` (**display-only** transcript/UI redaction) | **Native** (`default`, `acceptEdits`, `plan`, `bypassPermissions`) synced via `session/set_mode` & `current_mode_update`; **Octo-enforced** for Mods & defense-in-depth |
+| **GitHub Copilot** (ACP) | Full (`usage` populated when reported, else `null`) | **Full** on `fs/*`, `terminal/*`, `octo-harness` MCP | `session/request_permission` (**full**, `policyOnly: true`); `tool_call_update` (**display-only**) | **Native** for any advertised `availableModes`; **Octo-enforced** fallback for unmapped built-ins & Mods |
+| **Grok** (ACP) | Full (`usage` populated when reported, else `null`) | **Full** on `fs/*`, `terminal/*`, `octo-harness` MCP | `session/request_permission` (**full**, `policyOnly: true`); `tool_call_update` (**display-only**) | **Native** when advertised; **Octo-enforced** fallback for unmapped built-ins & Mods |
+| **Codex** (ACP) | Full (`usage` populated when reported, else `null`) | **Full** on `fs/*`, `terminal/*`, `octo-harness` MCP | `session/request_permission` (**full**, `policyOnly: true`); `tool_call_update` (**display-only**) | **Native** when advertised; **Octo-enforced** fallback for unmapped built-ins & Mods |
+| **OpenCode** (ACP) | Full (`usage` populated when reported, else `null`) | **Full** on `fs/*`, `terminal/*`, `octo-harness` MCP | `session/request_permission` (**full**, `policyOnly: true`); `tool_call_update` (**display-only**) | **Native** when advertised; **Octo-enforced** fallback for unmapped built-ins & Mods |
+
+*Note: ACP CLI internal-vs-RPC tool routing depends on each external CLI version. Octo advertises `clientCapabilities.fs.{readTextFile, writeTextFile}: true` and `clientCapabilities.terminal: true` on `initialize`.*
+
+## Optional manifest extensions (`modes[]` and `tools[]`)
+
+Both fields are optional and 100% backwards-compatible with `octo.plugin/v1`:
+
+- **`modes[]`**: Declares custom Mods (`id`, `name`, `icon?`, `description?`, `baseMode?: "default"|"accept_edits"|"plan"|"bypass"`, `systemPrompt?`, `toolPolicy?: {allow?, deny?, ask?}`, `model?`, `hooks?`, `acpMode?`). Each `toolPolicy` entry accepts `{ toolKind?: ToolKind | "*", paths?: string[], reason?: string }`. Precedence is specificity-first (`paths`-scoped > unscoped; specific `toolKind` > `*`), tie-broken `deny > ask > allow`, with unmatched calls falling back to `baseMode` (`default`). Globs without `/` match both full relative path and basename (`*.md`, `*_test.*`). See [`examples/plugins/mods-pack/`](../../../examples/plugins/mods-pack/).
+- **`tools[]`**: Declares custom backend tools (`name`, `description`, `inputSchema?`, `outputSchema?`, `readOnly?`, `timeoutMs?`) exposed inside Code Mode as `plugins.<camelId>.<toolName>(...)`. Requires `"tools:provide"` in `permissions` and a `backend` process implementing JSON-RPC method `tool/call` (`{name, input, context}` -> `{output, isError?}`). See [`examples/plugins/turn-meter/`](../../../examples/plugins/turn-meter/) and [`code-mode.md`](./code-mode.md).
+
+## Permission validation & Trust model
+
+- **Strict install & activation validation**: `ParseAndValidate` and `Manager.Enable` run `ValidatePermissions`, verifying manifest capabilities (`frontend.slots` -> `ui:slots`, `frontend.panels` -> `ui:panel`, `subscribedEvents` -> `events:subscribe`, `middlewareHooks` -> `middleware:<hook>` + `middleware:hardGate`, `tools` -> `tools:provide`) AND statically scanning `frontend.entry` for undeclared `sdk.*` capability calls (`sdk.events.subscribe`, `sdk.events.emit`, `sdk.slots.register`, `sdk.slots.registerPanel`, `sdk.ui.toast`, `sdk.ui.openPanel`/`closePanel`, `sdk.api.callRpc`, `sdk.api.getConfig`/`setConfig`).
+- Plugins missing required permissions are **never** marked `status: "active"` with silently disabled slots: install rejects them, activation transitions them to `status: "error"` with `validationErrors: string[]` and `lastError`, and dynamic frontend `activate(sdk)` errors reported via `POST /v1/extensions/{id}/error` also record `status: "error"` and `validationErrors`.
+- **Trust model**:
+  - **Plugin frontends** load as ES modules directly in the Octo webview/page context with **no sandbox isolation** (they share the page DOM and origin).
+  - **Plugin backends** run as local subprocesses with the **OS user's permissions** (environment variables are scrubbed via `childenv` and processes are tracked/reaped via `proctree`, not OS-containerized).
+  - Only install plugins from authors you trust.
 
 ## Event bus (`internal/eventbus`)
 
 Topics delivered to subscribed plugins and `GET /v1/extensions/events` SSE (`event: bus.event`):
 
 - Lifecycle: `plugin.installed`, `plugin.activated`, `plugin.deactivated`, `plugin.uninstalled`, `plugin.error`, `plugin.config.updated`
-- Domain: `session.created`, `harness.turn.started`, `harness.stream.chunk` (emitted only when subscribed), `harness.tool.executed`, `harness.turn.completed`
+- Domain: `session.created`, `session.mode.changed`, `modes.updated`, `harness.turn.started`, `harness.stream.chunk` (emitted only when subscribed), `harness.tool.executed` (with `identity`, `enforcement`, `mode`), `harness.turn.completed`
 - Custom plugin topics: `ext.<pluginId>.<suffix>`
 
-## Bridge HTTP + SSE API (`/v1/extensions`)
+## Bridge HTTP + SSE API (`/v1/extensions` & `/v1/modes`)
 
-All `/v1/extensions` routes are **local-only** (`ClassDeny` in `internal/remoteaccess/rules.go`) and require the bridge API token (`?token=` allowed on `GET /v1/extensions/events`). Mutating endpoints enforce `loopbackGuard` (loopback bind, loopback peer, loopback `Host`, allowed `Origin`).
+All `/v1/extensions` routes and mutating `/v1/modes` routes are **local-only** (`ClassDeny` in `internal/remoteaccess/rules.go`) and require the bridge API token (`?token=` allowed on `GET /v1/extensions/events`). Mutating endpoints enforce `loopbackGuard` (loopback bind, loopback peer, loopback `Host`, allowed `Origin`).
 
 | Method & Path | Purpose |
 | --- | --- |
-| `GET /v1/extensions` | List installed extensions (`{ "extensions": [...] }`) |
+| `GET /v1/extensions` | List installed extensions (`{ "extensions": [...] }`, each record may include `validationErrors`) |
 | `POST /v1/extensions/install?enable=true\|false` | Upload `.zip` (raw `application/zip` or multipart `"file"`) -> `201 { "extension": ... }` |
 | `GET /v1/extensions/{id}` | Get one extension record (`{ "extension": ... }`) |
-| `POST /v1/extensions/{id}/enable` | Start worker, register hooks/subs -> `200 { "extension": ... }` |
+| `POST /v1/extensions/{id}/enable` | Validate permissions, start worker, register hooks/subs -> `200 { "extension": ... }` |
 | `POST /v1/extensions/{id}/disable` | Stop worker, unregister hooks/subs -> `200 { "extension": ... }` |
+| `POST /v1/extensions/{id}/error` | Report frontend activation/permission error (`{ "error", "validationErrors"? }`) -> sets `status: "error"` |
 | `DELETE /v1/extensions/{id}` | Stop, unregister, remove files & state -> `200 { "deleted": true, "id": ... }` |
 | `GET /v1/extensions/{id}/config` | Current config and optional JSON schema (`{ "config": ..., "schema"?: ... }`) |
 | `PUT /v1/extensions/{id}/config` | Update config (`{ "config": {...} }` or flat JSON object fallback), push live to active worker -> `200 { "extension": ..., "config": ... }` |
@@ -118,5 +152,10 @@ All `/v1/extensions` routes are **local-only** (`ClassDeny` in `internal/remotea
 | `POST /v1/extensions/{id}/rpc/{method}` | Invoke `rpc/handle` (`{ "params"?: ... }`) -> `200 { "result": ... }` |
 | `POST /v1/extensions/{id}/events` | Emit custom `ext.<id>.*` event (`202 { "event": ... }`) |
 | `GET /v1/extensions/events` | SSE stream of `bus.event` envelopes + `heartbeat` pings |
+| `GET /v1/modes` | List local Mods (`{dataDir}/mods.json`) and active plugin Mods (`{ "modes": [...], "pluginModes": [...] }`) |
+| `POST /v1/modes` | Create local Mod (`ModeSpec`) -> `201 { "mode": ... }` |
+| `PUT /v1/modes/{id}` | Update local Mod -> `200 { "mode": ... }` |
+| `DELETE /v1/modes/{id}` | Delete local Mod -> `200 { "deleted": true, "id": ... }` |
+| `GET /v1/modes/{id}/export` | Export local Mod as an installable `octo.plugin/v1` `.zip` (`application/zip`) |
 
-See [`examples/plugins/turn-auditor/`](../../../examples/plugins/turn-auditor/) for a complete reference plugin combining backend middleware, event telemetry, JSON-RPC, and ESM frontend UI slots/panels.
+See [`examples/plugins/turn-auditor/`](../../../examples/plugins/turn-auditor/), [`examples/plugins/turn-meter/`](../../../examples/plugins/turn-meter/), and [`examples/plugins/mods-pack/`](../../../examples/plugins/mods-pack/) for reference plugins.

@@ -38,7 +38,14 @@ func (s *Server) latestPlan(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) approvePlan(w http.ResponseWriter, r *http.Request) {
-	p, msg, err := s.svc.ApprovePlan(r.Context(), r.PathValue("pid"), r.PathValue("id"))
+	var in struct {
+		NextMode  string `json:"next_mode"`
+		Confirmed bool   `json:"confirmed"`
+	}
+	if r.ContentLength != 0 && !decode(w, r, &in) {
+		return
+	}
+	p, msg, err := s.svc.ApprovePlanWithMode(r.Context(), r.PathValue("pid"), r.PathValue("id"), in.NextMode, in.Confirmed, IsRemoteDevice(r.Context()))
 	if err != nil {
 		writeErr(w, err)
 		return

@@ -15,6 +15,7 @@ import (
 	"github.com/ndolinschi/Octo/apps/harness/internal/changes"
 	"github.com/ndolinschi/Octo/apps/harness/internal/eventbus"
 	"github.com/ndolinschi/Octo/apps/harness/internal/events"
+	"github.com/ndolinschi/Octo/apps/harness/internal/modes"
 	"github.com/ndolinschi/Octo/apps/harness/internal/plugins"
 	"github.com/ndolinschi/Octo/apps/harness/internal/projectstore"
 	"github.com/ndolinschi/Octo/apps/harness/internal/usererr"
@@ -60,9 +61,11 @@ type SessionView struct {
 	CanMessage     bool          `json:"can_message"`
 	MessageBlocked *SessionError `json:"message_blocked,omitempty"`
 	// Main sessions: what waits for the person in this session (approvals and forms of its turns).
-	NeedsYou         bool `json:"needs_you"`
-	PendingApprovals int  `json:"pending_approvals"`
-	PendingInputs    int  `json:"pending_inputs"`
+	NeedsYou         bool                    `json:"needs_you"`
+	PendingApprovals int                     `json:"pending_approvals"`
+	PendingInputs    int                     `json:"pending_inputs"`
+	ModeEnforcement  string                  `json:"mode_enforcement,omitempty"`
+	AvailableModes   []modes.SessionModeInfo `json:"available_modes,omitempty"`
 }
 
 // agentRun is a sub-agent run the user can stop and, while it is a built-in one, steer.
@@ -175,6 +178,10 @@ func (o *Orchestrator) sessionView(ctx context.Context, db *projectstore.DB, inf
 			v.MessageBlocked = blocked
 		} else {
 			v.CanMessage = true
+		}
+		if rep, err := o.buildSessionModesReport(ctx, db, info.ID); err == nil {
+			v.ModeEnforcement = rep.Enforcement
+			v.AvailableModes = rep.Modes
 		}
 		return v
 	}

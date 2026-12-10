@@ -209,9 +209,23 @@ func (s *orchSession) beginTurn(ctx context.Context, cancel context.CancelFunc, 
 	if err != nil {
 		return false, err
 	}
-	// ACP's fs/read_text_file covers read_file, and the agent has its own edit,
-	// glob and web tools: the harness offers it none of these over MCP.
-	reg = reg.Without("read_file", "edit", "glob", "web_fetch")
+	if rt.codeMode && rt.o.opts.CodeMode != nil {
+		runCodeTool, promptSection, cmErr := rt.o.opts.CodeMode.BuildRunCode(rt.buildCodeModeContext(orch, reg))
+		if cmErr != nil {
+			return false, cmErr
+		}
+		rt.codeModePrompt = promptSection
+		cmReg := tools.NewRegistry()
+		if err := cmReg.Register(runCodeTool); err != nil {
+			return false, err
+		}
+		rt.wrapToolMiddleware(cmReg, orch)
+		reg = cmReg
+	} else {
+		// ACP's fs/read_text_file covers read_file, and the agent has its own edit,
+		// glob and web tools: the harness offers it none of these over MCP.
+		reg = reg.Without("read_file", "edit", "glob", "web_fetch")
+	}
 	cwd := rt.folders[0].Path
 	s.mu.Lock()
 	s.agentID, s.rt, s.reg, s.handler = orch.ID, rt, reg, handler
@@ -254,10 +268,15 @@ func (s *orchSession) open(ctx context.Context, rt *runtime, orch projectstore.A
 		OnCommands: rt.o.commandsCallback(s, ag.ID),
 		OnMode: func(sessionID, modeID string) {
 			s.mu.Lock()
-			if s.sessID == "" || s.sessID == sessionID {
+			match := s.sessID == "" || s.sessID == sessionID
+			if match {
 				s.curMode = modeID
 			}
+			pid, sid := s.pid, s.sid
 			s.mu.Unlock()
+			if match && pid != "" && sid != "" {
+				go rt.o.syncACPModeUpdate(pid, sid, modeID)
+			}
 		},
 	})
 	if err != nil {
@@ -546,8 +565,11 @@ func (rt *runtime) acpTurnPrompt(ctx context.Context, s *orchSession, orch proje
 	s.mu.Lock()
 	prevMode := s.lastTurnMode
 	s.mu.Unlock()
-	if n := acpPromptModeNote(rt.mode, prevMode, fresh); n != "" {
+	if n := acpPromptModeNote(rt.effectiveBaseMode(), prevMode, fresh); n != "" {
 		b.WriteString("[" + n + "]\n")
+	}
+	if rt.activeMod != nil && strings.TrimSpace(rt.activeMod.SystemPrompt) != "" {
+		b.WriteString("[Mode: " + rt.activeMod.Name + "]\n" + strings.TrimSpace(rt.activeMod.SystemPrompt) + "\n\n")
 	}
 	if prev, e, ok := unansweredBefore(msgs, last, ended); ok {
 		b.WriteString(closedPromptNote(prev, e)) // NEW-8: the agent may hold the unanswered request (closed.go)
@@ -604,6 +626,11 @@ Harness tools: the harness gives you an MCP server named "octo-harness" with spa
 			b.WriteString(extra)
 			b.WriteString("\n")
 		}
+	}
+	if extra := strings.TrimSpace(rt.codeModePrompt); extra != "" {
+		b.WriteString("\n\n")
+		b.WriteString(extra)
+		b.WriteString("\n")
 	}
 	if extra := strings.TrimSpace(rt.extraSystemPrompt); extra != "" {
 		b.WriteString("\n\n")

@@ -23,15 +23,54 @@ CREATE INDEX IF NOT EXISTS plans_created ON plans (created_at);`
 
 // Modes of a project or turn.
 const (
+	ModeDefault     = "default"
+	ModeAcceptEdits = "accept_edits"
+	ModeBypass      = "bypass"
+
 	ModeAgent     = "agent"
 	ModeAutopilot = "autopilot"
 	ModeAsk       = "ask"
 	ModePlan      = "plan"
 )
 
-// ValidMode reports whether m is a mode.
+// ValidMode reports whether m is a built-in project/turn mode.
 func ValidMode(m string) bool {
-	return m == ModeAgent || m == ModeAutopilot || m == ModeAsk || m == ModePlan
+	switch m {
+	case ModeDefault, ModeAcceptEdits, ModePlan, ModeBypass,
+		ModeAgent, ModeAutopilot, ModeAsk:
+		return true
+	default:
+		return false
+	}
+}
+
+// ValidSessionMode reports whether m is a valid per-session mode identifier:
+// a built-in/legacy mode or a namespaced local mod ("mod:<id>"), plugin mod
+// ("ext:<pluginId>:<modeId>"), or native ACP mode ("acp:<nativeId>").
+func ValidSessionMode(m string) bool {
+	if ValidMode(m) {
+		return true
+	}
+	if len(m) == 0 || len(m) > 160 {
+		return false
+	}
+	for _, r := range m {
+		if r < 0x20 || r == 0x7f {
+			return false
+		}
+	}
+	if len(m) > 4 && (m[:4] == "mod:" || m[:4] == "acp:") {
+		return true
+	}
+	if len(m) > 6 && m[:4] == "ext:" {
+		rest := m[4:]
+		for i := 1; i < len(rest)-1; i++ {
+			if rest[i] == ':' {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // Plan statuses.

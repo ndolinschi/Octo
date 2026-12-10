@@ -15,6 +15,7 @@ import (
 	"github.com/ndolinschi/Octo/apps/harness/internal/events"
 	"github.com/ndolinschi/Octo/apps/harness/internal/features"
 	"github.com/ndolinschi/Octo/apps/harness/internal/memory"
+	"github.com/ndolinschi/Octo/apps/harness/internal/modes"
 	"github.com/ndolinschi/Octo/apps/harness/internal/permission"
 	"github.com/ndolinschi/Octo/apps/harness/internal/projectstore"
 )
@@ -148,6 +149,20 @@ func rootFailed(a projectstore.Agent) bool {
 // request is supervised, never full access. A known mode is then passed
 // through sessionAccess so a SessionAccessPolicy can replace it for this turn.
 func (rt *runtime) accessMode(ctx context.Context) string {
+	switch modDecisionFromContext(ctx) {
+	case modes.DecisionAllow:
+		return rt.sessionAccess(ctx, projectstore.AccessFull)
+	case modes.DecisionAsk:
+		return rt.sessionAccess(ctx, projectstore.AccessSupervised)
+	}
+	switch rt.effectiveBaseMode() {
+	case modes.ModeDefault:
+		return rt.sessionAccess(ctx, projectstore.AccessSupervised)
+	case modes.ModeAcceptEdits:
+		return rt.sessionAccess(ctx, projectstore.AccessAcceptEdits)
+	case modes.ModeBypass:
+		return rt.sessionAccess(ctx, projectstore.AccessFull)
+	}
 	c, cancel := dbCtx(ctx)
 	defer cancel()
 	info, err := rt.db.Info(c)
@@ -380,29 +395,37 @@ func (rt *runtime) approveCommand(ctx context.Context, agentID, label, folder, c
 // supervised project.
 type approvalPolicy struct{ rt *runtime }
 
-func (p approvalPolicy) checkPolicy(ctx context.Context, req permission.Request) (permission.Decision, bool) {
+func (p approvalPolicy) checkPolicy(ctx context.Context, req permission.Request) (permission.Decision, bool, modes.PolicyDecision) {
 	call := req.ACP.ToolCall
-	name := firstNonEmpty(call.Kind, call.Title, toolNameFallback)
-	if ok, reason := p.rt.runACPBeforeToolPolicy(ctx, req.AgentID, call.ID, name, acpToolInputJSON(call)); !ok {
-		return p.pick(req, approval.Deny, "", reason), true
+	name := firstNonEmpty(call.Title, call.Kind, toolNameFallback)
+	ok, reason, modDec := p.rt.runACPBeforeToolPolicy(ctx, req.AgentID, call.ID, call.Kind, name, acpToolInputJSON(call))
+	if !ok {
+		return p.pick(req, approval.Deny, "", reason), true, modes.DecisionDeny
 	}
-	return permission.Decision{}, false
+	return permission.Decision{}, false, modDec
 }
 
 func (p approvalPolicy) Decide(ctx context.Context, req permission.Request) permission.Decision {
+	d, denied, modDec := p.checkPolicy(ctx, req)
+	if denied {
+		return d
+	}
+	if modDec == modes.DecisionAllow {
+		return permission.AutoApprove{}.Decide(ctx, req)
+	}
+	if modDec == modes.DecisionAsk {
+		return p.decideAsking(withModDecision(ctx, modDec), req, true)
+	}
 	if p.rt.readOnlyMode() {
 		// Ask and plan: nothing that changes anything, whatever the access mode.
 		if p.rt.acpModeAllows(req.ACP.ToolCall) {
-			if d, denied := p.checkPolicy(ctx, req); denied {
-				return d
-			}
 			return permission.AutoApprove{}.Decide(ctx, req)
 		}
 		// A fetch changes nothing here but can carry what was read out (S-2): it is not approved on its own in a
 		// read-only mode, it asks like in Agent mode (a card unless access is full). So does a read outside the
 		// project.
 		if k := req.ACP.ToolCall.Kind; k == "fetch" || k == "read" || k == "search" {
-			return p.decideAsking(ctx, req)
+			return p.decideAsking(ctx, req, true)
 		}
 		slog.Warn("acp: read-only mode denied permission request",
 			"project", p.rt.pid(), "mode", p.rt.mode,
@@ -410,13 +433,19 @@ func (p approvalPolicy) Decide(ctx context.Context, req permission.Request) perm
 			"action", describeToolCall(req.ACP.ToolCall))
 		return p.pick(req, approval.Deny, "", p.rt.modeRefusal("this action"))
 	}
-	return p.decideAsking(ctx, req)
+	return p.decideAsking(ctx, req, true)
 }
 
 // decideAsking is Decide outside the read-only modes: automatic when the access mode does not ask, else a card.
-func (p approvalPolicy) decideAsking(ctx context.Context, req permission.Request) permission.Decision {
-	if d, denied := p.checkPolicy(ctx, req); denied {
-		return d
+func (p approvalPolicy) decideAsking(ctx context.Context, req permission.Request, checked bool) permission.Decision {
+	if !checked {
+		if d, denied, modDec := p.checkPolicy(ctx, req); denied {
+			return d
+		} else if modDec == modes.DecisionAllow {
+			return permission.AutoApprove{}.Decide(ctx, req)
+		} else if modDec == modes.DecisionAsk {
+			ctx = withModDecision(ctx, modDec)
+		}
 	}
 	call := req.ACP.ToolCall
 	if !p.rt.asksACP(ctx, call) {

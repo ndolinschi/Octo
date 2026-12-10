@@ -420,11 +420,12 @@ func (s *Service) SetDefaultSession(ctx context.Context, pid, sid string) (orche
 
 // SessionPatch is PATCH /sessions/{sid}.
 type SessionPatch struct {
-	Title    *string `json:"title"`
-	Archived *bool   `json:"archived"`
-	Memory   *string `json:"memory"`
-	Model    *string `json:"model"`
-	Mode     *string `json:"mode"`
+	Title     *string `json:"title"`
+	Archived  *bool   `json:"archived"`
+	Memory    *string `json:"memory"`
+	Model     *string `json:"model"`
+	Mode      *string `json:"mode"`
+	Confirmed bool    `json:"confirmed"`
 }
 
 // PatchSessionWith is PATCH /sessions/{sid}: title, archive flag, and for a main session its memory mode, model
@@ -451,6 +452,9 @@ func (s *Service) PatchSessionWith(ctx context.Context, pid, sid string, in Sess
 		if err := validMode(in.Mode); err != nil {
 			return orchestrator.SessionView{}, err
 		}
+		if *in.Mode == projectstore.ModeBypass && !in.Confirmed {
+			return orchestrator.SessionView{}, of(KindInvalid, usererr.SessionRefused("mode_confirmation_required", "", "set confirmed: true to enable bypass mode"))
+		}
 	}
 	model := ""
 	if in.Model != nil {
@@ -473,6 +477,55 @@ func (s *Service) PatchSessionWith(ctx context.Context, pid, sid string, in Sess
 	v := s.turns.SessionView(ctx, db, info)
 	s.hub.Publish(pid, events.SessionUpdated, map[string]any{"session": v})
 	return v, nil
+}
+
+type sessionModesController interface {
+	SessionModes(ctx context.Context, pid, sid string) (orchestrator.SessionModesReport, error)
+	SetSessionMode(ctx context.Context, pid, sid, modeID string, confirmed, isRemote bool) (orchestrator.SessionView, orchestrator.SessionModesReport, error)
+}
+
+// SessionModes is GET /v1/projects/{pid}/sessions/{sid}/modes (and /modes for the default session).
+func (s *Service) SessionModes(ctx context.Context, pid, sid string) (orchestrator.SessionModesReport, error) {
+	db, err := s.db(ctx, pid)
+	if err != nil {
+		return orchestrator.SessionModesReport{}, err
+	}
+	if sid, err = s.mainSessionID(ctx, db, sid); err != nil {
+		return orchestrator.SessionModesReport{}, err
+	}
+	ctrl, ok := s.turns.(sessionModesController)
+	if !ok {
+		return orchestrator.SessionModesReport{}, of(KindInvalid, usererr.Generic("invalid_request", "session modes unavailable"))
+	}
+	rep, err := ctrl.SessionModes(ctx, pid, sid)
+	if err != nil {
+		return orchestrator.SessionModesReport{}, sessionErr(err)
+	}
+	return rep, nil
+}
+
+// SetSessionMode is PUT /v1/projects/{pid}/sessions/{sid}/mode (and /mode for the default session).
+func (s *Service) SetSessionMode(ctx context.Context, pid, sid, modeID string, confirmed, isRemote bool) (orchestrator.SessionView, orchestrator.SessionModesReport, error) {
+	db, err := s.db(ctx, pid)
+	if err != nil {
+		return orchestrator.SessionView{}, orchestrator.SessionModesReport{}, err
+	}
+	if sid, err = s.mainSessionID(ctx, db, sid); err != nil {
+		return orchestrator.SessionView{}, orchestrator.SessionModesReport{}, err
+	}
+	ctrl, ok := s.turns.(sessionModesController)
+	if !ok {
+		return orchestrator.SessionView{}, orchestrator.SessionModesReport{}, of(KindInvalid, usererr.Generic("invalid_request", "session modes unavailable"))
+	}
+	v, rep, err := ctrl.SetSessionMode(ctx, pid, sid, modeID, confirmed, isRemote)
+	var se *orchestrator.SessionError
+	if errors.As(err, &se) {
+		return orchestrator.SessionView{}, orchestrator.SessionModesReport{}, sessionModeErr(se)
+	}
+	if err != nil {
+		return orchestrator.SessionView{}, orchestrator.SessionModesReport{}, sessionErr(err)
+	}
+	return v, rep, nil
 }
 
 // ClearSession is POST /sessions/{sid}/clear: /clear of one main session.

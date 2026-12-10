@@ -55,6 +55,8 @@ type Input struct {
 	// SessionSettings is the sessions setting (max_running 1-8, default_workspace, coordination); a patch sets the
 	// fields it carries.
 	SessionSettings *projectstore.SessionsSettings `json:"session_settings"`
+	// CodeMode toggles Code Mode for the project (false by default).
+	CodeMode *bool `json:"code_mode"`
 }
 
 // OptionalFloat distinguishes an absent JSON field from an explicit null.

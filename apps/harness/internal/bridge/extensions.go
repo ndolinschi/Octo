@@ -22,6 +22,7 @@ func (s *Server) extensionRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/extensions/{id}", s.getExtension)
 	mux.HandleFunc("POST /v1/extensions/{id}/enable", s.enableExtension)
 	mux.HandleFunc("POST /v1/extensions/{id}/disable", s.disableExtension)
+	mux.HandleFunc("POST /v1/extensions/{id}/error", s.reportExtensionError)
 	mux.HandleFunc("DELETE /v1/extensions/{id}", s.uninstallExtension)
 	mux.HandleFunc("GET /v1/extensions/{id}/config", s.getExtensionConfig)
 	mux.HandleFunc("PUT /v1/extensions/{id}/config", s.setExtensionConfig)
@@ -159,6 +160,37 @@ func (s *Server) disableExtension(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rec, err := s.extMgr.Disable(r.Context(), r.PathValue("id"))
+	if err != nil {
+		writeExtensionsErr(w, err, false)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"extension": rec})
+}
+
+func (s *Server) reportExtensionError(w http.ResponseWriter, r *http.Request) {
+	if !s.loopbackGuard(w, r, "extensions") {
+		return
+	}
+	if s.extMgr == nil {
+		writeProblem(w, http.StatusNotFound, usererr.ExtensionNotFound("extension manager unavailable"))
+		return
+	}
+	var in struct {
+		Error            string   `json:"error"`
+		ValidationErrors []string `json:"validationErrors"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	errMsg := strings.TrimSpace(in.Error)
+	if errMsg == "" && len(in.ValidationErrors) > 0 {
+		errMsg = strings.Join(in.ValidationErrors, "; ")
+	}
+	if errMsg == "" {
+		writeProblem(w, http.StatusBadRequest, usererr.Generic("invalid_request", "error or validationErrors is required"))
+		return
+	}
+	rec, err := s.extMgr.RecordFrontendError(r.Context(), r.PathValue("id"), errMsg, in.ValidationErrors)
 	if err != nil {
 		writeExtensionsErr(w, err, false)
 		return

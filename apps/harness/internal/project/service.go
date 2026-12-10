@@ -503,6 +503,9 @@ func (s *Service) Create(ctx context.Context, in Input) (Project, error) {
 	if err := saveSessionSettings(ctx, db, in.SessionSettings); err != nil {
 		return Project{}, err
 	}
+	if err := saveCodeMode(ctx, db, in.CodeMode); err != nil {
+		return Project{}, err
+	}
 	return s.load(ctx, db)
 }
 
@@ -593,6 +596,9 @@ func (s *Service) Update(ctx context.Context, pid string, in Input) (Project, er
 		return Project{}, err
 	}
 	if err := saveSessionSettings(ctx, db, in.SessionSettings); err != nil {
+		return Project{}, err
+	}
+	if err := saveCodeMode(ctx, db, in.CodeMode); err != nil {
 		return Project{}, err
 	}
 	if in.SessionSettings != nil {

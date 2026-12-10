@@ -43,6 +43,7 @@ import (
 	"github.com/ndolinschi/Octo/apps/harness/internal/limits"
 	"github.com/ndolinschi/Octo/apps/harness/internal/lsp"
 	"github.com/ndolinschi/Octo/apps/harness/internal/middleware"
+	"github.com/ndolinschi/Octo/apps/harness/internal/modes"
 	"github.com/ndolinschi/Octo/apps/harness/internal/orchestrator"
 	"github.com/ndolinschi/Octo/apps/harness/internal/prices"
 	"github.com/ndolinschi/Octo/apps/harness/internal/proctree"
@@ -294,6 +295,10 @@ func serve(ctx context.Context, cfg config.Config, addr string) error {
 	if err != nil {
 		return fmt.Errorf("init extensions manager: %w", err)
 	}
+	modesStore, err := modes.OpenStore(cfg.DataDir)
+	if err != nil {
+		return fmt.Errorf("init modes store: %w", err)
+	}
 	defer func() {
 		shutCtx, shutCancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer shutCancel()
@@ -358,6 +363,11 @@ func serve(ctx context.Context, cfg config.Config, addr string) error {
 		Features:        featureStore,
 		EventBus:        bus,
 		Middleware:      pipe,
+		Modes:           modesStore,
+		PluginModes:     extMgr,
+		PluginTools:     extMgr,
+		CodeMode:        orchestrator.NewCodeModeFactory(),
+		Children:        children,
 
 		BuiltinUnavailable:   builtinReason,
 		OllamaBaseURL:        cfg.OllamaBaseURL,
@@ -481,7 +491,7 @@ func serve(ctx context.Context, cfg config.Config, addr string) error {
 		bridge.WithPlugins(pluginReg), bridge.WithAccounts(accountSvc), bridge.WithLSP(pluginReg, lspMgr), bridge.WithTerminals(termMgr), bridge.WithLimits(limitStore), bridge.WithRouter(octo), bridge.WithFeatures(featureStore),
 		bridge.WithSettings(settingsMgr, isLoopbackAddr(ln.Addr())), bridge.WithBuiltinLoopFunc(builtin), bridge.WithProviders(provSvc), bridge.WithDefaultOrchestrator(orch.DefaultOrchestrator),
 		bridge.WithBots(botsSvc),
-		bridge.WithExtensionsManager(extMgr), bridge.WithEventBus(bus), bridge.WithMiddlewarePipeline(pipe),
+		bridge.WithExtensionsManager(extMgr), bridge.WithModesStore(modesStore), bridge.WithEventBus(bus), bridge.WithMiddlewarePipeline(pipe),
 		bridge.WithDiagnostics(func() any {
 			ok, why := builtin()
 			c := cfg
