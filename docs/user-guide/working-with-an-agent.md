@@ -3,19 +3,21 @@
 Under the message box of a session are three chips: the **mode**, the **permission level** and the **model** (which names the
 agent and its model, never an id). A chip that is too narrow loses its label first; its tooltip keeps the name.
 
-## Modes: Agent, Ask, Plan
+## Modes & Mods: Default, Accept edits, Plan, Bypass
 
-The mode says what the agent may do in the next requests. **Shift+Tab** in the box changes it, or use `/mode`.
+The mode pill in the composer controls what the agent may do for the current session (persisted per session). Press **Shift+Tab** in the box to cycle safe modes (**Default** → **Accept edits** → **Plan**), pick a mode from the menu, or use `/mode`.
+
+![Composer mode picker showing built-in modes, native ACP agent modes, and custom Mods](./assets/modes/01-mode-picker.png)
 
 | Mode | What the agent can do |
 | --- | --- |
-| **Agent** (default) | Read, edit, run commands, and delegate to helper agents, subject to the permission level below |
-| **Ask** | Read and answer only. Octo refuses edits and delegation, and refuses shell commands except one simple read-only command at a time (`ls`, `cat`, `head`, `tail`, `grep`, `rg`, `find` without `-exec`, `git status`, `git log`, `git diff`, and a few more). A refused call raises no approval card |
-| **Plan** | The same limits as Ask, and the answer is kept as a **plan** card. **Approve** the plan and a fresh Agent turn carries it out with the plan pinned in its instructions |
+| **Default (Ask before edits)** | Read and search freely; asks before edits, writes, and shell commands |
+| **Accept edits** | Auto-approves edits and writes inside project folders; still asks before shell commands and network fetches |
+| **Plan** | Read-only investigation; the answer is saved as a **plan** card with **Approve & Accept edits** and **Approve & Default** actions to switch modes and carry out the plan |
+| **Bypass permissions** | Auto-approves all actions in the session; never the default, skipped by **Shift+Tab**, and requires an explicit confirmation dialog (unavailable from paired remote devices) |
+| **Mods** | Custom modes configured in **Settings → Modes** or installed via plugins (`modes[]` in `plugin.json`) with custom instructions and `toolPolicy` allow/ask/deny rules per `toolKind` and path glob |
 
-With an external agent Octo also asks the agent to switch to its own matching mode when it has one, and denies the agent's
-write requests in Ask and Plan whatever the permission level **(not verified with a real agent: only the scripted agent
-advertises modes)**.
+Each entry in the mode picker indicates whether it is **Native** (synced directly with an external ACP agent's own mode via `session/set_mode` and `current_mode_update`) or **Enforced by Octo** (enforced by Octo's normalized tool-call pipeline, used for the built-in loop, Mods, and ACP agents without matching native modes; ACP native mode sync was verified with the scripted agent).
 
 ## Permission levels: Ask first, Accept edits, Allow all
 
