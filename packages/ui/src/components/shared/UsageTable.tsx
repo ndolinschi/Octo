@@ -163,7 +163,7 @@ function Body({
               label={`${r.open ? "Collapse" : "Expand"} models for ${r.label}`}
               size="xs"
               aria-expanded={r.open === true}
-              className="col-start-1 row-start-1 -ml-1 shrink-0 @md/utable:mr-1.5 @max-md/utable:!size-ctl-xs @max-md/utable:!h-ctl-xs @max-md/utable:!min-h-ctl-xs @max-md/utable:!min-w-ctl-xs"
+              className="col-start-1 row-start-1 -ml-1 shrink-0 @max-md/utable:!size-ctl-xs @max-md/utable:!h-ctl-xs @max-md/utable:!min-h-ctl-xs @max-md/utable:!min-w-ctl-xs @md/utable:mr-1.5"
               onClick={(e) => {
                 e.stopPropagation();
                 onToggle?.(r.key);
@@ -171,10 +171,7 @@ function Body({
             />
           )}
           <div className="col-start-2 min-w-0">
-            <span
-              className={cn("block min-w-0 truncate", !dim && "text-fg")}
-              title={r.key === r.label ? r.label : `${r.label} (${r.key})`}
-            >
+            <span className={cn("block min-w-0 truncate", !dim && "text-fg")} title={r.key === r.label ? r.label : `${r.label} (${r.key})`}>
               {r.label}
             </span>
             <span className="hidden pt-0.5 text-xs text-fg-3 tabular-nums @max-md/utable:block">{narrowSubline(r)}</span>
@@ -185,10 +182,7 @@ function Body({
               id={r.budgetId}
               // The cell's own clicks (and its popover's, which bubble through React's tree) must not open or close the row.
               onClick={(e) => e.stopPropagation()}
-              className={cn(
-                BUDGET_W,
-                "col-start-3 row-start-1 ml-1.5 flex shrink-0 justify-end self-center @max-md/utable:ml-0 @max-md/utable:w-auto",
-              )}
+              className={cn(BUDGET_W, "col-start-3 row-start-1 ml-1.5 flex shrink-0 justify-end self-center @max-md/utable:ml-0 @max-md/utable:w-auto")}
             >
               {r.budget}
             </div>
