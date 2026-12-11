@@ -154,38 +154,45 @@ function Body({
     >
       {/* 6h: the model (or project) names the row's numbers for a screen reader's table navigation. */}
       <th scope="row" className={cn("w-full max-w-0 px-2 text-left font-normal @max-md/utable:py-1.5", nested && "pl-6")}>
-        {/* U4 (polish 2026-12): one line on wide tables (chevron · name · budget slot pinned right); on narrow ones the
-            `in · out · reqs` line, then the budget on its own line, both under the name in its grid column, so they share its
-            text edge whatever the chevron's width (24px, 44px on a phone). The chevron's column is empty (0) when there is none. */}
-        <div className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3">
+        {/* U4 (polish 2026-12): wide — chevron · name · budget in one grid row; narrow — compact 24px chevron, name + `in · out · reqs`
+            stacked in one column (shared left edge), budget pinned on the title line. */}
+        <div className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 @max-md/utable:items-start @max-md/utable:gap-x-1.5">
           {r.expandable && (
             <IconButton
               icon={r.open ? ChevronDown : ChevronRight}
               label={`${r.open ? "Collapse" : "Expand"} models for ${r.label}`}
               size="xs"
               aria-expanded={r.open === true}
-              className="col-start-1 row-start-1 mr-1.5 -ml-1 shrink-0"
+              className="col-start-1 row-start-1 -ml-1 shrink-0 @md/utable:mr-1.5 @max-md/utable:!size-ctl-xs @max-md/utable:!h-ctl-xs @max-md/utable:!min-h-ctl-xs @max-md/utable:!min-w-ctl-xs"
               onClick={(e) => {
                 e.stopPropagation();
                 onToggle?.(r.key);
               }}
             />
           )}
-          <span className={cn("col-start-2 row-start-1 min-w-0 truncate", !dim && "text-fg")} title={r.key === r.label ? r.label : `${r.label} (${r.key})`}>
-            {r.label}
-          </span>
+          <div className="col-start-2 min-w-0">
+            <span
+              className={cn("block min-w-0 truncate", !dim && "text-fg")}
+              title={r.key === r.label ? r.label : `${r.label} (${r.key})`}
+            >
+              {r.label}
+            </span>
+            <span className="hidden pt-0.5 text-xs text-fg-3 tabular-nums @max-md/utable:block">{narrowSubline(r)}</span>
+          </div>
           {budget && !nested && (
             // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- only stops the budget button's click (and its popover's) reaching the row's expand toggle; the button inside is the keyboard target
             <div
               id={r.budgetId}
               // The cell's own clicks (and its popover's, which bubble through React's tree) must not open or close the row.
               onClick={(e) => e.stopPropagation()}
-              className={cn(BUDGET_W, "col-start-3 row-start-1 ml-1.5 flex shrink-0 justify-end @max-md/utable:ml-0", "@max-md/utable:w-auto")}
+              className={cn(
+                BUDGET_W,
+                "col-start-3 row-start-1 ml-1.5 flex shrink-0 justify-end self-center @max-md/utable:ml-0 @max-md/utable:w-auto",
+              )}
             >
               {r.budget}
             </div>
           )}
-          <span className="col-start-2 row-start-2 hidden pt-0.5 text-xs text-fg-3 tabular-nums @max-md/utable:block">{narrowSubline(r)}</span>
         </div>
       </th>
       <Cells r={r} dim={dim} />
