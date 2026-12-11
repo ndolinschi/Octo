@@ -154,23 +154,24 @@ function Body({
     >
       {/* 6h: the model (or project) names the row's numbers for a screen reader's table navigation. */}
       <th scope="row" className={cn("w-full max-w-0 px-2 text-left font-normal @max-md/utable:py-1.5", nested && "pl-6")}>
-        {/* U4 (polish 2026-12): one flex line on wide tables (chevron · name · budget slot pinned right); on narrow ones it
-            wraps: the `in · out · reqs` line, then the budget on its own line, both on the name's text edge. */}
-        <div className="flex min-w-0 flex-wrap items-center gap-x-1.5">
+        {/* U4 (polish 2026-12): one line on wide tables (chevron · name · budget slot pinned right); on narrow ones the
+            `in · out · reqs` line, then the budget on its own line, both under the name in its grid column, so they share its
+            text edge whatever the chevron's width (24px, 44px on a phone). The chevron's column is empty (0) when there is none. */}
+        <div className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center @max-md/utable:grid-cols-[auto_minmax(0,1fr)]">
           {r.expandable && (
             <IconButton
               icon={r.open ? ChevronDown : ChevronRight}
               label={`${r.open ? "Collapse" : "Expand"} models for ${r.label}`}
               size="xs"
               aria-expanded={r.open === true}
-              className="-ml-1 shrink-0"
+              className="col-start-1 row-start-1 mr-1.5 -ml-1 shrink-0"
               onClick={(e) => {
                 e.stopPropagation();
                 onToggle?.(r.key);
               }}
             />
           )}
-          <span className={cn("min-w-0 flex-1 truncate", !dim && "text-fg")} title={r.key === r.label ? r.label : `${r.label} (${r.key})`}>
+          <span className={cn("col-start-2 row-start-1 min-w-0 truncate", !dim && "text-fg")} title={r.key === r.label ? r.label : `${r.label} (${r.key})`}>
             {r.label}
           </span>
           {budget && !nested && (
@@ -180,14 +181,14 @@ function Body({
               onClick={(e) => e.stopPropagation()}
               className={cn(
                 BUDGET_W,
-                "flex shrink-0 justify-end @max-md/utable:order-last @max-md/utable:w-full @max-md/utable:justify-start @max-md/utable:pt-1",
-                r.expandable && "@max-md/utable:pl-5",
+                "col-start-3 row-start-1 ml-1.5 flex shrink-0 justify-end",
+                "@max-md/utable:col-start-2 @max-md/utable:row-start-3 @max-md/utable:ml-0 @max-md/utable:w-full @max-md/utable:justify-start @max-md/utable:pt-1",
               )}
             >
               {r.budget}
             </div>
           )}
-          <span className={cn("hidden basis-full pt-0.5 text-xs text-fg-3 tabular-nums @max-md/utable:block", r.expandable && "pl-5")}>{narrowSubline(r)}</span>
+          <span className="col-start-2 row-start-2 hidden pt-0.5 text-xs text-fg-3 tabular-nums @max-md/utable:block">{narrowSubline(r)}</span>
         </div>
       </th>
       <Cells r={r} dim={dim} />

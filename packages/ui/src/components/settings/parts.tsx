@@ -61,6 +61,11 @@ export function SettingsGroup(props: {
    * "This device"), so a page with a project picker in its title row shows which groups follow the picker.
    */
   scope?: string;
+  /**
+   * A control line between the caption (and `description`) and the surface, on the rows' text edge. For a control that
+   * belongs with the caption but does not fit its 20px line: Usage's period on a phone, where it is a row of 44px targets.
+   */
+  toolbar?: ReactNode;
   /** U3 (polish 2026-12): a `Notice` about the group's rows (Models: the models that can't run), under the surface and over the footer; it carries its own inset. */
   notice?: ReactNode;
 }) {
@@ -88,6 +93,7 @@ export function SettingsGroup(props: {
       )}
       {/* The rows' reading measure (SettingsRow's 56ch) plus the inset on both sides. */}
       {props.description && <p className="max-w-[59ch] px-settings-inset pb-1 text-xs text-pretty text-fg-3">{props.description}</p>}
+      {props.toolbar && <div className="px-settings-inset pb-1">{props.toolbar}</div>}
       <ListFrame>{props.children}</ListFrame>
       {props.notice && <div className="pt-1 empty:hidden">{props.notice}</div>}
       {props.footer && <div className="max-w-[59ch] px-settings-inset pt-1 text-xs text-pretty text-fg-3">{props.footer}</div>}

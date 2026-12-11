@@ -4,6 +4,7 @@ import { CLOCK_MINUTE_MS } from "../../lib/constants";
 import { errorMessage } from "../../lib/format";
 import { useNow } from "../../lib/hooks";
 import { useDelayedLoading } from "../../lib/hooksMore";
+import { usePhone } from "../../lib/phone";
 import { periodRange, usageRows, USAGE_PERIODS, type UsageRow } from "../../lib/usage/model";
 import { SESSION_STARTED_AT, type UsagePeriod } from "../../lib/usageView";
 import { useApp } from "../../state/app";
@@ -18,8 +19,8 @@ const DAY_MS = 86_400_000;
 
 type Models = { status: "loading" } | { status: "error"; message: string } | { status: "ok"; report: UsageReport };
 
-// U5 (polish 2026-12): the period is a segmented control on the caption line, not a 256px select row. Short labels so the
-// five periods fit beside the caption on a phone; the full label is each segment's tooltip.
+// U5 (polish 2026-12): the period is a segmented control on the caption line (its own line under the caption on a phone),
+// not a 256px select row. Short labels so the five periods fit a phone's width; the full label is each segment's tooltip.
 const SHORT: Record<UsagePeriod, string> = { session: "Session", today: "Today", "7d": "7d", "30d": "30d", all: "All" };
 const PERIOD_SEGMENTS = USAGE_PERIODS.map((p) => ({ id: p.id, label: SHORT[p.id], title: p.label }));
 
@@ -72,6 +73,7 @@ export function UsageByProject({
   const { bridge, projects } = useApp();
   const { name } = useModelNames();
   const [period, setPeriod] = useState<UsagePeriod>("all");
+  const phone = usePhone();
   const [report, setReport] = useState<{ status: "loading" } | { status: "error"; message: string } | { status: "ok"; value: UsageReport }>({
     status: "loading",
   });
@@ -176,11 +178,15 @@ export function UsageByProject({
     rows.length > usedCount
       ? `${usedCount} of ${rows.length} projects with usage in this period`
       : `${rows.length} ${rows.length === 1 ? "project" : "projects"}`;
+  const periodControl = <Segmented size="xs" label="Period" options={PERIOD_SEGMENTS} value={period} onChange={pick} />;
   return (
     <SettingsGroup
       label="Usage by project"
       id="row-usage"
-      aside={<Segmented size="xs" label="Period" options={PERIOD_SEGMENTS} value={period} onChange={pick} />}
+      // On a phone the period's 44px targets do not fit the caption's 20px line (they ran into the table and cut the
+      // caption to "Usage by p…"), so the period gets its own line under the caption there.
+      aside={phone ? undefined : periodControl}
+      toolbar={phone ? periodControl : undefined}
       footer={
         holdFooter ? undefined : (
           <div className="flex flex-col gap-1">
