@@ -940,7 +940,7 @@ const STATES = [
       try {
         await page.locator("[data-settings]").waitFor({ timeout: T });
         await page.getByRole("link", { name: "Commands" }).first().click({ timeout: T });
-        await page.getByRole("button", { name: "Add", exact: true }).first().click({ timeout: T });
+        await page.getByRole("button", { name: "Add command", exact: true }).first().click({ timeout: T });
         await page.locator("[data-field-row]").first().waitFor({ timeout: T });
       } catch {
         skip("the command form did not open");
