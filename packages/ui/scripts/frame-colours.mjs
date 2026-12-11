@@ -87,15 +87,62 @@ async function check(label, page) {
 
 async function fresh(scheme) {
   const ctx = await newContext(browser, { viewport: { width: 1440, height: 900 }, colorScheme: scheme });
+  await ctx.addInitScript((theme) => {
+    try {
+      localStorage.setItem("octo.theme", theme);
+      // Flat project links in the sidebar; the default sessions tree intercepts clicks on the project name.
+      localStorage.setItem("octo.sidebarView", "tree");
+    } catch {
+      /* storage unavailable */
+    }
+  }, scheme);
   const page = await ctx.newPage();
-  await page.goto(`${BASE}/?demo=1`);
+  await page.goto(`${BASE}/?demo=1`, { waitUntil: "domcontentloaded" });
+  await page.locator('nav[aria-label="Projects"] a').first().waitFor({ timeout: 20000 });
   await page.waitForTimeout(700);
   return page;
 }
 const open = async (page, name) => {
-  await page.getByText(name, { exact: false }).first().click();
+  const link = page.locator('nav[aria-label="Projects"] a', { hasText: name }).first();
+  if (
+    !(await link
+      .waitFor({ state: "visible", timeout: 5000 })
+      .then(
+        () => true,
+        () => false,
+      ))
+  ) {
+    const show = page.getByRole("button", { name: "Show sidebar" }).first();
+    if (await show.isVisible().catch(() => false)) await show.click();
+    await link.waitFor({ state: "visible", timeout: 10000 });
+  }
+  await link.click({ timeout: 20000 });
+  await page.locator("[data-dock-group], #octo-composer").first().waitFor({ timeout: 20000 });
   await page.waitForTimeout(600);
 };
+
+async function chooseMode(page, mode) {
+  const box = page.locator("#octo-composer");
+  await box.click();
+  const chip = page.locator("[data-chip=mode]").filter({ visible: true }).first();
+  if (await chip.isVisible().catch(() => false)) {
+    await chip.click();
+    const nameRe = new RegExp("^" + mode + "\\b", "i");
+    const item = page
+      .getByRole("menuitemradio", { name: nameRe })
+      .or(page.getByRole("menuitem", { name: nameRe }))
+      .first();
+    if (await item.isVisible().catch(() => false)) {
+      await item.click();
+      await page.waitForTimeout(300);
+      return;
+    }
+    await page.keyboard.press("Escape");
+  }
+  await box.fill("/mode " + mode.toLowerCase());
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(400);
+}
 
 if (SELFTEST) {
   const page = await fresh("dark");
@@ -141,9 +188,8 @@ for (const scheme of ["dark", "light"]) {
   const page = await fresh("dark");
   await open(page, "Release notes");
   const box = page.locator("#octo-composer");
+  await chooseMode(page, "Plan");
   await box.click();
-  await page.keyboard.press("Shift+Tab");
-  await page.keyboard.press("Shift+Tab");
   await box.fill("plan the release checklist");
   await page.keyboard.press("Enter");
   await page.waitForSelector("[data-plan=pending]", { timeout: 40000 });
