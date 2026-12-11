@@ -23,7 +23,7 @@ import { CommandsSection } from "./CommandsSection";
 import { AppearanceSection, GeneralSection } from "./GeneralSection";
 import { HarnessSettingsProvider } from "./harnessSettings";
 import { ModelsSection } from "./ModelsSection";
-import { SettingsActionsProvider, type SettingsActions } from "./pageContext";
+import { SettingsActionsProvider, TitleAsideSlot, type SettingsActions } from "./pageContext";
 import { PrivacySection } from "./PrivacySection";
 import { RemoteAccessSection } from "./RemoteAccessSection";
 import { EditorSection, MemorySection, UsageSection } from "./ProjectSections";
@@ -97,7 +97,9 @@ export function SettingsPage(props: {
   const searching = query.trim() !== "";
   const results = useMemo(() => searchSettings(query, { phone }), [query, phone]);
   const scroller = useRef<HTMLDivElement>(null);
-  const [target, setTarget] = useState<string | null>(null);
+  const [target, setTarget] = useState<IndexedRow | null>(null);
+  // U1 (polish 2026-12): the right of the title row, where a per-project section puts its project picker (`TitleAside`).
+  const [titleAside, setTitleAside] = useState<HTMLDivElement | null>(null);
   const { connect, restart, onBack } = props;
   const actions = useMemo<SettingsActions>(
     () => ({
@@ -128,7 +130,8 @@ export function SettingsPage(props: {
   useEffect(() => {
     if (!target) return;
     const id = window.setTimeout(() => {
-      const row = document.getElementById(`row-${target}`);
+      // U7 (polish 2026-12): a row whose group is hidden for the current choice lands on the row that shows it.
+      const row = document.getElementById(`row-${target.id}`) ?? (target.fallback ? document.getElementById(`row-${target.fallback}`) : null);
       row?.scrollIntoView({ block: "center" });
       row?.querySelector<HTMLElement>("button, input, a[href]")?.focus({ preventScroll: true });
       setTarget(null);
@@ -139,7 +142,7 @@ export function SettingsPage(props: {
   const open = (r: IndexedRow) => {
     setQuery("");
     window.location.hash = settingsHref(r.section);
-    setTarget(r.id);
+    setTarget(r);
   };
   // S4: from the search field, ArrowDown goes to the first result and Enter opens it; arrows then move between results.
   const resultList = useRef<HTMLDivElement>(null);
@@ -165,6 +168,21 @@ export function SettingsPage(props: {
     };
   }, []);
 
+  const titleHidden = !searching && (index || phone);
+  const title = (
+    <h1
+      // 4: the title a route change focuses (lib/routeFocus.ts): programmatic focus, so no ring.
+      id="octo-page-title"
+      data-page-title
+      tabIndex={-1}
+      // The phone's header names the open section; the title here is for a screen reader only.
+      className={cn("min-w-0 flex-1 px-settings-inset text-title text-fg focus-visible:shadow-none", titleHidden && "sr-only")}
+    >
+      {searching ? "Search" : index ? "Settings" : sectionLabel(section)}
+    </h1>
+  );
+  const aside = <div ref={setTitleAside} data-title-aside className="flex min-w-0 items-center empty:hidden max-settings:w-full" />;
+
   return (
     <HarnessSettingsProvider>
       <SettingsActionsProvider value={actions}>
@@ -175,7 +193,8 @@ export function SettingsPage(props: {
               <div
                 // S1: one column for every section (Providers included) and one left edge (`settings-inset`) for the title, the
                 // group captions and the rows' labels.
-                className="mx-auto flex w-full max-w-settings-page flex-col gap-6 px-6 pt-8 pb-10 max-sm:px-4 max-sm:pt-4"
+                // S5 (polish 2026-12): the 40px title row starts 8px under the top, level with the navigation's "Close settings".
+                className="mx-auto flex w-full max-w-settings-page flex-col gap-6 px-6 pt-2 pb-10 max-sm:px-4 max-sm:pt-4"
               >
                 {/* A9.1: on the phone the way back to the list is the header's "←" (PhoneChrome, `sectionBack`), not a link here. */}
                 {index && <SearchField label="Search settings" value={query} onChange={setQuery} onKeyDown={searchKeys} />}
@@ -196,16 +215,19 @@ export function SettingsPage(props: {
                   </div>
                   <SearchField label="Search settings" value={query} onChange={setQuery} onKeyDown={searchKeys} />
                 </div>
-                <h1
-                  // 4: the title a route change focuses (lib/routeFocus.ts): programmatic focus, so no ring.
-                  id="octo-page-title"
-                  data-page-title
-                  tabIndex={-1}
-                  // The phone's header names the open section; the title here is for a screen reader only.
-                  className={cn("px-settings-inset text-title text-fg focus-visible:shadow-none", !searching && (index || phone) && "sr-only")}
-                >
-                  {searching ? "Search" : index ? "Settings" : sectionLabel(section)}
-                </h1>
+                {/* S5/U1 (polish 2026-12): one 40px title row, the section's project picker at its right; under the settings
+                    breakpoint the picker takes its own line. On the phone (the title is for a screen reader) only the picker shows. */}
+                {titleHidden ? (
+                  <>
+                    {title}
+                    {aside}
+                  </>
+                ) : (
+                  <div className="flex min-h-ctl-lg flex-wrap items-center gap-x-4 gap-y-2">
+                    {title}
+                    {aside}
+                  </div>
+                )}
                 {index && !searching ? (
                   <ListFrame>
                     {SECTIONS.map((x) =>
@@ -238,7 +260,7 @@ export function SettingsPage(props: {
                       // Reached by a link or a search result: the harness would refuse every change here.
                       <Notice tone="info">{`${sectionLabel(section)} can't be changed from this device. ${ON_YOUR_COMPUTER}.`}</Notice>
                     ) : (
-                      CONTENT[section](props.projectId ?? null)
+                      <TitleAsideSlot.Provider value={titleAside}>{CONTENT[section](props.projectId ?? null)}</TitleAsideSlot.Provider>
                     )}
                   </div>
                 )}

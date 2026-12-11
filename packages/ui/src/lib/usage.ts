@@ -158,12 +158,23 @@ export function formatCountdown(ms: number): string {
   return formatDuration(Math.max(0, ms));
 }
 
-/** "resets in 42s" (stops at 0s); null when the provider sent no reset time. */
+/**
+ * "resets in 42s"; once the reset time has passed, "reset · updates on the next answer" (U6: "resets in 0s" read as a
+ * countdown stuck at zero, while the number shown is simply from before the reset). Null when the provider sent no reset time.
+ */
 export function resetLabel(resetsAt: string | null, now: number): string | null {
   if (!resetsAt) return null;
   const t = Date.parse(resetsAt);
   if (Number.isNaN(t)) return null;
+  if (t <= now) return "reset · updates on the next answer";
   return `resets in ${formatCountdown(t - now)}`;
+}
+
+/** True when the provider's reset time has passed: the figures shown are from before the reset. */
+export function isPastReset(resetsAt: string | null, now: number): boolean {
+  if (!resetsAt) return false;
+  const t = Date.parse(resetsAt);
+  return !Number.isNaN(t) && t <= now;
 }
 
 /** Limits older than this are shown dimmed as stale (the harness keeps the last headers it saw). */

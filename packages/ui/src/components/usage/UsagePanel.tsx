@@ -61,16 +61,17 @@ export function UsagePanel() {
         actions={
           showFilters ? (
             <div className="flex items-center gap-1.5">
-              <div className="w-32 @max-sm:w-28">
+              <div className="w-40 @max-sm:w-36">
                 <Select
                   size="sm"
                   label="Period"
+                  prefix="Period:"
                   value={view.period}
                   onChange={(period) => setView({ period: USAGE_PERIODS.find((p) => p.id === period)?.id ?? view.period })}
                   options={PERIOD_OPTIONS}
                 />
               </div>
-              <div className="w-32 @max-sm:w-28">
+              <div className="w-40 min-w-[11.5rem] @max-sm:min-w-[10rem]">
                 <Select
                   size="sm"
                   label="Scope"

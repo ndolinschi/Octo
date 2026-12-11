@@ -1,7 +1,7 @@
 import type { Limit } from "@octo/agent-client";
 import { useMemo } from "react";
 import { cn } from "../../lib/cn";
-import { isStale, limitKindLabel, observedLabel, remainingShare, remainingText, resetLabel, sortLimits, spentShare } from "../../lib/usage";
+import { isPastReset, isStale, limitKindLabel, observedLabel, remainingShare, remainingText, resetLabel, sortLimits, spentShare } from "../../lib/usage";
 import { InfoSection } from "../primitives/InfoList";
 import { modelLabel } from "../primitives/statusMore";
 
@@ -32,6 +32,7 @@ function LimitRow({ limit, now, variant }: { limit: Limit; now: number; variant:
   // B43: the bar is what is spent (it grows as the limit is used), the words say what is left.
   const spent = spentShare(limit);
   const stale = isStale(limit.observed_at, now);
+  const pastReset = isPastReset(limit.resets_at, now);
   const reset = resetLabel(limit.resets_at, now);
   const provider = limitProviderName(limit.provider);
   const model = modelLabel(limit.model);
@@ -51,14 +52,14 @@ function LimitRow({ limit, now, variant }: { limit: Limit; now: number; variant:
         <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-0.5">
           {variant === "settings" ? (
             <>
-              <span className="shrink-0 font-medium text-fg">{provider}</span>
-              <span className="min-w-0 truncate text-fg-2">{model}</span>
+              <span className={cn("shrink-0 font-medium", pastReset ? "text-fg-2" : "text-fg")}>{provider}</span>
+              <span className={cn("min-w-0 truncate", pastReset ? "text-fg-3" : "text-fg-2")}>{model}</span>
               <span className="shrink-0 text-xs text-fg-3">{kind}</span>
             </>
           ) : (
             <>
-              <span className="shrink-0 text-fg">{model}</span>
-              <span className="min-w-0 truncate text-fg-2">{kind}</span>
+              <span className={cn("shrink-0", pastReset ? "text-fg-2" : "text-fg")}>{model}</span>
+              <span className={cn("min-w-0 truncate", pastReset ? "text-fg-3" : "text-fg-2")}>{kind}</span>
             </>
           )}
         </span>
@@ -66,7 +67,7 @@ function LimitRow({ limit, now, variant }: { limit: Limit; now: number; variant:
           title={exactRemaining}
           className={cn(
             "shrink-0 text-xs tabular-nums",
-            left !== null && left < ERR_BELOW ? "text-err" : left !== null && left < WARN_BELOW ? "text-warn" : "text-fg-2",
+            pastReset ? "text-fg-3" : left !== null && left < ERR_BELOW ? "text-err" : left !== null && left < WARN_BELOW ? "text-warn" : "text-fg-2",
           )}
         >
           {remainingText(limit)}
@@ -79,7 +80,7 @@ function LimitRow({ limit, now, variant }: { limit: Limit; now: number; variant:
         className="block h-1 w-full overflow-hidden rounded-full bg-active"
       >
         {spent !== null && left !== null && (
-          <span className={cn("block h-full min-w-0.5 rounded-full", meterTone(left))} style={{ width: `${spent * 100}%` }} />
+          <span className={cn("block h-full min-w-0.5 rounded-full", pastReset ? "bg-fg-3" : meterTone(left))} style={{ width: `${spent * 100}%` }} />
         )}
       </span>
       <div className="flex min-h-4 flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-fg-3 tabular-nums">

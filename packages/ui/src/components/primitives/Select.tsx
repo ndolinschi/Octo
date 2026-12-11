@@ -43,6 +43,8 @@ type SelectProps = {
   /** `aria-required` of the trigger. */
   required?: boolean;
   id?: string;
+  /** Short label prefix rendered inside the trigger before the chosen value (e.g. "Period:"). */
+  prefix?: string;
   className?: string;
 };
 
@@ -160,7 +162,10 @@ export const Select = forwardRef<HTMLButtonElement, SelectProps>(function Select
           props.className,
         )}
       >
-        <span className={cn("min-w-0 truncate", !current && "text-fg-3")}>{current?.label ?? props.placeholder ?? ""}</span>
+        <span className={cn("min-w-0 truncate", !current && "text-fg-3")}>
+          {props.prefix && <span className="mr-1 text-fg-3">{props.prefix}</span>}
+          {current?.label ?? props.placeholder ?? ""}
+        </span>
         <Glyph icon={side === "top" ? ChevronsUpDown : ChevronDown} size={14} className="shrink-0 text-fg-3" />
       </button>
       <Presence show={open}>

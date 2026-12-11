@@ -102,7 +102,16 @@ export function MemoryView(props: {
         lead={<PanelPurpose tool="memory" />}
         actions={
           <div className="w-72 max-w-[calc(100vw-88px)] max-sm:w-52">
-            <SearchField ref={field} label="Search memory" placeholder="Search memory…" size="sm" value={query} onChange={setQuery} className="w-full" />
+            <SearchField
+              ref={field}
+              label="Search memory"
+              placeholder="Search memory…"
+              size="sm"
+              shortcut={typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘F" : "Ctrl+F"}
+              value={query}
+              onChange={setQuery}
+              className="w-full"
+            />
           </div>
         }
         views={

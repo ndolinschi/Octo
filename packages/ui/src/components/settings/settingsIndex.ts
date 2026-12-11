@@ -41,6 +41,8 @@ export type IndexedRow = {
   keywords?: string;
   /** A8: a row the phone does not show (it has no keyboard). */
   desktopOnly?: true;
+  /** U7 (polish 2026-12): the row a result scrolls to when this one is hidden (its group shows only for one choice). */
+  fallback?: string;
 };
 
 export const SETTINGS_INDEX: readonly IndexedRow[] = [
@@ -264,6 +266,7 @@ export const SETTINGS_INDEX: readonly IndexedRow[] = [
     title: "Ollama small-tier model",
     description: "The Ollama model tag used when inline completion runs through the small tier",
     keywords: "ollama small tier completion qwen model tag autocomplete",
+    fallback: "completion",
   },
   {
     section: "editor",
@@ -271,6 +274,7 @@ export const SETTINGS_INDEX: readonly IndexedRow[] = [
     title: "Ollama server URL",
     description: "Where Ollama listens for inline completion requests",
     keywords: "ollama url endpoint local completion small tier",
+    fallback: "completion",
   },
   {
     section: "integrations",
@@ -319,9 +323,9 @@ export const SETTINGS_INDEX: readonly IndexedRow[] = [
   {
     section: "memory",
     id: "feature-auto-memory",
-    title: "Auto-memory prompt & digest",
-    description: "Global feature flag for automatic memory prompts and end-of-turn digests across all projects",
-    keywords: "feature flag auto memory digest toggle global",
+    title: "Allow auto-memory",
+    description: "Whether agents may ask to save memories and update end-of-turn digests, in every project",
+    keywords: "feature flag auto memory prompt digest toggle global all projects",
   },
   {
     section: "memory",

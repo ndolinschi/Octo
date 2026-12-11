@@ -1,4 +1,5 @@
 import type { Project, ProjectCommand, ProjectInput, ReviewConfig } from "@octo/agent-client";
+import { Plus } from "lucide-react";
 import { useId, useState } from "react";
 import { renameOffered } from "../../lib/commands/config";
 import { errorMessage } from "../../lib/format";
@@ -8,8 +9,8 @@ import { Button } from "../primitives/Button";
 import { Select } from "../primitives/Select";
 import { SkeletonList } from "../primitives/Skeleton";
 import { CommandDialog, GlobsDialog, OfferedDialog } from "./CommandDialogs";
-import { LoadErrorRow, SaveStatus, SELECT_W, SettingsGroup, SettingsRow } from "./parts";
-import { ScopeRow, useProjectScope } from "./scope";
+import { LoadErrorRow, SaveStatus, SELECT_W, SettingsAddRow, SettingsGroup, SettingsRow } from "./parts";
+import { ScopePicker, useProjectScope } from "./scope";
 import { useProjectDetails } from "./useProjectDetails";
 import { useSave } from "./useSave";
 
@@ -38,28 +39,24 @@ export function CommandsSection({ projectId }: { projectId: string | null }) {
     <>
       <ReviewDisplayGroup />
       {details.status === "loading" && (
-        <SettingsGroup label="Commands">
+        <SettingsGroup label="Commands" scope="This project">
           <SkeletonList count={2} size="lg" twoLine />
         </SettingsGroup>
       )}
       {details.status === "error" && (
-        <SettingsGroup label="Commands">
+        <SettingsGroup label="Commands" scope="This project">
           <LoadErrorRow what="projects" message={details.message} hint="Check that Octo's local service is running, then retry." onRetry={retry} />
         </SettingsGroup>
       )}
       {details.status === "ready" && details.projects.length === 0 && (
-        <SettingsGroup label="Commands">
+        <SettingsGroup label="Commands" scope="This project">
           <SettingsRow title="No projects yet" description="Each project gets its own commands and review settings here." />
         </SettingsGroup>
       )}
       {details.status === "ready" && project && (
         <>
-          <ScopeRow
-            projects={sorted}
-            value={project.id}
-            onChange={choose}
-            description="Applies to the selected project. Commands and pull request review rules are saved per project."
-          />
+          {/* U1 (polish 2026-12): the scope menu sits in the page's title row; the groups below say they follow it. */}
+          <ScopePicker projects={sorted} value={project.id} onChange={choose} />
           <ProjectCommands key={project.id} project={project} update={update} />
         </>
       )}
@@ -73,7 +70,7 @@ function ReviewDisplayGroup() {
   const [saved, run] = useSave();
   const preferId = useId();
   return (
-    <SettingsGroup label="Review display" footer="Applies to every pull request review on this device.">
+    <SettingsGroup label="Review display" scope="This device" footer="Applies to every pull request review on this device.">
       <SettingsRow
         rowId="review-prefer"
         title="Diff layout"
@@ -131,6 +128,7 @@ function ProjectCommands({ project, update }: { project: Project; update: Update
     <>
       <SettingsGroup
         label="Commands"
+        scope="This project"
         id="row-project-commands"
         footer="Start them from a pull request's Run menu or by name. Only you can start them; agents can't."
       >
@@ -138,32 +136,26 @@ function ProjectCommands({ project, update }: { project: Project; update: Update
         {commands.map((c, i) => (
           <SettingsRow
             key={c.name}
+            actionRow
+            onActivate={() => setEditing({ kind: "command", index: i })}
+            activateLabel={`Edit command ${c.name}`}
             title={c.name}
             description={
-              // The command line in mono; the words about it in the row's own face.
               <span className="text-xs">
                 <span className="font-mono">{c.command}</span>
                 {c.pinned ? " · in the header" : ""}
               </span>
             }
             control={
-              <Button size="sm" onClick={() => setEditing({ kind: "command", index: i })}>
+              <Button size="sm" className="hidden sm:inline-flex" onClick={() => setEditing({ kind: "command", index: i })}>
                 Edit
               </Button>
             }
           />
         ))}
-        <SettingsRow
-          title="Add a command"
-          description="Or add suggestions from package.json, the Makefile and the justfile in a review's Run menu."
-          control={
-            <Button size="sm" onClick={() => setEditing({ kind: "command", index: null })}>
-              Add
-            </Button>
-          }
-        />
+        <SettingsAddRow label="Add a command" icon={Plus} onClick={() => setEditing({ kind: "command", index: null })} />
       </SettingsGroup>
-      <SettingsGroup label="Pull request review" id="row-review-config">
+      <SettingsGroup label="Pull request review" scope="This project" id="row-review-config">
         <SettingsRow
           rowId="review-commands"
           title="Commands offered"

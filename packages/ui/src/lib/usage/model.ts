@@ -9,7 +9,7 @@ export const USAGE_PERIODS: readonly { id: UsagePeriod; label: string }[] = [
   { id: "today", label: "Today" },
   { id: "7d", label: "7 days" },
   { id: "30d", label: "30 days" },
-  { id: "all", label: "All" },
+  { id: "all", label: "All time" },
 ];
 
 /** `from` / `to` for `GET /v1/usage`; `to` is left to the harness (tomorrow, UTC). "This session" is since the window opened. */
@@ -48,7 +48,7 @@ export function chartDays(period: UsagePeriod, firstDay: string | null, now: num
 }
 
 export function periodText(period: UsagePeriod): string {
-  return USAGE_PERIODS.find((p) => p.id === period)?.label ?? "All";
+  return USAGE_PERIODS.find((p) => p.id === period)?.label ?? "All time";
 }
 
 /** Spent money (null: an API row without a price) and what subscription rows would have cost (never added to spend). */

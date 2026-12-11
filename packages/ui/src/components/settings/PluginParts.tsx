@@ -1,17 +1,18 @@
 import type { ExtensionRecord, InputAnswer } from "@octo/agent-client";
 import { Puzzle, SlidersHorizontal, Trash2, Upload } from "lucide-react";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { cn } from "../../lib/cn";
 import { errorMessage, structuredError } from "../../lib/format";
 import { useLatest } from "../../lib/hooks";
 import { Button } from "../primitives/Button";
 import { Glyph } from "../primitives/Glyph";
+import { LeadingTile } from "../primitives/LeadingTile";
 import { Notice } from "../primitives/Notice";
 import { Switch } from "../primitives/Switch";
 import { TextArea } from "../primitives/TextField";
 import { SchemaForm } from "../shared/SchemaForm";
 import { useSchemaForm } from "../shared/useSchemaForm";
-import { SaveStatus } from "./parts";
+import { SaveStatus, SettingsRow } from "./parts";
 import { buildPluginConfigPayload, preparePluginConfigForm, type PreparedPluginConfigForm } from "./pluginConfigForm";
 import { useSave } from "./useSave";
 import { usePluginFrontendError } from "../../state/pluginRuntimeBus";
@@ -21,9 +22,12 @@ export function PluginDropzone({
   disabled,
   onPick,
   onArchive,
+  status,
 }: {
   installing: boolean;
   disabled: boolean;
+  /** The result of the last install (a one-line `Notice`), in the row's status slot. */
+  status?: ReactNode;
   onPick(): void;
   onArchive(file: File): void;
 }) {
@@ -64,25 +68,33 @@ export function PluginDropzone({
     };
   }, [disabledRef, onArchiveRef]);
 
+  // S2 (polish 2026-12): the drop zone is the group's one row, not a dashed card inside the list's card: a settings row
+  // (label, explanation, the button at the right edge) whose surface takes the drop tint and a dashed inset edge while a
+  // file is dragged over it.
   return (
     <div
       ref={dropRef}
       data-plugin-dropzone
       className={cn(
-        "flex flex-wrap items-center justify-between gap-4 rounded-xl border border-dashed p-4 transition-colors duration-fast",
-        dragging && !disabled ? "border-drop-edge bg-drop" : "border-line-strong bg-raised",
+        "rounded-xl border border-dashed border-line-strong bg-raised transition-colors duration-fast",
+        dragging && !disabled && "border-drop-edge bg-drop",
       )}
     >
-      <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <span className="text-sm font-medium text-fg">Drop a plugin .zip bundle here</span>
-        <span className="text-xs text-fg-3">
-          Archives must include <code className="font-mono text-fg-2">plugin.json</code> (<code className="font-mono text-fg-2">octo.plugin/v1</code>) at the
-          root.
-        </span>
-      </div>
-      <Button variant="primary" size="sm" icon={Upload} loading={installing} disabled={disabled} onClick={onPick}>
-        Install .zip
-      </Button>
+      <SettingsRow
+        title="Drop a plugin .zip bundle here"
+        description={
+          <>
+            Archives must include <code className="font-mono text-fg-2">plugin.json</code> (<code className="font-mono text-fg-2">octo.plugin/v1</code>) at the
+            root.
+          </>
+        }
+        status={status}
+        control={
+          <Button variant="secondary" size="sm" icon={Upload} loading={installing} disabled={disabled} onClick={onPick}>
+            Install .zip
+          </Button>
+        }
+      />
     </div>
   );
 }
@@ -290,17 +302,18 @@ export function PluginRow({
   };
 
   return (
-    <div data-plugin-row={record.id} className="flex flex-col gap-3 px-settings-inset py-4">
-      <div className="flex flex-wrap items-start gap-3">
-        <span className="mt-0.5 grid size-5 shrink-0 place-items-center text-fg-2">
-          <Glyph icon={Puzzle} size={16} />
-        </span>
-
-        <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-base/5 font-medium text-fg">{record.name}</span>
-            <span className="rounded-sm bg-raised px-1.5 py-0.5 font-mono text-xs text-fg-2">{`v${record.version}`}</span>
-            <span className={cn("inline-flex items-center gap-1.5 rounded-full bg-raised px-2 py-0.5 text-xs shadow-card", status.toneClass)}>
+    // S3/I4 (polish 2026-12): the settings row's padding and right edge; the puzzle glyph in a `LeadingTile` centred on the
+    // row's text (grid row 1), and everything under the header (errors, the config form) on the text's edge (column 2).
+    <div data-plugin-row={record.id} className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 px-settings-inset py-3">
+      <LeadingTile className="self-center">
+        <Glyph icon={Puzzle} size={16} />
+      </LeadingTile>
+      <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
+        <div className="flex min-w-0 flex-1 basis-64 flex-col">
+          <div className="flex min-h-5 flex-wrap items-center gap-2">
+            <span className="text-base/5 text-fg">{record.name}</span>
+            <span className="rounded-xs bg-raised px-1.5 font-mono text-xs leading-4 text-fg-2">{`v${record.version}`}</span>
+            <span className={cn("inline-flex items-center gap-1.5 text-xs", status.toneClass)}>
               <span aria-hidden className={cn("size-1.5 rounded-full", status.dotClass)} />
               {status.label}
             </span>
@@ -311,12 +324,22 @@ export function PluginRow({
             {record.author ? ` · ${record.author}` : ""}
           </p>
 
-          {record.description && <p className="max-w-[59ch] text-xs text-pretty text-fg-2">{record.description}</p>}
+          {record.description && <p className="max-w-[56ch] text-xs text-pretty text-fg-3">{record.description}</p>}
 
-          {summary.length > 0 && <p className="text-xs text-fg-3">{summary.join(" · ")}</p>}
+          {/* S3: what the plugin adds and what it may do, as one quiet meta block: the counts, then the permissions as compact chips. */}
+          {(summary.length > 0 || record.permissions.length > 0) && (
+            <div className="mt-1 flex flex-wrap items-center gap-1 text-xs text-fg-3" aria-label="Permissions">
+              {summary.length > 0 && <span className="mr-1">{summary.join(" · ")}</span>}
+              {record.permissions.map((perm) => (
+                <span key={perm} className="rounded-xs bg-hover px-1 font-mono leading-4">
+                  {perm}
+                </span>
+              ))}
+            </div>
+          )}
         </div>
 
-        <div className="flex shrink-0 flex-wrap items-center gap-2">
+        <div className="flex shrink-0 flex-wrap items-center gap-3">
           <SaveStatus state={saveState} />
           {canConfigure(record) && (
             <Button
@@ -343,70 +366,62 @@ export function PluginRow({
         </div>
       </div>
 
-      {record.permissions.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1 pl-8" aria-label="Permissions">
-          {record.permissions.map((perm) => (
-            <span key={perm} className="rounded-sm bg-raised px-1.5 py-0.5 font-mono text-xs text-fg-3">
-              {perm}
-            </span>
-          ))}
-        </div>
-      )}
+      <div className="col-start-2 flex min-w-0 flex-col gap-3 pt-3 empty:hidden">
+        {validationErrors.length > 0 && (
+          <div data-plugin-validation-errors={record.id}>
+            <Notice tone="error" form="block" title="Permission validation failed">
+              <ul className="list-disc pl-4">
+                {validationErrors.map((err) => (
+                  <li key={err}>{err}</li>
+                ))}
+              </ul>
+            </Notice>
+          </div>
+        )}
 
-      {validationErrors.length > 0 && (
-        <div className="pl-8" data-plugin-validation-errors={record.id}>
-          <Notice tone="error" form="block" title="Permission validation failed">
-            <ul className="list-disc pl-4">
-              {validationErrors.map((err) => (
-                <li key={err}>{err}</li>
-              ))}
-            </ul>
-          </Notice>
-        </div>
-      )}
+        {record.lastError && !validationErrors.includes(record.lastError) && (
+          <div>
+            <Notice tone="error">{record.lastError}</Notice>
+          </div>
+        )}
 
-      {record.lastError && !validationErrors.includes(record.lastError) && (
-        <div className="pl-8">
-          <Notice tone="error">{record.lastError}</Notice>
-        </div>
-      )}
+        {frontendError && frontendError !== record.lastError && !validationErrors.includes(frontendError) && (
+          <div data-plugin-frontend-error={record.id}>
+            <Notice tone="error" form="block" title="Frontend activation failed">
+              {frontendError}
+            </Notice>
+          </div>
+        )}
 
-      {frontendError && frontendError !== record.lastError && !validationErrors.includes(frontendError) && (
-        <div className="pl-8" data-plugin-frontend-error={record.id}>
-          <Notice tone="error" form="block" title="Frontend activation failed">
-            {frontendError}
-          </Notice>
-        </div>
-      )}
+        {configLoadError && (
+          <div>
+            <Notice tone="error">{configLoadError}</Notice>
+          </div>
+        )}
 
-      {configLoadError && (
-        <div className="pl-8">
-          <Notice tone="error">{configLoadError}</Notice>
-        </div>
-      )}
-
-      {configuring && configSession?.plugin.id === record.id && (
-        <div className="mt-1 border-t border-line pt-4 pl-8" data-plugin-config={record.id}>
-          {preparedForm?.ok ? (
-            <PluginSchemaConfigForm
-              key={`${record.id}:${configSession.revision}`}
-              plugin={record}
-              prepared={preparedForm}
-              disabled={disabled}
-              onSave={(next) => onSaveConfig(record.id, next)}
-              onCancel={onCloseConfigure}
-            />
-          ) : (
-            <PluginRawJsonConfigForm
-              key={`${record.id}:${configSession.revision}`}
-              initialConfig={configSession.config}
-              disabled={disabled}
-              onSave={(next) => onSaveConfig(record.id, next)}
-              onCancel={onCloseConfigure}
-            />
-          )}
-        </div>
-      )}
+        {configuring && configSession?.plugin.id === record.id && (
+          <div className="border-t border-line pt-4" data-plugin-config={record.id}>
+            {preparedForm?.ok ? (
+              <PluginSchemaConfigForm
+                key={`${record.id}:${configSession.revision}`}
+                plugin={record}
+                prepared={preparedForm}
+                disabled={disabled}
+                onSave={(next) => onSaveConfig(record.id, next)}
+                onCancel={onCloseConfigure}
+              />
+            ) : (
+              <PluginRawJsonConfigForm
+                key={`${record.id}:${configSession.revision}`}
+                initialConfig={configSession.config}
+                disabled={disabled}
+                onSave={(next) => onSaveConfig(record.id, next)}
+                onCancel={onCloseConfigure}
+              />
+            )}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

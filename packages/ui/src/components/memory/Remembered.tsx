@@ -221,7 +221,7 @@ function RememberedRow(props: {
     // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Esc closes the open row from anywhere inside it
     <li ref={box} onKeyDown={onKeyDown} className={cn(props.open && "mb-1 rounded-sm bg-active")}>
       <ListRow
-        size="md"
+        size="lg"
         expanded={props.open}
         title={fact.text}
         // B4.2 (polish pass F3): the date is always on the title line, so one- and two-line rows keep one column of dates.

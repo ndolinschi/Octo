@@ -18,10 +18,10 @@ apply at once; those that need Octo's local service to restart (an API key, the 
 - **Providers.** The list from [First run](first-run.md): connect an API key, check an agent, add a second account of an agent and log in to it ([More than one account](first-run.md#more-than-one-account-of-an-agent)), add model names you type yourself,
   and for each agent a preferred model and which model it uses for the fast, balanced and deep roles. Any model name can be
   chosen; if the agent refuses it, the turn says which models it does offer.
-- **Models.** The models new projects start with, in two scopes (for new projects, and for the open project). The orchestrator
+- **Models.** The models new projects start with, in two scopes (for new projects, and for the open project, switched from the page header). The orchestrator
   is the main agent: a model id such as `claude-sonnet-5-5`, or an agent (`acp:claude-code`). **Fast**, **balanced** and **deep**
   are the tiers the main agent picks from when it delegates to helper agents. A project's tier models follow its agent when that
-  agent is an external one. A tier whose provider is not connected says "provider not connected" under it.
+  agent is an external one. A tier whose provider is not connected shows a warning status next to the picker.
 - **Integrations.** Language servers, agents and tool servers that come from plugins.
 
 - **Several accounts of one agent.** Settings → Providers → Claude Code (or Codex) → **Accounts**: give the account a
@@ -32,12 +32,12 @@ apply at once; those that need Octo's local service to restart (an API key, the 
 
 ## Workspace
 
-- **Editor.** **Compact folders** for the file tree. **Suggestions**: inline completion in the editor, off or on the **Small tier
-  (Ollama)**, with the Ollama model tag (default `qwen2.5-coder:1.5b`) and server URL (default `http://127.0.0.1:11434`).
+- **Code editor.** **Compact folders** for the file tree. **Suggestions**: inline completion in the editor, off or on the **Small tier
+  (Ollama)**; when set to Ollama, the **Ollama small tier** group appears with the model tag (default `qwen2.5-coder:1.5b`) and server URL (default `http://127.0.0.1:11434`).
   Completion is the only thing Octo uses Ollama for. **(not verified with a real Ollama or a real model)**
 - **Commands and review.** Named shell commands for the project ("Dev server", "Tests") that you start from the Processes tab, and
-  the pull-request review options.
-- **Memory.** Per project: **Auto-memory** and **Context mode**.
+  the pull-request review options (per project, switched from the page header).
+- **Memory.** Global **Allow auto-memory** toggle, plus per-project **Auto-memory** and **Context mode** (switched from the page header).
   - Auto-memory is **Off (ask first)** by default: Octo does not save notes or facts about your work by itself and asks when
     a model tries. **Review each item** asks for every write, **Allow automatically** saves without asking, and **Blocked for this
     project** turns memory off and hides it. Everything Octo remembers is in the project's data, never sent anywhere but to the
@@ -45,7 +45,7 @@ apply at once; those that need Octo's local service to restart (an API key, the 
   - Context mode is **Full history** (every message, summarised when long; the default) or **Recent window** (the last few
     exchanges plus memory). The first version of Recent window measured 15% dearer than Full history on a real provider
     (owner's live run 2), and later versions were only tested with scripted exchanges.
-- **Usage and budget.** Tokens and cost per model and per project, and **Budget**: a spend limit per project. Subscription agents
+- **Usage and budget.** Tokens and cost per model and per project, and **Budget**: a spend limit per project edited directly from the **Budget** column in the **Usage by project** table. Subscription agents
   show "≈ $X on your subscription", which is an estimate and never counts toward the budget. Usage depends on what each agent
   reports; limits on a subscription are not read.
 

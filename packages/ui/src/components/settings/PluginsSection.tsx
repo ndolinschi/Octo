@@ -284,9 +284,15 @@ export function PluginsSection() {
             disabled={installing || health !== "online"}
             onPick={() => fileInputRef.current?.open()}
             onArchive={requestInstallArchive}
+            status={
+              installNotice && (
+                <Notice tone={installNotice.tone} className="max-w-64">
+                  {installNotice.text}
+                </Notice>
+              )
+            }
           />
           <PluginTrustNotice />
-          {installNotice && <Notice tone={installNotice.tone}>{installNotice.text}</Notice>}
         </div>
       </SettingsGroup>
 

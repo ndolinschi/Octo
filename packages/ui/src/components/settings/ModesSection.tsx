@@ -7,8 +7,8 @@ import { Notice } from "../primitives/Notice";
 import { Presence } from "../primitives/Presence";
 import { SkeletonList } from "../primitives/Skeleton";
 import { ModEditorDialog } from "./ModEditorDialog";
-import { LocalModRow, PluginModRow } from "./ModRows";
-import { LoadErrorRow, SettingsGroup, SettingsRow } from "./parts";
+import { LocalModRow, ModeTitle, PluginModRow } from "./ModRows";
+import { LoadErrorRow, SettingsAddRow, SettingsGroup, SettingsRow } from "./parts";
 import { useLocalMods } from "./useLocalMods";
 
 /**
@@ -44,11 +44,9 @@ export function ModesSection() {
         {DEFAULT_SESSION_MODES.map((m) => (
           <SettingsRow
             key={m.id}
-            title={m.label}
+            // U9 (polish 2026-12): the id is the title's tooltip, not a code chip; a neutral tag says what sets a mode apart.
+            title={<ModeTitle name={m.label} id={m.id} tag={m.id === "default" ? "Default" : m.requires_confirmation ? "Asks first" : undefined} />}
             description={m.description}
-            control={
-              <span className="rounded-sm bg-raised px-2 py-0.5 font-mono text-xs text-fg-3">{m.requires_confirmation ? "confirmation required" : m.id}</span>
-            }
           />
         ))}
       </SettingsGroup>
@@ -63,6 +61,7 @@ export function ModesSection() {
         ) : (
           <>
             <SettingsRow
+              className="max-settings:hidden"
               title="Custom modes"
               description="Bundle a base permission mode, system prompt, and path-aware tool policy rules."
               control={
@@ -71,6 +70,9 @@ export function ModesSection() {
                 </Button>
               }
             />
+            {health === "online" && (
+              <SettingsAddRow className="hidden max-settings:block" label="New mod" icon={Plus} onClick={() => setEditor({ mode: "create" })} />
+            )}
             {actionNotice && (
               <div className="px-settings-inset py-2">
                 <Notice tone={actionNotice.tone}>{actionNotice.text}</Notice>

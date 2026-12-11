@@ -1,8 +1,9 @@
-import { CircleHelp } from "lucide-react";
+import { CircleHelp, type LucideIcon } from "lucide-react";
 import { useId, type ReactNode } from "react";
 import { cn } from "../../lib/cn";
 import { Button } from "../primitives/Button";
 import { ListFrame } from "../primitives/Card";
+import { LeadingTile } from "../primitives/LeadingTile";
 import { IconButton } from "../primitives/IconButton";
 import { Notice } from "../primitives/Notice";
 import { SectionHeader } from "../primitives/SectionHeader";
@@ -33,6 +34,14 @@ export const SEGMENTED_W = {
  */
 export const CONTROL_CAP = "@md:[&_[data-field-row]]:grid-cols-[repeat(3,minmax(0,16rem))]";
 
+/** @deprecated Prefer rows without a leading slot (S1): no empty tile gutter on add/header rows. */
+export const LEADING_SPACER = <span aria-hidden className="block size-8 shrink-0" />;
+
+/** U1/S9: scope text at the right of a group caption (muted, not uppercase). */
+export function SectionScopeMeta({ children }: { children: ReactNode }) {
+  return <span className="shrink-0 text-xs text-fg-3/70 tabular-nums">{children}</span>;
+}
+
 /**
  * Decision 59 anatomy on the library, composed by polish step 6a (S1): a group is a caption (meta) over one surface
  * (`ListFrame`) that holds its rows, and an optional meta note under it. Caption, row labels and the note share one left edge
@@ -50,9 +59,29 @@ export function SettingsGroup(props: {
   /** One meta line between the caption and the surface: what the group's rows are (Integrations). */
   description?: ReactNode;
   aside?: ReactNode;
+  /**
+   * U1 (polish 2026-12): who the group applies to, said at the right of its caption ("All projects", "This project",
+   * "This device"), so a page with a project picker in its title row shows which groups follow the picker.
+   */
+  scope?: string;
+  /**
+   * A control line between the caption (and `description`) and the surface, on the rows' text edge. For a control that
+   * belongs with the caption but does not fit its 20px line: Usage's period on a phone, where it is a row of 44px targets.
+   */
+  toolbar?: ReactNode;
+  /** U3 (polish 2026-12): a `Notice` about the group's rows (Models: the models that can't run), under the surface and over the footer; it carries its own inset. */
+  notice?: ReactNode;
 }) {
   const labelId = useId();
   const captioned = props.label !== undefined;
+  const aside = props.scope ? (
+    <>
+      {props.aside}
+      <SectionScopeMeta>{props.scope}</SectionScopeMeta>
+    </>
+  ) : (
+    props.aside
+  );
   return (
     <section
       {...(captioned ? { "aria-labelledby": labelId } : props.name ? { "aria-label": props.name } : {})}
@@ -61,13 +90,15 @@ export function SettingsGroup(props: {
     >
       {/* The side columns' caption rule on the page: a 20px line, 4px over its surface, on the rows' text edge. */}
       {captioned && (
-        <SectionHeader id={labelId} aside={props.aside} line="tight" className="px-settings-inset">
+        <SectionHeader id={labelId} aside={aside} line="tight" className="px-settings-inset">
           {props.label}
         </SectionHeader>
       )}
       {/* The rows' reading measure (SettingsRow's 56ch) plus the inset on both sides. */}
       {props.description && <p className="max-w-[59ch] px-settings-inset pb-1 text-xs text-pretty text-fg-3">{props.description}</p>}
+      {props.toolbar && <div className="px-settings-inset pb-1">{props.toolbar}</div>}
       <ListFrame>{props.children}</ListFrame>
+      {props.notice && <div className="pt-1 empty:hidden">{props.notice}</div>}
       {props.footer && <div className="max-w-[59ch] px-settings-inset pt-1 text-xs text-pretty text-fg-3">{props.footer}</div>}
     </section>
   );
@@ -91,8 +122,20 @@ export function SettingsRow(props: {
    * `"after"` (default) moves transient `SaveStatus` after `control`; `"before"` keeps persistent pills left of `control` and right-aligns `control`.
    */
   statusOrder?: "after" | "before";
-  /** Keep compact controls (such as `Switch`) horizontally paired with the text under the settings breakpoint; any transient `status` wraps cleanly below. */
+  /** Keep compact controls (such as `Switch`) on the title line under the settings breakpoint (General-style). */
   inlineControl?: boolean;
+  /**
+   * S1: identity rows (bots, providers, commands, mods, integrations): a three-column grid with the tile top-aligned to the
+   * title, truncated subline, and trailing actions that never wrap to a third line under the settings breakpoint.
+   */
+  actionRow?: boolean;
+  /** S1/S2: the row opens something; the title block is a button (controls keep their own hit targets). */
+  onActivate?: () => void;
+  activateLabel?: string;
+  /** S2: hide the explanation under the settings breakpoint (add rows). */
+  hideDescriptionOnNarrow?: boolean;
+  /** S3: draw `status` on the title line (trailing chip) instead of beside the control on narrow widths. */
+  statusOnTitle?: boolean;
   /** A long explanation behind a "?" (decision 59). */
   help?: string | undefined;
   /** The `id` of the control, so the title is its label. */
@@ -104,9 +147,132 @@ export function SettingsRow(props: {
   align?: "center" | "start";
   className?: string;
 }) {
+  if (props.actionRow) return <ActionSettingsRow {...props} />;
+  return <ClassicSettingsRow {...props} />;
+}
+
+function titleBlock(props: { title: ReactNode; htmlFor?: string | undefined; help?: string | undefined; truncate?: boolean }) {
+  const cls = cn("min-w-0 text-base/5 text-fg", props.truncate ? "truncate" : "break-words");
+  return (
+    <div className="flex min-h-5 min-w-0 items-center gap-1.5">
+      {props.htmlFor ? (
+        <label htmlFor={props.htmlFor} data-settings-label className={cls}>
+          {props.title}
+        </label>
+      ) : (
+        <span data-settings-label className={cls}>
+          {props.title}
+        </span>
+      )}
+      {props.help && <IconButton icon={CircleHelp} label="More about this setting" size="xs" title={props.help} className="-my-0.5 shrink-0" />}
+    </div>
+  );
+}
+
+/** S1: flex on desktop; a three-column grid under the settings breakpoint so actions never wrap to a third line. */
+function ActionSettingsRow(props: {
+  title: ReactNode;
+  description?: ReactNode;
+  control?: ReactNode;
+  status?: ReactNode;
+  statusOrder?: "after" | "before";
+  onActivate?: () => void;
+  activateLabel?: string;
+  hideDescriptionOnNarrow?: boolean;
+  statusOnTitle?: boolean;
+  help?: string | undefined;
+  htmlFor?: string | undefined;
+  rowId?: string;
+  leading?: ReactNode;
+  className?: string;
+}) {
+  const one = props.description === undefined || props.description === null || props.description === "";
+  const hasLeading = props.leading !== undefined && props.leading !== null && props.leading !== false;
+  const titleStatus = props.statusOnTitle ? props.status : null;
+  const trailStatus = !props.statusOnTitle ? props.status : null;
+  const titleInner = titleBlock({ title: props.title, htmlFor: props.onActivate ? undefined : props.htmlFor, help: props.help, truncate: true });
+  const body = (
+    <>
+      <div className="flex min-w-0 items-center gap-2">
+        {props.onActivate ? (
+          <button
+            type="button"
+            className="min-w-0 flex-1 rounded-xs text-left outline-none focus-visible:ring-2 focus-visible:ring-focus"
+            onClick={props.onActivate}
+            aria-label={props.activateLabel}
+          >
+            {titleInner}
+          </button>
+        ) : (
+          <div className="min-w-0 flex-1">{titleInner}</div>
+        )}
+        {titleStatus && <span className="flex shrink-0 items-center empty:hidden">{titleStatus}</span>}
+      </div>
+      {!one && (
+        <div
+          className={cn(
+            "max-w-[56ch] text-xs text-fg-3 tabular-nums",
+            props.hideDescriptionOnNarrow ? "max-settings:hidden" : "truncate max-settings:line-clamp-2 max-settings:leading-4 max-settings:whitespace-normal",
+          )}
+        >
+          {props.description}
+        </div>
+      )}
+    </>
+  );
+  return (
+    <div
+      id={props.rowId ? `row-${props.rowId}` : undefined}
+      data-settings-row
+      data-action-row
+      className={cn(
+        "flex min-h-settings-row scroll-mt-6 items-start gap-3 px-settings-inset py-3",
+        "max-settings:grid max-settings:min-h-14 max-settings:gap-x-3 max-settings:gap-y-0.5 max-settings:py-2",
+        hasLeading ? "max-settings:grid-cols-[auto_minmax(0,1fr)_auto]" : "max-settings:grid-cols-[minmax(0,1fr)_auto]",
+        props.className,
+      )}
+    >
+      {hasLeading && (
+        <span className="flex h-5 shrink-0 items-center self-start max-settings:col-start-1 max-settings:row-span-2 max-settings:h-auto max-settings:items-start">
+          {props.leading}
+        </span>
+      )}
+      <div className={cn("min-w-0 flex-1", hasLeading ? "max-settings:col-start-2" : "max-settings:col-start-1")}>{body}</div>
+      {(props.control || trailStatus) && (
+        <div
+          data-settings-control
+          className={cn(
+            "flex shrink-0 flex-nowrap items-center justify-end gap-1.5 self-start",
+            hasLeading ? "max-settings:col-start-3 max-settings:row-start-1" : "max-settings:col-start-2 max-settings:row-start-1",
+          )}
+        >
+          {props.statusOrder === "before" && trailStatus}
+          {props.control}
+          {props.statusOrder !== "before" && trailStatus}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ClassicSettingsRow(props: {
+  title: ReactNode;
+  description?: ReactNode;
+  control?: ReactNode;
+  status?: ReactNode;
+  statusOrder?: "after" | "before";
+  inlineControl?: boolean;
+  help?: string | undefined;
+  htmlFor?: string | undefined;
+  rowId?: string;
+  leading?: ReactNode;
+  align?: "center" | "start";
+  className?: string;
+}) {
   const one = props.description === undefined || props.description === null || props.description === "";
   const titleAligned = props.align === "start" && !one;
   const persistentStatus = props.statusOrder === "before";
+  const inline = props.inlineControl === true;
   return (
     <div
       id={props.rowId ? `row-${props.rowId}` : undefined}
@@ -117,45 +283,32 @@ export function SettingsRow(props: {
         className={cn(
           "flex min-w-0 flex-1",
           props.leading && "gap-3",
-          one ? (props.inlineControl ? "items-center" : "items-center max-settings:items-start") : "items-start",
+          one ? (inline ? "items-center" : "items-center max-settings:items-start") : "items-start",
         )}
       >
         {props.leading && <span className="flex h-5 shrink-0 items-center">{props.leading}</span>}
         <div
           className={cn(
             "flex min-w-0 flex-1 gap-4",
-            props.inlineControl
-              ? "max-settings:flex-wrap max-settings:gap-x-4 max-settings:gap-y-2"
+            inline
+              ? "max-settings:flex-row max-settings:flex-nowrap max-settings:items-center max-settings:gap-3"
               : "max-settings:flex-col max-settings:items-stretch max-settings:gap-2",
             titleAligned ? "items-start" : "items-center",
           )}
         >
           <div className="min-w-0 flex-1">
-            <div className="flex min-h-5 min-w-0 items-center gap-1.5">
-              {props.htmlFor ? (
-                <label htmlFor={props.htmlFor} data-settings-label className="min-w-0 text-base/5 break-words text-fg">
-                  {props.title}
-                </label>
-              ) : (
-                <span data-settings-label className="min-w-0 text-base/5 break-words text-fg">
-                  {props.title}
-                </span>
-              )}
-              {props.help && <IconButton icon={CircleHelp} label="More about this setting" size="xs" title={props.help} className="-my-0.5" />}
-            </div>
-            {/* The row spans the 880 column; its explanation keeps a reading measure (~75 characters of 12px Inter) instead. */}
+            {titleBlock({ title: props.title, htmlFor: props.htmlFor, help: props.help })}
             {!one && <div className="max-w-[56ch] text-xs text-pretty break-words text-fg-3">{props.description}</div>}
           </div>
           {(props.control || props.status) && (
             <div
               data-settings-control
               className={cn(
-                "flex min-h-ctl-sm shrink-0 flex-wrap items-center justify-end gap-3",
-                props.inlineControl
-                  ? "max-settings:contents"
-                  : persistentStatus
-                    ? "max-settings:w-full max-settings:justify-between"
-                    : "max-settings:justify-start",
+                "flex min-h-ctl-sm shrink-0 items-center justify-end gap-3",
+                inline ? "max-settings:shrink-0 max-settings:flex-nowrap" : "flex-wrap",
+                !inline && persistentStatus
+                  ? "max-settings:w-full max-settings:justify-between"
+                  : !inline && "max-settings:flex-wrap max-settings:justify-start",
                 titleAligned && "-my-1 max-settings:my-0",
               )}
             >
@@ -163,7 +316,7 @@ export function SettingsRow(props: {
                 <span
                   className={cn(
                     "flex min-w-0 items-center empty:hidden",
-                    props.inlineControl ? "max-settings:order-last max-settings:basis-full" : !persistentStatus && "max-settings:order-last",
+                    inline ? "max-settings:order-last" : !persistentStatus && "max-settings:order-last max-settings:basis-full",
                   )}
                 >
                   {props.status}
@@ -174,6 +327,34 @@ export function SettingsRow(props: {
           )}
         </div>
       </div>
+    </div>
+  );
+}
+
+/** S2: one compact add row — + in the leading tile, label, no trailing button (tap the row). */
+export function SettingsAddRow(props: {
+  label: string;
+  onClick(): void;
+  icon: LucideIcon;
+  className?: string;
+  "data-add-bot"?: boolean;
+  "data-add-skill"?: boolean;
+}) {
+  const Icon = props.icon;
+  const marker = props["data-add-bot"] ? { "data-add-bot": true } : props["data-add-skill"] ? { "data-add-skill": true } : {};
+  return (
+    <div {...marker} className={props.className}>
+      <SettingsRow
+        actionRow
+        onActivate={props.onClick}
+        activateLabel={props.label}
+        leading={
+          <LeadingTile>
+            <Icon className="size-5" aria-hidden />
+          </LeadingTile>
+        }
+        title={props.label}
+      />
     </div>
   );
 }
@@ -239,4 +420,22 @@ export function SaveStatus(props: { state: SaveState; restart?: boolean; onResta
       </Notice>
     );
   return null;
+}
+
+/**
+ * U3 (polish 2026-12): a chosen value that can't run right now (a model of a provider that isn't connected), said in the
+ * row's status slot — warn glyph and a short text, the reason as its tooltip — so the select keeps the model's name.
+ * With a save in flight the save status is shown next to it.
+ */
+export function UnavailableStatus(props: { reason: string; saved?: ReactNode }) {
+  return (
+    <span className="flex min-w-0 items-center gap-3">
+      <span title={props.reason} className="shrink-0">
+        <Notice tone="warn" className="whitespace-nowrap">
+          Not available
+        </Notice>
+      </span>
+      {props.saved}
+    </span>
+  );
 }

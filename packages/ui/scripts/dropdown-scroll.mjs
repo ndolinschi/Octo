@@ -171,14 +171,16 @@ await close();
 await page.setViewportSize({ width: 1440, height: 360 });
 await page.goto(`${BASE}/?demo=1&providers=owner`, { waitUntil: "domcontentloaded" });
 await page.locator('nav[aria-label="Projects"] a').first().waitFor({ state: "attached", timeout: 10000 });
-await page.evaluate(() => (window.location.hash = "#/settings/usage"));
+// Usage's period is a segmented control now (U5, polish 2026-12): the Select under test is the first one in a group on Memory
+// (Auto-memory), which the page scrolls (the title row's "Settings for" sits over its own list and is not moved by the wheel).
+await page.evaluate(() => (window.location.hash = "#/settings/memory"));
 await page.waitForTimeout(1200);
 {
-  const period = page.locator('[role="combobox"][aria-label="Period"]');
+  const period = page.locator('[data-settings] section [role="combobox"]').first();
   await period.click();
   await page.waitForTimeout(400);
   b = await box();
-  if (!b) fail("the Period list did not open");
+  if (!b) fail("the settings Select list did not open");
   await wheel(b.x, b.y, 300, 3);
   await must("settings Select: closed by a wheel over its list", open);
   await wheel(b.x, b.y, 3, 40, 8);
