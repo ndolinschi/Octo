@@ -2,7 +2,7 @@ module github.com/ndolinschi/Octo/apps/harness
 
 go 1.26.0
 
-toolchain go1.26.11
+toolchain go1.26.12
 
 require (
 	github.com/anthropics/anthropic-sdk-go/v2 v2.15.0

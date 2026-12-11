@@ -4,7 +4,7 @@
 set -euo pipefail
 
 # Keep in step with the `toolchain` line of apps/harness/go.mod.
-GO_VERSION="${GO_VERSION:-1.26.11}"
+GO_VERSION="${GO_VERSION:-1.26.12}"
 ARCH="$(uname -m)"
 case "$ARCH" in
   x86_64) GOARCH=amd64 ;;
