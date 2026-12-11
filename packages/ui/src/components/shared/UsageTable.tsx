@@ -71,9 +71,8 @@ function CostText({ r }: { r: UsageRow }) {
   );
 }
 
-/** Narrow tables: keep one line on phone — short "req" suffix and ellipsis via CSS, full text in `title`. */
 function narrowSubline(r: UsageRow): string {
-  return `${formatTokens(r.input)} in · ${formatTokens(r.output)} out · ${r.requests.toLocaleString()} req`;
+  return `${formatTokens(r.input)} in · ${formatTokens(r.output)} out · ${r.requests.toLocaleString()} ${r.requests === 1 ? "req" : "reqs"}`;
 }
 
 function Cells({ r, dim }: { r: UsageRow; dim?: boolean }) {
@@ -155,8 +154,7 @@ function Body({
     >
       {/* 6h: the model (or project) names the row's numbers for a screen reader's table navigation. */}
       <th scope="row" className={cn("w-full max-w-0 px-2 text-left font-normal @max-md/utable:py-1.5", nested && "pl-6")}>
-        {/* U4 (polish 2026-12): wide — chevron · name · budget in one grid row; narrow — compact 24px chevron, name + `in · out · reqs`
-            stacked in one column (shared left edge), budget pinned on the title line. */}
+        {/* U4 (polish 2026-12): wide — chevron · name · budget on one row; narrow — row 1: chevron · name · budget; row 2: meta spans name+budget (aligned with name). */}
         <div className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 @max-md/utable:items-start @max-md/utable:gap-x-1.5">
           {r.expandable && (
             <IconButton
@@ -171,17 +169,9 @@ function Body({
               }}
             />
           )}
-          <div className="col-start-2 min-w-0">
-            <span className={cn("block min-w-0 truncate", !dim && "text-fg")} title={r.key === r.label ? r.label : `${r.label} (${r.key})`}>
-              {r.label}
-            </span>
-            <span
-              className="hidden min-w-0 truncate pt-0.5 text-xs whitespace-nowrap text-fg-3 tabular-nums @max-md/utable:block"
-              title={`${tokenTitle(r.input, "input tokens")} · ${tokenTitle(r.output, "output tokens")} · ${tokenTitle(r.requests, r.requests === 1 ? "request" : "requests")}`}
-            >
-              {narrowSubline(r)}
-            </span>
-          </div>
+          <span className={cn("col-start-2 row-start-1 min-w-0 truncate", !dim && "text-fg")} title={r.key === r.label ? r.label : `${r.label} (${r.key})`}>
+            {r.label}
+          </span>
           {budget && !nested && (
             // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- only stops the budget button's click (and its popover's) reaching the row's expand toggle; the button inside is the keyboard target
             <div
@@ -193,6 +183,9 @@ function Body({
               {r.budget}
             </div>
           )}
+          <span className="col-start-2 col-end-4 row-start-2 hidden min-w-0 pt-0.5 text-xs whitespace-nowrap text-fg-3 tabular-nums @max-md/utable:block">
+            {narrowSubline(r)}
+          </span>
         </div>
       </th>
       <Cells r={r} dim={dim} />
