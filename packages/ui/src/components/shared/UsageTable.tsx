@@ -71,8 +71,9 @@ function CostText({ r }: { r: UsageRow }) {
   );
 }
 
+/** Narrow tables: keep one line on phone — short "req" suffix and ellipsis via CSS, full text in `title`. */
 function narrowSubline(r: UsageRow): string {
-  return `${formatTokens(r.input)} in · ${formatTokens(r.output)} out · ${r.requests.toLocaleString()} ${r.requests === 1 ? "req" : "reqs"}`;
+  return `${formatTokens(r.input)} in · ${formatTokens(r.output)} out · ${r.requests.toLocaleString()} req`;
 }
 
 function Cells({ r, dim }: { r: UsageRow; dim?: boolean }) {
@@ -174,7 +175,12 @@ function Body({
             <span className={cn("block min-w-0 truncate", !dim && "text-fg")} title={r.key === r.label ? r.label : `${r.label} (${r.key})`}>
               {r.label}
             </span>
-            <span className="hidden pt-0.5 text-xs text-fg-3 tabular-nums @max-md/utable:block">{narrowSubline(r)}</span>
+            <span
+              className="hidden min-w-0 truncate whitespace-nowrap pt-0.5 text-xs text-fg-3 tabular-nums @max-md/utable:block"
+              title={`${tokenTitle(r.input, "input tokens")} · ${tokenTitle(r.output, "output tokens")} · ${tokenTitle(r.requests, r.requests === 1 ? "request" : "requests")}`}
+            >
+              {narrowSubline(r)}
+            </span>
           </div>
           {budget && !nested && (
             // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- only stops the budget button's click (and its popover's) reaching the row's expand toggle; the button inside is the keyboard target
