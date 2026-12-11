@@ -157,7 +157,7 @@ function Body({
         {/* U4 (polish 2026-12): one line on wide tables (chevron · name · budget slot pinned right); on narrow ones the
             `in · out · reqs` line, then the budget on its own line, both under the name in its grid column, so they share its
             text edge whatever the chevron's width (24px, 44px on a phone). The chevron's column is empty (0) when there is none. */}
-        <div className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center">
+        <div className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3">
           {r.expandable && (
             <IconButton
               icon={r.open ? ChevronDown : ChevronRight}
@@ -180,11 +180,7 @@ function Body({
               id={r.budgetId}
               // The cell's own clicks (and its popover's, which bubble through React's tree) must not open or close the row.
               onClick={(e) => e.stopPropagation()}
-              className={cn(
-                BUDGET_W,
-                "col-start-3 row-start-1 ml-1.5 flex shrink-0 justify-end",
-                "@max-md/utable:ml-1 @max-md/utable:w-auto @max-md/utable:max-w-[4.5rem]",
-              )}
+              className={cn(BUDGET_W, "col-start-3 row-start-1 ml-1.5 flex shrink-0 justify-end @max-md/utable:ml-0", "@max-md/utable:w-auto")}
             >
               {r.budget}
             </div>

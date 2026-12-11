@@ -134,13 +134,13 @@ function BudgetCell({ project: p, usage, update }: { project: Project; usage: nu
         title={budget ? (budget.reached ? `Budget reached (${budget.text})` : `Budget: ${budget.text}`) : undefined}
         onClick={() => setOpen((v) => !v)}
         // The figures' right edge (and, stacked on a phone, their left edge) on the cell's text edge.
-        className="-mx-2 h-auto min-h-ctl-xs flex-col items-stretch gap-0.5 py-1 tabular-nums @max-md/utable:min-h-0 @max-md/utable:flex-row @max-md/utable:items-center @max-md/utable:gap-1 @max-md/utable:py-0"
+        className="-mx-2 h-auto min-h-ctl-xs flex-col items-stretch gap-0.5 py-1 tabular-nums @max-md/utable:mx-0 @max-md/utable:min-h-0 @max-md/utable:flex-row @max-md/utable:items-center @max-md/utable:gap-1 @max-md/utable:py-0"
       >
         {budget ? (
           <>
             <span
               className={cn(
-                "truncate text-right text-xs @max-md/utable:text-left",
+                "block min-h-4 shrink-0 truncate text-right text-xs leading-4 @max-md/utable:text-left",
                 budget.tone === "err" ? "text-err" : budget.tone === "warn" ? "text-warn" : "text-fg-2",
               )}
             >
@@ -161,7 +161,7 @@ function BudgetCell({ project: p, usage, update }: { project: Project; usage: nu
             </span>
           </>
         ) : (
-          <span className="truncate text-right text-xs text-fg-3 @max-md/utable:text-left">Set</span>
+          <span className="block min-h-4 shrink-0 truncate text-right text-xs leading-4 text-fg-3 @max-md/utable:text-left">Set</span>
         )}
       </Button>
       <Presence show={open} exitMs={0}>

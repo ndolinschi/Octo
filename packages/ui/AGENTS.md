@@ -74,7 +74,7 @@ Use `SettingsRow` **`actionRow`** / shared row patterns in `components/settings/
 
 ### Pickers, scope, truncation
 
-Scope/project pickers sit **above the groups they apply to**, with a **visible label** or Select **`prefix`**. Do not let hover actions clip text (fixed slot for **⋯**; timestamps left of it). Truncation must keep the **meaningful** part of values (scope triggers, project names).
+Scope/project pickers sit **above the groups they apply to**, with a **visible label** or Select **`prefix`**. Do not let hover actions clip text (fixed slot for **⋯**; timestamps left of it). Truncation must keep the **meaningful** part of values (scope triggers, project names). Never put **`truncate` on a flex-col child** without **`shrink-0`** (or **`min-h-4` / `leading-4` / `block`**) — otherwise `min-height: auto` can collapse the line box and **clip glyphs vertically**; verify budget figures and labels in screenshots.
 
 ### PR checklist
 
