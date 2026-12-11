@@ -183,7 +183,12 @@ function Body({
               {r.budget}
             </div>
           )}
-          <span className="col-start-2 col-end-4 row-start-2 hidden min-w-0 pt-0.5 text-xs whitespace-nowrap text-fg-3 tabular-nums @max-md/utable:block">
+          <span
+            className={cn(
+              "col-span-full row-start-2 hidden pt-0.5 text-xs whitespace-nowrap text-fg-3 tabular-nums @max-md/utable:block",
+              r.expandable && !nested && "pl-[calc(var(--spacing-ctl-xs)+0.375rem)]",
+            )}
+          >
             {narrowSubline(r)}
           </span>
         </div>
