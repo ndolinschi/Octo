@@ -41,6 +41,7 @@ const ctx = await newContext(browser, { viewport: { width: 1440, height: 360 } }
 await ctx.addInitScript(() => {
   try {
     localStorage.setItem("octo.theme", "dark");
+    localStorage.setItem("octo.sidebarView", "tree");
     for (const k of Object.keys(localStorage)) if (k.startsWith("octo.layout.") || k.startsWith("octo.fileTree.")) localStorage.removeItem(k);
   } catch {
     /* storage unavailable */
@@ -81,9 +82,22 @@ const must = async (name, cond) => {
 
 async function toProject() {
   await page.goto(`${BASE}/?demo=1&providers=owner`, { waitUntil: "domcontentloaded" });
-  const link = page.locator('nav[aria-label="Projects"] a', { hasText: PROJECT }).first();
-  await link.waitFor({ state: "attached", timeout: 10000 }).catch(() => fail("no project list"));
-  await link.click();
+  await page
+    .locator('nav[aria-label="Projects"] a[href^="#/p/"]')
+    .first()
+    .waitFor({ state: "attached", timeout: 10000 })
+    .catch(() => fail("no project list"));
+  const found = await page.evaluate((name) => {
+    for (const a of document.querySelectorAll('nav[aria-label="Projects"] a[href^="#/p/"]')) {
+      const label = a.getAttribute("title") || a.textContent.trim();
+      if (label === name) {
+        window.location.hash = a.getAttribute("href").slice(a.getAttribute("href").indexOf("#"));
+        return true;
+      }
+    }
+    return false;
+  }, PROJECT);
+  if (!found) fail(`project "${PROJECT}" not in the sidebar`);
   await page
     .locator("#octo-composer")
     .waitFor({ state: "visible", timeout: 10000 })

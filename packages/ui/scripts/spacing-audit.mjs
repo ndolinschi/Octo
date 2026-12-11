@@ -118,6 +118,23 @@ const CHAT_VPS = [...WIDE, { width: 960, height: 800 }, { width: 390, height: 80
 const T = Number(opt("--timeout", "4000"));
 const settle = (page, ms = 250) => page.waitForTimeout(ms);
 
+/** Ctrl+K opens the search dialog (`data-command-palette`, aria-label "Search" since Dec 2025). */
+async function openSearchPalette(page) {
+  await page.keyboard.press("Control+k");
+  try {
+    await page.locator("[data-command-palette][data-state='open']").waitFor({ timeout: T });
+  } catch {
+    skip("Ctrl+K did not open search");
+  }
+  const box = page.locator("[data-command-palette]").getByRole("combobox", { name: /^Search/ }).first();
+  try {
+    await box.waitFor({ timeout: T });
+  } catch {
+    skip("Ctrl+K did not open search");
+  }
+  return box;
+}
+
 /**
  * Home is `#/`. A page opened with no route first moves into the most recently active project once the project list has loaded
  * (AppShell `opened`); a `#/` set before that move is overridden by it. So wait for the move, then go Home.
@@ -433,13 +450,8 @@ const STATES = [
     viewports: HOME_VPS,
     async run(page, ctx) {
       await openProject(page, ctx, "Atlas API");
-      await page.keyboard.press("Control+k");
-      try {
-        await page.getByRole("dialog", { name: "Command palette" }).waitFor({ timeout: T });
-      } catch {
-        skip("Ctrl+K did not open the command palette");
-      }
-      await page.keyboard.type("Open integrations");
+      const box = await openSearchPalette(page);
+      await box.fill("Open integrations");
       await settle(page, 400);
       await page.keyboard.press("Enter");
       await settle(page, 1200);
@@ -628,12 +640,7 @@ const STATES = [
     viewports: WIDE,
     async run(page, ctx) {
       await openProject(page, ctx, "Atlas API");
-      await page.keyboard.press("Control+k");
-      try {
-        await page.getByRole("dialog", { name: "Command palette" }).waitFor({ timeout: T });
-      } catch {
-        skip("Ctrl+K did not open the command palette");
-      }
+      await openSearchPalette(page);
       await settle(page, 400);
     },
   },
@@ -717,8 +724,11 @@ const STATES = [
     async run(page) {
       await page.goto(`${BASE}/?demo=1&providers=owner#/settings/providers`, { waitUntil: "domcontentloaded" });
       try {
-        await page.locator('[aria-label="Not set up"]').getByRole("button", { name: "Show" }).first().click({ timeout: T });
-        await page.locator("#row-provider-api").getByRole("button", { name: /Show/ }).click({ timeout: T });
+        await page.locator("#row-provider-claude-code").waitFor({ timeout: T });
+        const notSetUp = page.getByRole("region", { name: "Not set up" });
+        const folded = notSetUp.getByRole("button", { name: "Show" });
+        if (await folded.count()) await folded.click({ timeout: T });
+        await page.locator("#row-provider-api").getByRole("button", { name: /^Show/ }).click({ timeout: T });
       } catch {
         skip("the folded row did not open");
       }
@@ -954,13 +964,8 @@ const STATES = [
     viewports: HOME_VPS,
     async run(page, ctx) {
       await openProject(page, ctx, "Atlas API");
-      await page.keyboard.press("Control+k");
-      try {
-        await page.getByRole("dialog", { name: "Command palette" }).waitFor({ timeout: T });
-      } catch {
-        skip("Ctrl+K did not open the command palette");
-      }
-      await page.keyboard.type("Keyboard shortcuts");
+      const box = await openSearchPalette(page);
+      await box.fill("Keyboard shortcuts");
       await settle(page, 400);
       await page.keyboard.press("Enter");
       try {
