@@ -63,12 +63,15 @@ export function LocalModRow(props: { mod: LocalModRecord; online: boolean; expor
     // S3/U9 (polish 2026-12): a settings row (its padding and right edge); Edit plus a "⋯" with Export and Delete, as the bot rows do.
     <div data-local-mod-row={mod.id}>
       <SettingsRow
+        actionRow
+        onActivate={props.onEdit}
+        activateLabel={`Edit ${mod.name}`}
         leading={<ModTile icon={Sparkles} />}
         title={<ModeTitle name={mod.name} id={mod.id} tag={baseLabelOf(mod.baseMode)} />}
         description={<ModDescription description={mod.description} facts={facts} />}
         control={
           <>
-            <Button variant="secondary" size="sm" icon={Pencil} disabled={!online} onClick={props.onEdit}>
+            <Button variant="secondary" size="sm" icon={Pencil} disabled={!online} className="hidden sm:inline-flex" onClick={props.onEdit}>
               Edit
             </Button>
             <IconMenu

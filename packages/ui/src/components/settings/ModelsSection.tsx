@@ -64,22 +64,14 @@ export function ModelsSection(props: { projectId?: string | null }) {
       )}
       {!projectScope && (
         <>
-          <SettingsGroup
-            label="Default models"
-            scope="New projects"
-            // U3 (polish 2026-12): the models that can't run are said under the rows they concern, not between groups.
-            notice={
-              list &&
-              harness.load.status === "ready" && (
-                <ModelsProblem
-                  list={list}
-                  values={MODEL_ROWS.map((d) => (typeof harness.get(d.id)?.value === "string" ? String(harness.get(d.id)?.value) : ""))}
-                  onApply={(next) => harness.save({ set: Object.fromEntries(MODEL_ROWS.flatMap((d, i) => (next[i] !== undefined ? [[d.id, next[i]]] : []))) })}
-                />
-              )
-            }
-            footer={TIERS_NOTE}
-          >
+          {list && harness.load.status === "ready" && (
+            <ModelsProblem
+              list={list}
+              values={MODEL_ROWS.map((d) => (typeof harness.get(d.id)?.value === "string" ? String(harness.get(d.id)?.value) : ""))}
+              onApply={(next) => harness.save({ set: Object.fromEntries(MODEL_ROWS.flatMap((d, i) => (next[i] !== undefined ? [[d.id, next[i]]] : []))) })}
+            />
+          )}
+          <SettingsGroup label="Default models" scope="New projects" footer={TIERS_NOTE}>
             {loading && <SkeletonList count={MODEL_ROWS.length} size="lg" twoLine />}
             {harness.load.status === "unavailable" && <SettingsRow title="Not available here" description="This window can't change the default models." />}
             {harness.load.status === "error" && (

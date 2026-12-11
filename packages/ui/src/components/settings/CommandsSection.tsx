@@ -9,7 +9,7 @@ import { Button } from "../primitives/Button";
 import { Select } from "../primitives/Select";
 import { SkeletonList } from "../primitives/Skeleton";
 import { CommandDialog, GlobsDialog, OfferedDialog } from "./CommandDialogs";
-import { LoadErrorRow, SaveStatus, SELECT_W, SettingsGroup, SettingsRow } from "./parts";
+import { LoadErrorRow, SaveStatus, SELECT_W, SettingsAddRow, SettingsGroup, SettingsRow } from "./parts";
 import { ScopePicker, useProjectScope } from "./scope";
 import { useProjectDetails } from "./useProjectDetails";
 import { useSave } from "./useSave";
@@ -136,31 +136,24 @@ function ProjectCommands({ project, update }: { project: Project; update: Update
         {commands.map((c, i) => (
           <SettingsRow
             key={c.name}
+            actionRow
+            onActivate={() => setEditing({ kind: "command", index: i })}
+            activateLabel={`Edit command ${c.name}`}
             title={c.name}
             description={
-              // The command line in mono; the words about it in the row's own face.
               <span className="text-xs">
                 <span className="font-mono">{c.command}</span>
                 {c.pinned ? " · in the header" : ""}
               </span>
             }
             control={
-              <Button size="sm" onClick={() => setEditing({ kind: "command", index: i })}>
+              <Button size="sm" className="hidden sm:inline-flex" onClick={() => setEditing({ kind: "command", index: i })}>
                 Edit
               </Button>
             }
           />
         ))}
-        <SettingsRow
-          title="Add a command"
-          description="Or add suggestions from package.json, the Makefile and the justfile in a review's Run menu."
-          control={
-            // U10 (polish 2026-12): one action row — the title says what, one button with a "+" does it (as Bots' add rows).
-            <Button size="sm" icon={Plus} onClick={() => setEditing({ kind: "command", index: null })}>
-              Add command
-            </Button>
-          }
-        />
+        <SettingsAddRow label="Add a command" icon={Plus} onClick={() => setEditing({ kind: "command", index: null })} />
       </SettingsGroup>
       <SettingsGroup label="Pull request review" scope="This project" id="row-review-config">
         <SettingsRow

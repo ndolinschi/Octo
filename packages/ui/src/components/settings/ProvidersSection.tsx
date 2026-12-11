@@ -1,4 +1,5 @@
 import { SETTING_IDS, type Provider } from "@octo/agent-client";
+import { ChevronRight } from "lucide-react";
 import { Fragment, memo, useCallback, useId, useMemo, useState } from "react";
 import {
   EXPERIMENTAL_TIP,
@@ -109,7 +110,19 @@ export function ProvidersSection() {
                 title={g.foldedLabel}
                 description={g.foldedNames}
                 className={TOGGLE_ROW}
-                control={<RowToggle open={false} label="more providers" onToggle={() => setExpanded(true)} />}
+                actionRow
+                control={
+                  <Button
+                    variant="quiet"
+                    size="sm"
+                    icon={ChevronRight}
+                    aria-expanded={false}
+                    onClick={() => setExpanded(true)}
+                    className="max-settings:-ml-2 settings:-mr-2"
+                  >
+                    Show
+                  </Button>
+                }
               />
             ) : (
               g.providers.map((provider) => (
@@ -155,7 +168,8 @@ const ProviderSettingsItem = memo(function ProviderSettingsItem({
     <Fragment>
       <SettingsRow
         rowId={`provider-${p.id}`}
-        // I1 (polish 2026-12): the provider's logo as a 32px tile with a 20px mark, centred on the two-line text.
+        actionRow
+        statusOnTitle
         leading={
           <LeadingTile>
             <ProviderMark id={p.id} label={label} size={20} />

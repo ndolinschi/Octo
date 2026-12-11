@@ -57,5 +57,28 @@ harness at `VITE_HARNESS_BRIDGE_URL` (default `http://127.0.0.1:8790`).
 ## Verifying UI work
 
 Type-checking is not evidence that a screen works. Drive the real UI with Playwright against `?demo=1` (and the
-live harness for behaviour that needs it), in dark and light, at 1440, 1100 and 390 wide; read the screenshots;
-check the console is clean. Say what you checked and what you did not.
+live harness when needed), dark and light, at **1440**, **1024**, and **390** px; read the screenshots yourself; keep the console clean.
+Say what you checked and what you did not.
+
+### Compare to `main` (required)
+
+For every screen you change, capture **before** (`main`) and **after** (branch) pairs at the widths above. The branch must be **clearly better** at each size; otherwise fix or **revert that UI to `main`**. Known anti-patterns to avoid:
+
+- Swapping a **labelled** control for **icon-only** (e.g. **Show** → chevron alone).
+- Moving a **summary banner** or primary warning **under** the list it applies to.
+- Removing affordances users rely on (e.g. **dashed** plugin install dropzone).
+
+### Phone list rows (≤480px)
+
+Use `SettingsRow` **`actionRow`** / shared row patterns in `components/settings/parts.tsx`: **one line** for title + trailing actions; **no third line** of buttons; **no `LEADING_SPACER` / empty tile gutter**; `LeadingTile` **top-aligned** with the title; row height target **≤ ~96px**. Secondary actions go in the row tap target or **⋯** (`IconMenu`); keep explicit **Open** / **Edit** only from `sm` up unless desktop-only.
+
+### Pickers, scope, truncation
+
+Scope/project pickers sit **above the groups they apply to**, with a **visible label** or Select **`prefix`**. Do not let hover actions clip text (fixed slot for **⋯**; timestamps left of it). Truncation must keep the **meaningful** part of values (scope triggers, project names).
+
+### PR checklist
+
+- Before/after screenshot pairs for touched screens (store under `/opt/cursor/artifacts/` or attach in the PR).
+- `node packages/ui/scripts/spacing-audit.mjs --url http://localhost:1420` → **`total=0`**
+- `node packages/ui/scripts/width-stability.mjs --url http://localhost:1420` → **`width-stability: ok`**
+- Rename button/link copy → update Playwright selectors in `packages/ui/scripts/*.mjs` in the same change.

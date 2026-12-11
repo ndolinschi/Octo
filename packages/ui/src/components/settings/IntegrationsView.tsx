@@ -159,11 +159,12 @@ export function IntegrationsView() {
             {rows.map((i) => (
               <SettingsRow
                 key={i.key}
-                // N9: an agent row starts with its vendor's mark, as the provider rows do.
+                actionRow
+                statusOnTitle={i.available !== null}
                 {...(i.mark ? { leading: <AgentTile id={i.mark} name={i.name} /> } : {})}
                 title={<span title={i.tip}>{i.name}</span>}
                 description={`${i.detail} · from ${i.plugin}`}
-                control={i.available === null ? <span className="text-xs text-fg-3">Added</span> : <State available={i.available} />}
+                {...(i.available === null ? { control: <span className="text-xs text-fg-3">Added</span> } : { status: <State available={i.available} /> })}
               />
             ))}
             {own.map((p, n) => (

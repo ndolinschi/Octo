@@ -75,7 +75,10 @@ export function PluginDropzone({
     <div
       ref={dropRef}
       data-plugin-dropzone
-      className={cn("transition-colors duration-fast", dragging && !disabled && "bg-drop outline-1 -outline-offset-4 outline-drop-edge outline-dashed")}
+      className={cn(
+        "rounded-xl border border-dashed border-line-strong bg-raised transition-colors duration-fast",
+        dragging && !disabled && "border-drop-edge bg-drop",
+      )}
     >
       <SettingsRow
         title="Drop a plugin .zip bundle here"

@@ -8,7 +8,7 @@ import { Presence } from "../primitives/Presence";
 import { SkeletonList } from "../primitives/Skeleton";
 import { ModEditorDialog } from "./ModEditorDialog";
 import { LocalModRow, ModeTitle, PluginModRow } from "./ModRows";
-import { LEADING_SPACER, LoadErrorRow, SettingsGroup, SettingsRow } from "./parts";
+import { LoadErrorRow, SettingsAddRow, SettingsGroup, SettingsRow } from "./parts";
 import { useLocalMods } from "./useLocalMods";
 
 /**
@@ -61,8 +61,7 @@ export function ModesSection() {
         ) : (
           <>
             <SettingsRow
-              // S1 (polish 2026-12): the mod rows under it have a tile; this row keeps their text edge.
-              {...(load.status === "ready" && load.local.length > 0 ? { leading: LEADING_SPACER } : {})}
+              className="max-settings:hidden"
               title="Custom modes"
               description="Bundle a base permission mode, system prompt, and path-aware tool policy rules."
               control={
@@ -71,6 +70,9 @@ export function ModesSection() {
                 </Button>
               }
             />
+            {health === "online" && (
+              <SettingsAddRow className="hidden max-settings:block" label="New mod" icon={Plus} onClick={() => setEditor({ mode: "create" })} />
+            )}
             {actionNotice && (
               <div className="px-settings-inset py-2">
                 <Notice tone={actionNotice.tone}>{actionNotice.text}</Notice>

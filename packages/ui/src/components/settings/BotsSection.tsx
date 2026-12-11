@@ -19,7 +19,7 @@ import { Switch } from "../primitives/Switch";
 import { BotAvatar } from "../shared/BotAvatar";
 import { BOT_SECTION_TABS } from "../shared/botSectionMeta";
 import { DeleteBotDialog } from "../shared/DeleteBotDialog";
-import { LEADING_SPACER, LoadErrorRow, SaveStatus, SELECT_W, SettingsGroup, SettingsRow } from "./parts";
+import { LoadErrorRow, SaveStatus, SELECT_W, SettingsAddRow, SettingsGroup, SettingsRow } from "./parts";
 import { useSave } from "./useSave";
 
 const BotEditorSheet = lazy(() => import("../shared/BotEditorSheet").then((m) => ({ default: m.BotEditorSheet })));
@@ -65,7 +65,9 @@ function BotRosterRow(props: {
   const glyph = botGlyphState(bot);
   return (
     <SettingsRow
-      // I1 (polish 2026-12): the bot's avatar at 20px in a 32px tile, as the provider logos.
+      actionRow
+      onActivate={() => onOpenSection()}
+      activateLabel={`Open ${bot.name}`}
       leading={
         <LeadingTile>
           <BotAvatar icon={bot.avatar_icon} color={bot.avatar_color} size={20} glyph={glyph === "idle" ? null : glyph} />
@@ -75,15 +77,15 @@ function BotRosterRow(props: {
       description={botSummary(bot, providers)}
       status={<SaveStatus state={saveState} />}
       control={
-        <div className="flex items-center gap-2">
-          {/* I6 (polish 2026-12): a settings button like every other (28px, rounded-md), not a pill. */}
+        <div className="flex flex-nowrap items-center gap-1">
+          {/* S1: Open is the row on a phone; keep an explicit button from sm up. */}
           <Button variant="secondary" size="sm" className="hidden sm:inline-flex" onClick={() => onOpenSection()}>
             Open
           </Button>
           <Switch label={`Enable ${bot.name}`} checked={bot.enabled} disabled={busy} onChange={(enabled) => void runSave(() => onUpdate({ enabled }))} />
           <IconMenu
             size="sm"
-            className="-mr-1.5 max-settings:mr-0"
+            className="-mr-1.5 shrink-0 max-settings:mr-0"
             label={`More actions for ${bot.name}`}
             items={[
               { id: "open", label: "Open chat", icon: ExternalLink, run: () => onOpenSection() },
@@ -274,16 +276,7 @@ export function BotsSection() {
               />
             ))}
             {/* U10 (polish 2026-12): one action, the button; the row keeps the avatars' text edge (S1). */}
-            <SettingsRow
-              leading={LEADING_SPACER}
-              title="Add a bot"
-              description="Create a persistent bot session from a template or start blank."
-              control={
-                <Button variant="secondary" size="sm" icon={Plus} data-add-bot onClick={openCreate}>
-                  Add bot
-                </Button>
-              }
-            />
+            <SettingsAddRow label="Add a bot" icon={Plus} data-add-bot onClick={openCreate} />
           </>
         )}
       </SettingsGroup>
@@ -295,6 +288,7 @@ export function BotsSection() {
           htmlFor={enabledId}
           description="When off, no bot takes messages and no routine runs."
           status={<SaveStatus state={enabledSave} />}
+          inlineControl
           control={
             <Switch
               id={enabledId}
@@ -332,6 +326,7 @@ export function BotsSection() {
           htmlFor={delegationId}
           description="Allow bots to delegate scoped tasks to each other."
           status={<SaveStatus state={delegationSave} />}
+          inlineControl
           control={
             <Switch
               id={delegationId}
