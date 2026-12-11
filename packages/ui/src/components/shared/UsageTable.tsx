@@ -175,6 +175,7 @@ function Body({
             {r.label}
           </span>
           {budget && !nested && (
+            // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- only stops the budget button's click (and its popover's) reaching the row's expand toggle; the button inside is the keyboard target
             <div
               id={r.budgetId}
               // The cell's own clicks (and its popover's, which bubble through React's tree) must not open or close the row.
