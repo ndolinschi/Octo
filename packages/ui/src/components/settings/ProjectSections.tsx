@@ -120,10 +120,6 @@ export function EditorSection(_props?: { projectId?: string | null }) {
   const ollama = list?.providers.find((p) => p.kind === "ollama");
   const modelSetting = harness.get(SETTING_IDS.modelCompletion);
   const configuredSmall = (typeof modelSetting?.value === "string" && modelSetting.value.trim()) || ollama?.default_model || "qwen2.5-coder:1.5b";
-  // U7 (polish 2026-12): the Ollama group is shown only while Suggestions uses the small tier (a search result for one of
-  // its rows lands on Suggestions instead: settingsIndex `fallback`).
-  const mode = harness.get(SETTING_IDS.completionMode)?.value;
-  const small = harness.load.status === "ready" && typeof mode === "string" && mode.trim() === "small";
   return (
     <>
       <EditorFilesGroup />
@@ -140,26 +136,33 @@ export function EditorSection(_props?: { projectId?: string | null }) {
         )}
         {harness.load.status === "ready" && <CompletionModeRow configuredSmall={configuredSmall} list={list} ollama={ollama} />}
       </SettingsGroup>
-      {small && (
-        <SettingsGroup label="Ollama small tier" footer="Local Ollama model and endpoint used when inline completion is set to Small tier (Ollama).">
-          <HarnessTextRow
-            settingId={SETTING_IDS.modelCompletion}
-            rowId="completion-model"
-            title="Ollama small-tier model"
-            description="Ollama model tag used for inline completions."
-            placeholder="qwen2.5-coder:1.5b"
-            widthClass={CONTROL_W.lg}
-          />
-          <HarnessTextRow
-            settingId={SETTING_IDS.ollamaBaseUrl}
-            rowId="ollama-url"
-            title="Ollama server URL"
-            description="Leave empty to use http://127.0.0.1:11434."
-            placeholder="http://127.0.0.1:11434"
-            widthClass={CONTROL_W.lg}
-          />
-        </SettingsGroup>
-      )}
+      <SettingsGroup label="Ollama small tier" footer="Local Ollama model and endpoint used when inline completion is set to Small tier (Ollama).">
+        {harness.load.status === "unavailable" && <SettingsRow title="Not available here" description="This window can't read or change Octo's settings." />}
+        {harness.load.status === "loading" && <SkeletonList count={2} size="lg" twoLine />}
+        {harness.load.status === "error" && (
+          <LoadErrorRow what="settings" message={harness.load.message} hint="Octo's local service answers only on this computer." onRetry={harness.reload} />
+        )}
+        {harness.load.status === "ready" && (
+          <>
+            <HarnessTextRow
+              settingId={SETTING_IDS.modelCompletion}
+              rowId="completion-model"
+              title="Ollama small-tier model"
+              description="Ollama model tag used for inline completions."
+              placeholder="qwen2.5-coder:1.5b"
+              widthClass={CONTROL_W.lg}
+            />
+            <HarnessTextRow
+              settingId={SETTING_IDS.ollamaBaseUrl}
+              rowId="ollama-url"
+              title="Ollama server URL"
+              description="Leave empty to use http://127.0.0.1:11434."
+              placeholder="http://127.0.0.1:11434"
+              widthClass={CONTROL_W.lg}
+            />
+          </>
+        )}
+      </SettingsGroup>
       {/* B9: plugins have their own section; Editor keeps a way there (the palette's "Open integrations" lands here). */}
       <SettingsGroup label="Language help">
         <SettingsRow

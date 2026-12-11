@@ -209,7 +209,12 @@ function ActionSettingsRow(props: {
         {titleStatus && <span className="flex shrink-0 items-center empty:hidden">{titleStatus}</span>}
       </div>
       {!one && (
-        <div className={cn("max-w-[56ch] truncate text-xs text-fg-3 tabular-nums", props.hideDescriptionOnNarrow && "max-settings:hidden")}>
+        <div
+          className={cn(
+            "max-w-[56ch] text-xs text-fg-3 tabular-nums",
+            props.hideDescriptionOnNarrow ? "max-settings:hidden" : "truncate max-settings:line-clamp-2 max-settings:leading-4 max-settings:whitespace-normal",
+          )}
+        >
           {props.description}
         </div>
       )}
@@ -228,7 +233,7 @@ function ActionSettingsRow(props: {
       )}
     >
       {hasLeading && (
-        <span className="flex h-5 shrink-0 items-center self-start max-settings:col-start-1 max-settings:row-span-2 max-settings:h-auto max-settings:items-start max-settings:pt-px">
+        <span className="flex h-5 shrink-0 items-center self-start max-settings:col-start-1 max-settings:row-span-2 max-settings:h-auto max-settings:items-start">
           {props.leading}
         </span>
       )}
@@ -291,7 +296,7 @@ function ClassicSettingsRow(props: {
             titleAligned ? "items-start" : "items-center",
           )}
         >
-          <div className={cn("min-w-0", inline ? "max-settings:min-w-0 max-settings:flex-1" : "flex-1")}>
+          <div className="min-w-0 flex-1">
             {titleBlock({ title: props.title, htmlFor: props.htmlFor, help: props.help })}
             {!one && <div className="max-w-[56ch] text-xs text-pretty break-words text-fg-3">{props.description}</div>}
           </div>

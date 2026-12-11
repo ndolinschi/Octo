@@ -940,7 +940,7 @@ const STATES = [
       try {
         await page.locator("[data-settings]").waitFor({ timeout: T });
         await page.getByRole("link", { name: "Commands" }).first().click({ timeout: T });
-        await page.getByRole("button", { name: "Add command", exact: true }).first().click({ timeout: T });
+        await page.getByRole("button", { name: "Add a command", exact: true }).first().click({ timeout: T });
         await page.locator("[data-field-row]").first().waitFor({ timeout: T });
       } catch {
         skip("the command form did not open");
@@ -1137,9 +1137,7 @@ const STATES = [
         window.location.hash = "#/settings/bots";
       });
       try {
-        const addBtn = page.locator("[data-add-bot]").filter({ visible: true }).first();
-        await addBtn.waitFor({ timeout: T });
-        await addBtn.click({ timeout: T });
+        await page.getByRole("button", { name: "Add a bot", exact: true }).first().click({ timeout: T });
         await page.getByRole("dialog").first().waitFor({ timeout: T });
       } catch {
         skip("New bot dialog did not open");

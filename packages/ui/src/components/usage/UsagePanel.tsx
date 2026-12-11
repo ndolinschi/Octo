@@ -71,11 +71,10 @@ export function UsagePanel() {
                   options={PERIOD_OPTIONS}
                 />
               </div>
-              <div className="w-40 @max-sm:w-36">
+              <div className="w-40 min-w-[11.5rem] @max-sm:min-w-[10rem]">
                 <Select
                   size="sm"
                   label="Scope"
-                  prefix="Scope:"
                   value={view.scope}
                   onChange={(scope) => setView({ scope: scope === "all" ? "all" : "project" })}
                   options={SCOPE_OPTIONS}
