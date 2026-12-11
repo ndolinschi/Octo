@@ -3,6 +3,7 @@ import { useMemo, type ReactNode } from "react";
 import { cn } from "../../lib/cn";
 import { formatTokens } from "../../lib/format";
 import { useCopy } from "../../lib/hooksMore";
+import { formatUsd } from "../../lib/usage";
 import { costCellShort } from "../../lib/usage/costCell";
 import { costCellText, usageCsv, usageTotals, type RoleRow, type UsageRow, type UsageTotals } from "../../lib/usage/model";
 import { Button } from "../primitives/Button";
@@ -16,9 +17,20 @@ export type UsageTableRow = UsageRow & {
   expandable?: boolean;
   open?: boolean;
   nestedNote?: string;
-  /** Optional inline status badge shown beside the label (for example, a project's budget "$1.20 / $5.00"). */
-  badge?: ReactNode;
+  /**
+   * U4 (polish 2026-12): the row's Budget cell (Settings → Usage and budget), shown when the table has a `budget` column.
+   * One instance: pinned to the right end of the name cell on wide tables (it reads as a column under the "Budget" head),
+   * its own line under the name on narrow ones, so nothing is clipped on a phone.
+   */
+  budget?: ReactNode;
+  /** `id` of the budget slot (the `#row-budget` deep link). */
+  budgetId?: string;
+  /** A row with no usage in the period (a project listed only so it can be given a budget): drawn dimmer. */
+  quiet?: boolean;
 };
+
+/** Width of the Budget slot: "$21.40 / $25.00" in 12px tabular figures, plus the trigger's own padding. */
+const BUDGET_W = "w-32";
 
 /**
  * Two-step responsive collapse using standard container breakpoints:
@@ -41,6 +53,15 @@ function tokenTitle(n: number, what: string): string {
 
 /** The cost as text; "no price" is dotted-underlined and says in its tooltip why and what to do (decision 90: a state explains itself). */
 function CostText({ r }: { r: UsageRow }) {
+  // U13 (polish 2026-12): spend and a subscription equivalent are two lines ("$0.18" over "≈ $0.62 on subscription", fg-3),
+  // the KPI strip's wording, not one "$0.18 + ≈ $0.62" cell.
+  if (r.cost.spent !== null && r.cost.spent > 0 && r.cost.equivalent > 0)
+    return (
+      <>
+        {formatUsd(r.cost.spent)}
+        <span className="block text-xs font-normal text-fg-3">≈ {formatUsd(r.cost.equivalent)} on subscription</span>
+      </>
+    );
   const text = costCellShort(r.cost);
   if (r.cost.spent !== null) return <>{text}</>;
   return (
@@ -109,8 +130,18 @@ function Bar({ share }: { share: number }) {
   );
 }
 
-function Body({ r, nested, onToggle }: { r: UsageTableRow; nested: boolean; onToggle?: ((key: string) => void) | undefined }) {
-  const dim = nested;
+function Body({
+  r,
+  nested,
+  onToggle,
+  budget = false,
+}: {
+  r: UsageTableRow;
+  nested: boolean;
+  onToggle?: ((key: string) => void) | undefined;
+  budget?: boolean;
+}) {
+  const dim = nested || r.quiet === true;
   const clickable = Boolean(r.expandable && onToggle);
   return (
     <tr
@@ -123,7 +154,9 @@ function Body({ r, nested, onToggle }: { r: UsageTableRow; nested: boolean; onTo
     >
       {/* 6h: the model (or project) names the row's numbers for a screen reader's table navigation. */}
       <th scope="row" className={cn("w-full max-w-0 px-2 text-left font-normal @max-md/utable:py-1.5", nested && "pl-6")}>
-        <div className="flex min-w-0 items-center gap-1.5">
+        {/* U4 (polish 2026-12): one flex line on wide tables (chevron · name · budget slot pinned right); on narrow ones it
+            wraps: the `in · out · reqs` line, then the budget on its own line, both on the name's text edge. */}
+        <div className="flex min-w-0 flex-wrap items-center gap-x-1.5">
           {r.expandable && (
             <IconButton
               icon={r.open ? ChevronDown : ChevronRight}
@@ -137,12 +170,25 @@ function Body({ r, nested, onToggle }: { r: UsageTableRow; nested: boolean; onTo
               }}
             />
           )}
-          <span className={cn("min-w-0 truncate", !dim && "text-fg")} title={r.key === r.label ? r.label : `${r.label} (${r.key})`}>
+          <span className={cn("min-w-0 flex-1 truncate", !dim && "text-fg")} title={r.key === r.label ? r.label : `${r.label} (${r.key})`}>
             {r.label}
           </span>
-          {r.badge}
+          {budget && !nested && (
+            <div
+              id={r.budgetId}
+              // The cell's own clicks (and its popover's, which bubble through React's tree) must not open or close the row.
+              onClick={(e) => e.stopPropagation()}
+              className={cn(
+                BUDGET_W,
+                "flex shrink-0 justify-end @max-md/utable:order-last @max-md/utable:w-full @max-md/utable:justify-start @max-md/utable:pt-1",
+                r.expandable && "@max-md/utable:pl-5",
+              )}
+            >
+              {r.budget}
+            </div>
+          )}
+          <span className={cn("hidden basis-full pt-0.5 text-xs text-fg-3 tabular-nums @max-md/utable:block", r.expandable && "pl-5")}>{narrowSubline(r)}</span>
         </div>
-        <span className="hidden pt-0.5 text-xs text-fg-3 tabular-nums @max-md/utable:block">{narrowSubline(r)}</span>
       </th>
       <Cells r={r} dim={dim} />
       <Bar share={r.share} />
@@ -150,12 +196,19 @@ function Body({ r, nested, onToggle }: { r: UsageTableRow; nested: boolean; onTo
   );
 }
 
-function Head({ first }: { first: string }) {
+function Head({ first, budget = false }: { first: string; budget?: boolean }) {
   return (
     <thead>
       <tr className="border-b border-line">
         <th scope="col" className="h-ctl-sm w-full max-w-0 px-2 text-left text-xs font-normal text-fg-3">
-          {first}
+          {budget ? (
+            <span className="flex min-w-0 items-center gap-1.5">
+              <span className="min-w-0 flex-1 truncate">{first}</span>
+              <span className={cn(BUDGET_W, "shrink-0 text-right @max-md/utable:hidden")}>Budget</span>
+            </span>
+          ) : (
+            first
+          )}
         </th>
         <th scope="col" className={cn(TH, WIDE)}>
           Input
@@ -187,11 +240,11 @@ const BAR_W = ["56%", "40%", "64%", "48%"];
  * The table while its rows load (re-test 4, layout shift): the same header, `rows` rows of the real row height (with the
  * narrow layout's second line), the totals row and the CSV line, so the answer replaces it without moving its edges.
  */
-export function UsageTableSkeleton({ first = "", rows }: { first?: string; rows: number }) {
+export function UsageTableSkeleton({ first = "", rows, budget = false }: { first?: string; rows: number; budget?: boolean }) {
   return (
     <div aria-hidden className="@container/utable flex min-w-0 flex-col">
       <table className="w-full table-auto border-collapse text-sm">
-        <Head first={first} />
+        <Head first={first} budget={budget} />
         <tbody>
           {Array.from({ length: rows + 1 }, (_, i) => (
             <tr key={i} className="h-ctl-md border-t border-line first:border-t-0">
@@ -234,6 +287,7 @@ export function UsageTable({
   onToggle,
   note,
   footer,
+  budget = false,
 }: {
   first: string;
   label: string;
@@ -242,6 +296,8 @@ export function UsageTable({
   /** A quiet line left of "Copy as CSV". */
   note?: ReactNode;
   footer?: ReactNode;
+  /** U4: show the Budget column (each row's `budget` slot). */
+  budget?: boolean;
 }) {
   const totals: UsageTotals = useMemo(() => usageTotals(rows), [rows]);
   const [copied, copy] = useCopy();
@@ -254,10 +310,10 @@ export function UsageTable({
   return (
     <div className="@container/utable flex min-w-0 flex-col">
       <table aria-label={label} className="w-full table-auto border-collapse text-sm">
-        <Head first={first} />
+        <Head first={first} budget={budget} />
         {rows.map((r) => (
           <tbody key={r.key} className="border-t border-line first-of-type:border-t-0">
-            <Body r={r} nested={false} onToggle={onToggle} />
+            <Body r={r} nested={false} onToggle={onToggle} budget={budget} />
             {(r.expandable ? r.open : true) && r.nestedNote && (
               <tr className="h-ctl-sm text-fg-3">
                 <td colSpan={8} className="px-2 pl-6 text-xs">

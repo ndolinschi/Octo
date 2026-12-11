@@ -1,5 +1,4 @@
 import { SETTING_IDS, type Provider } from "@octo/agent-client";
-import { ChevronDown, ChevronRight } from "lucide-react";
 import { Fragment, memo, useCallback, useId, useMemo, useState } from "react";
 import {
   EXPERIMENTAL_TIP,
@@ -13,11 +12,12 @@ import {
 import { useApp } from "../../state/app";
 import { Button } from "../primitives/Button";
 import { Notice } from "../primitives/Notice";
+import { LeadingTile } from "../primitives/LeadingTile";
 import { ProviderMark } from "../primitives/ProviderMark";
 import { SkeletonList } from "../primitives/Skeleton";
 import { useHarnessSettings } from "./harnessSettings";
 import { ProviderDetail } from "./ProviderDetail";
-import { ProviderStatusPill } from "./ProviderParts";
+import { ProviderStatusPill, RowToggle, TOGGLE_ROW } from "./ProviderParts";
 import { RouterSettings } from "./RouterSettings";
 import { SettingsGroup, SettingsRow } from "./parts";
 
@@ -108,18 +108,8 @@ export function ProvidersSection() {
               <SettingsRow
                 title={g.foldedLabel}
                 description={g.foldedNames}
-                control={
-                  <Button
-                    variant="quiet"
-                    size="sm"
-                    icon={ChevronRight}
-                    aria-expanded={false}
-                    onClick={() => setExpanded(true)}
-                    className="max-settings:-ml-2 settings:-mr-2"
-                  >
-                    Show
-                  </Button>
-                }
+                className={TOGGLE_ROW}
+                control={<RowToggle open={false} label="more providers" onToggle={() => setExpanded(true)} />}
               />
             ) : (
               g.providers.map((provider) => (
@@ -165,12 +155,17 @@ const ProviderSettingsItem = memo(function ProviderSettingsItem({
     <Fragment>
       <SettingsRow
         rowId={`provider-${p.id}`}
-        leading={<ProviderMark id={p.id} label={label} size={16} className="text-fg-2" />}
+        // I1 (polish 2026-12): the provider's logo as a 32px tile with a 20px mark, centred on the two-line text.
+        leading={
+          <LeadingTile>
+            <ProviderMark id={p.id} label={label} size={20} />
+          </LeadingTile>
+        }
         title={
           p.experimental ? (
             <span className="flex min-w-0 items-center gap-2">
               <span className="truncate">{label}</span>
-              <span title={EXPERIMENTAL_TIP} className="shrink-0 rounded-xs bg-raised px-1.5 py-0.5 text-xs leading-4 text-fg-3">
+              <span title={EXPERIMENTAL_TIP} className="relative z-10 shrink-0 rounded-xs bg-raised px-1.5 py-0.5 text-xs leading-4 text-fg-3">
                 Experimental
               </span>
             </span>
@@ -181,20 +176,8 @@ const ProviderSettingsItem = memo(function ProviderSettingsItem({
         description={providerSummaryLine(p)}
         status={<ProviderStatusPill tone={tone} label={statusLabel} />}
         statusOrder="before"
-        control={
-          <Button
-            variant="quiet"
-            size="sm"
-            icon={open ? ChevronDown : ChevronRight}
-            aria-expanded={open}
-            aria-controls={panelId}
-            aria-label={`${open ? "Hide" : "Show"} ${label}`}
-            onClick={() => onToggle(p.id)}
-            className="settings:-mr-2"
-          >
-            {open ? "Hide" : "Show"}
-          </Button>
-        }
+        className={TOGGLE_ROW}
+        control={<RowToggle open={open} label={label} controls={panelId} onToggle={() => onToggle(p.id)} />}
       />
       {open && (
         <div id={panelId} className="min-w-0">

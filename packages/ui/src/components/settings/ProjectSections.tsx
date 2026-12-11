@@ -15,7 +15,7 @@ import { Switch } from "../primitives/Switch";
 import { TextField } from "../primitives/TextField";
 import { useHarnessSettings } from "./harnessSettings";
 import { CONTROL_W, LoadErrorRow, SaveStatus, SELECT_W, SettingsGroup, SettingsRow } from "./parts";
-import { ScopeRow, useProjectScope } from "./scope";
+import { ScopePicker, useProjectScope } from "./scope";
 import { useProjectDetails, type ProjectDetails } from "./useProjectDetails";
 import { useSave } from "./useSave";
 
@@ -25,15 +25,16 @@ type Update = (id: string, patch: Partial<ProjectInput>) => Promise<void>;
 
 /**
  * B10: a per-project section is one scope menu ("Settings for", the same control in Models, Commands, Memory and
- * Budget) and the chosen project's rows; loading, error and "no projects" are handled once here.
+ * Budget) and the chosen project's rows; loading, error and "no projects" are handled once here. U1 (polish 2026-12): the
+ * menu sits in the page's title row; `scope` names the group's reach at the right of its caption.
  */
 function PerProject(props: {
   label: string;
+  scope?: string;
   rowId: string;
   details: ProjectDetails;
   retry(): void;
   openProject: string | null;
-  scopeText: string;
   footer?: string;
   row(p: Project): ReactNode;
 }) {
@@ -42,9 +43,10 @@ function PerProject(props: {
   const { sorted, project, choose } = useProjectScope(projects, props.openProject);
   return (
     <>
-      {project && <ScopeRow projects={sorted} value={project.id} onChange={choose} description={props.scopeText} />}
+      {project && <ScopePicker projects={sorted} value={project.id} onChange={choose} />}
       <SettingsGroup
         label={props.label}
+        {...(props.scope ? { scope: props.scope } : {})}
         id={`row-${props.rowId}`}
         footer={details.status === "ready" && details.more > 0 ? `${props.footer ?? ""} ${details.more} older projects are not listed.`.trim() : props.footer}
       >
@@ -68,6 +70,8 @@ function ProjectSelect<T extends string>(props: {
   description: ReactNode;
   patch(v: T): Partial<ProjectInput>;
   update: Update;
+  /** U2 (polish 2026-12): shown but not changeable; `description` then says why. */
+  disabled?: boolean;
 }) {
   const [saved, run] = useSave();
   const id = useId();
@@ -85,6 +89,7 @@ function ProjectSelect<T extends string>(props: {
             id={id}
             label={`${props.title} for ${props.project.name}`}
             value={props.value}
+            disabled={props.disabled === true}
             options={props.options.map((o) => ({ value: o.id, label: o.label }))}
             onChange={(value) => {
               const v = props.options.find((o) => o.id === value)?.id;
@@ -115,6 +120,10 @@ export function EditorSection(_props?: { projectId?: string | null }) {
   const ollama = list?.providers.find((p) => p.kind === "ollama");
   const modelSetting = harness.get(SETTING_IDS.modelCompletion);
   const configuredSmall = (typeof modelSetting?.value === "string" && modelSetting.value.trim()) || ollama?.default_model || "qwen2.5-coder:1.5b";
+  // U7 (polish 2026-12): the Ollama group is shown only while Suggestions uses the small tier (a search result for one of
+  // its rows lands on Suggestions instead: settingsIndex `fallback`).
+  const mode = harness.get(SETTING_IDS.completionMode)?.value;
+  const small = harness.load.status === "ready" && typeof mode === "string" && mode.trim() === "small";
   return (
     <>
       <EditorFilesGroup />
@@ -131,33 +140,26 @@ export function EditorSection(_props?: { projectId?: string | null }) {
         )}
         {harness.load.status === "ready" && <CompletionModeRow configuredSmall={configuredSmall} list={list} ollama={ollama} />}
       </SettingsGroup>
-      <SettingsGroup label="Ollama small tier" footer="Local Ollama model and endpoint used when inline completion is set to Small tier (Ollama).">
-        {harness.load.status === "unavailable" && <SettingsRow title="Not available here" description="This window can't read or change Octo's settings." />}
-        {harness.load.status === "loading" && <SkeletonList count={2} size="lg" twoLine />}
-        {harness.load.status === "error" && (
-          <LoadErrorRow what="settings" message={harness.load.message} hint="Octo's local service answers only on this computer." onRetry={harness.reload} />
-        )}
-        {harness.load.status === "ready" && (
-          <>
-            <HarnessTextRow
-              settingId={SETTING_IDS.modelCompletion}
-              rowId="completion-model"
-              title="Ollama small-tier model"
-              description="Ollama model tag used for inline completions."
-              placeholder="qwen2.5-coder:1.5b"
-              widthClass={CONTROL_W.lg}
-            />
-            <HarnessTextRow
-              settingId={SETTING_IDS.ollamaBaseUrl}
-              rowId="ollama-url"
-              title="Ollama server URL"
-              description="Leave empty to use http://127.0.0.1:11434."
-              placeholder="http://127.0.0.1:11434"
-              widthClass={CONTROL_W.lg}
-            />
-          </>
-        )}
-      </SettingsGroup>
+      {small && (
+        <SettingsGroup label="Ollama small tier" footer="Local Ollama model and endpoint used when inline completion is set to Small tier (Ollama).">
+          <HarnessTextRow
+            settingId={SETTING_IDS.modelCompletion}
+            rowId="completion-model"
+            title="Ollama small-tier model"
+            description="Ollama model tag used for inline completions."
+            placeholder="qwen2.5-coder:1.5b"
+            widthClass={CONTROL_W.lg}
+          />
+          <HarnessTextRow
+            settingId={SETTING_IDS.ollamaBaseUrl}
+            rowId="ollama-url"
+            title="Ollama server URL"
+            description="Leave empty to use http://127.0.0.1:11434."
+            placeholder="http://127.0.0.1:11434"
+            widthClass={CONTROL_W.lg}
+          />
+        </SettingsGroup>
+      )}
       {/* B9: plugins have their own section; Editor keeps a way there (the palette's "Open integrations" lands here). */}
       <SettingsGroup label="Language help">
         <SettingsRow
@@ -423,16 +425,19 @@ function AutoMemoryGlobalRow() {
   return (
     <SettingsRow
       rowId="feature-auto-memory"
-      title="Auto-memory prompt & digest"
+      // U2 (polish 2026-12): the switch that lets the per-project auto-memory run at all, named for what it allows.
+      title="Allow auto-memory"
       htmlFor={s ? id : undefined}
       help={s?.hint}
-      description={s ? "Allow agents to prompt before saving memories and update end-of-turn digests when allowed." : "Not available on this connection."}
+      description={
+        s ? "Lets agents ask before saving memories and update end-of-turn digests, as each project allows below." : "Not available on this connection."
+      }
       status={<SaveStatus state={saved} />}
       control={
         s ? (
           <Switch
             id={id}
-            label="Auto-memory prompt & digest"
+            label="Allow auto-memory"
             disabled={!s.editable}
             checked={s.value === true}
             onChange={(on) => void run(() => harness.save({ set: { [s.id]: on } }))}
@@ -450,16 +455,16 @@ export function MemorySection({ projectId }: { projectId: string | null }) {
   const globalAutoMemoryOff = harness.load.status === "ready" && globalAutoMemory !== undefined && globalAutoMemory.value !== true;
   return (
     <>
-      <SettingsGroup label="Global" footer="Applies to every project right away.">
+      {/* U2 (polish 2026-12): the groups are named for their reach; the global switch gates the project's auto-memory row. */}
+      <SettingsGroup label="All projects">
         <AutoMemoryGlobalRow />
       </SettingsGroup>
       <PerProject
-        label="Memory"
+        label="This project"
         rowId="memory"
         details={details}
         retry={retry}
         openProject={projectId}
-        scopeText="Applies to the selected project."
         footer="Full history sends the whole conversation; Recent window builds the context from memory, tasks and the last exchanges."
         row={(p) => {
           const m = { context: "full" as const, recent_exchanges: 5, auto_memory: "off" as const, ...p.memory };
@@ -470,13 +475,6 @@ export function MemorySection({ projectId }: { projectId: string | null }) {
             : [...RECENT_EXCHANGES, { id: recentValue, label: `${m.recent_exchanges} ${m.recent_exchanges === 1 ? "exchange" : "exchanges"}` }];
           return (
             <>
-              {globalAutoMemoryOff && (
-                <div className="px-settings-inset py-2">
-                  <Notice tone="info">
-                    Global auto-memory prompts &amp; digests are currently off, so per-project auto-memory won&apos;t run until re-enabled above.
-                  </Notice>
-                </div>
-              )}
               <ProjectSelect
                 key={`${p.id}:auto`}
                 rowId="auto-memory"
@@ -484,7 +482,8 @@ export function MemorySection({ projectId }: { projectId: string | null }) {
                 value={autoMode}
                 options={AUTO_MEMORY}
                 title="Auto-memory"
-                description={autoMemoryDescription(autoMode)}
+                disabled={globalAutoMemoryOff}
+                description={globalAutoMemoryOff ? "Off for every project: turn on Allow auto-memory above to choose here." : autoMemoryDescription(autoMode)}
                 patch={(v) => ({ memory: { auto_memory: v } })}
                 update={update}
               />

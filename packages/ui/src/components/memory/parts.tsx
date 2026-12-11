@@ -63,7 +63,7 @@ export function Expansion({ children }: { children: ReactNode }) {
   return (
     <div className="octo-mem-expand">
       <div>
-        <div className="@container/ex flex min-w-0 flex-col gap-3 pt-1 pr-2 pb-3 pl-8">{children}</div>
+        <div className={`@container/ex flex min-w-0 flex-col gap-3 pt-1 pr-2 pb-3 pl-8 ${DETAIL_MAX}`}>{children}</div>
       </div>
     </div>
   );

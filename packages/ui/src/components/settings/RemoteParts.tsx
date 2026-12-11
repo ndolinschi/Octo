@@ -135,9 +135,15 @@ export function DeviceRow({
   const roId = `${useId()}-${device.id}`;
   return (
     <SettingsRow
-      title={device.name}
+      // S1 (polish 2026-12): the online dot follows the name on its line (the explanation says "connected now" in words), so
+      // the name starts on the group's text edge instead of 18px in behind a 6px leading dot.
+      title={
+        <span className="flex min-w-0 items-center gap-2">
+          <span className="min-w-0 break-words">{device.name}</span>
+          <span aria-hidden className={device.online ? "size-1.5 shrink-0 rounded-full bg-ok" : "size-1.5 shrink-0 rounded-full bg-line-strong"} />
+        </span>
+      }
       description={deviceLine(device, now)}
-      leading={<span aria-hidden className={device.online ? "size-1.5 rounded-full bg-ok" : "size-1.5 rounded-full bg-line-strong"} />}
       control={
         <>
           <span className="flex items-center gap-2 text-xs text-fg-2">

@@ -34,6 +34,12 @@ export const SEGMENTED_W = {
 export const CONTROL_CAP = "@md:[&_[data-field-row]]:grid-cols-[repeat(3,minmax(0,16rem))]";
 
 /**
+ * S1 (polish 2026-12): one text edge per group. When some rows of a group have a `LeadingTile`, the others pass this as
+ * `leading` so every label starts at the same x; a group with no tiles passes nothing.
+ */
+export const LEADING_SPACER = <span aria-hidden className="block size-8 shrink-0" />;
+
+/**
  * Decision 59 anatomy on the library, composed by polish step 6a (S1): a group is a caption (meta) over one surface
  * (`ListFrame`) that holds its rows, and an optional meta note under it. Caption, row labels and the note share one left edge
  * (`settings-inset`, the rows' own padding), the same edge as the page title. Below the settings breakpoint (760px) a row's
@@ -50,9 +56,24 @@ export function SettingsGroup(props: {
   /** One meta line between the caption and the surface: what the group's rows are (Integrations). */
   description?: ReactNode;
   aside?: ReactNode;
+  /**
+   * U1 (polish 2026-12): who the group applies to, said at the right of its caption ("All projects", "This project",
+   * "This device"), so a page with a project picker in its title row shows which groups follow the picker.
+   */
+  scope?: string;
+  /** U3 (polish 2026-12): a `Notice` about the group's rows (Models: the models that can't run), under the surface and over the footer; it carries its own inset. */
+  notice?: ReactNode;
 }) {
   const labelId = useId();
   const captioned = props.label !== undefined;
+  const aside = props.scope ? (
+    <>
+      {props.aside}
+      <span className="shrink-0">{props.scope}</span>
+    </>
+  ) : (
+    props.aside
+  );
   return (
     <section
       {...(captioned ? { "aria-labelledby": labelId } : props.name ? { "aria-label": props.name } : {})}
@@ -61,13 +82,14 @@ export function SettingsGroup(props: {
     >
       {/* The side columns' caption rule on the page: a 20px line, 4px over its surface, on the rows' text edge. */}
       {captioned && (
-        <SectionHeader id={labelId} aside={props.aside} line="tight" className="px-settings-inset">
+        <SectionHeader id={labelId} aside={aside} line="tight" className="px-settings-inset">
           {props.label}
         </SectionHeader>
       )}
       {/* The rows' reading measure (SettingsRow's 56ch) plus the inset on both sides. */}
       {props.description && <p className="max-w-[59ch] px-settings-inset pb-1 text-xs text-pretty text-fg-3">{props.description}</p>}
       <ListFrame>{props.children}</ListFrame>
+      {props.notice && <div className="pt-1 empty:hidden">{props.notice}</div>}
       {props.footer && <div className="max-w-[59ch] px-settings-inset pt-1 text-xs text-pretty text-fg-3">{props.footer}</div>}
     </section>
   );
@@ -120,7 +142,8 @@ export function SettingsRow(props: {
           one ? (props.inlineControl ? "items-center" : "items-center max-settings:items-start") : "items-start",
         )}
       >
-        {props.leading && <span className="flex h-5 shrink-0 items-center">{props.leading}</span>}
+        {/* S1/I1 (polish 2026-12): the leading slot holds a 32px `LeadingTile` (or `LEADING_SPACER` in a group where other rows have one), centred on the text block. */}
+        {props.leading && <span className="flex shrink-0 items-center self-center">{props.leading}</span>}
         <div
           className={cn(
             "flex min-w-0 flex-1 gap-4",
@@ -239,4 +262,22 @@ export function SaveStatus(props: { state: SaveState; restart?: boolean; onResta
       </Notice>
     );
   return null;
+}
+
+/**
+ * U3 (polish 2026-12): a chosen value that can't run right now (a model of a provider that isn't connected), said in the
+ * row's status slot — warn glyph and a short text, the reason as its tooltip — so the select keeps the model's name.
+ * With a save in flight the save status is shown next to it.
+ */
+export function UnavailableStatus(props: { reason: string; saved?: ReactNode }) {
+  return (
+    <span className="flex min-w-0 items-center gap-3">
+      <span title={props.reason} className="shrink-0">
+        <Notice tone="warn" className="whitespace-nowrap">
+          Not available
+        </Notice>
+      </span>
+      {props.saved}
+    </span>
+  );
 }

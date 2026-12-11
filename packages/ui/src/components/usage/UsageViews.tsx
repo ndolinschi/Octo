@@ -68,7 +68,13 @@ export function UsageSummaryStrip({ load, view }: { load: Load<UsageData>; view:
     <Card surface="raised" padding="md" as="section" aria-label="Usage summary">
       <div className={cn("grid grid-cols-2 gap-3", showBudget ? "@lg/usage:grid-cols-4" : "@sm/usage:grid-cols-3")}>
         <div className="flex min-w-0 flex-col gap-0.5">
-          <span className="text-xs text-fg-3">Total spend</span>
+          <span
+            className="inline-flex items-center gap-1 text-xs text-fg-3"
+            title={totals.unpriced ? "Partial — some models in this range have no configured price in prices.toml" : undefined}
+          >
+            <span>Total spend</span>
+            {totals.unpriced && <span aria-label="Partial total: some models are unpriced">(partial)</span>}
+          </span>
           <span className={cn("truncate text-heading tabular-nums", spendMuted ? "text-fg-3" : "text-fg")}>{spendPrimary}</span>
           {totals.cost.equivalent > 0 && totals.cost.spent !== null && (
             <span className="truncate text-xs text-fg-3 tabular-nums" title="Estimated subscription value; not counted as spend">
@@ -76,11 +82,6 @@ export function UsageSummaryStrip({ load, view }: { load: Load<UsageData>; view:
             </span>
           )}
           {totals.cost.equivalent > 0 && totals.cost.spent === null && <span className="truncate text-xs text-fg-3">on subscription</span>}
-          {totals.unpriced && (
-            <span className="truncate text-xs text-fg-3" title="Some models in this range have no configured price in prices.toml">
-              partial — unpriced models
-            </span>
-          )}
         </div>
 
         <div className="flex min-w-0 flex-col gap-0.5">
@@ -97,7 +98,9 @@ export function UsageSummaryStrip({ load, view }: { load: Load<UsageData>; view:
         <div className="flex min-w-0 flex-col gap-0.5">
           <span className="text-xs text-fg-3">Requests</span>
           <span className="truncate text-heading text-fg tabular-nums">{totals.requests.toLocaleString()}</span>
-          <span className="truncate text-xs text-fg-3">{periodText(view.period)}</span>
+          <span className="truncate text-xs text-fg-3 tabular-nums">
+            {totals.requests > 0 ? `~${formatTokens(Math.round(totals.total / totals.requests))} / response` : periodText(view.period)}
+          </span>
         </div>
 
         {showBudget && (

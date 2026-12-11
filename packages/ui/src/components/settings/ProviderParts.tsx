@@ -1,7 +1,9 @@
 import type { ReactNode } from "react";
 import { stateText, type Tone } from "../../lib/providers";
 import { modelName } from "../../lib/models";
+import { ChevronDown, ChevronRight } from "lucide-react";
 import { Button } from "../primitives/Button";
+import { IconButton } from "../primitives/IconButton";
 import type { Provider } from "@octo/agent-client";
 import { SectionHeader } from "../primitives/SectionHeader";
 import { ToneDot } from "../shared/providers/ProviderRows";
@@ -25,6 +27,28 @@ export function ProviderStatusPill({ tone, label }: { tone: Tone; label: string 
       <ToneDot tone={tone} />
       <span>{label}</span>
     </span>
+  );
+}
+
+/** The class a row with a `RowToggle` adds: the containing block of the stretched hit area, and the hover tint of a pressable row. */
+export const TOGGLE_ROW = "relative hover:bg-hover";
+
+/**
+ * U8 (polish 2026-12): the trailing chevron of a foldable settings row (a provider, "N more providers", the Octo router) in
+ * place of the old "› Show" text button. It is the row's one button and keeps the accessible name (`Show X` / `Hide X`); a
+ * stretched pseudo-element makes the whole row its hit area (the row passes `TOGGLE_ROW`), so a click anywhere toggles it.
+ * `static!` keeps the stretch on the row under touch, where `touch-hit` would make the button the containing block.
+ */
+export function RowToggle(props: { open: boolean; label: string; controls?: string | undefined; onToggle(): void }) {
+  return (
+    <IconButton
+      icon={props.open ? ChevronDown : ChevronRight}
+      label={`${props.open ? "Hide" : "Show"} ${props.label}`}
+      aria-expanded={props.open}
+      aria-controls={props.controls}
+      onClick={props.onToggle}
+      className="static! -mr-1.5 before:absolute before:inset-0 before:content-['']"
+    />
   );
 }
 

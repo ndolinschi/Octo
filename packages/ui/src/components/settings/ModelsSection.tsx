@@ -6,11 +6,12 @@ import { useApp } from "../../state/app";
 import { Select } from "../primitives/Select";
 import { SkeletonList } from "../primitives/Skeleton";
 import { useHarnessSettings } from "./harnessSettings";
+import { UNAVAILABLE_REASON, withAvailability } from "./modelAvailability";
 import { modelOptions, MODEL_ROWS, TIERS_NOTE, type ModelRow } from "./modelRows";
-import { LoadErrorRow, SELECT_W, SaveStatus, SettingsGroup, SettingsRow } from "./parts";
+import { LoadErrorRow, SELECT_W, SaveStatus, SettingsGroup, SettingsRow, UnavailableStatus } from "./parts";
 import { ModelsProblem } from "./ModelsProblem";
 import { ProjectModels } from "./ProjectModels";
-import { ScopeRow, useProjectScope } from "./scope";
+import { ScopePicker, useProjectScope } from "./scope";
 import { useProjectDetails } from "./useProjectDetails";
 import { useSave } from "./useSave";
 import { VisibleModels } from "./VisibleModels";
@@ -37,7 +38,8 @@ export function ModelsSection(props: { projectId?: string | null }) {
   return (
     <>
       {project && (
-        <ScopeRow
+        // U1 (polish 2026-12): the scope menu sits in the page's title row.
+        <ScopePicker
           projects={sorted}
           value={projectScope ? project.id : DEFAULTS}
           extra={[{ value: DEFAULTS, label: "Defaults for new projects" }]}
@@ -46,13 +48,12 @@ export function ModelsSection(props: { projectId?: string | null }) {
             choose(v);
             setScope("project");
           }}
-          description="Each project can change its own models."
         />
       )}
       {projectScope && list && <ProjectModels key={project.id} project={project} list={list} update={update} />}
       {projectScope && providers.status === "loading" && <SkeletonList count={4} size="lg" twoLine />}
       {projectScope && providers.status === "error" && (
-        <SettingsGroup label="Models" footer={TIERS_NOTE}>
+        <SettingsGroup label="Models" scope="This project" footer={TIERS_NOTE}>
           <LoadErrorRow
             what="providers"
             message={providers.message.replace(/\.$/, "")}
@@ -63,14 +64,22 @@ export function ModelsSection(props: { projectId?: string | null }) {
       )}
       {!projectScope && (
         <>
-          {list && harness.load.status === "ready" && (
-            <ModelsProblem
-              list={list}
-              values={MODEL_ROWS.map((d) => (typeof harness.get(d.id)?.value === "string" ? String(harness.get(d.id)?.value) : ""))}
-              onApply={(next) => harness.save({ set: Object.fromEntries(MODEL_ROWS.flatMap((d, i) => (next[i] !== undefined ? [[d.id, next[i]]] : []))) })}
-            />
-          )}
-          <SettingsGroup label="Default models" footer={TIERS_NOTE}>
+          <SettingsGroup
+            label="Default models"
+            scope="New projects"
+            // U3 (polish 2026-12): the models that can't run are said under the rows they concern, not between groups.
+            notice={
+              list &&
+              harness.load.status === "ready" && (
+                <ModelsProblem
+                  list={list}
+                  values={MODEL_ROWS.map((d) => (typeof harness.get(d.id)?.value === "string" ? String(harness.get(d.id)?.value) : ""))}
+                  onApply={(next) => harness.save({ set: Object.fromEntries(MODEL_ROWS.flatMap((d, i) => (next[i] !== undefined ? [[d.id, next[i]]] : []))) })}
+                />
+              )
+            }
+            footer={TIERS_NOTE}
+          >
             {loading && <SkeletonList count={MODEL_ROWS.length} size="lg" twoLine />}
             {harness.load.status === "unavailable" && <SettingsRow title="Not available here" description="This window can't change the default models." />}
             {harness.load.status === "error" && (
@@ -100,7 +109,7 @@ function DefaultModelRow({ def, list }: { def: ModelRow; list: ProviderList }) {
   const id = useId();
   const s = harness.get(def.id);
   const value = typeof s?.value === "string" ? s.value : "";
-  const options = useMemo(() => modelOptions(list, new Set(hidden), value), [list, hidden, value]);
+  const { options, unavailable } = useMemo(() => withAvailability(list, modelOptions(list, new Set(hidden), value), value), [list, hidden, value]);
   if (!s) return null;
   const choose = (v: string) => {
     const patch: Record<string, string> = { [def.id]: v };
@@ -126,7 +135,7 @@ function DefaultModelRow({ def, list }: { def: ModelRow; list: ProviderList }) {
       title={def.title}
       htmlFor={id}
       description={s.editable ? def.description : (s.note ?? `Set by the ${s.source}.`)}
-      status={<SaveStatus state={saved} />}
+      status={unavailable ? <UnavailableStatus reason={UNAVAILABLE_REASON} saved={<SaveStatus state={saved} />} /> : <SaveStatus state={saved} />}
       control={
         // The width sits on a wrapper: the select's own `w-full` would win over a `w-64` on it and size it by its text.
         <div className={SELECT_W}>

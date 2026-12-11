@@ -97,7 +97,7 @@ function TaskRow(props: {
     // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Esc closes the open row from anywhere inside it
     <li ref={box} onKeyDown={onKeyDown} className={cn(props.open && "mb-1 rounded-sm bg-active")}>
       <ListRow
-        size="md"
+        size="lg"
         expanded={props.open}
         leading={<StatusGlyph status={t.status} />}
         title={

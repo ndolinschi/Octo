@@ -1,11 +1,8 @@
 import type { Project } from "@octo/agent-client";
-import { Folder } from "lucide-react";
 import { createContext, useCallback, useContext, useId, useMemo, useState, type ReactNode } from "react";
-import { ListFrame } from "../primitives/Card";
-import { Glyph } from "../primitives/Glyph";
-import { SectionHeader } from "../primitives/SectionHeader";
+import { createPortal } from "react-dom";
 import { Select } from "../primitives/Select";
-import { SELECT_W, SettingsRow } from "./parts";
+import { TitleAsideSlot } from "./pageContext";
 
 type ScopeContextValue = {
   pick: string | null;
@@ -47,48 +44,46 @@ export function useProjectScope(projects: readonly Project[], openProject: strin
 }
 
 /**
- * The scope menu: a distinct raised context-switcher bar ("Project scope" / "Scope") so global groups above are
- * unmistakably separated from per-project settings below. `extra` puts options before the projects (Models: the defaults).
+ * U1 (polish 2026-12): renders `children` at the right of the settings page's title row (`TitleAsideSlot`); outside the
+ * page (no slot) it renders in place.
  */
-export function ScopeRow(props: {
+export function TitleAside({ children }: { children: ReactNode }) {
+  const slot = useContext(TitleAsideSlot);
+  return slot ? createPortal(children, slot) : <>{children}</>;
+}
+
+/**
+ * The scope menu (B10), U1 (polish 2026-12): one labelled select in the page's title row ("Settings for [project]"), not a
+ * group of its own; the groups under it say in their captions whether they apply to all projects or to this one.
+ * `extra` puts options before the projects (Models: the defaults).
+ */
+export function ScopePicker(props: {
   projects: readonly Project[];
   value: string;
   onChange(id: string): void;
-  description: string;
   extra?: readonly { value: string; label: string }[];
-  label?: string;
 }) {
   const id = useId();
-  const labelId = useId();
-  const heading = props.label ?? (props.extra?.length ? "Scope" : "Project scope");
   return (
-    <section aria-labelledby={labelId} data-project-scope className="flex flex-col gap-1">
-      <SectionHeader id={labelId} line="tight" className="px-settings-inset">
-        {heading}
-      </SectionHeader>
-      <ListFrame className="bg-raised">
-        <SettingsRow
-          leading={<Glyph icon={Folder} size={16} className="text-fg-2" />}
-          title="Settings for"
-          htmlFor={id}
-          description={props.description || "Applies to the selected project."}
-          control={
-            <div className={SELECT_W}>
-              <Select
-                size="sm"
-                id={id}
-                label="Settings for"
-                value={props.value}
-                options={[
-                  ...(props.extra ?? []),
-                  ...props.projects.map((p) => ({ value: p.id, label: p.name, ...(props.extra?.length ? { group: "Projects" } : {}) })),
-                ]}
-                onChange={props.onChange}
-              />
-            </div>
-          }
-        />
-      </ListFrame>
-    </section>
+    <TitleAside>
+      <div data-project-scope className="flex min-w-0 items-center gap-2 max-settings:w-full">
+        <label htmlFor={id} className="shrink-0 text-sm text-fg-3">
+          Settings for
+        </label>
+        <div className="w-64 min-w-0 max-settings:w-auto max-settings:flex-1">
+          <Select
+            size="sm"
+            id={id}
+            label="Settings for"
+            value={props.value}
+            options={[
+              ...(props.extra ?? []),
+              ...props.projects.map((p) => ({ value: p.id, label: p.name, ...(props.extra?.length ? { group: "Projects" } : {}) })),
+            ]}
+            onChange={props.onChange}
+          />
+        </div>
+      </div>
+    </TitleAside>
   );
 }

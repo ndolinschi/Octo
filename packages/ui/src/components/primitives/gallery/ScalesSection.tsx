@@ -1,4 +1,6 @@
-import { Check, ChevronRight, File, GitPullRequest, Search, Settings2 } from "lucide-react";
+import { Bot, Check, ChevronRight, File, GitPullRequest, Puzzle, Search, Settings2 } from "lucide-react";
+import { Glyph } from "../Glyph";
+import { LeadingTile } from "../LeadingTile";
 import { ProviderMark } from "../ProviderMark";
 import { StateGlyph } from "../StateGlyph";
 import { Section, Variants } from "./parts";
@@ -40,6 +42,20 @@ export function ScalesSection() {
           <ProviderMark id="openai" label="OpenAI" size={s} className="text-fg-2" />
         </Variants>
       ))}
+      <Variants label="LeadingTile: md 32 (20px mark, settings rows), sm 24 (16px mark, list rows)">
+        <LeadingTile>
+          <ProviderMark id="claude-code" label="Claude Code" size={20} />
+        </LeadingTile>
+        <LeadingTile>
+          <Glyph icon={Puzzle} />
+        </LeadingTile>
+        <LeadingTile size="sm">
+          <ProviderMark id="openai" label="OpenAI" size={16} />
+        </LeadingTile>
+        <LeadingTile size="sm">
+          <Glyph icon={Bot} size={14} />
+        </LeadingTile>
+      </Variants>
       <Variants label="Radius scale">
         {RADII.map(([name, cls, use]) => (
           <div key={name} className="flex flex-col gap-1.5">

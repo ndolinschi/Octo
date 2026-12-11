@@ -10,8 +10,8 @@ import { botGlyphState, useOptionalBots } from "../../state/bots";
 import { useNav } from "../../state/nav";
 import type { BotTabSection } from "../../state/workspace/layout";
 import { Button } from "../primitives/Button";
-import { Glyph } from "../primitives/Glyph";
 import { IconMenu } from "../primitives/IconMenu";
+import { LeadingTile } from "../primitives/LeadingTile";
 import { Notice } from "../primitives/Notice";
 import { Select, type SelectOption } from "../primitives/Select";
 import { SkeletonList } from "../primitives/Skeleton";
@@ -19,7 +19,7 @@ import { Switch } from "../primitives/Switch";
 import { BotAvatar } from "../shared/BotAvatar";
 import { BOT_SECTION_TABS } from "../shared/botSectionMeta";
 import { DeleteBotDialog } from "../shared/DeleteBotDialog";
-import { LoadErrorRow, SaveStatus, SELECT_W, SettingsGroup, SettingsRow } from "./parts";
+import { LEADING_SPACER, LoadErrorRow, SaveStatus, SELECT_W, SettingsGroup, SettingsRow } from "./parts";
 import { useSave } from "./useSave";
 
 const BotEditorSheet = lazy(() => import("../shared/BotEditorSheet").then((m) => ({ default: m.BotEditorSheet })));
@@ -65,13 +65,19 @@ function BotRosterRow(props: {
   const glyph = botGlyphState(bot);
   return (
     <SettingsRow
-      leading={<BotAvatar icon={bot.avatar_icon} color={bot.avatar_color} size={22} glyph={glyph === "idle" ? null : glyph} />}
+      // I1 (polish 2026-12): the bot's avatar at 20px in a 32px tile, as the provider logos.
+      leading={
+        <LeadingTile>
+          <BotAvatar icon={bot.avatar_icon} color={bot.avatar_color} size={20} glyph={glyph === "idle" ? null : glyph} />
+        </LeadingTile>
+      }
       title={bot.name}
       description={botSummary(bot, providers)}
       status={<SaveStatus state={saveState} />}
       control={
         <div className="flex items-center gap-2">
-          <Button variant="secondary" size="xs" shape="pill" className="hidden sm:inline-flex" onClick={() => onOpenSection()}>
+          {/* I6 (polish 2026-12): a settings button like every other (28px, rounded-md), not a pill. */}
+          <Button variant="secondary" size="sm" className="hidden sm:inline-flex" onClick={() => onOpenSection()}>
             Open
           </Button>
           <Switch label={`Enable ${bot.name}`} checked={bot.enabled} disabled={busy} onChange={(enabled) => void runSave(() => onUpdate({ enabled }))} />
@@ -239,18 +245,18 @@ export function BotsSection() {
 
   return (
     <div data-bots-settings className="flex flex-col gap-6">
-      <SettingsGroup name="Bots" id="row-bots-roster">
+      {/* S4 (polish 2026-12): a caption like every other page's first group, with the count at its right (as Providers). */}
+      <SettingsGroup
+        label="Your bots"
+        id="row-bots-roster"
+        aside={allBots.length > 0 ? <span className="text-xs text-fg-3 tabular-nums">{allBots.length}</span> : undefined}
+      >
         {allBots.length === 0 ? (
           <SettingsRow
-            leading={
-              <span className="grid size-4 place-items-center text-fg-3">
-                <Glyph icon={Plus} size={14} />
-              </span>
-            }
             title="No bots yet"
             description="Create a persistent bot session with its own instructions, routines, and shared workspace."
             control={
-              <Button variant="primary" size="sm" shape="pill" data-add-bot onClick={openCreate}>
+              <Button variant="primary" size="sm" icon={Plus} data-add-bot onClick={openCreate}>
                 Add bot
               </Button>
             }
@@ -267,17 +273,14 @@ export function BotsSection() {
                 onDelete={() => setDeletingBot(bot)}
               />
             ))}
+            {/* U10 (polish 2026-12): one action, the button; the row keeps the avatars' text edge (S1). */}
             <SettingsRow
-              leading={
-                <span className="grid size-4 place-items-center text-fg-3">
-                  <Glyph icon={Plus} size={14} />
-                </span>
-              }
+              leading={LEADING_SPACER}
               title="Add a bot"
               description="Create a persistent bot session from a template or start blank."
               control={
-                <Button variant="secondary" size="sm" shape="pill" data-add-bot onClick={openCreate}>
-                  Add
+                <Button variant="secondary" size="sm" icon={Plus} data-add-bot onClick={openCreate}>
+                  Add bot
                 </Button>
               }
             />
@@ -438,15 +441,10 @@ export function BotsSection() {
       <SettingsGroup label="Skills" id="row-bots-skills">
         {bots.skills.length === 0 ? (
           <SettingsRow
-            leading={
-              <span className="grid size-4 place-items-center text-fg-3">
-                <Glyph icon={Plus} size={14} />
-              </span>
-            }
             title="No skills yet"
             description="Save reusable markdown instructions that bots and routines can follow."
             control={
-              <Button size="sm" data-add-skill onClick={() => setSkillDialog({ open: true, skill: null })}>
+              <Button size="sm" icon={Plus} data-add-skill onClick={() => setSkillDialog({ open: true, skill: null })}>
                 Add skill
               </Button>
             }
@@ -469,17 +467,13 @@ export function BotsSection() {
                 />
               );
             })}
+            {/* U10 (polish 2026-12): no leading "+" beside an "Add" button: one button that says what it adds. */}
             <SettingsRow
-              leading={
-                <span className="grid size-4 place-items-center text-fg-3">
-                  <Glyph icon={Plus} size={14} />
-                </span>
-              }
               title="Add a skill"
               description="Save reusable markdown instructions that bots and routines can follow."
               control={
-                <Button size="sm" data-add-skill onClick={() => setSkillDialog({ open: true, skill: null })}>
-                  Add
+                <Button size="sm" icon={Plus} data-add-skill onClick={() => setSkillDialog({ open: true, skill: null })}>
+                  Add skill
                 </Button>
               }
             />

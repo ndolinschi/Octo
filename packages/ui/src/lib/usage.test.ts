@@ -12,6 +12,7 @@ import {
   formatCountdown,
   rangeOf,
   formatUsd,
+  isPastReset,
   isStale,
   mergeBy,
   observedLabel,
@@ -118,7 +119,10 @@ test("limits: countdown stops at zero, stale after ten minutes", () => {
   assert.equal(formatCountdown(-5000), "0s");
   assert.equal(formatCountdown(190_000), "3m 10s");
   assert.equal(resetLabel(new Date(NOW + 42_000).toISOString(), NOW), "resets in 42s");
-  assert.equal(resetLabel(new Date(NOW - 42_000).toISOString(), NOW), "resets in 0s");
+  assert.equal(resetLabel(new Date(NOW - 42_000).toISOString(), NOW), "reset · updates on the next answer");
+  assert.equal(isPastReset(new Date(NOW - 42_000).toISOString(), NOW), true);
+  assert.equal(isPastReset(new Date(NOW + 42_000).toISOString(), NOW), false);
+  assert.equal(isPastReset(null, NOW), false);
   assert.equal(resetLabel(null, NOW), null);
   assert.equal(isStale(new Date(NOW - 11 * 60_000).toISOString(), NOW), true);
   assert.equal(isStale(new Date(NOW - 9 * 60_000).toISOString(), NOW), false);

@@ -1,5 +1,4 @@
 import { SETTING_IDS } from "@octo/agent-client";
-import { ChevronDown, ChevronRight } from "lucide-react";
 import { useId, useState } from "react";
 import { Button } from "../primitives/Button";
 import { SkeletonList } from "../primitives/Skeleton";
@@ -7,7 +6,7 @@ import { Switch } from "../primitives/Switch";
 import { TextField } from "../primitives/TextField";
 import { useHarnessSettings } from "./harnessSettings";
 import { useSettingsActions } from "./pageContext";
-import { ProviderStatusPill } from "./ProviderParts";
+import { ProviderStatusPill, RowToggle, TOGGLE_ROW } from "./ProviderParts";
 import { CONTROL_W, LoadErrorRow, SaveStatus, SettingsGroup, SettingsRow } from "./parts";
 import { useSave } from "./useSave";
 
@@ -29,20 +28,8 @@ export function RouterSettings(props: { open?: boolean; onOpen?(open: boolean): 
         description="Optional. Uses cheaper models for small tasks and can cap spending. When off, each task uses its tier's model."
         status={enabledSetting ? <ProviderStatusPill tone={routerOn ? "ok" : "muted"} label={routerOn ? "On" : "Off"} /> : null}
         statusOrder="before"
-        control={
-          <Button
-            variant="quiet"
-            size="sm"
-            icon={open ? ChevronDown : ChevronRight}
-            aria-expanded={open}
-            aria-controls={panelId}
-            onClick={() => setOpen((o) => !o)}
-            // On wide layouts a quiet button's text ends on the row's control edge, as a boxed control's frame does.
-            className="settings:-mr-2"
-          >
-            {open ? "Hide" : "Show"}
-          </Button>
-        }
+        className={TOGGLE_ROW}
+        control={<RowToggle open={open} label="Octo router" controls={panelId} onToggle={() => setOpen((o) => !o)} />}
       />
       {open && (
         <div id={panelId} className="divide-y divide-line">

@@ -5,7 +5,11 @@ import { errorMessage } from "../../lib/format";
 import { useDelayedLoading } from "../../lib/hooksMore";
 import { settingsHref } from "../../lib/route";
 import { useApp } from "../../state/app";
+import { markKeyOf } from "../../lib/providers/markKey";
 import { Button } from "../primitives/Button";
+import { Glyph } from "../primitives/Glyph";
+import { GLYPH } from "../primitives/glyphs";
+import { LeadingTile } from "../primitives/LeadingTile";
 import { Notice } from "../primitives/Notice";
 import { ProviderMark } from "../primitives/ProviderMark";
 import { SearchField } from "../primitives/SearchField";
@@ -156,7 +160,7 @@ export function IntegrationsView() {
               <SettingsRow
                 key={i.key}
                 // N9: an agent row starts with its vendor's mark, as the provider rows do.
-                {...(i.mark ? { leading: <ProviderMark id={i.mark} label={i.name} className="text-fg-2" /> } : {})}
+                {...(i.mark ? { leading: <AgentTile id={i.mark} name={i.name} /> } : {})}
                 title={<span title={i.tip}>{i.name}</span>}
                 description={`${i.detail} · from ${i.plugin}`}
                 control={i.available === null ? <span className="text-xs text-fg-3">Added</span> : <State available={i.available} />}
@@ -168,7 +172,8 @@ export function IntegrationsView() {
           </SettingsGroup>
         );
       })}
-      <p className="px-settings-inset text-xs text-fg-3">
+      {/* S6 (polish 2026-12): the page's closing note keeps the groups' footer measure. */}
+      <p className="max-w-[59ch] px-settings-inset text-xs text-pretty text-fg-3">
         Copy the plugin&apos;s folder (with <code className="font-mono text-fg-2">plugin.json</code>) into the{" "}
         <span title="{data-dir}/plugins/, or a folder passed with --plugins-dir">plugins folder in Octo&apos;s data folder</span>, then restart. Privacy and
         data shows where.
@@ -202,6 +207,14 @@ function Problem({ text, raw }: { text: string; raw: string }) {
       {open && <code className="pl-6 font-mono text-xs break-all text-fg-3">{raw}</code>}
     </div>
   );
+}
+
+/**
+ * I1/I2 (polish 2026-12): an agent's identity as a 32px tile: its vendor's logo at 20px, or the neutral agent glyph when the
+ * vendor has none (the fallback outline read as a warning triangle on "Local reviewer").
+ */
+function AgentTile({ id, name }: { id: string; name: string }) {
+  return <LeadingTile>{markKeyOf(id) !== null ? <ProviderMark id={id} label={name} size={20} /> : <Glyph icon={GLYPH.agent} size={16} />}</LeadingTile>;
 }
 
 function State({ available }: { available: boolean }) {

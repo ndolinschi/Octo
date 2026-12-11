@@ -1,43 +1,73 @@
 import type { Project, UsageReport } from "@octo/agent-client";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { cn } from "../../lib/cn";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { CLOCK_MINUTE_MS } from "../../lib/constants";
 import { errorMessage } from "../../lib/format";
 import { useNow } from "../../lib/hooks";
 import { useDelayedLoading } from "../../lib/hooksMore";
-import { budgetState } from "../../lib/modelsMore";
-import { periodRange, usageRows, USAGE_PERIODS } from "../../lib/usage/model";
+import { periodRange, usageRows, USAGE_PERIODS, type UsageRow } from "../../lib/usage/model";
 import { SESSION_STARTED_AT, type UsagePeriod } from "../../lib/usageView";
 import { useApp } from "../../state/app";
 import { useModelNames } from "../../state/modelNames";
 import { Button } from "../primitives/Button";
 import { Notice } from "../primitives/Notice";
-import { Select } from "../primitives/Select";
+import { Segmented } from "../primitives/Segmented";
 import { UsageTable, UsageTableSkeleton, type UsageTableRow } from "../shared/UsageTable";
-import { SELECT_W, SettingsGroup, SettingsRow } from "./parts";
-import { resolvedSpend } from "./usageText";
+import { SettingsGroup } from "./parts";
 
 const DAY_MS = 86_400_000;
 
 type Models = { status: "loading" } | { status: "error"; message: string } | { status: "ok"; report: UsageReport };
 
+// U5 (polish 2026-12): the period is a segmented control on the caption line, not a 256px select row. Short labels so the
+// five periods fit beside the caption on a phone; the full label is each segment's tooltip.
+const SHORT: Record<UsagePeriod, string> = { session: "Session", today: "Today", "7d": "7d", "30d": "30d", all: "All" };
+const PERIOD_SEGMENTS = USAGE_PERIODS.map((p) => ({ id: p.id, label: SHORT[p.id], title: p.label }));
+
+/** A project with no usage in the period: listed (quiet) so it can still be given a budget (U4). */
+function zeroRow(p: Project): UsageTableRow {
+  const row: UsageRow = {
+    key: p.id,
+    label: p.name,
+    input: 0,
+    cached: 0,
+    output: 0,
+    total: 0,
+    requests: 0,
+    cost: { spent: 0, equivalent: 0, estimated: false },
+    share: 0,
+    tokensEstimated: false,
+  };
+  return { ...row, quiet: true };
+}
+
 /**
  * Decision 86 c: Settings → Usage and budget — tokens, requests and cost for all projects, one row per project that
- * opens to its models (read when opened, `group=model&project=`). Same table as the Usage tab, with optional inline
- * budget badges and shared all-time spend reporting so `UsageSection` avoids a duplicate network fetch.
+ * opens to its models (read when opened, `group=model&project=`). Same table as the Usage tab. U4 (polish 2026-12): with
+ * `renderBudget` it carries the Budget column, and lists every project of `projectsById` (those without usage in the
+ * period quiet), so one table replaces the old usage table + "Project budgets" list. Shares its all-time spend with
+ * `UsageSection` so the budget cells avoid a second request.
  */
 export function UsageByProject({
   holdFooter,
   onSettled,
   onAllTimeCost,
   projectsById,
+  renderBudget,
+  budgetAnchorId,
+  footer,
 }: {
   holdFooter: boolean;
   onSettled(settled: boolean): void;
-  /** Emitted when the `"all"` period loads so project budgets reuse the same report without a second request. */
+  /** Emitted when the `"all"` period loads so the budget cells reuse the same report without a second request. */
   onAllTimeCost?: (cost: Record<string, number | null>) => void;
-  /** Full project records, used to render inline `$spent / $budget` status badges beside each project name. */
-  projectsById?: ReadonlyMap<string, Project>;
+  /** Full project records (budget, spend); `null` while they load — the table waits for them so no row appears late. */
+  projectsById?: ReadonlyMap<string, Project> | null;
+  /** U4: the Budget cell of a project's row. */
+  renderBudget?: (project: Project) => ReactNode;
+  /** The project whose budget cell carries `id="row-budget"` (search results and "Set budget" deep links). */
+  budgetAnchorId?: string | null;
+  /** More footer under the table's own note (the budget note). */
+  footer?: ReactNode;
 }) {
   const { bridge, projects } = useApp();
   const { name } = useModelNames();
@@ -87,7 +117,8 @@ export function UsageByProject({
       genRef.current += 1;
     };
   }, [bridge, range, period, attempt, onAllTimeCost, onSettled]);
-  const slow = useDelayedLoading(report.status === "loading");
+  const waiting = report.status === "loading" || (report.status === "ok" && projectsById === null);
+  const slow = useDelayedLoading(waiting);
   const toggle = (id: string) => {
     const opening = !open.has(id);
     setOpen((s) => {
@@ -110,67 +141,60 @@ export function UsageByProject({
       },
     );
   };
+  const budgets = renderBudget !== undefined;
   const rows: UsageTableRow[] = useMemo(() => {
     if (report.status !== "ok") return [];
-    return usageRows(report.value.buckets).map((r) => {
+    const budgetOf = (id: string): Partial<UsageTableRow> => {
+      const proj = renderBudget ? projectsById?.get(id) : undefined;
+      if (!proj || !renderBudget) return {};
+      return { budget: renderBudget(proj), ...(id === budgetAnchorId ? { budgetId: "row-budget" } : {}) };
+    };
+    const used = usageRows(report.value.buckets).map((r): UsageTableRow => {
       const m = models[r.key];
       const isOpen = open.has(r.key);
-      const proj = projectsById?.get(r.key);
-      const spent = proj ? resolvedSpend(proj.spent_usd, period === "all" ? r.cost.spent : undefined) : undefined;
-      const budget = proj ? budgetState(spent ?? proj.spent_usd, proj.budget_usd) : null;
-      const badge = budget ? (
-        <span
-          className={cn(
-            "shrink-0 rounded-xs bg-active px-1.5 py-0.5 text-xs tabular-nums",
-            budget.tone === "err" ? "text-err" : budget.tone === "warn" ? "text-warn" : "text-fg-3",
-          )}
-          title={budget.reached ? `Project budget reached (${budget.text})` : `Project budget: ${budget.text}`}
-        >
-          {budget.text}
-        </span>
-      ) : undefined;
       return {
         ...r,
         expandable: true,
         open: isOpen,
-        ...(badge !== undefined ? { badge } : {}),
+        ...budgetOf(r.key),
         ...(isOpen && m?.status === "ok" ? { nested: usageRows(m.report.buckets, (b) => name(b.label || b.key)) } : {}),
         ...(isOpen && (!m || m.status === "loading") ? { nestedNote: "Reading models…" } : {}),
         ...(isOpen && m?.status === "error" ? { nestedNote: `Couldn't read this project's models: ${m.message}. Close the row and open it again.` } : {}),
       };
     });
-  }, [report, models, open, name, projectsById, period]);
-  const empty = report.status === "ok" && rows.length === 0;
+    if (!budgets || !projectsById) return used;
+    const seen = new Set(used.map((r) => r.key));
+    const idle = [...projectsById.values()]
+      .filter((p) => !seen.has(p.id))
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .map((p) => ({ ...zeroRow(p), ...budgetOf(p.id) }));
+    return [...used, ...idle];
+  }, [report, models, open, name, projectsById, renderBudget, budgetAnchorId, budgets]);
+  const usedCount = report.status === "ok" ? report.value.buckets.length : 0;
+  const empty = report.status === "ok" && !waiting && rows.length === 0;
+  const note =
+    rows.length > usedCount
+      ? `${usedCount} of ${rows.length} projects with usage in this period`
+      : `${rows.length} ${rows.length === 1 ? "project" : "projects"}`;
   return (
     <SettingsGroup
       label="Usage by project"
       id="row-usage"
-      footer={holdFooter ? undefined : "Tokens as each model reported them. On a subscription, cost shows what it would have been."}
-    >
-      <SettingsRow
-        title="Period"
-        htmlFor="usage-period"
-        control={
-          <div className={SELECT_W}>
-            <Select
-              size="sm"
-              id="usage-period"
-              label="Period"
-              value={period}
-              options={USAGE_PERIODS.map((p) => ({ value: p.id, label: p.label }))}
-              onChange={(v) => {
-                const next = USAGE_PERIODS.find((p) => p.id === v);
-                if (next) pick(next.id);
-              }}
-            />
+      aside={<Segmented size="xs" label="Period" options={PERIOD_SEGMENTS} value={period} onChange={pick} />}
+      footer={
+        holdFooter ? undefined : (
+          <div className="flex flex-col gap-1">
+            <p>Tokens as each model reported them. On a subscription, cost shows what it would have been.</p>
+            {footer}
           </div>
-        }
-      />
+        )
+      }
+    >
       {/* The cells' own 8px plus 4px here land the table's first and last text on the rows' edges (`settings-inset`, 12) with no top gap against the row hairline. */}
       <div className="px-1">
         {/* Not for a fast answer (no flash); the rows' own height, one per project the app knows. Nothing under the table is shown
             until it has answered (`holdFooter`, UsageSection), so the real rows replacing these move nothing. */}
-        {report.status === "loading" && slow && <UsageTableSkeleton first="Project" rows={Math.min(Math.max(projects?.length ?? 3, 1), 8)} />}
+        {waiting && slow && <UsageTableSkeleton first="Project" budget={budgets} rows={Math.min(Math.max(projects?.length ?? 3, 1), 8)} />}
         {report.status === "error" && (
           <div className="px-2 py-3">
             <Notice
@@ -186,14 +210,8 @@ export function UsageByProject({
           </div>
         )}
         {empty && <p className="px-2 py-3 text-sm text-fg-3">No usage in this period. Tokens appear here after a project gets a model response.</p>}
-        {report.status === "ok" && !empty && (
-          <UsageTable
-            first="Project"
-            label="Usage per project"
-            rows={rows}
-            onToggle={toggle}
-            note={`${rows.length} ${rows.length === 1 ? "project" : "projects"}`}
-          />
+        {report.status === "ok" && !waiting && !empty && (
+          <UsageTable first="Project" label="Usage per project" rows={rows} onToggle={toggle} budget={budgets} note={note} />
         )}
       </div>
     </SettingsGroup>

@@ -17,7 +17,7 @@ import { Presence } from "../primitives/Presence";
 import { SkeletonList } from "../primitives/Skeleton";
 import { PluginSlot } from "../shared/PluginSlot";
 import { LoadErrorRow, SettingsGroup, SettingsRow } from "./parts";
-import { PluginInstallConfirm, PluginTrustNotice } from "./PluginInstallTrust";
+import { PluginInstallConfirm } from "./PluginInstallTrust";
 import { PluginDropzone, PluginRow, type ConfigSession } from "./PluginParts";
 
 type LoadState = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; extensions: ExtensionRecord[] };
@@ -276,18 +276,29 @@ export function PluginsSection() {
 
   return (
     <div data-plugins-settings id="row-plugins-manager" className="flex scroll-mt-6 flex-col gap-6">
-      <SettingsGroup label="Install">
-        <div className="flex flex-col gap-3 px-settings-inset py-4">
-          <FileInput ref={fileInputRef} accept=".zip,application/zip" label="Choose plugin .zip archive" onFiles={handleFiles} />
-          <PluginDropzone
-            installing={installing}
-            disabled={installing || health !== "online"}
-            onPick={() => fileInputRef.current?.open()}
-            onArchive={requestInstallArchive}
-          />
-          <PluginTrustNotice />
-          {installNotice && <Notice tone={installNotice.tone}>{installNotice.text}</Notice>}
-        </div>
+      {/* S2 (polish 2026-12): one surface (the drop row) and the trust warning as the group's one-line footer. */}
+      <SettingsGroup
+        label="Install"
+        footer={
+          <Notice tone="warn">
+            Only install plugins you trust: their frontends run in Octo&apos;s page with no sandbox, their backends with your account&apos;s permissions.
+          </Notice>
+        }
+      >
+        <FileInput ref={fileInputRef} accept=".zip,application/zip" label="Choose plugin .zip archive" onFiles={handleFiles} />
+        <PluginDropzone
+          installing={installing}
+          disabled={installing || health !== "online"}
+          onPick={() => fileInputRef.current?.open()}
+          onArchive={requestInstallArchive}
+          status={
+            installNotice && (
+              <Notice tone={installNotice.tone} className="max-w-64">
+                {installNotice.text}
+              </Notice>
+            )
+          }
+        />
       </SettingsGroup>
 
       <SettingsGroup label="Installed plugins">

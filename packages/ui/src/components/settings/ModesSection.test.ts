@@ -76,7 +76,11 @@ test("ModesSection renders built-in modes, local mods section, and plugin mods s
   assert.match(html, /Ask before edits/);
   assert.match(html, /Accept edits/);
   assert.match(html, /Bypass permissions/);
-  assert.match(html, /confirmation required/);
+  // U9 (polish 2026-12): neutral tags instead of id chips; the ids are tooltips.
+  assert.match(html, /Asks first/);
+  assert.match(html, />Default</);
+  assert.match(html, /title="accept_edits"/);
+  assert.doesNotMatch(html, /confirmation required/);
   assert.match(html, /Local mods/);
   assert.match(html, /New mod/);
   assert.match(html, /Plugin mods/);

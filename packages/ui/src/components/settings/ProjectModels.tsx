@@ -6,9 +6,10 @@ import { Button } from "../primitives/Button";
 import { Select } from "../primitives/Select";
 import { Switch } from "../primitives/Switch";
 import { useHarnessSettings } from "./harnessSettings";
+import { UNAVAILABLE_REASON, withAvailability } from "./modelAvailability";
 import { ModelsProblem } from "./ModelsProblem";
 import { modelOptions, MODEL_ROWS, TIERS_NOTE, type ModelRow } from "./modelRows";
-import { SaveStatus, SELECT_W, SettingsGroup, SettingsRow } from "./parts";
+import { SaveStatus, SELECT_W, SettingsGroup, SettingsRow, UnavailableStatus } from "./parts";
 import { useSave } from "./useSave";
 
 /**
@@ -19,27 +20,31 @@ import { useSave } from "./useSave";
 export function ProjectModels(props: { project: Project; list: ProviderList; update(id: string, patch: Partial<ProjectInput>): Promise<void> }) {
   const harness = useHarnessSettings();
   return (
-    <>
-      <ModelsProblem
-        list={props.list}
-        values={MODEL_ROWS.map((row) => props.project.models[row.field])}
-        onApply={(next) =>
-          props.update(props.project.id, { models: Object.fromEntries(MODEL_ROWS.flatMap((row, i) => (next[i] !== undefined ? [[row.field, next[i]]] : []))) })
-        }
-      />
-      <SettingsGroup
-        label="Models for this project"
-        id="row-project-models"
-        footer={`${TIERS_NOTE} Changing a default later does not change existing projects.`}
-      >
-        {MODEL_ROWS.map((row) => {
-          const d = harness.get(row.id)?.value;
-          return <ProjectModelRow key={row.id} row={row} {...props} defaultValue={typeof d === "string" && d !== "" ? d : null} />;
-        })}
-        <ProjectJudgeRow {...props} />
-        <ProjectCodeModeRow project={props.project} update={props.update} />
-      </SettingsGroup>
-    </>
+    <SettingsGroup
+      label="Models"
+      scope="This project"
+      id="row-project-models"
+      // U3 (polish 2026-12): the models that can't run are said under the rows they concern, not between groups.
+      notice={
+        <ModelsProblem
+          list={props.list}
+          values={MODEL_ROWS.map((row) => props.project.models[row.field])}
+          onApply={(next) =>
+            props.update(props.project.id, {
+              models: Object.fromEntries(MODEL_ROWS.flatMap((row, i) => (next[i] !== undefined ? [[row.field, next[i]]] : []))),
+            })
+          }
+        />
+      }
+      footer={`${TIERS_NOTE} Changing a default later does not change existing projects.`}
+    >
+      {MODEL_ROWS.map((row) => {
+        const d = harness.get(row.id)?.value;
+        return <ProjectModelRow key={row.id} row={row} {...props} defaultValue={typeof d === "string" && d !== "" ? d : null} />;
+      })}
+      <ProjectJudgeRow {...props} />
+      <ProjectCodeModeRow project={props.project} update={props.update} />
+    </SettingsGroup>
   );
 }
 
@@ -83,10 +88,10 @@ function ProjectJudgeRow(props: { project: Project; list: ProviderList; update(i
   const raw = project.models.judge?.trim() ?? "";
   const value = raw || "auto";
   const isTier = JUDGE_TIERS.has(raw);
-  const options = useMemo(
-    () => [{ value: "auto", label: "Automatic (default)" }, ...JUDGE_TIER_OPTIONS, ...modelOptions(list, new Set(hidden), isTier ? "" : raw)],
-    [list, hidden, raw, isTier],
-  );
+  const { options, unavailable } = useMemo(() => {
+    const models = withAvailability(list, modelOptions(list, new Set(hidden), isTier ? "" : raw), isTier ? "" : raw);
+    return { options: [{ value: "auto", label: "Automatic (default)" }, ...JUDGE_TIER_OPTIONS, ...models.options], unavailable: models.unavailable };
+  }, [list, hidden, raw, isTier]);
   const set = (model: string) => void run(() => props.update(project.id, { models: { judge: model } }));
   const chosenLabel = isTier ? (JUDGE_TIER_OPTIONS.find((o) => o.value === raw)?.label ?? raw) : chipLabel(raw, list);
   return (
@@ -95,7 +100,7 @@ function ProjectJudgeRow(props: { project: Project; list: ProviderList; update(i
       title="Autopilot judge"
       htmlFor={id}
       description={raw ? `Judge for Autopilot turns (${chosenLabel}).` : "Answers questions and continues turns in Autopilot mode."}
-      status={<SaveStatus state={saved} />}
+      status={unavailable ? <UnavailableStatus reason={UNAVAILABLE_REASON} saved={<SaveStatus state={saved} />} /> : <SaveStatus state={saved} />}
       control={
         <>
           {raw && (
@@ -124,7 +129,7 @@ function ProjectModelRow(props: {
   const [hidden] = useHiddenModels();
   const id = useId();
   const value = project.models[row.field];
-  const options = useMemo(() => modelOptions(list, new Set(hidden), value), [list, hidden, value]);
+  const { options, unavailable } = useMemo(() => withAvailability(list, modelOptions(list, new Set(hidden), value), value), [list, hidden, value]);
   const inherited = defaultValue !== null && value === defaultValue;
   const set = (model: string) =>
     void run(() =>
@@ -140,7 +145,7 @@ function ProjectModelRow(props: {
       description={
         defaultValue === null ? row.projectDescription : inherited ? "Same as the default" : `Set for this project. Default: ${chipLabel(defaultValue, list)}.`
       }
-      status={<SaveStatus state={saved} />}
+      status={unavailable ? <UnavailableStatus reason={UNAVAILABLE_REASON} saved={<SaveStatus state={saved} />} /> : <SaveStatus state={saved} />}
       control={
         <>
           {!inherited && defaultValue !== null && (

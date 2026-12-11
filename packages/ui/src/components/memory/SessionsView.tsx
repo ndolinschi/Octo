@@ -71,8 +71,8 @@ export function SessionsView(props: {
                 <ListRow
                   size="md"
                   selected={s.id === shownId}
-                  // P3: the glyph column of every session list (the Sessions tab's): working, else the quiet idle dot.
-                  leading={<StateGlyph state={r.working ? "working" : "idle"} />}
+                  // U14 (polish 2026-12): drop the meaningless grey dot on idle sessions; only show a glyph when working.
+                  {...(r.working ? { leading: <StateGlyph state="working" /> } : {})}
                   title={r.title}
                   description={<RowLine {...(r.current ? { end: "current" } : {})}>{r.description}</RowLine>}
                   tip={r.title}
@@ -125,7 +125,7 @@ function SessionDetail(props: {
   const forget = bridge.forgetExchange;
   const note = endedNote(session);
   return (
-    <div className={DETAIL_MAX}>
+    <div className="min-w-0">
       <DetailHeader
         title={session.title}
         meta={[formatDay(session.started_at, props.now), exchangeCount(session.exchanges), note].filter(Boolean).join(" · ")}
@@ -150,7 +150,7 @@ function SessionDetail(props: {
           : {})}
       />
       {session.summary && (
-        <div className="px-2 pt-1 pb-3 text-fg-2">
+        <div className={`${DETAIL_MAX} px-2 pt-1 pb-3 text-fg-2`}>
           <Prose size="compact" text={session.summary} />
         </div>
       )}
