@@ -176,7 +176,7 @@ function Body({
               {r.label}
             </span>
             <span
-              className="hidden min-w-0 truncate whitespace-nowrap pt-0.5 text-xs text-fg-3 tabular-nums @max-md/utable:block"
+              className="hidden min-w-0 truncate pt-0.5 text-xs whitespace-nowrap text-fg-3 tabular-nums @max-md/utable:block"
               title={`${tokenTitle(r.input, "input tokens")} · ${tokenTitle(r.output, "output tokens")} · ${tokenTitle(r.requests, r.requests === 1 ? "request" : "requests")}`}
             >
               {narrowSubline(r)}
