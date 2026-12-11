@@ -5,17 +5,18 @@ go 1.26.0
 toolchain go1.26.12
 
 require (
-	github.com/anthropics/anthropic-sdk-go/v2 v2.15.0
+	github.com/anthropics/anthropic-sdk-go/v2 v2.19.0
+	github.com/evanw/esbuild v0.28.2
 	golang.org/x/sync v0.25.0
-	golang.org/x/sys v0.49.0
-	modernc.org/sqlite v1.63.0
+	golang.org/x/sys v0.51.0
+	modernc.org/quickjs v0.28.0
+	modernc.org/sqlite v1.64.0
 )
 
 require (
 	github.com/bahlo/generic-list-go v0.2.0 // indirect
 	github.com/buger/jsonparser v1.1.2 // indirect
 	github.com/dustin/go-humanize v1.1.0 // indirect
-	github.com/evanw/esbuild v0.28.2 // indirect
 	github.com/go-logr/logr v1.4.2 // indirect
 	github.com/go-logr/stdr v1.2.2 // indirect
 	github.com/google/uuid v1.6.0 // indirect
@@ -38,5 +39,4 @@ require (
 	modernc.org/libquickjs v0.16.0 // indirect
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.13.1 // indirect
-	modernc.org/quickjs v0.28.0 // indirect
 )
