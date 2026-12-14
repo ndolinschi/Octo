@@ -1,8 +1,12 @@
+use axum::body::Bytes;
+
 use super::routing::RouteMeta;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Forward {
-    pub body: Vec<u8>,
+    pub body: Bytes,
+    pub served_model: Option<String>,
+    pub tool_names: Vec<String>,
     pub meta: RouteMeta,
     pub trimmed_from_tokens: Option<u64>,
 }

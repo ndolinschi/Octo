@@ -111,7 +111,7 @@ pub fn cap_classifier_text(text: &str) -> String {
     format!("{head}\n[... {omitted} chars omitted ...]\n{tail}")
 }
 
-fn strip_question_noise(text: &str) -> String {
+pub(crate) fn strip_question_noise(text: &str) -> String {
     let without_blocks = remove_tagged_blocks(text);
     strip_wrapper_tags(&without_blocks).trim().to_string()
 }
@@ -714,24 +714,87 @@ impl<'a> ShapePlan<'a> {
     }
 }
 
+pub(crate) struct ShapeInPlacePlan<'a> {
+    pub model: &'a str,
+    pub previous_model: Option<&'a str>,
+    pub catalog: Option<&'a catalog::CachedCatalog>,
+    pub provider_order: &'a [String],
+    pub allow_fallbacks: bool,
+    pub strip_fields: &'a [String],
+    pub require_parameters: RequireParameters,
+    pub default_max_tokens: u64,
+}
+
 pub fn shape(plan: ShapePlan<'_>) -> ShapeResult {
-    let mut copy = with_model(plan.body, plan.model);
-    fold_in_message_system(&mut copy);
-    let model_changed = plan
-        .previous_model
-        .is_some_and(|previous| !ids_match(previous, plan.model));
-    if model_changed {
-        strip_thinking_blocks(&mut copy);
-    }
-    clamp_max_tokens(&mut copy, plan.models, plan.model, plan.default_max_tokens);
-    drop_unsupported_thinking(&mut copy, plan.models, plan.model);
-    let stripped = strip_configured_fields(&mut copy, plan.strip_fields);
-    apply_require_parameters(&mut copy, plan.require_parameters);
-    merge_provider_pin(&mut copy, plan.provider_order, plan.allow_fallbacks);
+    let mut copy = plan.body.clone();
+    let max_completion = catalog::max_completion_tokens(plan.models, plan.model);
+    let supports_reasoning = catalog::supports_reasoning(plan.models, plan.model);
+    let stripped = shape_in_place_inner(
+        &mut copy,
+        plan.model,
+        plan.previous_model,
+        max_completion,
+        supports_reasoning,
+        plan.provider_order,
+        plan.allow_fallbacks,
+        plan.strip_fields,
+        plan.require_parameters,
+        plan.default_max_tokens,
+    );
     ShapeResult {
         body: copy,
         stripped,
     }
+}
+
+pub(crate) fn shape_in_place(body: &mut Value, plan: ShapeInPlacePlan<'_>) -> Vec<String> {
+    let max_completion = catalog::cached_max_completion_tokens(plan.catalog, plan.model);
+    let supports_reasoning = catalog::cached_supports_reasoning(plan.catalog, plan.model);
+    shape_in_place_inner(
+        body,
+        plan.model,
+        plan.previous_model,
+        max_completion,
+        supports_reasoning,
+        plan.provider_order,
+        plan.allow_fallbacks,
+        plan.strip_fields,
+        plan.require_parameters,
+        plan.default_max_tokens,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn shape_in_place_inner(
+    body: &mut Value,
+    model: &str,
+    previous_model: Option<&str>,
+    max_completion_tokens: Option<u64>,
+    supports_reasoning: bool,
+    provider_order: &[String],
+    allow_fallbacks: bool,
+    strip_fields: &[String],
+    require_parameters: RequireParameters,
+    default_max_tokens: u64,
+) -> Vec<String> {
+    if let Some(object) = body.as_object_mut() {
+        object.insert("model".to_string(), json!(catalog::bare_id(model)));
+    }
+    fold_in_message_system(body);
+    let model_changed = previous_model.is_some_and(|previous| !ids_match(previous, model));
+    if model_changed {
+        strip_thinking_blocks(body);
+    }
+    clamp_max_tokens_limit(body, max_completion_tokens, default_max_tokens);
+    if !supports_reasoning {
+        if let Some(object) = body.as_object_mut() {
+            object.remove("thinking");
+        }
+    }
+    let stripped = strip_configured_fields(body, strip_fields);
+    apply_require_parameters(body, require_parameters);
+    merge_provider_pin(body, provider_order, allow_fallbacks);
+    stripped
 }
 
 /// Claude Code may put `role: system` inside `messages[]` (even after tool_result).
@@ -870,10 +933,9 @@ fn strip_thinking_blocks(body: &mut Value) {
     }
 }
 
-fn clamp_max_tokens(
+fn clamp_max_tokens_limit(
     body: &mut Value,
-    models: Option<&OpenRouterModels>,
-    model: &str,
+    max_completion_tokens: Option<u64>,
     default_max_tokens: u64,
 ) {
     let Some(object) = body.as_object_mut() else {
@@ -883,20 +945,11 @@ fn clamp_max_tokens(
         .get("max_tokens")
         .and_then(Value::as_u64)
         .unwrap_or(default_max_tokens);
-    let value = match catalog::max_completion_tokens(models, model) {
+    let value = match max_completion_tokens {
         Some(limit) => requested.min(limit),
         None => requested,
     };
     object.insert("max_tokens".to_string(), json!(value));
-}
-
-fn drop_unsupported_thinking(body: &mut Value, models: Option<&OpenRouterModels>, model: &str) {
-    if catalog::supports_reasoning(models, model) {
-        return;
-    }
-    if let Some(object) = body.as_object_mut() {
-        object.remove("thinking");
-    }
 }
 
 #[cfg(test)]

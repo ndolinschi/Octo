@@ -19,6 +19,7 @@ pub(super) struct ClassifyCtx<'a> {
     pub decisions_url: &'a str,
     pub api_key: &'a str,
     pub body: &'a Value,
+    pub question: &'a str,
     pub all_tools: &'a [String],
     pub tiers: &'a Tiers,
     pub current_tier: &'a str,
@@ -59,11 +60,11 @@ pub(super) async fn turn(plan: ClassifyTurn<'_>) -> Option<ClassifiedPick> {
     if timeout_ms == 0 {
         return None;
     }
-    let user_text = body::question_text(plan.ctx.body);
-    let facts = jev::inspect(plan.ctx.body, &user_text);
+    let user_text = plan.ctx.question;
+    let facts = jev::inspect(plan.ctx.body, user_text);
     let with_task = match plan.ctx.task {
         Some(task) => format!("Task: {task}\n\n{user_text}"),
-        None => user_text.clone(),
+        None => user_text.to_string(),
     };
     let classifier_text = body::cap_classifier_text(&with_task);
     let asked = match tokio::time::timeout(
@@ -106,7 +107,7 @@ pub(super) async fn turn(plan: ClassifyTurn<'_>) -> Option<ClassifiedPick> {
     });
     let classified = asked.parsed?;
     let complexity =
-        bump_tool_inspection_off_easy(classified.complexity, plan.ctx.all_tools, &user_text);
+        bump_tool_inspection_off_easy(classified.complexity, plan.ctx.all_tools, user_text);
     let model = plan.ctx.tiers.pick(complexity, plan.preferred);
     let tools = jev::needed_tools(jev::ToolNeed {
         all: plan.ctx.all_tools,

@@ -130,7 +130,12 @@ pub fn run() {
             .with_override_token(std::env::var("OCTO_BRIDGE_TOKEN").ok())
             .with_router(sidecar_path("octo", "OCTO_ROUTER_BIN"))
             .with_web_dirs(web_dirs(app.path().resource_dir().ok()));
-            app.manage(BridgeState(Arc::new(Bridge::new(cfg))));
+            let bridge = Arc::new(Bridge::new(cfg));
+            let eager = Arc::clone(&bridge);
+            std::thread::spawn(move || {
+                eager.warm();
+            });
+            app.manage(BridgeState(bridge));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

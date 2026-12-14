@@ -1,13 +1,11 @@
 use std::time::Instant;
 
+use axum::body::Bytes;
 use serde_json::Value;
 
-use crate::providers::openrouter::OpenRouterModels;
-
 use super::super::action::{Compact, Forward, Turn};
-use super::super::body::{self, compaction_body, ShapePlan};
-use super::super::catalog::RequestShape;
-use super::super::catalog::{self, LargerFit, Tiers};
+use super::super::body::{self, compaction_body, ShapeInPlacePlan};
+use super::super::catalog::{self, CachedCatalog, LargerFitCached, RequestShape, Tiers};
 use super::super::metrics::{self, context_estimate};
 use super::super::routing::RouteMeta;
 use super::super::session::SessionChoice;
@@ -23,12 +21,12 @@ pub(super) struct Served {
 fn swap_target(
     tiers: &Tiers,
     limits: &Limits,
-    models: Option<&OpenRouterModels>,
+    catalog: Option<&CachedCatalog>,
     reserve: u64,
     band: &str,
 ) -> Option<&'static str> {
     tiers.price_swap_where(band, limits.max_band, limits.shape, |target| {
-        tiers.swap_fits_window(models, band, target, limits.shape, reserve)
+        tiers.swap_fits_window_cached(catalog, band, target, limits.shape, reserve)
     })
 }
 
@@ -37,13 +35,13 @@ fn swap_target(
 pub(super) fn serve(
     tiers: &Tiers,
     limits: &Limits,
-    models: Option<&OpenRouterModels>,
+    catalog: Option<&CachedCatalog>,
     reserve: u64,
     decided: &str,
 ) -> Served {
     if !limits.fixed && !limits.no_swap {
         let band = tiers.band(decided);
-        if let Some(to) = swap_target(tiers, limits, models, reserve, band) {
+        if let Some(to) = swap_target(tiers, limits, catalog, reserve, band) {
             return Served {
                 model: tiers.slug(to),
                 decided_tier: Some(band.to_string()),
@@ -59,14 +57,14 @@ pub(super) fn serve(
 fn served_tier_before(
     tiers: &Tiers,
     limits: &Limits,
-    models: Option<&OpenRouterModels>,
+    catalog: Option<&CachedCatalog>,
     reserve: u64,
     tier_before: &str,
 ) -> String {
     if limits.fixed {
         return tier_before.to_string();
     }
-    swap_target(tiers, limits, models, reserve, tier_before)
+    swap_target(tiers, limits, catalog, reserve, tier_before)
         .unwrap_or(tier_before)
         .to_string()
 }
@@ -93,24 +91,26 @@ pub(super) struct RoutePlan {
 pub(super) struct RouteCtx<'a> {
     pub auto: &'a Auto,
     pub body: Value,
-    pub models: Option<&'a OpenRouterModels>,
+    pub session_key: Option<&'a str>,
+    pub catalog: Option<&'a CachedCatalog>,
     pub previous_model: Option<String>,
     pub plan: RoutePlan,
 }
 
 struct OverflowCtx<'a> {
     auto: &'a Auto,
-    body: &'a Value,
-    outgoing: &'a Value,
-    models: Option<&'a OpenRouterModels>,
-    previous_model: Option<&'a str>,
+    outgoing: Value,
+    stripped: Vec<String>,
+    session_key: Option<&'a str>,
+    catalog: Option<&'a CachedCatalog>,
+    served: Served,
     input_tokens_est: u64,
     plan: RoutePlan,
 }
 
 struct RememberPlan<'a> {
     auto: &'a Auto,
-    body: &'a Value,
+    session_key: Option<&'a str>,
     model: &'a str,
     tools: &'a [String],
     prev_input_tokens_est: u64,
@@ -125,14 +125,40 @@ struct RememberPlan<'a> {
 
 pub(super) struct RepeatCompact<'a> {
     pub auto: &'a Auto,
-    pub body: &'a Value,
+    pub body: Value,
     pub model: &'a str,
     pub decided_tier: Option<String>,
-    pub models: Option<&'a OpenRouterModels>,
+    pub catalog: Option<&'a CachedCatalog>,
     pub limits: &'a Limits,
 }
 
-pub(super) fn run(ctx: RouteCtx<'_>) -> Turn {
+fn restore_reversible_fields(
+    body: &mut Value,
+    orig_max_tokens: &Option<Value>,
+    orig_thinking: &Option<Value>,
+) {
+    let Some(object) = body.as_object_mut() else {
+        return;
+    };
+    match orig_max_tokens {
+        Some(value) => {
+            object.insert("max_tokens".to_string(), value.clone());
+        }
+        None => {
+            object.remove("max_tokens");
+        }
+    }
+    match orig_thinking {
+        Some(value) => {
+            object.insert("thinking".to_string(), value.clone());
+        }
+        None => {
+            object.remove("thinking");
+        }
+    }
+}
+
+pub(super) fn run(mut ctx: RouteCtx<'_>) -> Turn {
     let mut plan = ctx.plan;
     if plan.model.is_empty() {
         plan.model = ctx.auto.tiers.mid.clone();
@@ -140,7 +166,7 @@ pub(super) fn run(ctx: RouteCtx<'_>) -> Turn {
     let mut served = serve(
         &ctx.auto.tiers,
         &plan.limits,
-        ctx.models,
+        ctx.catalog,
         plan.reserve,
         &plan.model,
     );
@@ -148,44 +174,46 @@ pub(super) fn run(ctx: RouteCtx<'_>) -> Turn {
         serve(
             &ctx.auto.tiers,
             &plan.limits,
-            ctx.models,
+            ctx.catalog,
             plan.reserve,
             model,
         )
         .model
     });
     let previous = previous_served.as_deref();
-    let mut shaped_out = shaped(ShapeArgs {
-        body: &ctx.body,
-        model: &served.model,
-        previous_model: previous,
-        models: ctx.models,
-        provider_order: &ctx.auto.tiers.provider_order,
-        allow_fallbacks: ctx.auto.tiers.allow_fallbacks,
-        strip_fields: &ctx.auto.tiers.strip_fields,
-        require_parameters: ctx.auto.tiers.require_parameters,
-        default_max_tokens: ctx.auto.tiers.default_max_tokens,
-    });
-    let mut outgoing = shaped_out.body;
-    if let Some(window) = catalog::context_length(ctx.models, &served.model) {
-        let estimate = context_estimate(counted_bytes(&outgoing), window, plan.reserve);
+    // Save the two tiny model-dependent fields (~50 bytes) so a rare larger-fit upgrade can re-shape in place
+    // without ever cloning the up-to-32 MiB messages/tools payload.
+    let orig_max_tokens = ctx.body.get("max_tokens").cloned();
+    let orig_thinking = ctx.body.get("thinking").cloned();
+    let mut stripped = shape_in_place_args(
+        &mut ctx.body,
+        &served.model,
+        previous,
+        ctx.catalog,
+        &ctx.auto.tiers,
+    );
+    let mut input_tokens_est = None;
+    if let Some(window) = catalog::cached_context_length(ctx.catalog, &served.model) {
+        let estimate = context_estimate(counted_bytes(&ctx.body), window, plan.reserve);
+        input_tokens_est = Some(estimate.input_tokens_est);
         tracing::debug!(
             input_tokens_est = estimate.input_tokens_est,
             fill = estimate.fill,
             "autoroute"
         );
         if estimate.fill < metrics::FILL_THRESHOLD && estimate.usable >= 1024 {
-            if let Some(id) = body::session_key(&ctx.body) {
-                ctx.auto.rearm_compaction(&id);
+            if let Some(id) = ctx.session_key {
+                ctx.auto.rearm_compaction(id);
             }
         }
         if estimate.usable < 1024 {
             return finish_overflow(OverflowCtx {
                 auto: ctx.auto,
-                body: &ctx.body,
-                outgoing: &outgoing,
-                models: ctx.models,
-                previous_model: previous,
+                outgoing: ctx.body,
+                stripped,
+                session_key: ctx.session_key,
+                catalog: ctx.catalog,
+                served,
                 input_tokens_est: estimate.input_tokens_est,
                 plan,
             });
@@ -194,10 +222,11 @@ pub(super) fn run(ctx: RouteCtx<'_>) -> Turn {
             if skips_fill_upgrade(plan.reason.as_deref()) {
                 return finish_overflow(OverflowCtx {
                     auto: ctx.auto,
-                    body: &ctx.body,
-                    outgoing: &outgoing,
-                    models: ctx.models,
-                    previous_model: previous,
+                    outgoing: ctx.body,
+                    stripped,
+                    session_key: ctx.session_key,
+                    catalog: ctx.catalog,
+                    served,
                     input_tokens_est: estimate.input_tokens_est,
                     plan,
                 });
@@ -215,9 +244,9 @@ pub(super) fn run(ctx: RouteCtx<'_>) -> Turn {
                     None => true,
                 })
                 .collect();
-            if let Some(slug) = catalog::larger_fit(LargerFit {
+            if let Some(slug) = catalog::larger_fit_cached(LargerFitCached {
                 candidates: &tiers,
-                models: ctx.models,
+                catalog: ctx.catalog,
                 input_tokens: need,
                 max_tokens: plan.reserve,
                 current: &served.model,
@@ -250,48 +279,57 @@ pub(super) fn run(ctx: RouteCtx<'_>) -> Turn {
                     // the upgrade picked this model for its window; the price rule must not swap it back
                     plan.limits.no_swap = true;
                 }
+                let prev_served_model = served.model.clone();
                 served = serve(
                     &ctx.auto.tiers,
                     &plan.limits,
-                    ctx.models,
+                    ctx.catalog,
                     plan.reserve,
                     &plan.model,
                 );
-                let grew = catalog::context_length(ctx.models, &served.model)
+                if served.model != prev_served_model {
+                    restore_reversible_fields(&mut ctx.body, &orig_max_tokens, &orig_thinking);
+                    let extra = shape_in_place_args(
+                        &mut ctx.body,
+                        &served.model,
+                        previous,
+                        ctx.catalog,
+                        &ctx.auto.tiers,
+                    );
+                    for field in extra {
+                        if !stripped.contains(&field) {
+                            stripped.push(field);
+                        }
+                    }
+                }
+                let grew = catalog::cached_context_length(ctx.catalog, &served.model)
                     .is_some_and(|next| next > window);
                 if !grew {
                     return finish_overflow(OverflowCtx {
                         auto: ctx.auto,
-                        body: &ctx.body,
-                        outgoing: &outgoing,
-                        models: ctx.models,
-                        previous_model: previous,
+                        outgoing: ctx.body,
+                        stripped,
+                        session_key: ctx.session_key,
+                        catalog: ctx.catalog,
+                        served,
                         input_tokens_est: estimate.input_tokens_est,
                         plan,
                     });
                 }
-                shaped_out = shaped(ShapeArgs {
-                    body: &ctx.body,
-                    model: &served.model,
-                    previous_model: previous,
-                    models: ctx.models,
-                    provider_order: &ctx.auto.tiers.provider_order,
-                    allow_fallbacks: ctx.auto.tiers.allow_fallbacks,
-                    strip_fields: &ctx.auto.tiers.strip_fields,
-                    require_parameters: ctx.auto.tiers.require_parameters,
-                    default_max_tokens: ctx.auto.tiers.default_max_tokens,
-                });
-                outgoing = shaped_out.body.clone();
-                if let Some(next_window) = catalog::context_length(ctx.models, &served.model) {
+                if let Some(next_window) =
+                    catalog::cached_context_length(ctx.catalog, &served.model)
+                {
                     let again =
-                        context_estimate(counted_bytes(&outgoing), next_window, plan.reserve);
+                        context_estimate(counted_bytes(&ctx.body), next_window, plan.reserve);
+                    input_tokens_est = Some(again.input_tokens_est);
                     if again.usable < 1024 || again.fill >= metrics::FILL_THRESHOLD {
                         return finish_overflow(OverflowCtx {
                             auto: ctx.auto,
-                            body: &ctx.body,
-                            outgoing: &outgoing,
-                            models: ctx.models,
-                            previous_model: previous,
+                            outgoing: ctx.body,
+                            stripped,
+                            session_key: ctx.session_key,
+                            catalog: ctx.catalog,
+                            served,
                             input_tokens_est: again.input_tokens_est,
                             plan,
                         });
@@ -300,10 +338,11 @@ pub(super) fn run(ctx: RouteCtx<'_>) -> Turn {
             } else {
                 return finish_overflow(OverflowCtx {
                     auto: ctx.auto,
-                    body: &ctx.body,
-                    outgoing: &outgoing,
-                    models: ctx.models,
-                    previous_model: previous,
+                    outgoing: ctx.body,
+                    stripped,
+                    session_key: ctx.session_key,
+                    catalog: ctx.catalog,
+                    served,
                     input_tokens_est: estimate.input_tokens_est,
                     plan,
                 });
@@ -312,11 +351,12 @@ pub(super) fn run(ctx: RouteCtx<'_>) -> Turn {
     } else {
         tracing::debug!(model = %served.model, "autoroute catalog miss; skip fill/compact");
     }
-    let input_tokens_est = metrics::estimate_tokens(counted_bytes(&outgoing));
+    let input_tokens_est =
+        input_tokens_est.unwrap_or_else(|| metrics::estimate_tokens(counted_bytes(&ctx.body)));
     if plan.persist {
         remember(RememberPlan {
             auto: ctx.auto,
-            body: &ctx.body,
+            session_key: ctx.session_key,
             model: &plan.model,
             tools: &plan.tools,
             prev_input_tokens_est: input_tokens_est,
@@ -337,14 +377,14 @@ pub(super) fn run(ctx: RouteCtx<'_>) -> Turn {
     let tier_before = served_tier_before(
         &ctx.auto.tiers,
         &plan.limits,
-        ctx.models,
+        ctx.catalog,
         plan.reserve,
         &plan.tier_before,
     );
     let meta = RouteMeta::from_plan(tier_before, tier_after, plan.reason.as_deref())
-        .with_stripped(&shaped_out.stripped)
+        .with_stripped(&stripped)
         .with_decided_tier(served.decided_tier);
-    encode_forward(&outgoing, meta, plan.trimmed_from_tokens)
+    encode_forward(&ctx.body, meta, plan.trimmed_from_tokens)
 }
 
 fn skips_fill_upgrade(reason: Option<&str>) -> bool {
@@ -356,18 +396,12 @@ fn skips_fill_upgrade(reason: Option<&str>) -> bool {
 
 fn finish_overflow(ctx: OverflowCtx<'_>) -> Turn {
     let plan = ctx.plan;
-    let served = serve(
-        &ctx.auto.tiers,
-        &plan.limits,
-        ctx.models,
-        plan.reserve,
-        &plan.model,
-    );
+    let served = ctx.served;
     if !plan.allow_compact {
         if plan.persist {
             remember(RememberPlan {
                 auto: ctx.auto,
-                body: ctx.body,
+                session_key: ctx.session_key,
                 model: &plan.model,
                 tools: &plan.tools,
                 prev_input_tokens_est: ctx.input_tokens_est,
@@ -380,28 +414,23 @@ fn finish_overflow(ctx: OverflowCtx<'_>) -> Turn {
                 down_count: plan.down_count,
             });
         }
-        return forward_shaped(ShapedForward {
-            body: ctx.body,
-            model: &served.model,
-            decided_tier: served.decided_tier,
-            previous_model: ctx.previous_model,
-            models: ctx.models,
-            reason: plan.reason,
-            tier_before: served_tier_before(
-                &ctx.auto.tiers,
-                &plan.limits,
-                ctx.models,
-                plan.reserve,
-                &plan.tier_before,
-            ),
-            auto: ctx.auto,
-            trimmed_from_tokens: plan.trimmed_from_tokens,
-        });
+        let tier_after = ctx.auto.tiers().band(&served.model).to_string();
+        let tier_before = served_tier_before(
+            &ctx.auto.tiers,
+            &plan.limits,
+            ctx.catalog,
+            plan.reserve,
+            &plan.tier_before,
+        );
+        let meta = RouteMeta::from_plan(tier_before, tier_after, plan.reason.as_deref())
+            .with_stripped(&ctx.stripped)
+            .with_decided_tier(served.decided_tier);
+        return encode_forward(&ctx.outgoing, meta, plan.trimmed_from_tokens);
     }
     if plan.persist {
         remember(RememberPlan {
             auto: ctx.auto,
-            body: ctx.body,
+            session_key: ctx.session_key,
             model: &plan.model,
             tools: &plan.tools,
             prev_input_tokens_est: ctx.input_tokens_est,
@@ -419,68 +448,38 @@ fn finish_overflow(ctx: OverflowCtx<'_>) -> Turn {
         body: ctx.outgoing,
         model: &served.model,
         decided_tier: served.decided_tier,
-        models: ctx.models,
+        catalog: ctx.catalog,
         limits: &plan.limits,
     })
 }
 
-pub(super) struct ShapedForward<'a> {
-    pub body: &'a Value,
-    pub model: &'a str,
-    pub decided_tier: Option<String>,
-    pub previous_model: Option<&'a str>,
-    pub models: Option<&'a OpenRouterModels>,
-    pub reason: Option<String>,
-    pub tier_before: String,
-    pub auto: &'a Auto,
-    pub trimmed_from_tokens: Option<u64>,
-}
-
-pub(super) fn forward_shaped(plan: ShapedForward<'_>) -> Turn {
-    let tier_after = plan.auto.tiers().band(plan.model).to_string();
-    let shaped_out = shaped(ShapeArgs {
-        body: plan.body,
-        model: plan.model,
-        previous_model: plan.previous_model,
-        models: plan.models,
-        provider_order: &plan.auto.tiers.provider_order,
-        allow_fallbacks: plan.auto.tiers.allow_fallbacks,
-        strip_fields: &plan.auto.tiers.strip_fields,
-        require_parameters: plan.auto.tiers.require_parameters,
-        default_max_tokens: plan.auto.tiers.default_max_tokens,
-    });
-    let meta = RouteMeta::from_plan(plan.tier_before, tier_after, plan.reason.as_deref())
-        .with_stripped(&shaped_out.stripped)
-        .with_decided_tier(plan.decided_tier);
-    encode_forward(&shaped_out.body, meta, plan.trimmed_from_tokens)
-}
-
 pub(super) struct Passthrough<'a> {
     pub auto: &'a Auto,
-    pub body: &'a Value,
-    pub models: Option<&'a OpenRouterModels>,
+    pub body: Value,
+    pub catalog: Option<&'a CachedCatalog>,
 }
 
-pub(super) fn passthrough(plan: Passthrough<'_>) -> Turn {
-    let model = plan.body.get("model").and_then(Value::as_str).unwrap_or("");
-    let shaped_out = shaped(ShapeArgs {
-        body: plan.body,
-        model,
-        previous_model: Some(model),
-        models: plan.models,
-        provider_order: &plan.auto.tiers.provider_order,
-        allow_fallbacks: plan.auto.tiers.allow_fallbacks,
-        strip_fields: &plan.auto.tiers.strip_fields,
-        require_parameters: plan.auto.tiers.require_parameters,
-        default_max_tokens: plan.auto.tiers.default_max_tokens,
-    });
+pub(super) fn passthrough(mut plan: Passthrough<'_>) -> Turn {
+    let model = plan
+        .body
+        .get("model")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let stripped = shape_in_place_args(
+        &mut plan.body,
+        &model,
+        Some(&model),
+        plan.catalog,
+        &plan.auto.tiers,
+    );
     let meta = RouteMeta::from_plan("unset".to_string(), "unset".to_string(), None)
-        .with_stripped(&shaped_out.stripped);
-    encode_forward(&shaped_out.body, meta, None)
+        .with_stripped(&stripped);
+    encode_forward(&plan.body, meta, None)
 }
 
 pub(super) fn repeat_compact(plan: RepeatCompact<'_>) -> Turn {
-    let fallback = catalog::context_length(plan.models, plan.model)
+    let fallback = catalog::cached_context_length(plan.catalog, plan.model)
         .filter(|_| !plan.limits.fixed)
         .and_then(|current_window| {
             plan.auto
@@ -497,13 +496,13 @@ pub(super) fn repeat_compact(plan: RepeatCompact<'_>) -> Turn {
                             return None;
                         }
                     }
-                    let window = catalog::context_length(plan.models, slug)?;
+                    let window = catalog::cached_context_length(plan.catalog, slug)?;
                     (window > current_window).then_some((window, slug))
                 })
                 .min_by_key(|(window, _)| *window)
                 .map(|(_, slug)| slug)
         });
-    match serde_json::to_vec(&compaction_body(plan.body, plan.model)) {
+    match serde_json::to_vec(&compaction_body(&plan.body, plan.model)) {
         Ok(body) => Turn::Compact(Compact {
             body,
             model: plan.model.to_string(),
@@ -515,46 +514,42 @@ pub(super) fn repeat_compact(plan: RepeatCompact<'_>) -> Turn {
             passthrough(Passthrough {
                 auto: plan.auto,
                 body: plan.body,
-                models: plan.models,
+                catalog: plan.catalog,
             })
         }
     }
 }
 
-struct ShapeArgs<'a> {
-    body: &'a Value,
-    model: &'a str,
-    previous_model: Option<&'a str>,
-    models: Option<&'a OpenRouterModels>,
-    provider_order: &'a [String],
-    allow_fallbacks: bool,
-    strip_fields: &'a [String],
-    require_parameters: catalog::RequireParameters,
-    default_max_tokens: u64,
-}
-
-fn shaped(plan: ShapeArgs<'_>) -> body::ShapeResult {
-    body::shape(ShapePlan {
-        body: plan.body,
-        model: plan.model,
-        previous_model: plan.previous_model,
-        models: plan.models,
-        provider_order: plan.provider_order,
-        allow_fallbacks: plan.allow_fallbacks,
-        strip_fields: plan.strip_fields,
-        require_parameters: plan.require_parameters,
-        default_max_tokens: plan.default_max_tokens,
-    })
+fn shape_in_place_args(
+    body: &mut Value,
+    model: &str,
+    previous_model: Option<&str>,
+    catalog: Option<&CachedCatalog>,
+    tiers: &Tiers,
+) -> Vec<String> {
+    body::shape_in_place(
+        body,
+        ShapeInPlacePlan {
+            model,
+            previous_model,
+            catalog,
+            provider_order: &tiers.provider_order,
+            allow_fallbacks: tiers.allow_fallbacks,
+            strip_fields: &tiers.strip_fields,
+            require_parameters: tiers.require_parameters,
+            default_max_tokens: tiers.default_max_tokens,
+        },
+    )
 }
 
 fn remember(plan: RememberPlan<'_>) {
-    let Some(id) = body::session_key(plan.body) else {
+    let Some(id) = plan.session_key else {
         return;
     };
     let Ok(mut sessions) = plan.auto.sessions.lock() else {
         return;
     };
-    let existing = sessions.get(&id);
+    let existing = sessions.get(id);
     let cost_micros = existing.as_ref().map(|row| row.cost_micros).unwrap_or(0);
     let compact_suppressed = existing.as_ref().is_some_and(|row| row.compact_suppressed);
     let compact_suppressed_requests = existing
@@ -562,7 +557,7 @@ fn remember(plan: RememberPlan<'_>) {
         .map(|row| row.compact_suppressed_requests)
         .unwrap_or(0);
     sessions.insert(
-        id,
+        id.to_string(),
         SessionChoice {
             model: plan.model.to_string(),
             tools: plan.tools.to_vec(),
@@ -584,16 +579,25 @@ fn remember(plan: RememberPlan<'_>) {
 }
 
 fn encode_forward(body: &Value, meta: RouteMeta, trimmed_from_tokens: Option<u64>) -> Turn {
+    let served_model = body
+        .get("model")
+        .and_then(Value::as_str)
+        .map(str::to_string);
+    let tool_names = body::tool_names(body);
     match serde_json::to_vec(body) {
         Ok(bytes) => Turn::Forward(Forward {
-            body: bytes,
+            body: Bytes::from(bytes),
+            served_model,
+            tool_names,
             meta,
             trimmed_from_tokens,
         }),
         Err(err) => {
             tracing::error!(%err, "autoroute encode failed");
             Turn::Forward(Forward {
-                body: Vec::new(),
+                body: Bytes::new(),
+                served_model: None,
+                tool_names: Vec::new(),
                 meta: RouteMeta::from_plan("unset".to_string(), "unset".to_string(), None),
                 trimmed_from_tokens: None,
             })

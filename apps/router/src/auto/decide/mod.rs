@@ -5,8 +5,7 @@ mod route;
 pub(crate) mod sticky;
 
 use std::collections::HashMap;
-use std::sync::Arc;
-use std::sync::Mutex as SyncMutex;
+use std::sync::{Arc, Mutex as SyncMutex, RwLock as SyncRwLock};
 use std::time::{Duration, Instant};
 
 use tokio::sync::Mutex;
@@ -18,7 +17,7 @@ use crate::history::History;
 
 use super::action::{Reject, Turn};
 use super::body;
-use super::catalog::{self, CatalogCache, Tiers};
+use super::catalog::{self, CachedCatalog, CatalogCache, Tiers};
 use super::hints::{Hints, TierPolicy};
 use super::jev::Complexity;
 use super::metrics;
@@ -40,7 +39,8 @@ const COMPACT_NOT_APPLIED_REASON: &str = "compact_not_applied";
 pub struct Auto {
     tiers: Tiers,
     sessions: Arc<SyncMutex<super::session::Sessions>>,
-    catalog: Arc<Mutex<CatalogCache>>,
+    catalog: Arc<SyncRwLock<CatalogCache>>,
+    catalog_fetch: Arc<Mutex<()>>,
     gates: Arc<SyncMutex<HashMap<String, Arc<Mutex<()>>>>>,
     ledger: Arc<SyncMutex<super::ledger::BudgetLedger>>,
     calls: Arc<SyncMutex<super::calls::CallStore>>,
@@ -51,7 +51,8 @@ impl Auto {
         Self {
             tiers,
             sessions: Arc::new(SyncMutex::new(super::session::Sessions::new(SESSION_TTL))),
-            catalog: Arc::new(Mutex::new(CatalogCache::new(CATALOG_TTL))),
+            catalog: Arc::new(SyncRwLock::new(CatalogCache::new(CATALOG_TTL))),
+            catalog_fetch: Arc::new(Mutex::new(())),
             gates: Arc::new(SyncMutex::new(HashMap::new())),
             ledger: Arc::new(SyncMutex::new(super::ledger::BudgetLedger::new(
                 SESSION_TTL,
@@ -64,8 +65,35 @@ impl Auto {
         &self.tiers
     }
 
+    pub(super) fn catalog_read(&self) -> std::sync::RwLockReadGuard<'_, CatalogCache> {
+        self.catalog
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    pub(super) fn record_catalog_failure(&self) {
+        self.catalog
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .record_failure();
+    }
+
+    pub fn cached_catalog(&self) -> Option<Arc<CachedCatalog>> {
+        self.catalog_read().fresh_arc()
+    }
+
     pub async fn cached_models(&self) -> Option<crate::providers::openrouter::OpenRouterModels> {
-        self.catalog.lock().await.fresh()
+        self.catalog_read().fresh()
+    }
+
+    pub fn seed_catalog_sync(
+        &self,
+        models: crate::providers::openrouter::OpenRouterModels,
+    ) -> Arc<CachedCatalog> {
+        self.catalog
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .store(models)
     }
 
     fn gate(&self, session_id: &str) -> SessionGate {
@@ -253,6 +281,31 @@ impl Auto {
         }
     }
 
+    /// Updates the in-memory budget/session ledger and returns `(spent_after, db_spend_to_persist)` so callers
+    /// can coalesce `budget_spend` into a single SQLite transaction alongside `calls` and `autoroute_calls`.
+    pub fn charge_in_memory(
+        &self,
+        session_key: Option<&str>,
+        budget_key: Option<&str>,
+        micros: u64,
+    ) -> (Option<u64>, Option<(String, u64)>) {
+        let key = budget_key
+            .map(str::to_string)
+            .or_else(|| session_key.and_then(|id| self.budget_key_of(id)));
+        let Some(key) = key else {
+            self.add_cost(session_key, budget_key, micros);
+            return (None, None);
+        };
+        let after = self.ledger.lock().ok().map(|mut ledger| {
+            if micros > 0 {
+                ledger.add(&key, micros);
+            }
+            ledger.spent(&key)
+        });
+        let persist = (micros > 0).then_some((key, micros));
+        (after, persist)
+    }
+
     /// Charges a call and returns the budget key's spend once it was charged (micro-USD), under one lock so
     /// overlapping calls each see a value that includes their own cost. `None` when the call has no budget key.
     pub fn charge(
@@ -262,21 +315,9 @@ impl Auto {
         budget_key: Option<&str>,
         micros: u64,
     ) -> Option<u64> {
-        let key = budget_key
-            .map(str::to_string)
-            .or_else(|| session_key.and_then(|id| self.budget_key_of(id)));
-        let Some(key) = key else {
-            self.add_cost(session_key, budget_key, micros);
-            return None;
-        };
-        let after = self.ledger.lock().ok().map(|mut ledger| {
-            if micros > 0 {
-                ledger.add(&key, micros);
-            }
-            ledger.spent(&key)
-        });
-        if micros > 0 {
-            history.add_budget_spend(key, micros);
+        let (after, persist) = self.charge_in_memory(session_key, budget_key, micros);
+        if let Some((key, amount)) = persist {
+            history.add_budget_spend(key, amount);
         }
         after
     }
@@ -395,17 +436,19 @@ impl Auto {
     }
 
     pub fn sync_session_cost_floor(&self, session_key: &str, floor_micros: u64) {
-        if floor_micros == 0 || self.budget_key_of(session_key).is_some() {
+        if self.budget_key_of(session_key).is_some() {
+            return;
+        }
+        if let Ok(mut ledger) = self.ledger.lock() {
+            ledger.restore(session_key, floor_micros);
+        }
+        if floor_micros == 0 {
             return;
         }
         let Ok(mut sessions) = self.sessions.lock() else {
             return;
         };
         let Some(mut row) = sessions.peek(session_key) else {
-            drop(sessions);
-            if let Ok(mut ledger) = self.ledger.lock() {
-                ledger.restore(session_key, floor_micros);
-            }
             return;
         };
         if floor_micros > row.cost_micros {
@@ -416,7 +459,19 @@ impl Auto {
     }
 
     pub fn session_has_spend(&self, session_key: &str) -> bool {
-        self.budget_key_of(session_key).is_some() || self.session_cost_micros(session_key) > 0
+        if self.budget_key_of(session_key).is_some() {
+            return true;
+        }
+        if self
+            .ledger
+            .lock()
+            .ok()
+            .and_then(|mut ledger| ledger.restored(session_key))
+            .is_some()
+        {
+            return true;
+        }
+        self.session_cost_micros(session_key) > 0
     }
 
     pub fn seed_session(&self, session_key: &str, choice: SessionChoice) {
@@ -441,7 +496,7 @@ impl Auto {
     }
 
     pub async fn seed_catalog(&self, models: crate::providers::openrouter::OpenRouterModels) {
-        self.catalog.lock().await.store(models);
+        self.seed_catalog_sync(models);
     }
 }
 
@@ -484,31 +539,34 @@ pub async fn decide(req: DecideRequest<'_>) -> Turn {
     decide_with(req, &Hints::default()).await
 }
 
-pub async fn decide_with(req: DecideRequest<'_>, hints: &Hints) -> Turn {
+pub async fn decide_with(mut req: DecideRequest<'_>, hints: &Hints) -> Turn {
     let preferred = body::preferred_model(&req.body);
     let all_tools = body::tool_names(&req.body);
     let reserve = body::max_tokens(&req.body);
     let client_tokens = metrics::estimate_tokens(models::counted_bytes(&req.body));
     let actor = body::session_key(&req.body);
-    if let Some(id) = actor.clone() {
-        if req.history.enabled() && !req.auto.session_has_spend(&id) {
-            if let Ok(floor) = req.history.session_cost_micros(&id).await {
-                req.auto.sync_session_cost_floor(&id, floor);
+    if hints.budget_key.is_none() {
+        if let Some(id) = actor.as_deref() {
+            if req.history.enabled() && !req.auto.session_has_spend(id) {
+                if let Ok(floor) = req.history.session_cost_micros(id).await {
+                    req.auto.sync_session_cost_floor(id, floor);
+                }
             }
         }
     }
-    let _session_turn = match actor.clone() {
-        Some(id) => Some(req.auto.gate(&id).acquire().await),
+    let _session_turn = match actor.as_deref() {
+        Some(id) => Some(req.auto.gate(id).acquire().await),
         None => None,
     };
     let loaded = models::load(req.auto, req.client, req.decisions_url).await;
-    let mut choice = match actor.clone() {
+    let catalog = loaded.as_deref();
+    let mut choice = match actor.as_deref() {
         Some(id) => req
             .auto
             .sessions
             .lock()
             .ok()
-            .and_then(|mut sessions| sessions.get(&id)),
+            .and_then(|mut sessions| sessions.get(id)),
         None => None,
     };
     let cooldown = req.auto.tiers.compact_cooldown_requests;
@@ -526,7 +584,7 @@ pub async fn decide_with(req: DecideRequest<'_>, hints: &Hints) -> Turn {
         req.allow_compact && !choice.as_ref().is_some_and(|row| row.compact_suppressed);
     let mut compact_event: Option<&'static str> = None;
     let raw_text = body::last_user_text(&req.body);
-    let question = body::question_text(&req.body);
+    let question = body::strip_question_noise(&raw_text);
     let persist = !all_tools.is_empty();
     let tier_before = choice
         .as_ref()
@@ -557,7 +615,10 @@ pub async fn decide_with(req: DecideRequest<'_>, hints: &Hints) -> Turn {
         TierPolicy::Ceiling | TierPolicy::Fixed => hints.tier,
         TierPolicy::Auto => None,
     };
-    let budget_shape = request_shape(&req.body);
+    let budget_shape = RequestShape {
+        input_tokens: client_tokens,
+        output_tokens: reserve.min(1024),
+    };
     let limits = Limits {
         budget_micros: budget.micros,
         max_band,
@@ -599,7 +660,8 @@ pub async fn decide_with(req: DecideRequest<'_>, hints: &Hints) -> Turn {
         return route::run(RouteCtx {
             auto: req.auto,
             body: req.body,
-            models: loaded.as_ref(),
+            session_key: actor.as_deref(),
+            catalog,
             previous_model: row.map(|row| row.model.clone()),
             plan,
         });
@@ -609,10 +671,12 @@ pub async fn decide_with(req: DecideRequest<'_>, hints: &Hints) -> Turn {
         return low_no_sticky(LowNoSticky {
             auto: req.auto,
             body: req.body,
-            models: loaded.as_ref(),
+            session_key: actor.as_deref(),
+            catalog,
             choice: choice.as_ref(),
             preferred: preferred.as_deref(),
             all_tools: &all_tools,
+            client_tokens,
             tier_before,
             reserve,
             allow_compact,
@@ -633,10 +697,12 @@ pub async fn decide_with(req: DecideRequest<'_>, hints: &Hints) -> Turn {
         return low_no_sticky(LowNoSticky {
             auto: req.auto,
             body: req.body,
-            models: loaded.as_ref(),
+            session_key: actor.as_deref(),
+            catalog,
             choice: choice.as_ref(),
             preferred: preferred.as_deref(),
             all_tools: &all_tools,
+            client_tokens,
             tier_before,
             reserve,
             allow_compact,
@@ -667,39 +733,34 @@ pub async fn decide_with(req: DecideRequest<'_>, hints: &Hints) -> Turn {
                 compact_event = Some(COMPACT_NOT_APPLIED_REASON);
                 allow_compact = false;
             } else if allow_compact {
-                let served = route::serve(
-                    &req.auto.tiers,
-                    &limits,
-                    loaded.as_ref(),
-                    reserve,
-                    &row.model,
+                let served = route::serve(&req.auto.tiers, &limits, catalog, reserve, &row.model);
+                body::shape_in_place(
+                    &mut req.body,
+                    body::ShapeInPlacePlan {
+                        model: &served.model,
+                        previous_model: Some(served.model.as_str()),
+                        catalog,
+                        provider_order: &req.auto.tiers.provider_order,
+                        allow_fallbacks: req.auto.tiers.allow_fallbacks,
+                        strip_fields: &req.auto.tiers.strip_fields,
+                        require_parameters: req.auto.tiers.require_parameters,
+                        default_max_tokens: req.auto.tiers.default_max_tokens,
+                    },
                 );
-                let outgoing = body::shape(body::ShapePlan {
-                    body: &req.body,
-                    model: &served.model,
-                    previous_model: Some(served.model.as_str()),
-                    models: loaded.as_ref(),
-                    provider_order: &req.auto.tiers.provider_order,
-                    allow_fallbacks: req.auto.tiers.allow_fallbacks,
-                    strip_fields: &req.auto.tiers.strip_fields,
-                    require_parameters: req.auto.tiers.require_parameters,
-                    default_max_tokens: req.auto.tiers.default_max_tokens,
-                })
-                .body;
                 tracing::debug!(input_tokens_est = client_tokens, "autoroute compact");
                 if let Some(id) = actor.as_ref() {
                     req.auto.mark_compact_issued(id);
                 }
                 return route::repeat_compact(RepeatCompact {
                     auto: req.auto,
-                    body: &outgoing,
+                    body: req.body,
                     model: &served.model,
                     decided_tier: served.decided_tier,
-                    models: loaded.as_ref(),
+                    catalog,
                     limits: &limits,
                 });
-            } else if let Some(id) = actor.clone() {
-                req.auto.clear_awaiting_compact(&id);
+            } else if let Some(id) = actor.as_deref() {
+                req.auto.clear_awaiting_compact(id);
             }
         }
     }
@@ -735,7 +796,8 @@ pub async fn decide_with(req: DecideRequest<'_>, hints: &Hints) -> Turn {
             auto: req.auto,
             previous_model: row.map(|row| row.model.clone()),
             body: req.body,
-            models: loaded.as_ref(),
+            session_key: actor.as_deref(),
+            catalog,
             plan: RoutePlan {
                 model: sticky.model,
                 tools: row
@@ -774,6 +836,7 @@ pub async fn decide_with(req: DecideRequest<'_>, hints: &Hints) -> Turn {
         decisions_url: req.decisions_url,
         api_key: req.api_key,
         body: &req.body,
+        question: &question,
         all_tools: &all_tools,
         tiers: &req.auto.tiers,
         current_tier,
@@ -789,7 +852,8 @@ pub async fn decide_with(req: DecideRequest<'_>, hints: &Hints) -> Turn {
         return route::run(RouteCtx {
             auto: req.auto,
             body: req.body,
-            models: loaded.as_ref(),
+            session_key: actor.as_deref(),
+            catalog,
             previous_model: Some(row.model.clone()),
             plan: session_plan_budget(SessionPlanBudget {
                 row: &row,
@@ -818,10 +882,12 @@ pub async fn decide_with(req: DecideRequest<'_>, hints: &Hints) -> Turn {
         return low_no_sticky(LowNoSticky {
             auto: req.auto,
             body: req.body,
-            models: loaded.as_ref(),
+            session_key: actor.as_deref(),
+            catalog,
             choice: choice.as_ref(),
             preferred: preferred.as_deref(),
             all_tools: &all_tools,
+            client_tokens,
             tier_before,
             reserve,
             allow_compact,
@@ -876,8 +942,8 @@ pub async fn decide_with(req: DecideRequest<'_>, hints: &Hints) -> Turn {
         if stall.is_none() {
             return route::passthrough(route::Passthrough {
                 auto: req.auto,
-                body: &req.body,
-                models: loaded.as_ref(),
+                body: req.body,
+                catalog,
             });
         }
         None
@@ -886,16 +952,16 @@ pub async fn decide_with(req: DecideRequest<'_>, hints: &Hints) -> Turn {
             Some(pick) => Some(pick),
             None => {
                 if forced_reason.is_some() {
-                    if let Some(id) = actor.clone() {
-                        req.auto.clear_awaiting_compact(&id);
+                    if let Some(id) = actor.as_deref() {
+                        req.auto.clear_awaiting_compact(id);
                     }
                 }
                 if req.api_key.is_empty() {
                     if stall.is_none() {
                         return route::passthrough(route::Passthrough {
                             auto: req.auto,
-                            body: &req.body,
-                            models: loaded.as_ref(),
+                            body: req.body,
+                            catalog,
                         });
                     }
                 } else {
@@ -976,7 +1042,8 @@ pub async fn decide_with(req: DecideRequest<'_>, hints: &Hints) -> Turn {
     route::run(RouteCtx {
         auto: req.auto,
         body: req.body,
-        models: loaded.as_ref(),
+        session_key: actor.as_deref(),
+        catalog,
         previous_model,
         plan: RoutePlan {
             model: sticky.model,
@@ -1020,10 +1087,12 @@ fn hold_without_classify(plan: HoldWithoutClassify<'_>) -> Option<super::session
 struct LowNoSticky<'a> {
     auto: &'a Auto,
     body: Value,
-    models: Option<&'a crate::providers::openrouter::OpenRouterModels>,
+    session_key: Option<&'a str>,
+    catalog: Option<&'a CachedCatalog>,
     choice: Option<&'a super::session::SessionChoice>,
     preferred: Option<&'a str>,
     all_tools: &'a [String],
+    client_tokens: u64,
     tier_before: String,
     reserve: u64,
     allow_compact: bool,
@@ -1038,11 +1107,10 @@ fn low_no_sticky(plan: LowNoSticky<'_>) -> Turn {
     let model = plan.auto.tiers.pick(Complexity::Low, plan.preferred);
     let row = plan.choice;
     let (body, trimmed_from_tokens, reason) = if plan.trim {
-        let pre_tokens = metrics::estimate_tokens(models::counted_bytes(&plan.body));
         let trimmed = body::trim_housekeeping(
             &plan.body,
             plan.auto.tiers.housekeeping_keep_messages,
-            pre_tokens,
+            plan.client_tokens,
         );
         let reason = if plan.reason_base == "housekeeping" && trimmed.shortened {
             "housekeeping_trimmed"
@@ -1056,7 +1124,8 @@ fn low_no_sticky(plan: LowNoSticky<'_>) -> Turn {
     route::run(RouteCtx {
         auto: plan.auto,
         body,
-        models: plan.models,
+        session_key: plan.session_key,
+        catalog: plan.catalog,
         previous_model: row.map(|row| row.model.clone()),
         plan: RoutePlan {
             model,

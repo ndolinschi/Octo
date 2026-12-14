@@ -271,6 +271,43 @@ impl Tiers {
         }
     }
 
+    pub fn fits_request_cached(
+        &self,
+        catalog: Option<&CachedCatalog>,
+        band: &str,
+        shape: RequestShape,
+        reserve: u64,
+    ) -> bool {
+        let Some(window) = cached_context_length(catalog, &self.slug(band)) else {
+            return true;
+        };
+        let usable = metrics::usable_window(window, reserve);
+        usable >= 1024 && (shape.input_tokens as f64) < usable as f64 * metrics::FILL_THRESHOLD
+    }
+
+    pub fn swap_fits_window_cached(
+        &self,
+        catalog: Option<&CachedCatalog>,
+        decided: &str,
+        target: &str,
+        shape: RequestShape,
+        reserve: u64,
+    ) -> bool {
+        if self.fits_request_cached(catalog, target, shape, reserve) {
+            return true;
+        }
+        if self.fits_request_cached(catalog, decided, shape, reserve) {
+            return false;
+        }
+        match (
+            cached_context_length(catalog, &self.slug(decided)),
+            cached_context_length(catalog, &self.slug(target)),
+        ) {
+            (Some(from), Some(to)) => to >= from,
+            _ => true,
+        }
+    }
+
     /// The ladder tier the router really serves for a decided one under the price rule.
     pub fn served_band(
         &self,
@@ -366,25 +403,117 @@ pub fn bump_band(band: &str) -> &'static str {
     }
 }
 
+const CATALOG_FAILURE_BACKOFF: Duration = Duration::from_secs(60);
+
+#[derive(Debug)]
+pub struct CachedCatalog {
+    pub models: OpenRouterModels,
+    index: std::collections::HashMap<String, (bool, usize)>,
+}
+
+impl CachedCatalog {
+    pub fn new(models: OpenRouterModels) -> Self {
+        let total = models.free.len() + models.paid.len();
+        let mut index = std::collections::HashMap::with_capacity(total * 2);
+        let mut insert_model = |id: &str, loc: (bool, usize)| {
+            index.entry(id.to_string()).or_insert(loc);
+            let bare = bare_id(id);
+            if bare != id {
+                index.entry(bare.to_string()).or_insert(loc);
+            }
+            let routed = routing_id(id);
+            if routed != bare {
+                index.entry(routed.to_string()).or_insert(loc);
+            }
+        };
+        for (i, model) in models.free.iter().enumerate() {
+            insert_model(&model.id, (true, i));
+        }
+        for (i, model) in models.paid.iter().enumerate() {
+            insert_model(&model.id, (false, i));
+        }
+        Self { models, index }
+    }
+
+    pub fn get(&self, slug: &str) -> Option<&crate::providers::openrouter::OpenRouterModel> {
+        let &(is_free, idx) = self
+            .index
+            .get(slug)
+            .or_else(|| self.index.get(bare_id(slug)))
+            .or_else(|| self.index.get(routing_id(slug)))?;
+        if is_free {
+            self.models.free.get(idx)
+        } else {
+            self.models.paid.get(idx)
+        }
+    }
+
+    pub fn context_length(&self, slug: &str) -> Option<u64> {
+        self.get(slug).and_then(|model| model.context_length)
+    }
+
+    pub fn max_completion_tokens(&self, slug: &str) -> Option<u64> {
+        self.get(slug).and_then(|model| model.max_completion_tokens)
+    }
+
+    pub fn supports_reasoning(&self, slug: &str) -> bool {
+        self.get(slug)
+            .map(|model| {
+                model
+                    .supported_parameters
+                    .iter()
+                    .any(|param| param == "reasoning" || param == "include_reasoning")
+            })
+            .unwrap_or(true)
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct CatalogCache {
-    fetched: Option<(Instant, OpenRouterModels)>,
+    fetched: Option<(Instant, std::sync::Arc<CachedCatalog>)>,
+    last_failure: Option<Instant>,
     ttl: Duration,
 }
 
 impl CatalogCache {
     pub fn new(ttl: Duration) -> Self {
-        Self { fetched: None, ttl }
+        Self {
+            fetched: None,
+            last_failure: None,
+            ttl,
+        }
     }
 
     pub fn fresh(&self) -> Option<OpenRouterModels> {
-        self.fetched
-            .as_ref()
-            .and_then(|(at, models)| (at.elapsed() < self.ttl).then(|| models.clone()))
+        self.fresh_arc().map(|cat| cat.models.clone())
     }
 
-    pub fn store(&mut self, models: OpenRouterModels) {
-        self.fetched = Some((Instant::now(), models));
+    pub fn fresh_arc(&self) -> Option<std::sync::Arc<CachedCatalog>> {
+        self.fetched
+            .as_ref()
+            .and_then(|(at, cat)| (at.elapsed() < self.ttl).then(|| std::sync::Arc::clone(cat)))
+    }
+
+    pub fn stale_arc(&self) -> Option<std::sync::Arc<CachedCatalog>> {
+        self.fetched
+            .as_ref()
+            .map(|(_, cat)| std::sync::Arc::clone(cat))
+    }
+
+    pub fn in_failure_backoff(&self) -> bool {
+        self.last_failure
+            .is_some_and(|at| at.elapsed() < CATALOG_FAILURE_BACKOFF)
+    }
+
+    pub fn record_failure(&mut self) {
+        self.last_failure = Some(Instant::now());
+    }
+
+    pub fn store(&mut self, models: OpenRouterModels) -> std::sync::Arc<CachedCatalog> {
+        let arc = std::sync::Arc::new(CachedCatalog::new(models));
+        self.fetched = Some((Instant::now(), std::sync::Arc::clone(&arc)));
+        self.last_failure = None;
+        arc
     }
 }
 
@@ -428,6 +557,18 @@ pub fn supports_reasoning(models: Option<&OpenRouterModels>, slug: &str) -> bool
         .unwrap_or(true)
 }
 
+pub fn cached_context_length(catalog: Option<&CachedCatalog>, slug: &str) -> Option<u64> {
+    catalog.and_then(|cat| cat.context_length(slug))
+}
+
+pub fn cached_max_completion_tokens(catalog: Option<&CachedCatalog>, slug: &str) -> Option<u64> {
+    catalog.and_then(|cat| cat.max_completion_tokens(slug))
+}
+
+pub fn cached_supports_reasoning(catalog: Option<&CachedCatalog>, slug: &str) -> bool {
+    catalog.is_none_or(|cat| cat.supports_reasoning(slug))
+}
+
 fn lookup<'a>(
     models: Option<&'a OpenRouterModels>,
     slug: &str,
@@ -458,6 +599,32 @@ pub fn larger_fit(plan: LargerFit<'_>) -> Option<String> {
                 return None;
             }
             let window = context_length(plan.models, slug)?;
+            let usable = window.saturating_sub(metrics::output_reserve(window, plan.max_tokens));
+            (window > current_window && usable >= plan.input_tokens)
+                .then(|| (window, slug.to_string()))
+        })
+        .min_by_key(|(window, _)| *window)
+        .map(|(_, slug)| slug)
+}
+
+pub struct LargerFitCached<'a> {
+    pub candidates: &'a [&'a str],
+    pub catalog: Option<&'a CachedCatalog>,
+    pub input_tokens: u64,
+    pub max_tokens: u64,
+    pub current: &'a str,
+}
+
+pub fn larger_fit_cached(plan: LargerFitCached<'_>) -> Option<String> {
+    let current_window = cached_context_length(plan.catalog, plan.current)?;
+    plan.candidates
+        .iter()
+        .copied()
+        .filter_map(|slug| {
+            if ids_match(slug, plan.current) {
+                return None;
+            }
+            let window = cached_context_length(plan.catalog, slug)?;
             let usable = window.saturating_sub(metrics::output_reserve(window, plan.max_tokens));
             (window > current_window && usable >= plan.input_tokens)
                 .then(|| (window, slug.to_string()))

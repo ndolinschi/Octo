@@ -1,5 +1,5 @@
 use axum::{
-    body::{to_bytes, Body, Bytes},
+    body::{to_bytes, Bytes},
     extract::{Request, State},
     response::IntoResponse,
 };
@@ -95,7 +95,7 @@ async fn forward_messages(
         .map_err(ProxyError::from_read_body)?;
     let (provider, upstream_body) =
         resolve_messages_provider(path_hint, &body_bytes, state.default_messages_provider)?;
-    let request = Request::from_parts(parts, Body::from(upstream_body));
+    let body_bytes = Bytes::from(upstream_body);
     let observe = Some(CallObserve {
         history: state.history.clone(),
         kind: CallKind::Messages,
@@ -123,14 +123,14 @@ async fn forward_messages(
             state
                 .llm
                 .claude
-                .forward_messages(&state.client, request, observe)
+                .forward_messages_bytes(&state.client, parts, body_bytes, observe)
                 .await
         }
         MessagesProvider::OpenRouter => {
             state
                 .llm
                 .openrouter
-                .forward_messages(&state.client, request, observe)
+                .forward_messages_bytes(&state.client, parts, body_bytes, observe)
                 .await
         }
     }

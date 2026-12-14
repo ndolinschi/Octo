@@ -46,6 +46,7 @@ pub struct Refresher {
     cache_path: Option<PathBuf>,
     interval: Duration,
     ladder: Option<Tiers>,
+    on_models: Option<Arc<dyn Fn(crate::providers::openrouter::OpenRouterModels) + Send + Sync>>,
     current: Mutex<Option<CatalogueSnapshot>>,
 }
 
@@ -69,6 +70,7 @@ impl Refresher {
             cache_path,
             interval: interval.max(Duration::from_secs(60)),
             ladder: None,
+            on_models: None,
             current: Mutex::new(None),
         }
     }
@@ -76,6 +78,16 @@ impl Refresher {
     /// The ladder whose price rule is compared before and after each refresh (it must share the book's live table).
     pub fn with_ladder(mut self, tiers: Tiers) -> Self {
         self.ladder = Some(tiers);
+        self
+    }
+
+    /// Optional callback invoked with parsed OpenRouter model metadata whenever a fresh catalogue body is fetched,
+    /// so autoroute's model catalog shares the background refresh without duplicating HTTP requests.
+    pub fn with_on_models(
+        mut self,
+        callback: impl Fn(crate::providers::openrouter::OpenRouterModels) + Send + Sync + 'static,
+    ) -> Self {
+        self.on_models = Some(Arc::new(callback));
         self
     }
 
@@ -106,9 +118,19 @@ impl Refresher {
         let result = self.fetch_snapshot(etag.as_deref(), now).await;
         match result {
             Ok((snapshot, not_modified)) => {
-                if let Some(path) = &self.cache_path {
-                    if let Err(err) = super::cache::save(path, &snapshot) {
-                        tracing::warn!(path = %path.display(), %err, "could not save the price cache");
+                if let Some(path) = self.cache_path.clone() {
+                    let display_path = path.display().to_string();
+                    let snap = snapshot.clone();
+                    match tokio::task::spawn_blocking(move || super::cache::save(&path, &snap))
+                        .await
+                    {
+                        Ok(Ok(())) => {}
+                        Ok(Err(err)) => {
+                            tracing::warn!(path = %display_path, %err, "could not save the price cache");
+                        }
+                        Err(err) => {
+                            tracing::warn!(path = %display_path, %err, "price cache save task panicked");
+                        }
                     }
                 }
                 let mut report = self.apply(snapshot, false);
@@ -141,6 +163,11 @@ impl Refresher {
             }
             Fetched::Body { bytes, etag } => {
                 let (models, stats) = parse_catalogue(&bytes)?;
+                if let Some(on_models) = &self.on_models {
+                    if let Ok(parsed) = crate::providers::openrouter::models_from_bytes(&bytes) {
+                        on_models(parsed);
+                    }
+                }
                 tracing::debug!(?stats, "price catalogue parsed");
                 Ok((
                     CatalogueSnapshot {

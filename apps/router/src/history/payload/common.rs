@@ -11,6 +11,20 @@ pub fn parse_json_body(body: &str) -> Value {
     })
 }
 
+#[derive(serde::Deserialize)]
+struct ModelOnly<'a> {
+    #[serde(borrow, default)]
+    model: Option<std::borrow::Cow<'a, str>>,
+}
+
+/// Extracts only the top-level `"model"` field from a JSON request body without building a DOM tree.
+pub fn extract_model_fast(body: &[u8]) -> Option<String> {
+    serde_json::from_slice::<ModelOnly<'_>>(body)
+        .ok()
+        .and_then(|parsed| parsed.model)
+        .map(std::borrow::Cow::into_owned)
+}
+
 pub fn describe_input(body: &str) -> (Option<String>, Option<String>) {
     let Ok(value) = serde_json::from_str::<Value>(body) else {
         return (None, None);
@@ -106,11 +120,20 @@ pub fn sse_events(captured: &str) -> Vec<Value> {
 
 pub fn usage_from_output(output: &str) -> ParsedUsage {
     let mut found = ParsedUsage::EMPTY;
-    found = fold_usage(found, output);
+    if output.trim_start().starts_with('{') {
+        found = fold_usage(found, output);
+    }
     for line in output.lines() {
         let line = line.trim();
         let payload = line.strip_prefix("data:").map(str::trim).unwrap_or(line);
         if payload.is_empty() || payload == "[DONE]" {
+            continue;
+        }
+        let needs_parse = payload.contains("\"usage\"")
+            || (found.generation_id.is_none() && payload.contains("\"id\""))
+            || (found.model.is_none() && payload.contains("\"model\""))
+            || (found.upstream_provider.is_none() && payload.contains("\"provider\""));
+        if !needs_parse {
             continue;
         }
         found = fold_usage(found, payload);

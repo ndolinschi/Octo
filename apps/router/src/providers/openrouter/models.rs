@@ -102,12 +102,20 @@ pub async fn fetch_models_with_limit(
             ReadCappedError::Http(err) => FetchModelsError::Http(err),
             ReadCappedError::TooLarge(limit) => FetchModelsError::TooLarge(limit),
         })?;
-    let body = String::from_utf8_lossy(&bytes);
-    models_from_json(&body).map_err(FetchModelsError::Parse)
+    models_from_bytes(&bytes).map_err(FetchModelsError::Parse)
+}
+
+pub fn models_from_bytes(body: &[u8]) -> Result<OpenRouterModels, serde_json::Error> {
+    let response: ModelsApiResponse = serde_json::from_slice(body)?;
+    Ok(build_models(response))
 }
 
 pub fn models_from_json(body: &str) -> Result<OpenRouterModels, serde_json::Error> {
     let response: ModelsApiResponse = serde_json::from_str(body)?;
+    Ok(build_models(response))
+}
+
+fn build_models(response: ModelsApiResponse) -> OpenRouterModels {
     let mut free = Vec::new();
     let mut paid = Vec::new();
     for record in response.data {
@@ -130,7 +138,7 @@ pub fn models_from_json(body: &str) -> Result<OpenRouterModels, serde_json::Erro
     }
     free.sort_by(|a, b| a.id.cmp(&b.id));
     paid.sort_by(|a, b| a.id.cmp(&b.id));
-    Ok(OpenRouterModels { free, paid })
+    OpenRouterModels { free, paid }
 }
 
 fn is_free_model(id: &str, pricing: &ModelPricing) -> bool {

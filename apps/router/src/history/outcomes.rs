@@ -13,8 +13,15 @@ pub struct SessionOutcome {
 }
 
 pub fn parse_tool_results_outcome(request_body: &str) -> Option<SessionOutcome> {
+    if !request_body.contains("tool_result") {
+        return None;
+    }
     let value: Value = serde_json::from_str(request_body).ok()?;
-    let root = value.get("body").cloned().unwrap_or(value);
+    parse_tool_results_outcome_from_value(&value)
+}
+
+pub fn parse_tool_results_outcome_from_value(value: &Value) -> Option<SessionOutcome> {
+    let root = value.get("body").unwrap_or(value);
     let messages = root.get("messages")?.as_array()?;
     for message in messages.iter().rev() {
         if message.get("role").and_then(Value::as_str) != Some("user") {
@@ -191,6 +198,17 @@ pub async fn upsert_session_outcome(
     session_id: &str,
     outcome: &SessionOutcome,
 ) -> Result<(), HistoryError> {
+    upsert_session_outcome_exec(pool, session_id, outcome).await
+}
+
+pub(super) async fn upsert_session_outcome_exec<'e, E>(
+    exec: E,
+    session_id: &str,
+    outcome: &SessionOutcome,
+) -> Result<(), HistoryError>
+where
+    E: sqlx::SqliteExecutor<'e>,
+{
     let now = now_secs();
     sqlx::query(
         r#"
@@ -213,7 +231,7 @@ pub async fn upsert_session_outcome(
     .bind(outcome.tests_failed)
     .bind(outcome.tests_errors)
     .bind(&outcome.last_status)
-    .execute(pool)
+    .execute(exec)
     .await?;
     Ok(())
 }

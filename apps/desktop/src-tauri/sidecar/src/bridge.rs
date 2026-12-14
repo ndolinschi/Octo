@@ -170,6 +170,9 @@ pub fn harness_args(port: u16, data_dir: &std::path::Path, base_url: Option<&str
 pub struct Bridge {
     cfg: BridgeConfig,
     running: Mutex<Option<Running>>,
+    /// Cached failure from an eager background start, consumed once by the first `connection()` call so the UI
+    /// does not pay a second start-up timeout; cleared on `restart_connection()` and `stop()`.
+    initial_error: Mutex<Option<String>>,
     /// Why the router did not start in the current run.
     router_failure: Mutex<Option<String>>,
 }
@@ -179,6 +182,7 @@ impl Bridge {
         Self {
             cfg,
             running: Mutex::new(None),
+            initial_error: Mutex::new(None),
             router_failure: Mutex::new(None),
         }
     }
@@ -223,6 +227,27 @@ impl Bridge {
         }
     }
 
+    /// Starts the sidecar eagerly (e.g. from app `.setup()` on a background thread) while the WebView boots.
+    /// If startup fails, the error is cached for the first [`Bridge::connection`] call so it is reported once
+    /// without retrying and doubling the startup timeout.
+    pub fn warm(&self) {
+        let Ok(mut guard) = self.running.lock() else {
+            return;
+        };
+        if guard.is_some() {
+            return;
+        }
+        match self.start() {
+            Ok(running) => {
+                self.set_initial_error(None);
+                *guard = Some(running);
+            }
+            Err(err) => {
+                self.set_initial_error(Some(err));
+            }
+        }
+    }
+
     /// The bridge URL, starting the harness on first use. Concurrent callers serialise; later ones get the same URL.
     /// A harness that has died since is restarted.
     pub fn url(&self) -> Result<String, String> {
@@ -251,6 +276,9 @@ impl Bridge {
             *guard = None; // dropped: reaps and sweeps the groups
             self.remove_pid_files();
         }
+        if let Some(err) = self.take_initial_error() {
+            return Err(err);
+        }
         let running = self.start()?;
         let conn = Connection {
             url: running.url.clone(),
@@ -272,6 +300,7 @@ impl Bridge {
             .running
             .lock()
             .map_err(|_| "internal error: bridge state is poisoned".to_string())?;
+        self.set_initial_error(None);
         self.stop_locked(&mut guard);
         let running = self.start()?;
         let conn = Connection {
@@ -297,6 +326,7 @@ impl Bridge {
     /// Harness first (SIGTERM, 3 s, SIGKILL on its group), then the router. No-op when nothing runs.
     pub fn stop(&self) {
         if let Ok(mut guard) = self.running.lock() {
+            self.set_initial_error(None);
             self.stop_locked(&mut guard);
         }
     }
@@ -304,6 +334,16 @@ impl Bridge {
     fn remove_pid_files(&self) {
         let _ = std::fs::remove_file(self.cfg.data_dir.join("harness.pid"));
         let _ = std::fs::remove_file(self.cfg.router_dir.join(router::PID_NAME));
+    }
+
+    fn set_initial_error(&self, message: Option<String>) {
+        if let Ok(mut g) = self.initial_error.lock() {
+            *g = message;
+        }
+    }
+
+    fn take_initial_error(&self) -> Option<String> {
+        self.initial_error.lock().ok().and_then(|mut g| g.take())
     }
 
     fn set_router_failure(&self, message: Option<String>) {
@@ -403,16 +443,48 @@ impl Bridge {
             )
         })?;
 
-        // 1. The router, when wanted. Its failure is a notice, never an error.
-        let settings = RouterSettings::load(&cfg.settings_path);
+        // 1. Read harness.env once; overlap login-shell resolution with bundled router startup.
+        let (settings, user_set) = RouterSettings::load_with_keys(&cfg.settings_path);
         self.set_router_failure(None);
+        let inherited = std::env::var("PATH").unwrap_or_default();
+        let home = std::env::var("HOME").ok();
+        let shell = if cfg.skip_login_shell {
+            None
+        } else {
+            std::env::var("SHELL").ok()
+        };
+        let resolve_login = || {
+            shellenv::resolve(
+                shell.as_deref(),
+                &inherited,
+                home.as_deref(),
+                shellenv::DEFAULT_TIMEOUT,
+                &user_set,
+            )
+        };
+
         let mut router_sc: Option<Sidecar> = None;
         let mut base_url: Option<String> = None;
         let mut env: Vec<(String, String)> = Vec::new();
-        if let Some(external) = settings.base_url.clone() {
+        let login = if let Some(external) = settings.base_url.clone() {
             base_url = Some(external); // an external router: nothing of ours is started
+            resolve_login()
         } else if let (true, Some(upstream)) = (settings.enabled, settings.upstream_key.clone()) {
-            match self.start_router() {
+            let (router_res, login) = std::thread::scope(|s| {
+                let login_handle = s.spawn(resolve_login);
+                let router_res = self.start_router();
+                let login = login_handle.join().unwrap_or_else(|_| {
+                    shellenv::resolve(
+                        None,
+                        &inherited,
+                        home.as_deref(),
+                        shellenv::DEFAULT_TIMEOUT,
+                        &user_set,
+                    )
+                });
+                (router_res, login)
+            });
+            match router_res {
                 Ok((sc, port, client_key)) => {
                     router_sc = Some(sc);
                     base_url = Some(format!("http://127.0.0.1:{port}/autoroute"));
@@ -422,7 +494,10 @@ impl Bridge {
                 }
                 Err(message) => self.set_router_failure(Some(message)),
             }
-        }
+            login
+        } else {
+            resolve_login()
+        };
 
         // 2. The harness.
         let pidfile = cfg.data_dir.join("harness.pid");
@@ -432,29 +507,6 @@ impl Bridge {
         let log: SharedLog = Arc::new(Mutex::new(log));
 
         let port = port::pick_free_port().map_err(|e| format!("cannot pick a free port: {e}"))?;
-        let inherited = std::env::var("PATH").unwrap_or_default();
-        let home = std::env::var("HOME").ok();
-        let shell = if cfg.skip_login_shell {
-            None
-        } else {
-            std::env::var("SHELL").ok()
-        };
-        // Names the user set in harness.env are theirs: the login shell's value is not forwarded for them.
-        let user_set: Vec<String> = std::fs::read_to_string(&cfg.settings_path)
-            .map(|t| {
-                crate::settings::parse_env(&t)
-                    .into_iter()
-                    .map(|(k, _)| k)
-                    .collect()
-            })
-            .unwrap_or_default();
-        let login = shellenv::resolve(
-            shell.as_deref(),
-            &inherited,
-            home.as_deref(),
-            shellenv::DEFAULT_TIMEOUT,
-            &user_set,
-        );
         let path = login.path.clone();
         let args = harness_args(port, &cfg.data_dir, base_url.as_deref());
         if let Ok(mut l) = log.lock() {
@@ -755,6 +807,47 @@ S((host, int(port)), H).serve_forever()
             let url2 = b.url().unwrap(); // starts again after a stop
             assert!(url2.starts_with("http://127.0.0.1:"));
             drop(b); // Drop stops it too
+            let _ = std::fs::remove_dir_all(d);
+        }
+
+        #[test]
+        fn warm_caches_initial_error_once_and_clears_on_restart() {
+            let d = tmp("warm_err");
+            let count_file = d.join("starts.txt");
+            let bin = fake_harness(&d, &format!("echo x >> '{}'\nexit 1", count_file.display()));
+            let mut cfg = BridgeConfig::new(bin, d.join("data"), d.join("logs"), None);
+            cfg.skip_login_shell = true;
+            let b = Bridge::new(cfg);
+
+            // Eager warm fails once and caches the error.
+            b.warm();
+            let count_after_warm = std::fs::read_to_string(&count_file)
+                .unwrap()
+                .lines()
+                .count();
+            assert_eq!(count_after_warm, 1);
+
+            // First connection() consumes cached error without re-spawning.
+            let err = b.connection().unwrap_err();
+            assert!(err.contains("stopped during start-up"), "{err}");
+            let count_after_first = std::fs::read_to_string(&count_file)
+                .unwrap()
+                .lines()
+                .count();
+            assert_eq!(
+                count_after_first, 1,
+                "first connection() must not double-run start()"
+            );
+
+            // Subsequent restart_connection() retries cleanly.
+            let err2 = b.restart_connection().unwrap_err();
+            assert!(err2.contains("stopped during start-up"), "{err2}");
+            let count_after_restart = std::fs::read_to_string(&count_file)
+                .unwrap()
+                .lines()
+                .count();
+            assert_eq!(count_after_restart, 2);
+
             let _ = std::fs::remove_dir_all(d);
         }
     }

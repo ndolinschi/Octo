@@ -298,6 +298,9 @@ pub fn estimate_warn_due(
     match last.get(model) {
         Some(at) if now.saturating_duration_since(*at) < ESTIMATE_RATIO_WARN_EVERY => false,
         _ => {
+            if last.len() >= 64 {
+                last.retain(|_, at| now.saturating_duration_since(*at) < ESTIMATE_RATIO_WARN_EVERY);
+            }
             last.insert(model.to_string(), now);
             true
         }

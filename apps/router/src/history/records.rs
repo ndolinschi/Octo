@@ -113,23 +113,16 @@ impl History {
         let cost_micros = micros_to_sql((row.cost_usd.max(0.0) * 1_000_000.0).round() as u64);
         self.spawn_write("call record", move |pool| {
             Box::pin(async move {
-                let result = sqlx::query(
-                    r#"
-                    INSERT INTO autoroute_calls
-                        (request_id, created_at, session_id, budget_key, trigger, model, cost_micros, record)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                    ON CONFLICT(request_id) DO NOTHING
-                    "#,
+                let result = insert_call_row_raw_exec(
+                    &pool,
+                    &request_id,
+                    session_id.as_deref(),
+                    budget_key.as_deref(),
+                    &trigger,
+                    &model,
+                    cost_micros,
+                    &record,
                 )
-                .bind(&request_id)
-                .bind(now_millis())
-                .bind(session_id)
-                .bind(budget_key)
-                .bind(trigger)
-                .bind(model)
-                .bind(cost_micros)
-                .bind(record)
-                .execute(&pool)
                 .await;
                 if let Err(err) = result {
                     tracing::warn!(%err, request_id, "call record insert failed");
@@ -144,21 +137,7 @@ impl History {
         }
         self.spawn_write("budget spend", move |pool| {
             Box::pin(async move {
-                let result = sqlx::query(
-                    r#"
-                    INSERT INTO budget_spend (budget_key, spent_micros, updated_at)
-                    VALUES (?1, ?2, ?3)
-                    ON CONFLICT(budget_key) DO UPDATE SET
-                        spent_micros = spent_micros + excluded.spent_micros,
-                        updated_at = excluded.updated_at
-                    "#,
-                )
-                .bind(&budget_key)
-                .bind(micros_to_sql(micros))
-                .bind(now_millis())
-                .execute(&pool)
-                .await;
-                if let Err(err) = result {
+                if let Err(err) = upsert_budget_spend_exec(&pool, &budget_key, micros).await {
                     tracing::warn!(%err, budget_key, "budget spend upsert failed");
                 }
             })
@@ -320,4 +299,91 @@ async fn delete_batches(
         }
         tokio::time::sleep(PRUNE_PAUSE).await;
     }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn insert_call_row_raw_exec<'e, E>(
+    exec: E,
+    request_id: &str,
+    session_id: Option<&str>,
+    budget_key: Option<&str>,
+    trigger: &str,
+    model: &str,
+    cost_micros: i64,
+    record: &str,
+) -> Result<(), sqlx::Error>
+where
+    E: sqlx::SqliteExecutor<'e>,
+{
+    sqlx::query(
+        r#"
+        INSERT INTO autoroute_calls
+            (request_id, created_at, session_id, budget_key, trigger, model, cost_micros, record)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(request_id) DO NOTHING
+        "#,
+    )
+    .bind(request_id)
+    .bind(now_millis())
+    .bind(session_id)
+    .bind(budget_key)
+    .bind(trigger)
+    .bind(model)
+    .bind(cost_micros)
+    .bind(record)
+    .execute(exec)
+    .await?;
+    Ok(())
+}
+
+pub(super) async fn insert_call_row_exec<'e, E>(
+    exec: E,
+    call: &crate::auto::PersistedCall,
+) -> Result<(), sqlx::Error>
+where
+    E: sqlx::SqliteExecutor<'e>,
+{
+    let Ok(record) = serde_json::to_string(&call.row) else {
+        return Ok(());
+    };
+    let cost_micros = micros_to_sql((call.row.cost_usd.max(0.0) * 1_000_000.0).round() as u64);
+    insert_call_row_raw_exec(
+        exec,
+        &call.request_id,
+        call.session_id.as_deref(),
+        call.budget_key.as_deref(),
+        &call.row.trigger,
+        &call.row.model,
+        cost_micros,
+        &record,
+    )
+    .await
+}
+
+pub(super) async fn upsert_budget_spend_exec<'e, E>(
+    exec: E,
+    budget_key: &str,
+    micros: u64,
+) -> Result<(), sqlx::Error>
+where
+    E: sqlx::SqliteExecutor<'e>,
+{
+    if micros == 0 {
+        return Ok(());
+    }
+    sqlx::query(
+        r#"
+        INSERT INTO budget_spend (budget_key, spent_micros, updated_at)
+        VALUES (?1, ?2, ?3)
+        ON CONFLICT(budget_key) DO UPDATE SET
+            spent_micros = spent_micros + excluded.spent_micros,
+            updated_at = excluded.updated_at
+        "#,
+    )
+    .bind(budget_key)
+    .bind(micros_to_sql(micros))
+    .bind(now_millis())
+    .execute(exec)
+    .await?;
+    Ok(())
 }
