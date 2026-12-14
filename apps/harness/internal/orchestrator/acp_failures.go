@@ -16,6 +16,7 @@ import (
 
 	"github.com/ndolinschi/Octo/apps/harness/internal/acp"
 	"github.com/ndolinschi/Octo/apps/harness/internal/agent"
+	"github.com/ndolinschi/Octo/apps/harness/internal/openaiclient"
 	"github.com/ndolinschi/Octo/apps/harness/internal/plugins"
 	"github.com/ndolinschi/Octo/apps/harness/internal/router"
 	"github.com/ndolinschi/Octo/apps/harness/internal/usererr"
@@ -182,16 +183,23 @@ func describe(err error) *usererr.Error {
 	}
 	var be *router.BudgetError
 	var api *anthropic.Error
+	var oa *openaiclient.APIError
 	switch {
 	case errors.As(err, &be):
 		return usererr.BudgetReached(be.Spent, be.Budget).Caused(err)
 	case IsNoBuiltinLoop(err):
 		return usererr.BuiltinLoopOff(err.Error()).Caused(err)
+	case IsNoOpenCode(err):
+		return usererr.ProviderNotConnected("OpenCode API", "Add an API key in Settings (OPENCODE_API_KEY).", err.Error()).Caused(err)
 	case errors.Is(err, agent.ErrMaxTurns):
 		return usererr.TooManySteps(err.Error()).Caused(err)
 	case errors.As(err, &api) && (api.StatusCode == http.StatusUnauthorized || api.StatusCode == http.StatusForbidden):
 		return usererr.ApiKeyRejected(err.Error()).Caused(err)
 	case errors.As(err, &api):
+		return usererr.ModelCallFailed(err.Error()).Caused(err)
+	case errors.As(err, &oa) && oa.IsAuth():
+		return usererr.ApiKeyRejected(err.Error()).Caused(err)
+	case errors.As(err, &oa):
 		return usererr.ModelCallFailed(err.Error()).Caused(err)
 	case unreachable(err):
 		return usererr.ModelUnreachable(err.Error()).Caused(err)

@@ -588,3 +588,75 @@ func TestCompletionModeDefaultValidationAndApply(t *testing.T) {
 		t.Fatalf("applier calls = %v, want [small off]", calls)
 	}
 }
+
+func TestOpenCodeSettingsValidationAndApply(t *testing.T) {
+	r := newRig(t, "", nil, nil, nil)
+	s := r.get(t)
+	if u := s[settings.IDOpenCodeBaseURL]; u.Value != config.DefaultOpenCodeURL || u.Applies != settings.AppliesNow {
+		t.Fatalf("opencode url default = %+v", u)
+	}
+	if sdk := s[settings.IDOpenCodeSDK]; sdk.Value != config.OpenCodeSDKAuto || sdk.Applies != settings.AppliesNow {
+		t.Fatalf("opencode sdk default = %+v", sdk)
+	}
+	if k := s[settings.IDOpenCodeKey]; k.Kind != settings.KindSecret || k.Group != settings.GroupKeys || k.Applies != settings.AppliesRestart {
+		t.Fatalf("opencode key without live applier = %+v", k)
+	}
+
+	var keyCalls []string
+	var cfgCalls [][2]string
+	r2 := settings.New(settings.Options{
+		DataDir: r.dir,
+		Lookup:  func(string) (string, bool) { return "", false },
+		Apply: settings.Applier{
+			OpenCodeKey: func(k string) { keyCalls = append(keyCalls, k) },
+			OpenCode:    func(baseURL, sdk string) { cfgCalls = append(cfgCalls, [2]string{baseURL, sdk}) },
+		},
+	})
+	v0, err := r2.Get()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if k := byID(v0, settings.IDOpenCodeKey); k.Applies != settings.AppliesNow {
+		t.Fatalf("opencode key with live applier = %+v, want applies=now", k)
+	}
+	for _, bad := range []settings.Update{
+		{Set: map[string]any{settings.IDOpenCodeBaseURL: "ftp://bad"}},
+		{Set: map[string]any{settings.IDOpenCodeBaseURL: "https://user:pass@opencode.ai/zen/v1"}},
+		{Set: map[string]any{settings.IDOpenCodeSDK: "vertex"}},
+	} {
+		if _, err := r2.Put(bad); err == nil {
+			t.Fatalf("expected invalid error for %+v", bad)
+		} else {
+			wantCode(t, err, "invalid_value")
+		}
+	}
+	v, err := r2.Put(settings.Update{Set: map[string]any{
+		settings.IDOpenCodeKey:     secret,
+		settings.IDOpenCodeBaseURL: config.OpenCodeGoURL,
+		settings.IDOpenCodeSDK:     "OpenAI",
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if raw, _ := json.Marshal(v); strings.Contains(string(raw), "SECRETSECRET") {
+		t.Fatalf("secret leaked in settings view: %s", raw)
+	}
+	if len(v.RestartRequired) != 0 {
+		t.Fatalf("restart_required = %v, want empty", v.RestartRequired)
+	}
+	if !slices.Equal(keyCalls, []string{secret}) {
+		t.Fatalf("keyCalls = %v", keyCalls)
+	}
+	if len(cfgCalls) != 1 || cfgCalls[0] != [2]string{config.OpenCodeGoURL, "openai"} {
+		t.Fatalf("cfgCalls = %v", cfgCalls)
+	}
+	if _, err := r2.Put(settings.Update{Unset: []string{settings.IDOpenCodeKey, settings.IDOpenCodeBaseURL, settings.IDOpenCodeSDK}}); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(keyCalls, []string{secret, ""}) {
+		t.Fatalf("keyCalls after unset = %v", keyCalls)
+	}
+	if len(cfgCalls) != 2 || cfgCalls[1] != [2]string{config.DefaultOpenCodeURL, "auto"} {
+		t.Fatalf("cfgCalls after unset = %v", cfgCalls)
+	}
+}

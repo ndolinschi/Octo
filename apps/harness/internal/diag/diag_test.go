@@ -27,7 +27,7 @@ func TestReportContainsNoSecrets(t *testing.T) {
 	rep := Build(Inputs{
 		Version: "9.9", DataDir: "/data", BuiltinOK: ok, BuiltinWhy: "no key",
 		BaseURL: "http://user:" + secrets[4] + "@127.0.0.1:8080/autoroute?key=" + secrets[5] + "#frag",
-		Env: []string{"PATH=/bin:/usr/bin", "ANTHROPIC_API_KEY=" + secrets[0], "HARNESS_OCTO_KEY=" + secrets[1], "GITHUB_TOKEN=" + secrets[2],
+		Env: []string{"PATH=/bin:/usr/bin", "ANTHROPIC_API_KEY=" + secrets[0], "OPENCODE_API_KEY=" + secrets[0], "HARNESS_OCTO_KEY=" + secrets[1], "GITHUB_TOKEN=" + secrets[2],
 			"COPILOT_GITHUB_TOKEN=" + secrets[2], "MY_PASSWORD=" + secrets[3], "XAI_API_KEY="},
 		Agents: []plugins.Agent{
 			{ID: "claude-code", Label: "Claude Code", Available: false, UnavailableReason: "not found", InstallHint: "npm i -g x", Hint: "run claude /login",
@@ -58,7 +58,7 @@ func TestReportContainsNoSecrets(t *testing.T) {
 	}
 	// Names of set variables are reported, values and empty variables are not.
 	got := strings.Join(rep.EnvSet, ",")
-	if !strings.Contains(got, "ANTHROPIC_API_KEY") || !strings.Contains(got, "HARNESS_OCTO_KEY") || strings.Contains(got, "XAI_API_KEY") || strings.Contains(got, "MY_PASSWORD") {
+	if !strings.Contains(got, "ANTHROPIC_API_KEY") || !strings.Contains(got, "OPENCODE_API_KEY") || !strings.Contains(got, "HARNESS_OCTO_KEY") || strings.Contains(got, "XAI_API_KEY") || strings.Contains(got, "MY_PASSWORD") {
 		t.Errorf("env_set = %v", rep.EnvSet)
 	}
 }

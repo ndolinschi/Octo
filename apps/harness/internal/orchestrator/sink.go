@@ -198,6 +198,16 @@ func (s *agentSink) TextDelta(text string) {
 	}
 }
 
+func (s *agentSink) ThinkingDelta(text string) {
+	if s.rt == nil || text == "" {
+		return
+	}
+	s.rt.publish(events.ThinkingDelta, map[string]any{
+		"agent_id": s.agentID,
+		"text":     s.rt.redact(text),
+	})
+}
+
 // checkpointEvery is how often the text an agent is streaming is written to
 // the project's database (projectstore/partials.go), so that a crash or a kill
 // of the harness keeps what was already on screen. Time, not size, bounds it:

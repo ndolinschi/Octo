@@ -87,9 +87,10 @@ const (
 
 // IDs of the non-agent providers.
 const (
-	IDAPI    = "api"
-	IDRouter = "router"
-	IDOllama = "ollama"
+	IDAPI         = "api"
+	IDOpenCodeAPI = "opencode-api"
+	IDRouter      = "router"
+	IDOllama      = "ollama"
 )
 
 // Model is one model a provider offers. SeenAt is when an agent last
@@ -263,6 +264,10 @@ type Options struct {
 	Now func() time.Time
 	// Discovery turns on model discovery (nil: off). See Discovery.
 	Discovery *Discovery
+	// OpenCode returns the live OpenCode Zen/Go configuration (nil: omitted from the provider list).
+	OpenCode func() OpenCodeState
+	// OpenCodeFetch optionally overrides live GET <base>/models catalog fetch (default FetchOpenCodeModels).
+	OpenCodeFetch func(ctx context.Context, baseURL, apiKey string) ([]Model, error)
 }
 
 // Service computes the provider picture. Safe for concurrent use.
@@ -278,6 +283,8 @@ type Service struct {
 	wg          sync.WaitGroup           // background discoveries and reach probes (WaitIdle)
 	reach       map[string]reachResult   // last reachability per URL (reach.go)
 	reaching    map[string]chan struct{} // URLs with a reach probe running
+	ocCache     map[string]openCodeCacheEntry
+	ocProbe     openCodeProbeState
 }
 
 // New builds a Service and loads the advertised-models cache; an unreadable
@@ -356,7 +363,7 @@ func (s *Service) snapshot(passive bool) Response {
 		s.warmReach(apiLocalBase, ollamaBase)
 	}
 
-	resp := Response{Providers: make([]Provider, 0, len(agents)+3)}
+	resp := Response{Providers: make([]Provider, 0, len(agents)+4)}
 	api := Provider{
 		ID: IDAPI, Kind: KindAPI, Label: "Anthropic API", Models: catalogueFor(defaults), DefaultModel: apiDefault(defaults),
 		LoginHint: "Add an API key in Settings (ANTHROPIC_API_KEY).",
@@ -386,6 +393,9 @@ func (s *Service) snapshot(passive bool) Response {
 			ID: IDRouter, Kind: KindRouter, Label: "Octo router", State: StateReady,
 			Models: catalogueFor(defaults), DefaultModel: apiDefault(defaults),
 		})
+	}
+	if s.opts.OpenCode != nil {
+		resp.Providers = append(resp.Providers, s.openCodeProvider(s.opts.OpenCode(), defaults, passive))
 	}
 	if hasOllama {
 		ol := Provider{
@@ -449,7 +459,7 @@ func ollamaCatalogueFor(selected string) []Model {
 func catalogueFor(d config.Models) []Model {
 	out := slices.Clone(catalogue)
 	for _, id := range []string{d.Orchestrator, d.Fast, d.Balanced, d.Deep} {
-		if id == "" || plugins.IsACPRef(id) || slices.ContainsFunc(out, func(m Model) bool { return m.ID == id }) {
+		if id == "" || plugins.IsACPRef(id) || config.IsOpenCodeModel(id) || slices.ContainsFunc(out, func(m Model) bool { return m.ID == id }) {
 			continue
 		}
 		out = append(out, Model{ID: id, Label: id, Source: SourceCatalogue})
@@ -458,10 +468,10 @@ func catalogueFor(d config.Models) []Model {
 }
 
 // apiDefault is the model the built-in loop uses when none is named: the
-// default orchestrator unless that names an agent.
+// default orchestrator unless that names an agent or OpenCode model.
 func apiDefault(d config.Models) string {
 	for _, id := range []string{d.Orchestrator, d.Balanced} {
-		if id != "" && !plugins.IsACPRef(id) {
+		if id != "" && !plugins.IsACPRef(id) && !config.IsOpenCodeModel(id) {
 			return id
 		}
 	}
@@ -614,21 +624,28 @@ func agentModels(a plugins.Agent, adv advertised) []Model {
 // suggest is the default models of a new project: the defaults when the
 // built-in path is ready, else the first ready agent for every slot.
 func suggest(list []Provider, d config.Models) Suggested {
-	ready := func(id string) bool {
+	find := func(id string) (Provider, bool) {
 		for _, p := range list {
 			if p.ID == id {
-				return p.State == StateReady
+				return p, true
 			}
 		}
-		return false
+		return Provider{}, false
+	}
+	ready := func(id string) bool {
+		p, ok := find(id)
+		return ok && p.State == StateReady
 	}
 	apiReady := ready(IDAPI) || ready(IDRouter)
 	if apiReady {
-		// A default that names an agent that cannot run now falls back to the
-		// compiled-in model of its slot.
+		// A default that names an agent or OpenCode provider that cannot run now
+		// falls back to the compiled-in model of its slot.
 		b := config.BuiltinModels()
 		pick := func(v, builtin string) string {
 			if id, _, ok := plugins.ParseACPRef(v); ok && !ready(id) {
+				return builtin
+			}
+			if config.IsOpenCodeModel(v) && !ready(IDOpenCodeAPI) {
 				return builtin
 			}
 			if v == "" {
@@ -640,6 +657,9 @@ func suggest(list []Provider, d config.Models) Suggested {
 			Orchestrator: pick(d.Orchestrator, b.Orchestrator), Fast: pick(d.Fast, b.Fast),
 			Balanced: pick(d.Balanced, b.Balanced), Deep: pick(d.Deep, b.Deep),
 		}
+	}
+	if oc, ok := find(IDOpenCodeAPI); ok && oc.State == StateReady {
+		return suggestOpenCode(oc, d)
 	}
 	var readyAgents []string
 	for _, p := range list {
@@ -688,8 +708,9 @@ func (s *Service) ollamaBase() string {
 
 // Check says why model cannot run now, or nil when it can (or when it is not a
 // model id: a tier name, empty, small, or ollama:<tag>). `acp:<id>[/<model>]` is
-// checked against the agent's state, anything else against the built-in path
-// (the router when one is detected, else the API).
+// checked against the agent's state, `opencode:<model>` against opencode-api,
+// anything else against the built-in path (the router when one is detected,
+// else the API).
 func (s *Service) Check(model string) *Unavailable {
 	if isTierOrSmall(model) && (!isOllamaModel(model) || s.opts.Ollama == nil) {
 		return nil
@@ -716,6 +737,20 @@ func CheckIn(snap Response, model string) *Unavailable {
 	}
 	if isTierOrSmall(model) {
 		return nil
+	}
+	if config.IsOpenCodeModel(model) {
+		if _, ok := config.ParseOpenCodeModel(model); !ok {
+			prob := usererr.InvalidModelSetting()
+			return &Unavailable{Provider: IDOpenCodeAPI, Reason: prob.Message, Problem: prob}
+		}
+		if p := byID(IDOpenCodeAPI); p != nil {
+			if p.State != StateReady {
+				return unavailable(*p, false)
+			}
+			return nil
+		}
+		prob := usererr.ProviderNotConnected("OpenCode API", "Add an API key in Settings (OPENCODE_API_KEY).", config.NoOpenCodeMessage)
+		return &Unavailable{Provider: IDOpenCodeAPI, Reason: prob.Message, Problem: prob}
 	}
 	if agentID, _, ok := plugins.ParseACPRef(model); ok {
 		p := byID(agentID)

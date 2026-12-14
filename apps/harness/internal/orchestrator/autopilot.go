@@ -254,7 +254,7 @@ func (rt *runtime) judgeRoute() (apiModel string, acpTargetVal acpTarget, isACP 
 			}
 			return "", t, true, nil
 		}
-		if rt.o.builtinOff() == "" {
+		if rt.o.modelOff(explicit) == "" {
 			return explicit, acpTarget{}, false, nil
 		}
 		if rt.isACPOrchestrator() {
@@ -265,11 +265,9 @@ func (rt *runtime) judgeRoute() (apiModel string, acpTargetVal acpTarget, isACP 
 		}
 		return "", acpTarget{}, false, noProvider("")
 	}
-	if rt.o.builtinOff() == "" {
-		for _, cand := range []string{rt.models.Orchestrator, rt.models.Balanced, rt.models.Fast, config.DefaultModels().Balanced} {
-			if cand != "" && !plugins.IsACPRef(cand) {
-				return cand, acpTarget{}, false, nil
-			}
+	for _, cand := range []string{rt.models.Orchestrator, rt.models.Balanced, rt.models.Fast, config.DefaultModels().Balanced} {
+		if cand != "" && !plugins.IsACPRef(cand) && rt.o.modelOff(cand) == "" {
+			return cand, acpTarget{}, false, nil
 		}
 	}
 	if rt.isACPOrchestrator() {
@@ -301,12 +299,17 @@ func (rt *runtime) runJudgeLLM(ctx context.Context, orchID, system, userPrompt s
 	if isACP {
 		return rt.runJudgeACP(jctx, target, system, userPrompt)
 	}
+	client, wireModel, useRouter := rt.o.clientForModel(apiModel)
+	rtr := rt.o.opts.Router
+	if !useRouter {
+		rtr = nil
+	}
 	loop := agent.Loop{
-		Client: rt.o.opts.Client, Registry: tools.NewRegistry(), Model: apiModel, System: system,
+		Client: client, Registry: tools.NewRegistry(), Model: apiModel, RequestModel: wireModel, System: system,
 		MaxTurns: 1, Stream: false, SessionID: "judge:" + orchID,
 		Sink:            &digestSink{rt: rt, agentID: orchID, role: "judge"},
-		NoPromptCaching: rt.o.opts.NoPromptCaching, Limits: rt.o.opts.Limits, Router: rt.o.opts.Router,
-		Hints: rt.judgeHints(), Gate: rt.loopGate(),
+		NoPromptCaching: rt.o.opts.NoPromptCaching, Limits: rt.o.opts.Limits, Router: rtr,
+		Hints: rt.judgeHints(), Gate: rt.loopGateFor(apiModel),
 	}
 	res, err := loop.Run(jctx, []anthropic.MessageParam{anthropic.NewUserMessage(anthropic.NewTextBlock(rt.redact(userPrompt)))})
 	if err != nil {

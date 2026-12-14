@@ -10,11 +10,9 @@ import (
 	"strings"
 
 	"github.com/anthropics/anthropic-sdk-go/v2"
-	"github.com/anthropics/anthropic-sdk-go/v2/option"
 	"golang.org/x/sync/errgroup"
 
 	"github.com/ndolinschi/Octo/apps/harness/internal/activity"
-	"github.com/ndolinschi/Octo/apps/harness/internal/anthropicclient"
 	"github.com/ndolinschi/Octo/apps/harness/internal/router"
 	"github.com/ndolinschi/Octo/apps/harness/internal/tools"
 )
@@ -28,15 +26,19 @@ var ErrMaxTurns = errors.New("agent: exceeded max turns")
 
 // Loop runs the Messages tool loop over an existing conversation.
 type Loop struct {
-	Client    anthropic.Client
-	Registry  *tools.Registry
-	Model     string
-	System    string
-	MaxTurns  int
-	MaxTokens int64
-	Stream    bool
-	SessionID string
-	Sink      Sink
+	Client   ModelClient
+	Registry *tools.Registry
+	Model    string
+	// RequestModel optionally overrides the model id sent on the wire while
+	// preserving Model for usage rows and reporting (for example, stripping an
+	// "opencode:" provider prefix).
+	RequestModel string
+	System       string
+	MaxTurns     int
+	MaxTokens    int64
+	Stream       bool
+	SessionID    string
+	Sink         Sink
 	// NoPromptCaching turns off the cache_control breakpoints (see cache.go),
 	// for gateways that reject the field. The zero value caches.
 	NoPromptCaching bool
@@ -81,8 +83,12 @@ func (l *Loop) Run(ctx context.Context, history []anthropic.MessageParam) (Resul
 	if maxTurns < 1 {
 		maxTurns = defaultMaxTurns
 	}
+	wireModel := l.RequestModel
+	if wireModel == "" {
+		wireModel = l.Model
+	}
 	params := anthropic.MessageNewParams{
-		Model:     anthropic.Model(l.Model),
+		Model:     anthropic.Model(wireModel),
 		MaxTokens: cmpOr(l.MaxTokens, defaultMaxTokens),
 		Tools:     l.Registry.AnthropicTools(),
 		Metadata: anthropic.MetadataParam{
@@ -265,44 +271,34 @@ func (l *Loop) activity(kind, label, toolID string) {
 	}
 }
 
-func (l *Loop) call(ctx context.Context, params anthropic.MessageNewParams, opts []option.RequestOption, httpResp **http.Response) (anthropic.Message, error) {
-	ctx = anthropicclient.WithRequestModel(ctx, string(params.Model))
+func (l *Loop) call(ctx context.Context, params anthropic.MessageNewParams, temp *float64, headers http.Header) (anthropic.Message, http.Header, error) {
+	if l.Client == nil {
+		return anthropic.Message{}, nil, fmt.Errorf("agent: model client required")
+	}
 	if l.Stream {
-		return l.streamMessage(ctx, params, opts, httpResp)
-	}
-	full, err := l.Client.Messages.New(ctx, params, opts...)
-	if err != nil {
-		return anthropic.Message{}, err
-	}
-	return *full, nil
-}
-
-func (l *Loop) streamMessage(ctx context.Context, params anthropic.MessageNewParams, opts []option.RequestOption, httpResp **http.Response) (anthropic.Message, error) {
-	stream := l.Client.Messages.NewStreaming(ctx, params, opts...)
-	defer stream.Close()
-	if httpResp != nil && *httpResp != nil && (*httpResp).StatusCode < 400 &&
-		(*httpResp).Header.Get(router.HeaderTrigger) == router.TriggerCompact {
-		// A router compaction is a JSON body even when a stream was asked for.
-		return readJSONMessage((*httpResp).Body)
-	}
-	var message anthropic.Message
-	wrote := false
-	for stream.Next() {
-		event := stream.Current()
-		if e, ok := event.AsAny().(anthropic.ContentBlockDeltaEvent); ok {
-			if delta, ok := e.Delta.AsAny().(anthropic.TextDelta); ok && delta.Text != "" {
+		wrote := false
+		return l.Client.StreamMessage(ctx, params, temp, headers,
+			func(text string) {
+				if text == "" {
+					return
+				}
 				if !wrote {
 					wrote = true
 					l.activity(activity.Text, "Writing", "")
 				}
-				l.Sink.TextDelta(delta.Text)
-			}
-		}
-		if err := message.Accumulate(event); err != nil {
-			return message, err
-		}
+				l.Sink.TextDelta(text)
+			},
+			func(thinking string) {
+				if thinking == "" {
+					return
+				}
+				if ts, ok := l.Sink.(ThinkingSink); ok {
+					ts.ThinkingDelta(thinking)
+				}
+			},
+		)
 	}
-	return message, stream.Err()
+	return l.Client.CreateMessage(ctx, params, temp, headers)
 }
 
 // runTools executes tool calls concurrently and returns results in call order.

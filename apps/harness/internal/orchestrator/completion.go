@@ -62,8 +62,8 @@ func (o *Orchestrator) Complete(ctx context.Context, pid string, req completion.
 	switch {
 	case model == "":
 		return res, "", &CompletionOffError{"inline completion is off: choose a completion model (models.completion)"}
-	case !isSmall && o.builtinOff() != "":
-		return res, "", &CompletionOffError{o.builtinOff()}
+	case !isSmall && o.modelOff(model) != "":
+		return res, "", &CompletionOffError{o.modelOff(model)}
 	}
 	size := int64(-1)
 	if f, ok := rt.folderOf(req.Folder); ok {
@@ -106,18 +106,24 @@ func (o *Orchestrator) Complete(ctx context.Context, pid string, req completion.
 		}
 	} else {
 		tierHint := string(projectstore.TierFast)
-		gate := rt.loopGate()
+		gate := rt.loopGateFor(model)
+		client, wireModel, useRouter := o.clientForModel(model)
+		rtr := o.opts.Router
+		if !useRouter {
+			rtr = nil
+		}
 		if isSmall {
 			tierHint = config.CompletionSmall
 			gate = rt.gate()
+			client, wireModel, rtr = o.opts.Client, model, o.opts.Router
 		}
 		temp := 0.0
 		loop := agent.Loop{
-			Client: o.opts.Client, Registry: tools.NewRegistry(), Model: model, System: completion.System,
+			Client: client, Registry: tools.NewRegistry(), Model: model, RequestModel: wireModel, System: completion.System,
 			MaxTurns: 1, MaxTokens: completion.MaxTokens, Stream: false, SessionID: "completion:" + orch.ID,
 			Temperature: &temp, StopSequences: completion.StopSequences(clean.Prefix),
 			Sink:            &digestSink{rt: rt, agentID: orch.ID, role: UsageRoleCompletion},
-			NoPromptCaching: true, Limits: o.opts.Limits, Router: o.opts.Router,
+			NoPromptCaching: true, Limits: o.opts.Limits, Router: rtr,
 			Hints: router.Hints{
 				BudgetKey: pid, Role: "sub", Depth: 1, TierHint: tierHint, TierPolicy: "fixed",
 				Task: "completion", BudgetFn: rt.currentBudget,

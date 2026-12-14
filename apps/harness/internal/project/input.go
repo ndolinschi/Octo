@@ -144,33 +144,49 @@ func mergeModels(base config.Models, over *config.Models) (config.Models, error)
 	return base, nil
 }
 
-// alignACPSessionModels aligns omitted tier slots (fast, balanced, deep) and any
-// stale cross-provider side override to the selected ACP session agent so the
-// project runs under a single subscription provider unless explicitly overridden.
-func alignACPSessionModels(merged config.Models, over *config.Models) config.Models {
+// alignSessionModels aligns omitted tier slots (fast, balanced, deep) and any
+// stale cross-provider side override to the selected ACP agent or OpenCode model
+// when orchestrator is explicitly set, so projects run under a single provider
+// unless tiers are explicitly overridden.
+func alignSessionModels(merged config.Models, over *config.Models) config.Models {
 	if over == nil || over.Orchestrator == "" {
 		return merged
 	}
-	id, _, ok := plugins.ParseACPRef(merged.Orchestrator)
-	if !ok {
+	if id, _, ok := plugins.ParseACPRef(merged.Orchestrator); ok {
+		ref := plugins.ACPPrefix + id
+		sameProvider := func(v string) bool {
+			tid, _, tok := plugins.ParseACPRef(v)
+			return tok && tid == id
+		}
+		if over.Fast == "" && !sameProvider(merged.Fast) {
+			merged.Fast = ref
+		}
+		if over.Balanced == "" && !sameProvider(merged.Balanced) {
+			merged.Balanced = ref
+		}
+		if over.Deep == "" && !sameProvider(merged.Deep) {
+			merged.Deep = ref
+		}
+		if over.Side == "" && merged.Side != "" && !sameProvider(merged.Side) {
+			merged.Side = ref
+		}
 		return merged
 	}
-	ref := plugins.ACPPrefix + id
-	sameProvider := func(v string) bool {
-		tid, _, tok := plugins.ParseACPRef(v)
-		return tok && tid == id
-	}
-	if over.Fast == "" && !sameProvider(merged.Fast) {
-		merged.Fast = ref
-	}
-	if over.Balanced == "" && !sameProvider(merged.Balanced) {
-		merged.Balanced = ref
-	}
-	if over.Deep == "" && !sameProvider(merged.Deep) {
-		merged.Deep = ref
-	}
-	if over.Side == "" && merged.Side != "" && !sameProvider(merged.Side) {
-		merged.Side = ref
+	if _, ok := config.ParseOpenCodeModel(merged.Orchestrator); ok {
+		ref := merged.Orchestrator
+		if over.Fast == "" && !config.IsOpenCodeModel(merged.Fast) {
+			merged.Fast = ref
+		}
+		if over.Balanced == "" && !config.IsOpenCodeModel(merged.Balanced) {
+			merged.Balanced = ref
+		}
+		if over.Deep == "" && !config.IsOpenCodeModel(merged.Deep) {
+			merged.Deep = ref
+		}
+		if over.Side == "" && merged.Side != "" && !config.IsOpenCodeModel(merged.Side) {
+			merged.Side = ref
+		}
+		return merged
 	}
 	return merged
 }

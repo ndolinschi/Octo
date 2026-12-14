@@ -2,16 +2,11 @@ package agent
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
-	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 	"time"
 
 	"github.com/anthropics/anthropic-sdk-go/v2"
-	"github.com/anthropics/anthropic-sdk-go/v2/option"
 
 	"github.com/ndolinschi/Octo/apps/harness/internal/router"
 )
@@ -23,28 +18,12 @@ const callRecordTimeout = 3 * time.Second
 // a *router.BudgetError. A failed or cancelled request that the router already
 // handled still gets a usage row.
 func (l *Loop) request(ctx context.Context, params anthropic.MessageNewParams) (anthropic.Message, router.Result, error) {
-	var extra []option.RequestOption
-	if l.Temperature != nil {
-		extra = append(extra, option.WithJSONSet("temperature", *l.Temperature))
-	}
 	if !l.Router.Enabled() {
-		var opts []option.RequestOption
-		if len(extra) > 0 {
-			opts = extra
-		}
-		resp, err := l.call(ctx, params, opts, nil)
+		resp, _, err := l.call(ctx, params, l.Temperature, nil)
 		return resp, router.Result{}, err
 	}
-	var httpResp *http.Response
-	opts := append(extra, option.WithResponseInto(&httpResp))
-	for name, v := range l.Hints.Header() {
-		opts = append(opts, option.WithHeader(name, v[0]))
-	}
-	resp, err := l.call(ctx, params, opts, &httpResp)
-	var res router.Result
-	if httpResp != nil {
-		res = router.ParseResult(httpResp.Header)
-	}
+	resp, hdr, err := l.call(ctx, params, l.Temperature, l.Hints.Header())
+	res := router.ParseResult(hdr)
 	if res.SpentUSD != nil {
 		l.Router.NoteSpent(l.Hints.BudgetKey, *res.SpentUSD)
 	}
@@ -54,8 +33,7 @@ func (l *Loop) request(ctx context.Context, params anthropic.MessageNewParams) (
 	if res.RequestID != "" {
 		l.Sink.Usage(l.usageOf(ctx, resp, res))
 	}
-	var apiErr *anthropic.Error
-	if errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusPaymentRequired {
+	if httpStatusCode(err) == http.StatusPaymentRequired {
 		return resp, res, l.budgetError(res)
 	}
 	return resp, res, err
@@ -136,17 +114,4 @@ func (l *Loop) usageOf(ctx context.Context, resp anthropic.Message, res router.R
 		l.Router.NoteSpent(l.Hints.BudgetKey, *res.SpentUSD+*u.CostUSD)
 	}
 	return u
-}
-
-// readJSONMessage decodes a non-streamed Messages body.
-func readJSONMessage(body io.Reader) (anthropic.Message, error) {
-	raw, err := io.ReadAll(io.LimitReader(body, 32<<20))
-	if err != nil {
-		return anthropic.Message{}, err
-	}
-	var m anthropic.Message
-	if err := json.Unmarshal(raw, &m); err != nil {
-		return anthropic.Message{}, fmt.Errorf("router response: %w", err)
-	}
-	return m, nil
 }

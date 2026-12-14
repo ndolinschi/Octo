@@ -18,6 +18,12 @@ type Sink interface {
 	Usage(u Usage)
 }
 
+// ThinkingSink is implemented by sinks that receive live reasoning/thinking
+// deltas while a model streams an answer.
+type ThinkingSink interface {
+	ThinkingDelta(text string)
+}
+
 // ActivitySink is implemented by sinks that publish what the agent is doing
 // now. The loop calls Activity on every transition: "thinking" before each
 // model request, "text" when the answer starts streaming, "tool" when a tool

@@ -283,13 +283,35 @@
       "id": "opencode",
       "label": "OpenCode",
       "flatRate": false,
+      "searchPaths": [
+        "~/.opencode/bin",
+        "~/.local/bin"
+      ],
       "command": "opencode",
       "args": [
         "acp"
       ],
       "env": {},
+      "install": "Install OpenCode CLI: `curl -fsSL https://opencode.ai/install | bash` (or `npm i -g opencode-ai`).",
       "auth": {
-        "hint": "Start opencode once and connect a model provider with /connect; models are named provider/model. Provider keys in the harness environment are not forwarded: set them in OpenCode's own config or add them to this entry's env."
+        "probe": [
+          "opencode",
+          "auth",
+          "list"
+        ],
+        "command": "opencode auth login",
+        "hint": "Run `opencode auth login` (or start opencode and run /connect) to connect a model provider; models are named provider/model. Provider keys in the harness environment are not forwarded: set them in OpenCode's own config or add them to this entry's env. For direct OpenCode Zen/Go API models without the CLI, set OPENCODE_API_KEY in Settings instead.",
+        "login": [
+          {
+            "id": "login",
+            "label": "OpenCode provider",
+            "args": [
+              "opencode",
+              "auth",
+              "login"
+            ]
+          }
+        ]
       },
       "accounts": {
         "unsupported": "Octo has not yet confirmed how to keep a second OpenCode sign-in apart."

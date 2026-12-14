@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/ndolinschi/Octo/apps/harness/internal/completion"
+	"fmt"
 	"log/slog"
 	"slices"
 	"strings"
@@ -14,6 +14,7 @@ import (
 
 	"github.com/ndolinschi/Octo/apps/harness/internal/approval"
 	"github.com/ndolinschi/Octo/apps/harness/internal/budget"
+	"github.com/ndolinschi/Octo/apps/harness/internal/completion"
 	"github.com/ndolinschi/Octo/apps/harness/internal/config"
 	"github.com/ndolinschi/Octo/apps/harness/internal/eventbus"
 	"github.com/ndolinschi/Octo/apps/harness/internal/events"
@@ -152,8 +153,19 @@ func WithProviders(p ProviderSource) ServiceOption { return func(s *Service) { s
 // WithEventBus attaches the typed domain event bus to the project service.
 func WithEventBus(b *eventbus.Bus) ServiceOption { return func(s *Service) { s.bus = b } }
 
-// ValidateModels checks the `acp:` entries of a models overlay (non-empty
-// fields): the agent must be loaded and available, and the model allowed.
+func validateOpenCodeRef(v string) error {
+	if !config.IsOpenCodeModel(v) {
+		return nil
+	}
+	raw, ok := config.ParseOpenCodeModel(v)
+	if !ok || len(raw) > 200 || strings.ContainsAny(raw, " \t\n\r") {
+		return fmt.Errorf("%q is not a valid OpenCode model; use opencode:<model-id>", v)
+	}
+	return nil
+}
+
+// ValidateModels checks the `acp:` and `opencode:` entries of a models overlay
+// (non-empty fields): the agent must be loaded and available, and the model allowed.
 func (s *Service) ValidateModels(m *config.Models) error {
 	if m == nil {
 		return nil
@@ -168,6 +180,9 @@ func (s *Service) ValidateModels(m *config.Models) error {
 		if err := plugins.ValidateACPRef(v, agents); err != nil {
 			return invalid("models.%s: %s", field, err)
 		}
+		if err := validateOpenCodeRef(v); err != nil {
+			return invalid("models.%s: %s", field, err)
+		}
 	}
 	if m.Judge != "" && m.Judge != config.JudgeAuto {
 		if len(m.Judge) > 200 || strings.ContainsAny(m.Judge, " \t\n") {
@@ -176,6 +191,9 @@ func (s *Service) ValidateModels(m *config.Models) error {
 	}
 	if plugins.IsACPRef(m.Completion) {
 		return invalid("models.completion: inline completion needs a fast Messages API model; an ACP agent answers in seconds, not milliseconds")
+	}
+	if err := validateOpenCodeRef(m.Completion); err != nil {
+		return invalid("models.%s: %s", "completion", err)
 	}
 	if len(m.Completion) > 200 || strings.ContainsAny(m.Completion, " \t\n") {
 		return invalid("models.completion must be a model id, small, ollama:<model>, fast, balanced, deep or off")
@@ -488,7 +506,7 @@ func (s *Service) Create(ctx context.Context, in Input) (Project, error) {
 	if err != nil {
 		return Project{}, err
 	}
-	models = alignACPSessionModels(models, in.Models)
+	models = alignSessionModels(models, in.Models)
 	if err := validBudget(in.BudgetUSD); err != nil {
 		return Project{}, err
 	}
@@ -580,7 +598,7 @@ func (s *Service) Update(ctx context.Context, pid string, in Input) (Project, er
 		if err != nil {
 			return Project{}, err
 		}
-		merged = alignACPSessionModels(merged, in.Models)
+		merged = alignSessionModels(merged, in.Models)
 		raw, err := json.Marshal(merged)
 		if err != nil {
 			return Project{}, err

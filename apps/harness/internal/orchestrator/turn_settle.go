@@ -127,7 +127,7 @@ func (o *Orchestrator) settleTurn(rt *runtime, orchID string, status projectstor
 		return
 	}
 	w := rt.turnWork(status, reply)
-	viaModel := o.builtinOff() == ""
+	viaModel := o.modelOff(rt.sideModel()) == ""
 	viaAgent := !viaModel && rt.isACPOrchestrator()
 	wantDigest := o.opts.MemoryDigest && rt.featureEnabled(features.AutoMemory) &&
 		rt.memoryMode(context.Background()) == memory.AutoMemoryAllow &&
@@ -203,12 +203,18 @@ func (rt *runtime) digestInput(ctx context.Context, w memory.TurnWork) string {
 
 // digest asks the project's side model for the turn's digest (no tools).
 func (rt *runtime) digest(ctx context.Context, orchID string, w memory.TurnWork) (*memory.Digest, error) {
+	sideMod := rt.sideModel()
+	client, wireModel, useRouter := rt.o.clientForModel(sideMod)
+	rtr := rt.o.opts.Router
+	if !useRouter {
+		rtr = nil
+	}
 	loop := agent.Loop{
-		Client: rt.o.opts.Client, Registry: tools.NewRegistry(), Model: rt.models.SideModel(), System: memory.DigestPrompt,
+		Client: client, Registry: tools.NewRegistry(), Model: sideMod, RequestModel: wireModel, System: memory.DigestPrompt,
 		MaxTurns: 1, Stream: false, SessionID: "digest:" + orchID,
 		Sink:            &digestSink{rt: rt, agentID: orchID, role: "digest"},
-		NoPromptCaching: rt.o.opts.NoPromptCaching, Limits: rt.o.opts.Limits, Router: rt.o.opts.Router,
-		Hints: rt.sideHints(), Gate: rt.loopGate(),
+		NoPromptCaching: rt.o.opts.NoPromptCaching, Limits: rt.o.opts.Limits, Router: rtr,
+		Hints: rt.sideHints(), Gate: rt.loopGateFor(sideMod),
 	}
 	res, err := loop.Run(ctx, []anthropic.MessageParam{anthropic.NewUserMessage(anthropic.NewTextBlock(rt.digestInput(ctx, w)))})
 	if err != nil {
@@ -223,12 +229,18 @@ func (rt *runtime) digest(ctx context.Context, orchID string, w memory.TurnWork)
 
 // generateSessionTitle asks the project's fast/cheaper side model for a concise session title.
 func (rt *runtime) generateSessionTitle(ctx context.Context, orchID string, w memory.TurnWork) (string, error) {
+	sideMod := rt.sideModel()
+	client, wireModel, useRouter := rt.o.clientForModel(sideMod)
+	rtr := rt.o.opts.Router
+	if !useRouter {
+		rtr = nil
+	}
 	loop := agent.Loop{
-		Client: rt.o.opts.Client, Registry: tools.NewRegistry(), Model: rt.models.SideModel(), System: sessionTitlePrompt,
+		Client: client, Registry: tools.NewRegistry(), Model: sideMod, RequestModel: wireModel, System: sessionTitlePrompt,
 		MaxTurns: 1, Stream: false, SessionID: "title:" + orchID,
 		Sink:            &digestSink{rt: rt, agentID: orchID, role: "title"},
-		NoPromptCaching: rt.o.opts.NoPromptCaching, Limits: rt.o.opts.Limits, Router: rt.o.opts.Router,
-		Hints: rt.sideHints(), Gate: rt.loopGate(),
+		NoPromptCaching: rt.o.opts.NoPromptCaching, Limits: rt.o.opts.Limits, Router: rtr,
+		Hints: rt.sideHints(), Gate: rt.loopGateFor(sideMod),
 	}
 	res, err := loop.Run(ctx, []anthropic.MessageParam{anthropic.NewUserMessage(anthropic.NewTextBlock(rt.memory().Redact(titleInput(w))))})
 	if err != nil {

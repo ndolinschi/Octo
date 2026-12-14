@@ -7,6 +7,7 @@ import (
 	"github.com/anthropics/anthropic-sdk-go/v2"
 
 	"github.com/ndolinschi/Octo/apps/harness/internal/agent"
+	"github.com/ndolinschi/Octo/apps/harness/internal/config"
 	"github.com/ndolinschi/Octo/apps/harness/internal/memory"
 	"github.com/ndolinschi/Octo/apps/harness/internal/projectstore"
 )
@@ -329,6 +330,11 @@ func (rt *runtime) window(served string, a projectstore.Agent) *int64 {
 		}
 		if w := rt.o.opts.Windows.Lookup(m); w != nil {
 			return w
+		}
+		if raw, ok := config.ParseOpenCodeModel(m); ok {
+			if w := rt.o.opts.Windows.Lookup(raw); w != nil {
+				return w
+			}
 		}
 	}
 	return a.ContextSize

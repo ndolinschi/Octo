@@ -26,6 +26,13 @@ func (s *sideSink) TextDelta(text string) {
 	s.rt.publish(events.SideDelta, map[string]any{"side_id": s.sideID, "text": text})
 }
 
+func (s *sideSink) ThinkingDelta(text string) {
+	if s.rt == nil || text == "" {
+		return
+	}
+	s.rt.publish(events.SideThinking, map[string]any{"side_id": s.sideID, "text": s.rt.redact(text)})
+}
+
 func (s *sideSink) ToolStarted(id, name string) {
 	s.rt.publish(events.SideActivity, map[string]any{"side_id": s.sideID, "kind": activity.Tool, "label": name, "tool_use_id": id})
 }

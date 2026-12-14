@@ -214,6 +214,12 @@ func (s *Service) SetPrefs(id string, preferred *string, roles map[string]string
 // was, and returns the provider entry (carrying models_error when it failed).
 // A discovery already running is joined, not repeated.
 func (s *Service) RefreshModels(ctx context.Context, id string) (Provider, error) {
+	if id == IDOpenCodeAPI {
+		if p, ok := s.refreshOpenCodeModels(ctx); ok {
+			return p, nil
+		}
+		return Provider{}, ErrUnknownAgent
+	}
 	a, ok := s.agent(id)
 	switch {
 	case !ok:

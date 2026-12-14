@@ -269,6 +269,9 @@ func serve(ctx context.Context, cfg config.Config, addr string) error {
 	// The Messages API key can change while the process runs (the settings
 	// screen writes it), so everything that sends it reads it from here.
 	keys := config.NewKeySource(cfg.APIKey)
+	openCodeKeys := config.NewKeySource(cfg.OpenCodeAPIKey)
+	openCodeBaseURLs := config.NewKeySource(cfg.OpenCodeBaseURL)
+	openCodeSDKs := config.NewKeySource(cfg.OpenCodeSDK)
 	builtin := func() (bool, string) {
 		c := cfg
 		c.APIKey = keys.Get()
@@ -312,6 +315,15 @@ func serve(ctx context.Context, cfg config.Config, addr string) error {
 		DataDir:   cfg.DataDir, Builtin: builtin, Router: octo, Agents: pluginReg.Agents, AgentsSnapshot: pluginReg.AgentsSnapshot, Recheck: pluginReg.Recheck, Fresh: pluginReg.Fresh,
 		// Ollama, and the built-in loop on a local base URL, read ready only while their server answers.
 		Reach: providers.HTTPReach, APIBaseURL: func() string { return cfg.BaseURL },
+		OpenCode: func() providers.OpenCodeState {
+			k := openCodeKeys.Get()
+			return providers.OpenCodeState{
+				Ready:   k != "",
+				BaseURL: openCodeBaseURLs.Get(),
+				SDK:     openCodeSDKs.Get(),
+				APIKey:  k,
+			}
+		},
 		Ollama: func() (string, string) {
 			if o := orchRef.Load(); o != nil {
 				return o.OllamaConfig()
@@ -380,6 +392,14 @@ func serve(ctx context.Context, cfg config.Config, addr string) error {
 		SmallCompletionModel: cfg.Models.Small,
 		CompletionMode:       cfg.CompletionMode,
 		DefaultOrchestrator:  cfg.Models.Orchestrator,
+
+		OpenCodeAPIKey:      cfg.OpenCodeAPIKey,
+		OpenCodeBaseURL:     cfg.OpenCodeBaseURL,
+		OpenCodeSDK:         cfg.OpenCodeSDK,
+		OpenCodeKeyFunc:     openCodeKeys.Get,
+		OpenCodeBaseURLFunc: openCodeBaseURLs.Get,
+		OpenCodeSDKFunc:     openCodeSDKs.Get,
+		ResponseObserver:    limitStore.Observe,
 	})
 	orchRef.Store(orch)
 	store.SetActiveCheck(orch.Active)
@@ -462,7 +482,7 @@ func serve(ctx context.Context, cfg config.Config, addr string) error {
 			"/v1 routes still require the API token", "addr", ln.Addr().String(), "token_required", !cfg.NoAPIToken)
 	}
 	listenPort, _ := strconv.Atoi(portOf(ln.Addr()))
-	browserMgr := browserproxy.NewManager(browserproxy.Options{BlockedLoopbackPorts: proxyBlockedPorts(listenPort, cfg.BaseURL)})
+	browserMgr := browserproxy.NewManager(browserproxy.Options{BlockedLoopbackPorts: proxyBlockedPorts(listenPort, cfg.BaseURL, cfg.OpenCodeBaseURL)})
 	orch.SetBridgeURL("http://" + net.JoinHostPort(loopbackHost(ln.Addr()), portOf(ln.Addr())))
 	settingsMgr := settings.New(settings.Options{
 		DataDir: cfg.DataDir, FromFile: cfg.EnvFromFile, ValidateModels: svc.ValidateModels,
@@ -483,6 +503,15 @@ func serve(ctx context.Context, cfg config.Config, addr string) error {
 				keys.Set(key)
 				_, why := builtin()
 				orch.SetBuiltinUnavailable(why)
+			},
+			OpenCodeKey: func(key string) {
+				openCodeKeys.Set(key)
+				orch.SetOpenCode(key, openCodeBaseURLs.Get(), openCodeSDKs.Get())
+			},
+			OpenCode: func(baseURL, sdk string) {
+				openCodeBaseURLs.Set(baseURL)
+				openCodeSDKs.Set(sdk)
+				orch.SetOpenCode(openCodeKeys.Get(), baseURL, sdk)
 			},
 		},
 		Notify: func(ids []string) {
@@ -623,24 +652,27 @@ func loopbackHost(a net.Addr) string {
 // proxyBlockedPorts are the loopback ports the Browser tab's proxy refuses: the bridge's, and the router's when
 // the model calls go to a router on this computer (ANTHROPIC_BASE_URL). The remote-access listener's port is added
 // when it opens (setupRemote).
-func proxyBlockedPorts(bridgePort int, baseURL string) []int {
+func proxyBlockedPorts(bridgePort int, baseURLs ...string) []int {
 	ports := []int{bridgePort}
-	u, err := url.Parse(strings.TrimSpace(baseURL))
-	if err != nil || u.Host == "" {
-		return ports
+	for _, baseURL := range baseURLs {
+		u, err := url.Parse(strings.TrimSpace(baseURL))
+		if err != nil || u.Host == "" {
+			continue
+		}
+		h := u.Hostname()
+		if ip := net.ParseIP(h); !strings.EqualFold(h, "localhost") && (ip == nil || !ip.IsLoopback()) {
+			continue
+		}
+		port := 80
+		if u.Scheme == "https" {
+			port = 443
+		}
+		if p, err := strconv.Atoi(u.Port()); err == nil {
+			port = p
+		}
+		ports = append(ports, port)
 	}
-	h := u.Hostname()
-	if ip := net.ParseIP(h); !strings.EqualFold(h, "localhost") && (ip == nil || !ip.IsLoopback()) {
-		return ports
-	}
-	port := 80
-	if u.Scheme == "https" {
-		port = 443
-	}
-	if p, err := strconv.Atoi(u.Port()); err == nil {
-		port = p
-	}
-	return append(ports, port)
+	return ports
 }
 
 // isLoopbackAddr is true for a listener bound to a loopback IP; 0.0.0.0 and

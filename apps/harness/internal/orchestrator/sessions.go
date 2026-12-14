@@ -259,14 +259,17 @@ func (o *Orchestrator) mainSessionView(pid string, info projectstore.SessionInfo
 }
 
 func (o *Orchestrator) mainMessageBlockFast(base sessionModesBase, haveBase bool, sessionModel string) *SessionError {
-	why := o.builtinOff()
-	if why == "" || !haveBase {
+	if !haveBase {
 		return nil
 	}
-	if plugins.IsACPRef(o.effectiveSessionOrch(base.projectOrch, sessionModel)) {
+	eff := o.effectiveSessionOrch(base.projectOrch, sessionModel)
+	if plugins.IsACPRef(eff) {
 		return nil
 	}
-	return sessionErr("builtin_loop_unavailable", "", why)
+	if why := o.modelOff(eff); why != "" {
+		return sessionErr("builtin_loop_unavailable", "", why)
+	}
+	return nil
 }
 
 func (o *Orchestrator) agentMessageBlockFromMeta(m projectstore.AgentSessionMeta) *SessionError {
@@ -284,7 +287,7 @@ func (o *Orchestrator) agentMessageBlockFromMeta(m projectstore.AgentSessionMeta
 		return nil
 	}
 	if !acpAgent {
-		if why := o.builtinOff(); why != "" {
+		if why := o.modelOff(m.Model); why != "" {
 			return sessionErr("builtin_loop_unavailable", "", why)
 		}
 		if !m.HasMessages {
@@ -315,7 +318,7 @@ func (o *Orchestrator) agentMessageBlock(ctx context.Context, db *projectstore.D
 		return nil
 	}
 	if !acpAgent {
-		if why := o.builtinOff(); why != "" {
+		if why := o.modelOff(a.Model); why != "" {
 			return sessionErr("builtin_loop_unavailable", "", why)
 		}
 		if has, err := db.HasMessages(ctx, a.ID); err != nil || !has {

@@ -107,11 +107,17 @@ var preferredAgents = []string{"claude-code", "codex", "copilot"}
 // so, or it has no probe. With no such agent the built-in default stays and its
 // turn fails with the unavailable message.
 func (o *Orchestrator) EffectiveOrchestrator(model string) string {
+	if config.IsOpenCodeModel(model) {
+		return model
+	}
 	if o.builtinOff() == "" || plugins.IsACPRef(model) || model != o.serverDefault() {
 		return model
 	}
 	if a, ok := o.readyAgent(); ok {
 		return plugins.ACPPrefix + a.ID
+	}
+	if o.openCodeOff() == "" {
+		return o.defaultOpenCodeModel()
 	}
 	return model
 }

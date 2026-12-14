@@ -50,6 +50,9 @@ const (
 // The setting ids (= variable names in harness.env).
 const (
 	IDAnthropicKey      = "ANTHROPIC_API_KEY"
+	IDOpenCodeKey       = "OPENCODE_API_KEY"
+	IDOpenCodeBaseURL   = "OPENCODE_BASE_URL"
+	IDOpenCodeSDK       = "OPENCODE_SDK"
 	IDRouterUpstream    = "OCTO_ROUTER_UPSTREAM_KEY"
 	IDModelOrch         = "HARNESS_MODEL_ORCHESTRATOR"
 	IDModelFast         = "HARNESS_MODEL_FAST"
@@ -129,6 +132,11 @@ type def struct {
 
 var defs = []def{
 	{id: IDAnthropicKey, kind: KindSecret, label: "Anthropic API key", group: GroupKeys, applies: AppliesRestart},
+	{id: IDOpenCodeKey, kind: KindSecret, label: "OpenCode API key", group: GroupKeys, applies: AppliesRestart},
+	{id: IDOpenCodeBaseURL, kind: KindText, label: "OpenCode API base URL", group: GroupKeys, applies: AppliesNow,
+		hint: "OpenCode Zen (https://opencode.ai/zen/v1) or Go (https://opencode.ai/zen/go/v1).", builtin: func() string { return config.DefaultOpenCodeURL }},
+	{id: IDOpenCodeSDK, kind: KindText, label: "OpenCode SDK transport", group: GroupKeys, applies: AppliesNow,
+		hint: "auto (Claude via Anthropic, GPT/Codex via OpenAI Responses, others via OpenAI Chat), anthropic, or openai.", builtin: func() string { return config.OpenCodeSDKAuto }},
 	{id: IDRouterUpstream, kind: KindSecret, label: "Router upstream key (for example OpenRouter)", group: GroupRouter, applies: AppliesRestart},
 	{id: IDModelOrch, kind: KindModel, label: "Default orchestrator", group: GroupModels, applies: AppliesNow,
 		hint: "A model id or acp:<agent-id>[/<model>]. Used by projects created from now on.", builtin: func() string { return config.BuiltinModels().Orchestrator }},
@@ -195,6 +203,11 @@ type Applier struct {
 	// built-in loop becomes ready without a restart); without it the key needs
 	// a restart.
 	APIKey func(key string)
+	// OpenCodeKey swaps the OpenCode API key of the running process ("" when
+	// removed). With it OPENCODE_API_KEY applies at once without a restart.
+	OpenCodeKey func(key string)
+	// OpenCode swaps the live OpenCode base URL and SDK transport mode.
+	OpenCode func(baseURL, sdk string)
 }
 
 // Options configures a Manager.
@@ -246,9 +259,13 @@ func New(opts Options) *Manager {
 }
 
 // appliesOf is when a change of d takes effect in this process: the API key
-// applies at once when the process can swap it (Applier.APIKey), else on restart.
+// applies at once when the process can swap it (Applier.APIKey / OpenCodeKey),
+// else on restart.
 func (m *Manager) appliesOf(d def) string {
 	if d.id == IDAnthropicKey && m.opts.Apply.APIKey != nil {
+		return AppliesNow
+	}
+	if d.id == IDOpenCodeKey && m.opts.Apply.OpenCodeKey != nil {
 		return AppliesNow
 	}
 	return d.applies
@@ -364,6 +381,9 @@ func fromRaw(d def, raw string, have bool) (any, bool) {
 			return nil, true
 		}
 		if d.id == IDCompletionMode && raw != config.CompletionOff && raw != config.CompletionSmall {
+			return nil, false
+		}
+		if d.id == IDOpenCodeSDK && !config.ValidOpenCodeSDK(raw) {
 			return nil, false
 		}
 		return raw, true
@@ -525,7 +545,13 @@ func storeForm(d def, val any) (string, error) {
 		if d.id == IDCompletionMode && s != "" && s != config.CompletionOff && s != config.CompletionSmall {
 			return "", bad("must be off or small")
 		}
-		if (d.id == IDRouterBaseURL || d.id == IDOllamaBaseURL) && s != "" {
+		if d.id == IDOpenCodeSDK && s != "" {
+			s = strings.ToLower(s)
+			if s != config.OpenCodeSDKAuto && s != config.OpenCodeSDKAnthropic && s != config.OpenCodeSDKOpenAI {
+				return "", bad("must be auto, anthropic or openai")
+			}
+		}
+		if (d.id == IDRouterBaseURL || d.id == IDOllamaBaseURL || d.id == IDOpenCodeBaseURL) && s != "" {
 			if err := validBaseURL(s); err != nil {
 				return "", bad("%s", err)
 			}
@@ -595,11 +621,15 @@ func (m *Manager) effective(id string, file map[string]string) string {
 
 // applyNow pushes the changed apply-now settings into the running process.
 func (m *Manager) applyNow(changed []string, file map[string]string) {
-	var models, ollama, compMode, allow, trace, feat, key bool
+	var models, ollama, compMode, allow, trace, feat, key, ocKey, ocCfg bool
 	for _, id := range changed {
 		switch id {
 		case IDAnthropicKey:
 			key = true
+		case IDOpenCodeKey:
+			ocKey = true
+		case IDOpenCodeBaseURL, IDOpenCodeSDK:
+			ocCfg = true
 		case IDACPTrace:
 			trace = true
 		case IDFeatureAutoMemory, IDEscalateOnFailure:
@@ -641,6 +671,14 @@ func (m *Manager) applyNow(changed []string, file map[string]string) {
 	}
 	if key && m.opts.Apply.APIKey != nil {
 		m.opts.Apply.APIKey(m.effective(IDAnthropicKey, file))
+	}
+	if ocKey && m.opts.Apply.OpenCodeKey != nil {
+		m.opts.Apply.OpenCodeKey(strings.TrimSpace(m.effective(IDOpenCodeKey, file)))
+	}
+	if ocCfg && m.opts.Apply.OpenCode != nil {
+		baseURL := config.ResolveOpenCodeBaseURL(m.effective(IDOpenCodeBaseURL, file))
+		sdk := config.NormalizeOpenCodeSDK(m.effective(IDOpenCodeSDK, file))
+		m.opts.Apply.OpenCode(baseURL, sdk)
 	}
 	if trace && m.opts.Apply.ACPTrace != nil {
 		m.opts.Apply.ACPTrace(routerOn(m.effective(IDACPTrace, file)))

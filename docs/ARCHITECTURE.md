@@ -334,9 +334,10 @@ Generated from `go list -json ./...` (imports and test files) with a hand-writte
 | `accounts` | Extra logins (accounts) of ACP agents: the store `{data-dir}/agent-accounts.json`, add, rename, remove (with the folder Octo created, on request), read by the plugin registry on every call | `plugins` | `bridge`, `cmd/harness` | 5 / 594 | 3 |
 | `acptrace` | Opt-in wire trace of ACP sessions under `{data-dir}/traces/` (redacted, 5 MB x 20 files) | - | `acp`, `cmd/harness`, `diag` | 2 / 350 | 1 |
 | `activity` | The one-line "what the agent is doing now" label (Reading x, Running `cmd`) | - | `agent`, `orchestrator` | 1 / 159 | 1 |
-| `agent` | The built-in Messages-API tool loop (`agent.Loop`): streaming, concurrent tools, caching breakpoints, compaction, tool-result clearing; `Runner` for the legacy CLI | `activity`, `router`, `store`, `tools` | `cmd/harness`, `orchestrator` | 7 / 1076 | 6 |
+| `agent` | The built-in tool loop (`agent.Loop` over `ModelClient`): streaming, thinking deltas, concurrent tools, caching breakpoints, compaction, tool-result clearing; `Runner` for the legacy CLI | `activity`, `router`, `store`, `tools` | `cmd/harness`, `orchestrator` | 8 / 1110 | 7 |
 | `agentlogin` | Runs an agent's own login command in a PTY and rechecks the login while it runs (`/v1/providers/{id}/login`) | `plugins`, `terminal` | `bridge`, `cmd/harness` | 3 / 362 | 2 |
-| `anthropicclient` | The Anthropic SDK client with base URL, key source and a response observer (rate-limit headers) | - | `cmd/harness` | 1 / 99 | 2 |
+| `anthropicclient` | The Anthropic SDK client implementing `agent.ModelClient` with base URL, `WithXAPIKey`, key source and response observer | - | `cmd/harness`, `orchestrator` | 1 / 185 | 2 |
+| `openaiclient` | Zero-dep `net/http` + SSE OpenAI client implementing `agent.ModelClient` for `/chat/completions` and `/responses` with `KeySource` and `ResponseObserver` | - | `cmd/harness`, `orchestrator` | 4 / 820 | 1 |
 | `apitoken` | The bridge's bearer token: from `HARNESS_API_TOKEN` or generated into `{data-dir}/api-token` | - | `bridge`, `cmd/harness` | 1 / 119 | 1 |
 | `approval` | Pending approval requests and turn grants; one waiting request blocks only its agent | `globx`, `projectstore` | `orchestrator`, `project` | 2 / 761 | 5 |
 | `attachments` | Images attached to a message: sniffed type, size, hash name | - | `bridge`, `orchestrator`, `project`, `projectstore` | 1 / 131 | 1 |
@@ -559,6 +560,9 @@ beats the file; flags beat both. Test-only variables (`OCTO_FAKEACP_*`, `OCTO_FA
 | Name | Default | Read in | What it does |
 | --- | --- | --- | --- |
 | `ANTHROPIC_API_KEY` (setting; applies at once through the settings API) | empty | `internal/config` | Bearer / key the Messages client sends. Empty with no Octo key and no custom base URL: the built-in loop is unavailable (ACP agents still work) |
+| `OPENCODE_API_KEY` (setting; applies at once through the settings API) | empty | `internal/config`, `internal/orchestrator` | API key for direct `opencode:<model>` requests (`opencode-api`); live-swapped via `KeySource`, never passed to children |
+| `OPENCODE_BASE_URL` (setting; applies at once) | `https://opencode.ai/zen/v1` | `internal/config`, `internal/providers`, `internal/orchestrator` | Base URL of the OpenCode API gateway (Go preset `https://opencode.ai/zen/go/v1`) |
+| `OPENCODE_SDK` (setting; applies at once) | `auto` | `internal/config`, `internal/orchestrator` | Transport mode for `opencode:<model>`: `auto` (Claude -> Anthropic `/messages`, GPT/Codex -> OpenAI `/responses`, others -> OpenAI `/chat/completions`), `anthropic`, or `openai` |
 | `ANTHROPIC_BASE_URL` (flag `--base-url`) | the Anthropic API host | `internal/config` | A router must be given as `.../autoroute`; hints and result headers exist only there. A loopback URL is probed for reachability (`apps/harness/docs/providers.md`) |
 | `HARNESS_OCTO_KEY` (flag `--octo-key`) | empty | `internal/config` | Sent as `x-octo-key` |
 | `HARNESS_DATA_DIR` (flag `--data-dir`) | `./data/harness` | `internal/config`, `cmd/harness/doctor_datadir.go` | The data directory. Not settable from `harness.env`. `harness doctor` prefers the desktop app's directory when it exists and neither is given |

@@ -9,6 +9,9 @@ The **id** of a setting is the variable name in `harness.env`, so the file stays
 | Id | Kind | Group | Applies | Meaning |
 | --- | --- | --- | --- | --- |
 | `ANTHROPIC_API_KEY` | secret | keys | restart (now in `harness serve`, which swaps the key live: `appliesOf`) | Key the built-in loop sends (Anthropic, or the bearer token an OpenAI/OpenRouter-style router expects). When the shell starts the bundled router it passes the router's upstream key here, see below. |
+| `OPENCODE_API_KEY` | secret | keys | restart (now in `harness serve`, which swaps the key live: `appliesOf`) | API key for direct OpenCode Zen/Go gateway models (`opencode:<model>`). Never passed to child processes (`OPENCODE_` is denied). |
+| `OPENCODE_BASE_URL` | text | keys | now | Base URL for the OpenCode API gateway. Default `https://opencode.ai/zen/v1` (Go subscription preset `https://opencode.ai/zen/go/v1`). |
+| `OPENCODE_SDK` | text | keys | now | Transport mode for `opencode:<model>`: `auto` (default: Claude via Anthropic `/messages`, GPT/Codex via OpenAI `/responses`, others via OpenAI `/chat/completions`), `anthropic`, or `openai`. |
 | `OCTO_ROUTER_UPSTREAM_KEY` | secret | router | restart | The provider key behind the Octo router (OpenRouter, for example). **Read by the desktop shell, not by the harness.** |
 | `HARNESS_MODEL_ORCHESTRATOR` | model | models | now | Default orchestrator: a model id or `acp:<agent-id>[/<model>]`. Built-in default `claude-sonnet-5-5`. |
 | `HARNESS_MODEL_FAST` | model | models | now | Fast tier. Default `claude-haiku-5-5`. |

@@ -367,21 +367,27 @@ func (rt *runtime) runAgent(ctx context.Context, a projectstore.Agent, history [
 		return agent.Result{}, err
 	}
 	sink := &agentSink{rt: rt, agentID: a.ID}
+	client, wireModel, useRouter := rt.o.clientForModel(a.Model)
+	rtr := rt.o.opts.Router
+	if !useRouter {
+		rtr = nil
+	}
 	loop := agent.Loop{
-		Client:    rt.o.opts.Client,
-		Registry:  reg,
-		Model:     a.Model,
-		System:    systemPrompt,
-		MaxTurns:  rt.o.opts.MaxTurns,
-		Stream:    rt.o.opts.Stream,
-		SessionID: a.ID,
-		Sink:      sink,
+		Client:       client,
+		Registry:     reg,
+		Model:        a.Model,
+		RequestModel: wireModel,
+		System:       systemPrompt,
+		MaxTurns:     rt.o.opts.MaxTurns,
+		Stream:       rt.o.opts.Stream,
+		SessionID:    a.ID,
+		Sink:         sink,
 
 		NoPromptCaching: rt.o.opts.NoPromptCaching,
 		Limits:          rt.o.opts.Limits,
-		Router:          rt.o.opts.Router,
+		Router:          rtr,
 		Hints:           rt.hints(a),
-		Gate:            rt.loopGate(),
+		Gate:            rt.loopGateFor(a.Model),
 		OutputCap:       rt.outputCap(a.Model),
 		BudgetCut:       rt.budgetCut,
 		Afford:          rt.afford(a.Model),

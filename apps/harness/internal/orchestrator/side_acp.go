@@ -196,7 +196,7 @@ func (rt *runtime) sideRoute() (t acpTarget, isACP bool, err error) {
 		}
 		return target, true, nil
 	}
-	if rt.o.builtinOff() != "" {
+	if rt.o.modelOff(rt.sideModel()) != "" {
 		return acpTarget{}, false, noProvider("")
 	}
 	return acpTarget{}, false, nil

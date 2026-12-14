@@ -216,7 +216,7 @@ func (o *Orchestrator) clearSummary(ctx context.Context, rt *runtime, orch proje
 		}
 		return storedSummary(rt.latestSummary(ctx, orch.ID), live, true), SummaryStored
 	}
-	if o.builtinOff() == "" {
+	if o.modelOff(rt.sideModel()) == "" {
 		if history, err := rt.loadHistory(ctx, orch.ID); err == nil {
 			if text, err := o.summarize(ctx, rt, orch.ID, "summary", clearPrompt, history); err == nil {
 				return text, SummaryModel

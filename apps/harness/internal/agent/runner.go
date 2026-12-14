@@ -15,13 +15,14 @@ import (
 
 // Runner is the legacy one-shot CLI session: it persists to the session store.
 type Runner struct {
-	Client    anthropic.Client
-	Registry  *tools.Registry
-	Store     *store.Store
-	Model     string
-	MaxTurns  int
-	Stream    bool
-	StreamOut io.Writer
+	Client       ModelClient
+	Registry     *tools.Registry
+	Store        *store.Store
+	Model        string
+	RequestModel string
+	MaxTurns     int
+	Stream       bool
+	StreamOut    io.Writer
 	// NoPromptCaching and Limits are passed to the Loop.
 	NoPromptCaching bool
 	Limits          tools.Limits
@@ -50,13 +51,14 @@ func (r *Runner) Run(ctx context.Context, prompt string) (sessionID string, fina
 		return sessionID, "", err
 	}
 	loop := Loop{
-		Client:    r.Client,
-		Registry:  r.Registry,
-		Model:     r.Model,
-		MaxTurns:  r.MaxTurns,
-		Stream:    r.Stream,
-		SessionID: sessionID,
-		Sink:      sink,
+		Client:       r.Client,
+		Registry:     r.Registry,
+		Model:        r.Model,
+		RequestModel: r.RequestModel,
+		MaxTurns:     r.MaxTurns,
+		Stream:       r.Stream,
+		SessionID:    sessionID,
+		Sink:         sink,
 
 		NoPromptCaching: r.NoPromptCaching,
 		Limits:          r.Limits,
