@@ -3,7 +3,7 @@ import { agentModelLabel, joinAgentModel, modelLabel, parseAcp } from "../models
 import { groupSiblings, limitText } from "./accounts";
 import { jsonCodec, type Codec } from "../storage";
 import { isReady } from "./providers";
-import { canUseAnyway, connectAction, stateText } from "./providersMore";
+import { canUseAnyway, connectAction, providerModelValue, stateText } from "./providersMore";
 import { plainReason } from "./reasons";
 
 /**
@@ -274,8 +274,9 @@ export function pickerView(list: ProviderList, opts: PickerOptions = {}): Picker
     }
     const rows: PickerRow[] = [];
     for (const m of p.models) {
-      if (hidden.has(m.id) || !matches(words, `${p.label} ${m.label} ${m.id}`)) continue;
-      rows.push({ kind: "model", key: `${p.id}:${m.id}`, value: m.id, label: modelLabel(m), providerId: p.id, isDefault: false });
+      const value = providerModelValue(p.id, m.id);
+      if (hidden.has(value) || hidden.has(m.id) || !matches(words, `${p.label} ${m.label} ${m.id} ${value}`)) continue;
+      rows.push({ kind: "model", key: `${p.id}:${m.id}`, value, label: modelLabel(m), providerId: p.id, isDefault: false });
     }
     if (rows.length > 0) groups.push({ key: p.id, label: p.label, rows });
   }
@@ -339,7 +340,10 @@ export function choosable(list: ProviderList, hidden?: ReadonlySet<string>): { g
         if (!hidden?.has(`acp:${p.id}/${m.id}`))
           out.push({ group: p.label, value: `acp:${p.id}/${m.id}`, label: joinAgentModel(p.label, agentModelLabel(m), p.id) });
     } else {
-      for (const m of p.models) if (!hidden?.has(m.id)) out.push({ group: p.label, value: m.id, label: modelLabel(m) });
+      for (const m of p.models) {
+        const value = providerModelValue(p.id, m.id);
+        if (!hidden?.has(value) && !hidden?.has(m.id)) out.push({ group: p.label, value, label: modelLabel(m) });
+      }
     }
   }
   return out;

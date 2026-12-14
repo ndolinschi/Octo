@@ -5,7 +5,7 @@ import { deriveProviders } from "./derive";
 import { canRun, chipLabel, chipParts } from "./providers";
 import { modelName, tidyAgentLabel } from "../models";
 import { agentLabelOf } from "../errors/words";
-import { API_PROVIDER, ROUTER_PROVIDER, connectAction, providerOf, stateText } from "./providersMore";
+import { API_PROVIDER, OPENCODE_API_PROVIDER, ROUTER_PROVIDER, connectAction, providerOf, stateText } from "./providersMore";
 import { extraReason } from "./reasons";
 
 const config = (over: Partial<BridgeConfig> = {}): BridgeConfig => ({
@@ -246,4 +246,60 @@ test("an account's model reads 'Agent · Account / Model' in the chip and a shor
   assert.equal(modelName("acp:claude-code@work/opus"), "Claude Code · Work / Opus");
   assert.equal(modelName("acp:claude-code/opus"), "Claude Code · Opus");
   assert.equal(agentLabelOf("claude-code@my-team"), "Claude Code · My Team");
+});
+
+test("OpenCode API (opencode-api) and Anthropic API (api) work independently and together via opencode:<model>", () => {
+  const mkApi = (state: "ready" | "not_connected"): ProviderList["providers"][number] => ({
+    id: API_PROVIDER,
+    kind: "api",
+    label: "Anthropic API",
+    state,
+    reason: state === "ready" ? "" : "No API key",
+    install_hint: "",
+    login_hint: "",
+    models: [{ id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5", source: "catalogue" }],
+    default_model: "claude-sonnet-5-5",
+    flat_rate: false,
+  });
+  const mkOpenCode = (state: "ready" | "not_connected" | "error", flatRate = false): ProviderList["providers"][number] => ({
+    id: OPENCODE_API_PROVIDER,
+    kind: "api",
+    label: "OpenCode API",
+    state,
+    reason: state === "ready" ? "" : "No OpenCode API key is configured.",
+    install_hint: "",
+    login_hint: "Add an API key in Settings (OPENCODE_API_KEY).",
+    models: [
+      { id: "claude-sonnet-4-5", label: "Claude Sonnet 4.5", source: "catalogue" },
+      { id: "gpt-5.2-codex", label: "GPT-5.2 Codex", source: "catalogue" },
+    ],
+    default_model: "claude-sonnet-4-5",
+    flat_rate: flatRate,
+    accepts_custom_model: true,
+  });
+
+  const bothReady: ProviderList = {
+    connected: 2,
+    suggested: { orchestrator: "claude-sonnet-5-5", fast: "claude-sonnet-5-5", balanced: "claude-sonnet-5-5", deep: "claude-sonnet-5-5" },
+    providers: [mkApi("ready"), mkOpenCode("ready")],
+  };
+  assert.equal(canRun(bothReady, "claude-sonnet-5-5"), true);
+  assert.equal(canRun(bothReady, "opencode:claude-sonnet-4-5"), true);
+  assert.equal(canRun(bothReady, "opencode:custom-model"), true);
+  assert.equal(canRun(bothReady, "opencode:"), false);
+  assert.equal(providerOf(bothReady, "claude-sonnet-5-5")?.id, API_PROVIDER);
+  assert.equal(providerOf(bothReady, "opencode:gpt-5.2-codex")?.id, OPENCODE_API_PROVIDER);
+  assert.equal(chipLabel("opencode:claude-sonnet-4-5", bothReady), "OpenCode API · Claude Sonnet 4.5");
+  assert.equal(chipLabel("opencode:gpt-5.2-codex", null), "OpenCode API · GPT 5.2 Codex");
+  assert.deepEqual(chipParts(chipLabel("opencode:claude-sonnet-4-5", bothReady)), { provider: "OpenCode API · ", model: "Claude Sonnet 4.5" });
+
+  // OpenCode API ready alone does NOT unlock non-prefixed Anthropic models, and Anthropic API alone does NOT unlock opencode:* models.
+  const onlyOpenCode: ProviderList = { ...bothReady, connected: 1, providers: [mkApi("not_connected"), mkOpenCode("ready", true)] };
+  assert.equal(canRun(onlyOpenCode, "claude-sonnet-5-5"), false);
+  assert.equal(canRun(onlyOpenCode, "opencode:gpt-5.2-codex"), true);
+
+  const onlyApi: ProviderList = { ...bothReady, connected: 1, providers: [mkApi("ready"), mkOpenCode("error")] };
+  assert.equal(canRun(onlyApi, "claude-sonnet-5-5"), true);
+  assert.equal(canRun(onlyApi, "opencode:claude-sonnet-4-5"), false);
+  assert.equal(providerOf(onlyApi, "opencode:claude-sonnet-4-5")?.id, OPENCODE_API_PROVIDER);
 });

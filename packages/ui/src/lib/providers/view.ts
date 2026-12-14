@@ -1,6 +1,6 @@
 import type { Provider, ProviderModel, ProviderState } from "@octo/agent-client";
 import { timeAgo } from "../format";
-import { loginUnchecked, providerStateText } from "./providersMore";
+import { OPENCODE_API_PROVIDER, loginUnchecked, providerStateText } from "./providersMore";
 import { plainReason } from "./reasons";
 
 // Decision 89: Settings → Providers is a list and a detail. Everything the page decides is here, React-free.
@@ -62,7 +62,7 @@ export function providerKindSubtitle(p: Pick<Provider, "kind" | "flat_rate">): s
     case "router":
       return "Local model router";
     case "api":
-      return "API key · Per token";
+      return p.flat_rate ? "API key · Subscription" : "API key · Per token";
     case "agent":
       return p.flat_rate ? "Coding agent · Subscription" : "Coding agent";
   }
@@ -77,8 +77,10 @@ export function providerSummaryLine(p: Pick<Provider, "kind" | "state" | "flat_r
         return models ? `Local model server · ${models}` : "Local model server";
       case "router":
         return models ? `Local model router · ${models}` : "Local model router";
-      case "api":
-        return models ? `API key · ${models} · Per token` : "API key · Per token";
+      case "api": {
+        const parts = ["API key", ...(models ? [models] : []), p.flat_rate ? "Subscription" : "Per token"];
+        return parts.join(" · ");
+      }
       case "agent": {
         const parts = ["Coding agent", ...(models ? [models] : []), ...(p.flat_rate ? ["Subscription"] : [])];
         return parts.join(" · ");
@@ -228,7 +230,7 @@ export function billingLine(p: Pick<Provider, "kind" | "flat_rate">): string {
 }
 
 /** Why it is not ready, in plain words and without repeating the state; "" when the provider is ready. */
-export function reasonLine(p: Pick<Provider, "state" | "kind" | "reason" | "problem">): string {
+export function reasonLine(p: Pick<Provider, "state" | "kind" | "reason" | "problem"> & Partial<Pick<Provider, "id">>): string {
   switch (p.state) {
     case "ready":
       return "";
@@ -248,7 +250,12 @@ export function reasonLine(p: Pick<Provider, "state" | "kind" | "reason" | "prob
     }
     case "not_connected":
       if (p.kind === "ollama") return "Set the Ollama URL and completion model in Settings → Editor.";
-      return p.kind === "api" ? "Add an API key to bill per token through your own account." : "Turn the Octo router on and add its provider key.";
+      if (p.kind === "api") {
+        return p.id === OPENCODE_API_PROVIDER
+          ? "Add an OpenCode API key to use models from OpenCode Zen or Go."
+          : "Add an API key to bill per token through your own account.";
+      }
+      return "Turn the Octo router on and add its provider key.";
     case "error": {
       const r = plainReason(p).trim();
       return r ? `Not working: ${r.replace(/\.$/, "")}.` : "Not working. Check again, or copy the diagnostic report from Privacy and data.";

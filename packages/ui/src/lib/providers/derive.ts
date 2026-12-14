@@ -1,6 +1,6 @@
 import type { BridgeConfig, Plugin, Provider, ProviderModel, ProvidersResponse, ProviderState, SETTING_IDS, SettingsView } from "@octo/agent-client";
 import { displayId } from "../models";
-import { isReady } from "./providers";
+import { OPENCODE_API_PROVIDER, isReady } from "./providers";
 import { API_PROVIDER, ROUTER_PROVIDER } from "./providersMore";
 
 /** The settings this module reads (lib sees agent-client's types only, so the ids are spelled here and type-checked). */
@@ -89,7 +89,7 @@ export function deriveProviders(input: { config: BridgeConfig | null; plugins: r
 
 /** Decision 53 c: an API provider keeps the default tiers; with only agents, the first ready agent runs everything. */
 function suggestedFrom(providers: readonly Provider[], config: BridgeConfig | null): ProvidersResponse["suggested"] {
-  const viaApi = providers.some((p) => (p.kind === "api" || p.kind === "router") && isReady(p));
+  const viaApi = providers.some((p) => (p.kind === "router" || (p.kind === "api" && p.id !== OPENCODE_API_PROVIDER)) && isReady(p));
   const agent = providers.find((p) => p.kind === "agent" && isReady(p));
   if (!viaApi && agent) {
     const v = `acp:${agent.id}`;

@@ -820,7 +820,7 @@ export type ProviderModel = {
 };
 
 export type Provider = {
-  /** `api`, `router`, or the ACP agent's id (also the `<id>` of `acp:<id>[/<model>]`). */
+  /** `api`, `opencode-api`, `router`, or the ACP agent's id (also the `<id>` of `acp:<id>[/<model>]`). */
   id: string;
   kind: ProviderKind;
   label: string;
@@ -840,13 +840,13 @@ export type Provider = {
   flat_rate: boolean;
   /** Agents: when the harness last looked for the agent's models (RFC 3339), found or not. */
   models_refreshed_at?: string;
-  /** Agents: why the last look failed (one plain sentence); absent when it worked. Not an error of the provider. */
+  /** Agents / OpenCode API: why the last look failed (one plain sentence); absent when it worked. Not an error of the provider. */
   models_error?: string;
   /** `models_error` in structured form; the technical text is in its `details`. */
   models_problem?: ErrorInfo;
   /** Agents: the manifest's remark on its model list (where it comes from, how far to trust it). */
   models_note?: string;
-  /** Agents: any model name may be chosen, listed or not (`acp:<id>/<anything>`). */
+  /** Agents / OpenCode API: any model name may be chosen, listed or not (`acp:<id>/<anything>`, `opencode:<anything>`). */
   accepts_custom_model?: boolean;
   /**
    * Agents: `ok` the login probe succeeded; `not_logged_in` it positively said so (state `not_logged_in`);
@@ -1144,6 +1144,9 @@ export type SettingsUpdate = {
 /** The setting ids, as written in `harness.env`. The router ones are read by the desktop shell, not by the harness. */
 export const SETTING_IDS = {
   anthropicApiKey: "ANTHROPIC_API_KEY",
+  opencodeApiKey: "OPENCODE_API_KEY",
+  opencodeBaseUrl: "OPENCODE_BASE_URL",
+  opencodeSdk: "OPENCODE_SDK",
   routerUpstreamKey: "OCTO_ROUTER_UPSTREAM_KEY",
   modelOrchestrator: "HARNESS_MODEL_ORCHESTRATOR",
   modelFast: "HARNESS_MODEL_FAST",

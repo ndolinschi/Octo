@@ -2,7 +2,16 @@ import type { Provider, SettingsUpdate, SettingsView } from "@octo/agent-client"
 import { SETTING_IDS } from "@octo/agent-client";
 import { useEffect, useState } from "react";
 import { errorMessage } from "../../../lib/format";
-import { API_PROVIDER, commandsIn, extraReason, isReady, refreshProviders } from "../../../lib/providers";
+import {
+  OPENCODE_API_PROVIDER,
+  apiProviderKeyLabel,
+  apiProviderKeyPlaceholder,
+  apiProviderKeySettingId,
+  commandsIn,
+  extraReason,
+  isReady,
+  refreshProviders,
+} from "../../../lib/providers";
 import { useApp } from "../../../state/app";
 import { useHost } from "../../../state/host";
 import { Button } from "../../primitives/Button";
@@ -59,6 +68,7 @@ export function Rich({ text }: { text: string }) {
 /** Where to get a key, for the keys we know (the harness sends no URL): plain link text, opened outside the app. */
 const KEY_PAGES: Record<string, { href: string; host: string }> = {
   api: { href: "https://console.anthropic.com/settings/keys", host: "console.anthropic.com" },
+  "opencode-api": { href: "https://opencode.ai/auth", host: "opencode.ai/auth" },
   router: { href: "https://openrouter.ai/keys", host: "openrouter.ai" },
 };
 
@@ -202,6 +212,7 @@ export function KeySteps({ provider, upstream }: { provider: Provider; upstream:
         <Spinner size="xs" /> Loading…
       </p>
     );
+  const keyId = provider.kind === "api" ? apiProviderKeySettingId(provider.id) : SETTING_IDS.routerUpstreamKey;
   if (load.status === "unavailable" || load.status === "error")
     return (
       // Decision 89 d: the sentence in plain words; the variable to set is under "Details", like the agents' steps.
@@ -209,15 +220,12 @@ export function KeySteps({ provider, upstream }: { provider: Provider; upstream:
         <p className="text-sm text-fg-2">
           {load.status === "error" ? `${load.message}. ` : ""}This window can't set keys. Set it on the computer Octo runs on.
         </p>
-        <Details
-          text={`Add \`${provider.kind === "api" ? SETTING_IDS.anthropicApiKey : SETTING_IDS.routerUpstreamKey}\` to Octo's environment, then restart Octo.`}
-        />
+        <Details text={`Add \`${keyId}\` to Octo's environment, then restart Octo.`} />
       </div>
     );
   const view = load.view;
   const get = (id: string) => view.settings.find((s) => s.id === id);
-  const restart = view.restart_required.length > 0;
-  const keyId = provider.kind === "api" || provider.id === API_PROVIDER ? SETTING_IDS.anthropicApiKey : SETTING_IDS.routerUpstreamKey;
+  const restart = view.restart_required.includes(keyId) || (provider.kind === "router" && view.restart_required.includes(SETTING_IDS.routerEnabled));
   const key = get(keyId);
   const router = get(SETTING_IDS.routerEnabled);
   const toggleRouter = async () => {
@@ -232,6 +240,9 @@ export function KeySteps({ provider, upstream }: { provider: Provider; upstream:
       setRouterBusy(false);
     }
   };
+  const keyLabel = provider.kind === "api" ? apiProviderKeyLabel(provider.id) : "Provider key (for example OpenRouter)";
+  const keyPlaceholder = provider.kind === "api" ? apiProviderKeyPlaceholder(provider.id) : "sk-or-…";
+  const linkKind = provider.id === OPENCODE_API_PROVIDER ? OPENCODE_API_PROVIDER : provider.kind === "api" ? "api" : "router";
   return (
     <div className="flex flex-col gap-4">
       {provider.kind === "router" && router && !upstream && (
@@ -249,15 +260,15 @@ export function KeySteps({ provider, upstream }: { provider: Provider; upstream:
         <p className="text-sm text-fg-2">{key.note ?? `The key is set by the ${key.source}; change it there.`}</p>
       ) : (
         <SecretForm
-          label={provider.kind === "api" ? "Anthropic API key" : "Provider key (for example OpenRouter)"}
+          label={keyLabel}
           set={key?.set === true}
           hint={key?.hint}
-          placeholder={provider.kind === "api" ? "sk-ant-…" : "sk-or-…"}
+          placeholder={keyPlaceholder}
           focusFirst
           onSave={(value) => settings.save({ set: { [keyId]: value } })}
         />
       )}
-      {key?.editable !== false && <KeyLink kind={keyId === SETTING_IDS.anthropicApiKey ? "api" : "router"} />}
+      {key?.editable !== false && <KeyLink kind={linkKind} />}
       {restart && (
         <p role="status" className="flex flex-wrap items-center gap-x-2 text-xs text-warn">
           Saved. Keys and the router switch apply after a restart.

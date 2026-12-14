@@ -1,7 +1,7 @@
 import type { ProviderList } from "@octo/agent-client";
 import { SETTING_IDS } from "@octo/agent-client";
 import { parseAcp } from "../../lib/models";
-import { canRun, chipLabel, choosable, isReady } from "../../lib/providers";
+import { canRun, chipLabel, choosable, isReady, parseOpenCode } from "../../lib/providers";
 import type { SelectOption } from "../primitives/Select";
 
 /** The four models a project starts with, as the harness stores them (`HARNESS_MODEL_*`) and as a project carries them. */
@@ -53,7 +53,7 @@ export const TIERS_NOTE = "Each task handed to an agent gets a tier by difficult
 export function runnableSwap(list: ProviderList, value: string): string | null {
   if (!value || canRun(list, value)) return null;
   const wanted = chipLabel(value, list).toLowerCase();
-  const bare = parseAcp(value)?.model ?? (value.startsWith("acp:") ? "" : value);
+  const bare = parseAcp(value)?.model ?? parseOpenCode(value) ?? (value.startsWith("acp:") ? "" : value);
   const agents = list.providers.filter((p) => p.kind === "agent" && isReady(p));
   for (const a of agents) {
     const same = a.models.find((m) => m.id === bare || (m.label.length > 2 && wanted.includes(m.label.toLowerCase())));

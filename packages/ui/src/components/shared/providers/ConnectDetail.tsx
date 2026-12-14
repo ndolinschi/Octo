@@ -2,7 +2,7 @@ import type { Provider } from "@octo/agent-client";
 import { useState } from "react";
 import { cn } from "../../../lib/cn";
 import { errorMessage } from "../../../lib/format";
-import { isReady, plainReason, providerStateText, reasonLine, recheckAgent, stateText, stateTone } from "../../../lib/providers";
+import { OPENCODE_API_PROVIDER, isReady, plainReason, providerStateText, reasonLine, recheckAgent, stateText, stateTone } from "../../../lib/providers";
 import { useApp } from "../../../state/app";
 import { Button } from "../../primitives/Button";
 import { Notice } from "../../primitives/Notice";
@@ -25,7 +25,11 @@ export function describe(p: Provider): string {
         : "Not installed on this computer. Install it and log in once in a terminal, then check again."
       : "Installed, but not logged in. Log in once in a terminal, then check again.";
   if (p.kind === "ollama") return reasonLine(p) || "Run models locally through Ollama. Start Ollama on this computer, then check again.";
-  if (p.kind === "api") return "Bill per token with your own Anthropic API key.";
+  if (p.kind === "api") {
+    return p.id === OPENCODE_API_PROVIDER
+      ? "Use models from OpenCode Zen or OpenCode Go with your own OpenCode API key."
+      : "Bill per token with your own Anthropic API key.";
+  }
   return "Use the Octo router: one provider key (for example OpenRouter) gives you many models.";
 }
 

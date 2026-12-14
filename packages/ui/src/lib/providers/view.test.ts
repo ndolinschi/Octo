@@ -10,6 +10,7 @@ import {
   modelsSummary,
   primaryAction,
   providerGroups,
+  providerKindSubtitle,
   providerSettingsGroups,
   providerSummaryLine,
   reasonLine,
@@ -219,4 +220,18 @@ test("providerSettingsGroups partitions in one pass and computes foldedNames", (
   );
   assert.equal(open[2]?.foldable, true);
   assert.equal(open[2]?.foldedNames, "");
+});
+
+test("API providers support both per-token (Zen) and subscription (Go) billing copy", () => {
+  const zen = p("opencode-api", "ready", { kind: "api", flat_rate: false, models: models(9) });
+  const go = p("opencode-api", "ready", { kind: "api", flat_rate: true, models: models(5) });
+  assert.equal(providerKindSubtitle(zen), "API key · Per token");
+  assert.equal(providerKindSubtitle(go), "API key · Subscription");
+  assert.equal(providerSummaryLine(zen), "API key · 9 models · Per token");
+  assert.equal(providerSummaryLine(go), "API key · 5 models · Subscription");
+  assert.match(billingLine(zen), /Per token/);
+  assert.match(billingLine(go), /subscription/);
+  const down = p("opencode-api", "not_connected", { kind: "api", flat_rate: false });
+  assert.match(reasonLine(down), /OpenCode API key/);
+  assert.doesNotMatch(reasonLine(down), /[A-Z]{3,}_[A-Z_]+/);
 });

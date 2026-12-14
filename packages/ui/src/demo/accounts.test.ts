@@ -92,3 +92,26 @@ test("?limit=<id> puts the limit on that account only, and says which orchestrat
   assert.equal(demo.limited("acp:claude-code/opus"), null);
   assert.equal(demo.limited("claude-sonnet-5-5"), null);
 });
+
+test("demoProviders includes opencode-api with live Zen/Go endpoint switching and opencode: usability check", async () => {
+  const demo = demoProviders({ accounts: null, limit: null });
+  const initial = (await demo.listProviders()).providers.find((p) => p.id === "opencode-api");
+  assert.equal(initial?.kind, "api");
+  assert.equal(initial?.state, "not_connected");
+  assert.equal(initial?.flat_rate, false);
+  assert.equal(demo.unusable({ orchestrator: "opencode:claude-sonnet-4-5" }).length, 1);
+
+  const updated = await demo.putSettings({
+    set: {
+      OPENCODE_API_KEY: "sk-opencode-test-key",
+      OPENCODE_BASE_URL: "https://opencode.ai/zen/go/v1",
+      OPENCODE_SDK: "openai",
+    },
+  });
+  assert.deepEqual(updated.restart_required, []);
+  const ready = (await demo.listProviders()).providers.find((p) => p.id === "opencode-api");
+  assert.equal(ready?.state, "ready");
+  assert.equal(ready?.flat_rate, true);
+  assert.equal(ready?.default_model, "glm-4.7");
+  assert.deepEqual(demo.unusable({ orchestrator: "opencode:glm-4.7" }), []);
+});
