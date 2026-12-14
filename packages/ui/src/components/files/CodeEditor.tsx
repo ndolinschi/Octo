@@ -3,9 +3,10 @@ import { lazy, memo, Suspense, useEffect, useLayoutEffect, useRef, useState } fr
 import type { FilePosition } from "../../lib/files";
 import type { OpenFile } from "../../state/code";
 import type { Theme } from "../../lib/theme";
-import { useLatest } from "../../lib/hooks";
+import { useAutoLayout, useLatest } from "../../lib/hooks";
 import { monoFont } from "../../lib/monoFont";
 import { browserIdle, saveData } from "../../lib/warmSchedule";
+import { usePanelVisible } from "../../state/panelVisible";
 import { EmptyState } from "../primitives/EmptyState";
 import { EditorContextMenu } from "../shared/EditorContextMenu";
 import { EditorSkeleton } from "./EditorSkeleton";
@@ -105,6 +106,8 @@ export const CodeEditor = memo(function CodeEditor(props: {
   const { file, buffers, goToLineRef } = props;
   const [editor, setEditor] = useState<Monaco.editor.IStandaloneCodeEditor | null>(null);
   const host = useRef<HTMLDivElement>(null);
+  const panelVisible = usePanelVisible();
+  useAutoLayout(host, editor, panelVisible);
   const [mod, setMod] = useState<MonacoModule | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const editorRef = useRef<Monaco.editor.IStandaloneCodeEditor | null>(null);
@@ -141,7 +144,7 @@ export const CodeEditor = memo(function CodeEditor(props: {
     const editor = monaco.editor.create(host.current, {
       model: null,
       theme: mod.themeName(props.theme),
-      automaticLayout: true,
+      automaticLayout: false,
       fontFamily: monoFont(),
       fontSize: 13,
       lineHeight: 20,

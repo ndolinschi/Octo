@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef } from "react";
 import { useNow } from "../../lib/hooks";
 import { useProject } from "../../state/project";
 import { useAgentActivity, useAgentHasStreaming, useAgentHasThinking, useStreamStore } from "../../state/streamStore";
@@ -91,61 +91,4 @@ export function ActivityLine({
 }
 
 /** Decision 55 e: streamed text is coalesced smoothly onto display frames at most ~once per 32ms. */
-export const STREAM_BATCH_MS = 32;
-
-export function useBatched(value: string): string {
-  const [shown, setShown] = useState(value);
-  const latest = useRef(value);
-  latest.current = value;
-  const last = useRef(0);
-  const timer = useRef<number | null>(null);
-  const raf = useRef<number | null>(null);
-
-  useEffect(() => {
-    const clearScheduled = () => {
-      if (timer.current !== null) {
-        window.clearTimeout(timer.current);
-        timer.current = null;
-      }
-      if (raf.current !== null && typeof cancelAnimationFrame === "function") {
-        cancelAnimationFrame(raf.current);
-        raf.current = null;
-      }
-    };
-    if (!value) {
-      clearScheduled();
-      last.current = 0;
-      setShown("");
-      return;
-    }
-    if (!shown) {
-      clearScheduled();
-      last.current = performance.now();
-      setShown(value);
-      return;
-    }
-    if (value === shown || timer.current !== null || raf.current !== null) return;
-    const commit = () => {
-      raf.current = null;
-      last.current = performance.now();
-      setShown(latest.current);
-    };
-    const scheduleFrame = () => {
-      timer.current = null;
-      if (typeof requestAnimationFrame === "function") raf.current = requestAnimationFrame(commit);
-      else commit();
-    };
-    const wait = Math.max(0, STREAM_BATCH_MS - (performance.now() - last.current));
-    if (wait <= 4) scheduleFrame();
-    else timer.current = window.setTimeout(scheduleFrame, wait);
-  }, [value, shown]);
-
-  useEffect(() => {
-    return () => {
-      if (timer.current !== null) window.clearTimeout(timer.current);
-      if (raf.current !== null && typeof cancelAnimationFrame === "function") cancelAnimationFrame(raf.current);
-    };
-  }, []);
-
-  return value ? shown : "";
-}
+export { STREAM_BATCH_MS, useBatched } from "../../lib/hooks";

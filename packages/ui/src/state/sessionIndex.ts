@@ -6,7 +6,9 @@ import { useActivity, useSessionsVersion, type ActivityStore } from "./activity"
 
 /** The shared `listAllSessions` state per activity store (sidebar, Home, palette), notifying every mounted caller. */
 type StoreEntry = {
-  key: string;
+  initialized: boolean;
+  fetchedRound: number;
+  fetchedStamps: Map<string, string>;
   promise: Promise<GlobalSession[]> | null;
   value?: GlobalSession[];
   failed: number;
@@ -19,7 +21,7 @@ const reads = new WeakMap<ActivityStore, StoreEntry>();
 function getEntry(store: ActivityStore): StoreEntry {
   let entry = reads.get(store);
   if (!entry) {
-    entry = { key: "", promise: null, failed: 0, retryTimer: null, listeners: new Set() };
+    entry = { initialized: false, fetchedRound: -1, fetchedStamps: new Map(), promise: null, failed: 0, retryTimer: null, listeners: new Set() };
     reads.set(store, entry);
   }
   return entry;
@@ -41,17 +43,33 @@ export type SessionIndex = {
 const byActivity = (a: GlobalSession, b: GlobalSession) =>
   a.last_activity_at < b.last_activity_at ? 1 : a.last_activity_at > b.last_activity_at ? -1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 
+function needsRefresh(entry: StoreEntry, store: ActivityStore, projects: readonly ProjectSummary[]): boolean {
+  if (!entry.initialized || entry.fetchedRound !== store.sessionsRound) return true;
+  let nonLiveCount = 0;
+  for (const p of projects) {
+    if (store.liveSessions(p.id) !== undefined) continue;
+    nonLiveCount += 1;
+    if (entry.fetchedStamps.get(p.id) !== p.updated_at) return true;
+  }
+  // Check if a project was removed or switched out of live status while its stamp was absent/stale.
+  for (const id of entry.fetchedStamps.keys()) {
+    const p = projects.find((x) => x.id === id);
+    if (!p) return true;
+  }
+  if (nonLiveCount > 0 && entry.fetchedStamps.size === 0) return true;
+  return false;
+}
+
 /**
  * Parallel sessions (decision 96): the sessions the sidebar, Home and the palette list. Rows of projects that are not open
- * come from `listAllSessions` (re-read when a project's `updated_at` moves, as `useOrchestrators` does with agents); the
- * open project's rows are its live list (`setLiveSessions`).
+ * come from `listAllSessions` (re-read when a non-live project's `updated_at` moves, as `useOrchestrators` does with agents); the
+ * open project's rows are its live list (`setLiveSessions`), so turns finishing in the active project do not refetch the global list.
  */
 export function useSessionIndex(projects: readonly ProjectSummary[] | null): SessionIndex {
   const { bridge } = useApp();
   const store = useActivity();
   const version = useSessionsVersion(store);
   const [tick, setTick] = useState(0);
-  const key = `${(projects ?? []).map((p) => `${p.id}:${p.updated_at}`).join(",")}#${store.sessionsRound}`;
 
   useEffect(() => {
     const entry = getEntry(store);
@@ -62,7 +80,7 @@ export function useSessionIndex(projects: readonly ProjectSummary[] | null): Ses
       if (entry.listeners.size === 0 && entry.retryTimer !== null) {
         window.clearTimeout(entry.retryTimer);
         entry.retryTimer = null;
-        entry.key = "";
+        entry.initialized = false;
       }
     };
   }, [store]);
@@ -70,12 +88,17 @@ export function useSessionIndex(projects: readonly ProjectSummary[] | null): Ses
   useEffect(() => {
     if (projects === null) return;
     const entry = getEntry(store);
-    if (entry.key === key) return;
+    if (!needsRefresh(entry, store, projects)) return;
     if (entry.retryTimer !== null) {
       window.clearTimeout(entry.retryTimer);
       entry.retryTimer = null;
     }
-    entry.key = key;
+    const round = store.sessionsRound;
+    const stamps = new Map<string, string>();
+    for (const p of projects) stamps.set(p.id, p.updated_at);
+    entry.initialized = true;
+    entry.fetchedRound = round;
+    entry.fetchedStamps = stamps;
     const promise = store.limit(() => withDeadline(bridge.listAllSessions({ kind: "main", limit: 200 })));
     entry.promise = promise;
     promise.then(
@@ -96,14 +119,14 @@ export function useSessionIndex(projects: readonly ProjectSummary[] | null): Ses
         entry.retryTimer = window.setTimeout(() => {
           entry.retryTimer = null;
           if (entry.listeners.size === 0) return;
-          if (entry.key === key) {
-            entry.key = "";
+          if (entry.fetchedRound === round) {
+            entry.initialized = false;
             notify(entry);
           }
         }, retryDelay(entry.failed));
       },
     );
-  }, [store, bridge, key, projects, tick]);
+  }, [store, bridge, projects, version, tick]);
 
   const entry = reads.get(store);
   const read = entry?.value;

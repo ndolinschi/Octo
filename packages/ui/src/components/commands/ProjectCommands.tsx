@@ -5,7 +5,7 @@ import { cn } from "../../lib/cn";
 import { settingsHref } from "../../lib/route";
 import { useOptionalCode } from "../../state/code";
 import { useProject } from "../../state/project";
-import { useRunsSelector, useRunsStore } from "../../state/projectRuns";
+import { useRunsMetaSelector, useRunsStore } from "../../state/projectRuns";
 import { useOptionalWorkspace } from "../../state/workspace/WorkspaceProvider";
 import { Minimize2, Play, Plus, Settings } from "lucide-react";
 import { Glyph } from "../primitives/Glyph";
@@ -55,7 +55,7 @@ export default function ProjectCommands({
   const { project } = useProject();
   const workspaceId = useOptionalCode()?.workspaceId;
   const [problem, setProblem] = useState<string | null>(null);
-  const busyKey = useRunsSelector((s) =>
+  const busyKey = useRunsMetaSelector((s) =>
     runningRuns(s)
       .map((r) => r.name.toLowerCase())
       .join("\n"),

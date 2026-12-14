@@ -642,7 +642,7 @@ const StreamingReply = memo(function StreamingReply({ agentId, className }: { ag
 });
 
 const LiveThinkingRow = memo(function LiveThinkingRow({ agentId, after }: { agentId: string; after: boolean }) {
-  const text = useAgentThinking(agentId);
+  const text = useBatched(useAgentThinking(agentId));
   return <ThinkingRow text={text} after={after} />;
 });
 

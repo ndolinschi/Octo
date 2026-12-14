@@ -1,11 +1,13 @@
 import { Check, Globe, X } from "lucide-react";
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useMemo, useRef } from "react";
 import { cn } from "../../lib/cn";
 import { durationText, runStatusText, runTone, stripAnsi, type RunTone } from "../../lib/commands/format";
 import { isRunning, type RunView } from "../../lib/commands/runs";
 import { extractLocalUrls } from "../../lib/commands/urls";
 import { useNow } from "../../lib/hooks";
 import type { GlyphState } from "../../lib/stateGlyph";
+import { usePanelVisible } from "../../state/panelVisible";
+import { useRunOutput } from "../../state/projectRuns";
 import { useOptionalWorkspace } from "../../state/workspace/WorkspaceProvider";
 import { Button } from "../primitives/Button";
 import { EmptyState } from "../primitives/EmptyState";
@@ -30,10 +32,13 @@ const FOLLOW_SLACK_PX = 24;
 export function RunPanel({ tab }: { /** The "Run: name" tab (decision 68): fills its tab, names the command, has no close button. */ tab?: string } = {}) {
   const r = useRuns();
   const ws = useOptionalWorkspace();
-  if (!r.panelOpen && tab === undefined) return null;
+  const visible = usePanelVisible();
   const standalone = tab !== undefined;
   const cur = r.current;
-  const localUrl = cur ? extractLocalUrls(cur.output)[0] : undefined;
+  const liveOutput = useRunOutput(standalone && cur ? cur.run.id : null);
+  const rawOutput = standalone ? liveOutput : (cur?.output ?? "");
+  const localUrl = useMemo(() => (cur ? extractLocalUrls(rawOutput)[0] : undefined), [cur, rawOutput]);
+  if (!r.panelOpen && tab === undefined) return null;
   const action =
     cur &&
     (isRunning(cur.run) ? (
@@ -55,7 +60,7 @@ export function RunPanel({ tab }: { /** The "Run: name" tab (decision 68): fills
       >
         {standalone ? (
           cur ? (
-            <RunLine v={cur} />
+            <RunLine v={cur} visible={visible} />
           ) : (
             <span className="min-w-0 flex-1 truncate text-heading text-fg">{tab}</span>
           )
@@ -92,7 +97,7 @@ export function RunPanel({ tab }: { /** The "Run: name" tab (decision 68): fills
         </div>
       )}
       {cur ? (
-        <RunBody v={cur} withLine={!standalone} standalone={standalone} />
+        <RunBody v={cur} output={rawOutput} withLine={!standalone} standalone={standalone} visible={visible} />
       ) : !standalone ? (
         <p className="px-3 py-3 text-sm text-fg-3">Use Run in the header to start a command in this review's copy of the code.</p>
       ) : (
@@ -113,7 +118,7 @@ export function RunPanel({ tab }: { /** The "Run: name" tab (decision 68): fills
  * Name · state glyph · command (dim mono) · duration: the whole status of a run, once. A finished run also says how in words
  * (B10): "Passed" with the done check, as a failure says "Failed (exit 2)".
  */
-function RunLine({ v }: { v: RunView }) {
+function RunLine({ v, visible }: { v: RunView; visible: boolean }) {
   const run = v.run;
   const tone = runTone(run);
   return (
@@ -133,15 +138,15 @@ function RunLine({ v }: { v: RunView }) {
       </span>
       {(tone === "err" || tone === "ok") && <span className={cn("shrink-0 text-xs", TONE[tone])}>{runStatusText(run)}</span>}
       <span className="shrink-0 text-xs text-fg-3 tabular-nums">
-        {isRunning(run) ? <LiveDuration startedAt={run.started_at} /> : durationText(run.duration_ms)}
+        {isRunning(run) ? <LiveDuration startedAt={run.started_at} visible={visible} /> : durationText(run.duration_ms)}
       </span>
     </div>
   );
 }
 
-function RunBody({ v, withLine, standalone }: { v: RunView; withLine: boolean; standalone: boolean }) {
+function RunBody({ v, output, withLine, standalone, visible }: { v: RunView; output: string; withLine: boolean; standalone: boolean; visible: boolean }) {
   const run = v.run;
-  const text = stripAnsi(v.output);
+  const text = useMemo(() => stripAnsi(output), [output]);
   const box = useRef<HTMLPreElement>(null);
   const following = useRef(true);
   useLayoutEffect(() => {
@@ -149,8 +154,8 @@ function RunBody({ v, withLine, standalone }: { v: RunView; withLine: boolean; s
   }, [run.id]);
   useLayoutEffect(() => {
     const el = box.current;
-    if (el && following.current) el.scrollTop = el.scrollHeight;
-  }, [text, run.id]);
+    if (visible && el && following.current) el.scrollTop = el.scrollHeight;
+  }, [text, run.id, visible]);
   const notes = [run.truncated && "Output cut at 5 MB", v.clipped && "Earlier output not shown"].filter(Boolean);
   return (
     <>
@@ -162,7 +167,11 @@ function RunBody({ v, withLine, standalone }: { v: RunView; withLine: boolean; s
               <span className="min-w-0 truncate font-mono" title={`${run.command} in ${run.cwd}`}>
                 {run.command}
               </span>
-              {isRunning(run) ? <LiveDuration startedAt={run.started_at} /> : <span className="tabular-nums">{durationText(run.duration_ms)}</span>}
+              {isRunning(run) ? (
+                <LiveDuration startedAt={run.started_at} visible={visible} />
+              ) : (
+                <span className="tabular-nums">{durationText(run.duration_ms)}</span>
+              )}
             </>
           )}
           {notes.map((n) => (
@@ -188,8 +197,8 @@ function RunBody({ v, withLine, standalone }: { v: RunView; withLine: boolean; s
   );
 }
 
-/** Ticks only while a run is running (decision 76). */
-function LiveDuration({ startedAt }: { startedAt: string }) {
-  const now = useNow(true, 1000);
+/** Ticks only while a run is running and visible (decision 76). */
+function LiveDuration({ startedAt, visible }: { startedAt: string; visible: boolean }) {
+  const now = useNow(visible, 1000, !visible);
   return <span className="tabular-nums">{durationText(Math.max(0, now - Date.parse(startedAt)))}</span>;
 }

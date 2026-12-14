@@ -38,6 +38,38 @@ export function plainShaping(text: string): boolean {
   return text.length > PLAIN_SHAPING_CHARS || hasLongWord(text);
 }
 
+/**
+ * Incremental version of `plainShaping` for keystroke typing: on append at the end, checks only the trailing
+ * `LONG_WORD_CHARS` window (plus new text) instead of rescanning the entire buffer from index 0.
+ */
+export function nextPlainShaping(prevText: string, prevResult: boolean, nextText: string): boolean {
+  if (nextText.length < LONG_WORD_CHARS) return false;
+  if (nextText.length > PLAIN_SHAPING_CHARS) return true;
+  if (nextText === prevText) return prevResult;
+  if (nextText.length > prevText.length && nextText.startsWith(prevText)) {
+    if (prevResult) return true;
+    const scanFrom = Math.max(0, prevText.length - LONG_WORD_CHARS);
+    let run = 0;
+    for (let i = scanFrom; i < nextText.length; i++) {
+      if (isSpace(nextText.charCodeAt(i))) run = 0;
+      else if (++run >= LONG_WORD_CHARS) return true;
+    }
+    return false;
+  }
+  return plainShaping(nextText);
+}
+
+let prevShapingText = "";
+let prevShapingResult = false;
+
+/** Single-entry cached `nextPlainShaping` safe to call directly during render. */
+export function plainShapingIncremental(text: string): boolean {
+  const res = nextPlainShaping(prevShapingText, prevShapingResult, text);
+  prevShapingText = text;
+  prevShapingResult = res;
+  return res;
+}
+
 /** Whether `text` holds a word of `LONG_WORD_CHARS` or more (one pass; a regex took 60 ms on 2.4 MB). */
 export function hasLongWord(text: string): boolean {
   if (text.length < LONG_WORD_CHARS) return false;

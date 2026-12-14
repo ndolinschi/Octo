@@ -135,7 +135,7 @@ export function pollingEventSource(opts: PollingOptions): EventSourceCtor {
       for (const l of this.listeners.get(type) ?? []) l({ data });
     }
 
-    private async get(url: string): Promise<{ status: number; body: unknown }> {
+    private async get(url: string): Promise<{ status: number; body: unknown; poll?: ParsedPoll | null }> {
       // This poll's own signal: aborted by `close()`, by `wake()`, or by its deadline.
       const one = new AbortController();
       this.stepAbort = one;
@@ -146,13 +146,21 @@ export function pollingEventSource(opts: PollingOptions): EventSourceCtor {
       try {
         const res = await opts.fetch(url, { headers: { Authorization: `Bearer ${opts.token}` }, signal: one.signal });
         let body: unknown = null;
+        let poll: ParsedPoll | null = null;
+        const withText = res as { text?: () => Promise<string> };
         try {
-          body = await res.json();
+          if (typeof withText.text === "function") {
+            const raw = await withText.text();
+            if (res.status === 200) poll = parsePollText(raw);
+            if (!poll && raw) body = JSON.parse(raw);
+          } else {
+            body = await res.json();
+          }
         } catch (err) {
           if (one.signal.aborted) throw err;
           body = null; // an unreadable answer counts as an empty poll; the next one tries again
         }
-        return { status: res.status, body };
+        return { status: res.status, body, poll };
       } finally {
         clearTimeout(timer);
         this.abort.signal.removeEventListener("abort", stop);
@@ -173,15 +181,15 @@ export function pollingEventSource(opts: PollingOptions): EventSourceCtor {
       }
     }
 
-    private async run(poll: string): Promise<void> {
+    private async run(pollUrl: string): Promise<void> {
       let stream: string | null = null;
       let failures = 0;
       try {
         while (!this.closed) {
           try {
             this.woke = false;
-            const url: string = stream ? `${poll}?stream=${encodeURIComponent(stream)}&wait=${String(wait)}` : poll;
-            const { status, body } = await this.get(url);
+            const url: string = stream ? `${pollUrl}?stream=${encodeURIComponent(stream)}&wait=${String(wait)}` : pollUrl;
+            const { status, body, poll } = await this.get(url);
             if (this.isClosed()) return;
             if (status === 401 || status === 403) {
               this.readyState = 2;
@@ -193,16 +201,24 @@ export function pollingEventSource(opts: PollingOptions): EventSourceCtor {
               this.readyState = 0;
               continue;
             }
-            if (status !== 200 || !isPoll(body)) throw new Error(`poll answered ${String(status)}`);
+            if (status !== 200 || (!poll && !isPoll(body))) throw new Error(`poll answered ${String(status)}`);
             failures = 0;
+            const nextStream = poll ? poll.stream : (body as { stream: string }).stream;
             if (!stream) {
-              stream = body.stream;
+              stream = nextStream;
               this.readyState = 1;
               this.onopen?.({ type: "open" });
             }
-            for (const ev of body.events) {
-              if (this.isClosed()) return;
-              if (isRecord(ev) && typeof ev.type === "string") this.emit(ev.type, JSON.stringify(ev));
+            if (poll) {
+              for (const ev of poll.events) {
+                if (this.isClosed()) return;
+                this.emit(ev.type, ev.raw);
+              }
+            } else {
+              for (const ev of (body as { events: unknown[] }).events) {
+                if (this.isClosed()) return;
+                if (isRecord(ev) && typeof ev.type === "string") this.emit(ev.type, JSON.stringify(ev));
+              }
             }
             this.emit("heartbeat", "{}");
           } catch {
@@ -230,6 +246,176 @@ export function pollingEventSource(opts: PollingOptions): EventSourceCtor {
       }
     }
   };
+}
+
+type ParsedPoll = { stream: string; events: { type: string; raw: string }[] };
+
+function skipWs(s: string, i: number): number {
+  while (i < s.length) {
+    const c = s.charCodeAt(i);
+    if (c === 0x20 || c === 0x09 || c === 0x0a || c === 0x0d) i++;
+    else break;
+  }
+  return i;
+}
+
+function scanString(s: string, start: number): { value: string; end: number } | null {
+  if (s.charCodeAt(start) !== 0x22) return null;
+  let i = start + 1;
+  let escaped = false;
+  while (i < s.length) {
+    const c = s.charCodeAt(i);
+    if (c === 0x22) {
+      const end = i + 1;
+      const value = escaped ? (JSON.parse(s.slice(start, end)) as string) : s.slice(start + 1, i);
+      return { value, end };
+    }
+    if (c === 0x5c) {
+      escaped = true;
+      i += 2;
+      continue;
+    }
+    i++;
+  }
+  return null;
+}
+
+function skipValue(s: string, start: number): number {
+  let i = skipWs(s, start);
+  const first = s.charCodeAt(i);
+  if (first === 0x22) {
+    return scanString(s, i)?.end ?? -1;
+  }
+  if (first === 0x7b || first === 0x5b) {
+    let depth = 0;
+    while (i < s.length) {
+      const c = s.charCodeAt(i);
+      if (c === 0x22) {
+        const end = scanString(s, i)?.end ?? -1;
+        if (end < 0) return -1;
+        i = end;
+        continue;
+      }
+      if (c === 0x7b || c === 0x5b) depth++;
+      else if (c === 0x7d || c === 0x5d) {
+        depth--;
+        if (depth === 0) return i + 1;
+      }
+      i++;
+    }
+    return -1;
+  }
+  while (i < s.length) {
+    const c = s.charCodeAt(i);
+    if (c === 0x2c || c === 0x5d || c === 0x7d || c === 0x20 || c === 0x09 || c === 0x0a || c === 0x0d) break;
+    i++;
+  }
+  return i > start ? i : -1;
+}
+
+function scanEventObject(s: string, start: number): { type: string | null; end: number } | null {
+  let i = skipWs(s, start + 1);
+  let type: string | null = null;
+  if (s.charCodeAt(i) === 0x7d) return { type: null, end: i + 1 };
+  while (i < s.length) {
+    const key = scanString(s, i);
+    if (!key) return null;
+    i = skipWs(s, key.end);
+    if (s.charCodeAt(i) !== 0x3a) return null;
+    i = skipWs(s, i + 1);
+    if (key.value === "type") {
+      if (s.charCodeAt(i) === 0x22) {
+        const val = scanString(s, i);
+        if (!val) return null;
+        type = val.value;
+        i = val.end;
+      } else {
+        i = skipValue(s, i);
+        if (i < 0) return null;
+      }
+    } else {
+      i = skipValue(s, i);
+      if (i < 0) return null;
+    }
+    i = skipWs(s, i);
+    const sep = s.charCodeAt(i);
+    if (sep === 0x2c) {
+      i = skipWs(s, i + 1);
+      continue;
+    }
+    if (sep === 0x7d) return { type, end: i + 1 };
+    return null;
+  }
+  return null;
+}
+
+/** Extracts `stream` and raw JSON slices for each event object without parsing+re-stringifying event payloads. */
+export function parsePollText(raw: string): ParsedPoll | null {
+  let i = skipWs(raw, 0);
+  if (raw.charCodeAt(i) !== 0x7b) return null;
+  i = skipWs(raw, i + 1);
+  if (raw.charCodeAt(i) === 0x7d) return null;
+  let stream: string | null = null;
+  let events: { type: string; raw: string }[] | null = null;
+  while (i < raw.length) {
+    const key = scanString(raw, i);
+    if (!key) return null;
+    i = skipWs(raw, key.end);
+    if (raw.charCodeAt(i) !== 0x3a) return null;
+    i = skipWs(raw, i + 1);
+    if (key.value === "stream") {
+      const val = scanString(raw, i);
+      if (!val) return null;
+      stream = val.value;
+      i = val.end;
+    } else if (key.value === "events") {
+      if (raw.charCodeAt(i) !== 0x5b) return null;
+      events = [];
+      i = skipWs(raw, i + 1);
+      if (raw.charCodeAt(i) === 0x5d) {
+        i++;
+      } else {
+        while (i < raw.length) {
+          if (raw.charCodeAt(i) === 0x7b) {
+            const objStart = i;
+            const ev = scanEventObject(raw, objStart);
+            if (!ev) return null;
+            if (ev.type !== null) events.push({ type: ev.type, raw: raw.slice(objStart, ev.end) });
+            i = ev.end;
+          } else {
+            i = skipValue(raw, i);
+            if (i < 0) return null;
+          }
+          i = skipWs(raw, i);
+          const sep = raw.charCodeAt(i);
+          if (sep === 0x2c) {
+            i = skipWs(raw, i + 1);
+            continue;
+          }
+          if (sep === 0x5d) {
+            i++;
+            break;
+          }
+          return null;
+        }
+      }
+    } else {
+      i = skipValue(raw, i);
+      if (i < 0) return null;
+    }
+    i = skipWs(raw, i);
+    const sep = raw.charCodeAt(i);
+    if (sep === 0x2c) {
+      i = skipWs(raw, i + 1);
+      continue;
+    }
+    if (sep === 0x7d) {
+      i = skipWs(raw, i + 1);
+      return i === raw.length && stream !== null && events !== null ? { stream, events } : null;
+    }
+    return null;
+  }
+  return null;
 }
 
 function isRecord(v: unknown): v is Record<string, unknown> {

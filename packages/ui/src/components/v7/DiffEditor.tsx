@@ -3,11 +3,12 @@ import { memo, useEffect, useRef, useState } from "react";
 import type { MonacoApi } from "../../lib/buffers";
 import { cn } from "../../lib/cn";
 import { errorMessage } from "../../lib/format";
-import { useLatest } from "../../lib/hooks";
+import { useAutoLayout, useLatest } from "../../lib/hooks";
 import { monoFont } from "../../lib/monoFont";
 import { usePhone } from "../../lib/phone";
 import { useDelayedLoading } from "../../lib/hooksMore";
 import { DIFF_FLASH_MS, type DiffLayout } from "../../lib/v7/changes";
+import { usePanelVisible } from "../../state/panelVisible";
 import { EditorContextMenu } from "../shared/EditorContextMenu";
 import { Spinner } from "../primitives/Status";
 import { DiffComments, type LineComment } from "./DiffComments";
@@ -45,6 +46,8 @@ export const DiffEditor = memo(function DiffEditor(props: {
   const [mod, setMod] = useState<DiffMonaco | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [editor, setEditor] = useState<Monaco.editor.IStandaloneDiffEditor | null>(null);
+  const panelVisible = usePanelVisible();
+  useAutoLayout(host, editor, panelVisible);
   // Until the first diff of the shown texts is computed, Monaco shows both texts without colour, which reads as "no
   // changes" (WebKit took 2.4–3.8 s, Chromium 0.2–0.7): one loading state from the editor's chunk to the computed diff
   // (the text dimmed under the spinner), shown after 200 ms so a quick diff never shows it.
@@ -75,7 +78,7 @@ export const DiffEditor = memo(function DiffEditor(props: {
     const ed = mod.monaco.editor.createDiffEditor(host.current, {
       readOnly: true,
       originalEditable: false,
-      automaticLayout: true,
+      automaticLayout: false,
       fontFamily: monoFont(),
       fontSize: 13,
       lineHeight: 20,

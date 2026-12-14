@@ -133,13 +133,13 @@ function ConversationBody({ agentId, tab = CHAT, rewindRef }: { agentId: string;
   const spot = useSessionScope()?.memoryKey ?? tab;
   const spotStore = useScrollSpot(projectId, spot);
   const saved = memory?.get(spot, SCROLL_MEMORY) ?? spotStore.stored;
+  // A conversation kept alive in a background tab returns to the end when shown again (if it was there).
+  const shown = ws ? ws.isVisible(tab) : true;
   const scroll = useStickToBottom<HTMLDivElement>(
     [messages, hasStreaming, agent?.status, agentId],
     saved ? saved.atBottom : isOrchestrator || agent?.status === "running",
+    shown,
   );
-
-  // A conversation kept alive in a background tab returns to the end when shown again (if it was there).
-  const shown = ws ? ws.isVisible(tab) : true;
   const { restick } = scroll;
   useLayoutEffect(() => {
     if (shown) restick();
@@ -180,7 +180,7 @@ function ConversationBody({ agentId, tab = CHAT, rewindRef }: { agentId: string;
       rewindRef.current = undefined;
     };
   }, [rewindRef, newestRequest]);
-  useViewTurn(scroll.ref, projectId, isOrchestrator, requests.length);
+  useViewTurn(scroll.ref, projectId, isOrchestrator, requests.length, scroll.atBottom);
   useTurnRequests({
     root: scroll.ref,
     projectId,

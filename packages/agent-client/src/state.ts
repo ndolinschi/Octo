@@ -1253,22 +1253,67 @@ export function ancestorsOf(state: ProjectState, agentId: string): Agent[] {
   return chain;
 }
 
-export function agentBySpawnToolUse(state: ProjectState, toolUseId: string): Agent | undefined {
-  return Object.values(state.agents).find((a) => a.spawn_tool_use_id === toolUseId);
+type AgentIndex = {
+  bySpawnToolUse: Map<string, Agent>;
+  children: Map<string, Agent[]>;
+  descendantCounts: Map<string, number>;
+};
+
+const agentIndexCache = new WeakMap<Record<string, Agent>, AgentIndex>();
+
+function getAgentIndex(agents: Record<string, Agent>): AgentIndex {
+  let index = agentIndexCache.get(agents);
+  if (index) return index;
+  const bySpawnToolUse = new Map<string, Agent>();
+  const children = new Map<string, Agent[]>();
+  for (const agent of Object.values(agents)) {
+    if (agent.spawn_tool_use_id && !bySpawnToolUse.has(agent.spawn_tool_use_id)) {
+      bySpawnToolUse.set(agent.spawn_tool_use_id, agent);
+    }
+    if (agent.parent_id !== null) {
+      let list = children.get(agent.parent_id);
+      if (!list) children.set(agent.parent_id, (list = []));
+      list.push(agent);
+    }
+  }
+  index = { bySpawnToolUse, children, descendantCounts: new Map() };
+  agentIndexCache.set(agents, index);
+  return index;
 }
 
-function countDescendants(state: ProjectState, agentId: string, seen: Set<string>): number {
-  let sum = 0;
-  for (const child of childrenOf(state, agentId)) {
-    if (seen.has(child.id)) continue;
-    seen.add(child.id);
-    sum += 1 + countDescendants(state, child.id, seen);
+export function agentBySpawnToolUse(state: ProjectState, toolUseId: string): Agent | undefined {
+  return getAgentIndex(state.agents).bySpawnToolUse.get(toolUseId);
+}
+
+function countDescendants(index: AgentIndex, agentId: string, seen: Set<string>): { count: number; cyclic: boolean } {
+  const cached = index.descendantCounts.get(agentId);
+  if (cached !== undefined) return { count: cached, cyclic: false };
+  const kids = index.children.get(agentId);
+  if (!kids || kids.length === 0) {
+    index.descendantCounts.set(agentId, 0);
+    return { count: 0, cyclic: false };
   }
-  return sum;
+  let sum = 0;
+  let cyclic = false;
+  for (const child of kids) {
+    if (seen.has(child.id)) {
+      cyclic = true;
+      continue;
+    }
+    seen.add(child.id);
+    const sub = countDescendants(index, child.id, seen);
+    if (sub.cyclic) cyclic = true;
+    sum += 1 + sub.count;
+  }
+  if (!cyclic) index.descendantCounts.set(agentId, sum);
+  return { count: sum, cyclic };
 }
 
 export function descendantCount(state: ProjectState, agentId: string): number {
-  return countDescendants(state, agentId, new Set([agentId]));
+  const index = getAgentIndex(state.agents);
+  const cached = index.descendantCounts.get(agentId);
+  if (cached !== undefined) return cached;
+  return countDescendants(index, agentId, new Set([agentId])).count;
 }
 
 export function toolResultFor(messages: Message[], toolUseId: string): Extract<ContentBlock, { type: "tool_result" }> | undefined {

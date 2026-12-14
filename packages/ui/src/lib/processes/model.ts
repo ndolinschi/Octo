@@ -123,7 +123,9 @@ export function buildProcessList(state: RunsState, workers: readonly WorkerProce
     kind: "command",
     key: commandKey(v.run.id),
     run: v.run,
-    output: v.output,
+    get output() {
+      return v.output;
+    },
     clipped: v.clipped,
   }));
   const workerItems: ProcessItem[] = workers.map((w) => ({

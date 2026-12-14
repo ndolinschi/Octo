@@ -34,6 +34,7 @@ export function durationText(ms: number): string {
 
 /** Terminal colour and cursor codes are not rendered; they would show as noise in a plain `<pre>`. */
 export function stripAnsi(text: string): string {
+  if (!text.includes("\u001b") && !text.includes("\r")) return text;
   // eslint-disable-next-line no-control-regex -- the escape character is the thing being matched
   return text.replace(/\u001b\[[0-9;?]*[ -/]*[@-~]/g, "").replace(/\r(?!\n)/g, "\n");
 }

@@ -6,7 +6,7 @@ import remarkGfm from "remark-gfm";
 import { useScrollFade } from "../../lib/hooks";
 import { useCopy } from "../../lib/hooksMore";
 import { isShellLang, queueTerminalCommand } from "../../state/terminalRun";
-import { useOptionalWorkspace } from "../../state/workspace/WorkspaceProvider";
+import { useOptionalWorkspaceActions } from "../../state/workspace/WorkspaceProvider";
 import { InlineCode } from "./FileLink";
 import { readyLazy } from "../../lib/readyLazy";
 import { MarkdownImage } from "./MarkdownImage";
@@ -100,11 +100,11 @@ function StandardCodeBlock({ code, lang }: { code: string; lang: string | undefi
   const streaming = useContext(StreamingContext);
   const [copied, copy] = useCopy();
   const [sent, setSent] = useState(false);
-  const ws = useOptionalWorkspace();
+  const ws = useOptionalWorkspaceActions();
   const canRun = Boolean(ws?.toolEnabled("terminal") && isShellLang(lang) && code.trim().length > 0);
   const pre = useRef<HTMLPreElement>(null);
   const [scrolls, setScrolls] = useState(false);
-  useScrollFade(pre, "x", setScrolls);
+  useScrollFade(pre, "x", setScrolls, { observeMutations: false });
   useEffect(() => {
     if (!sent) return;
     const id = window.setTimeout(() => setSent(false), 1500);
@@ -252,7 +252,7 @@ const COMPONENTS: Components = {
 
 const WITH_FILE_LINKS: Components = { ...COMPONENTS, code: ({ children }) => <InlineCode>{children}</InlineCode> };
 
-import { splitMarkdownSections, splitStableMarkdown } from "../../lib/markdownSplit";
+import { parseStreamingFence, splitMarkdownSections, splitStableMarkdown } from "../../lib/markdownSplit";
 
 /** Settled texts whose rendering is kept, most recently used last. */
 const KEPT_MAX = 400;
@@ -292,6 +292,25 @@ const MarkdownChunk = memo(function MarkdownChunk({ text, components, keep = tru
   );
 });
 
+const StreamingTail = memo(function StreamingTail({
+  text,
+  components,
+  allowFenceFastPath,
+}: {
+  text: string;
+  components: Components;
+  allowFenceFastPath: boolean;
+}) {
+  const fence = useMemo(() => (allowFenceFastPath ? parseStreamingFence(text) : null), [allowFenceFastPath, text]);
+  if (fence) {
+    if (fence.lang?.toLowerCase() === "mermaid") {
+      return <PlainMermaidFallback code={fence.code} streaming />;
+    }
+    return <StandardCodeBlock code={fence.code} lang={fence.lang} />;
+  }
+  return <MarkdownChunk text={text} components={components} keep={false} />;
+});
+
 export const Markdown = memo(function Markdown(props: {
   text: string;
   className?: string;
@@ -306,6 +325,7 @@ export const Markdown = memo(function Markdown(props: {
   const resolved = useMemo(() => (overrides ? { ...base, ...overrides } : base), [base, overrides]);
   const parts = useMemo(() => (streaming ? splitStableMarkdown(text) : null), [streaming, text]);
   const sections = useMemo(() => (streaming ? null : splitMarkdownSections(text)), [streaming, text]);
+  const allowFenceFastPath = !overrides;
 
   return (
     <div className={className ?? "octo-prose"} data-streaming={streaming ? "" : undefined}>
@@ -316,7 +336,7 @@ export const Markdown = memo(function Markdown(props: {
           ))}
           {parts.tail && (
             <StreamingContext.Provider value={true}>
-              <MarkdownChunk text={parts.tail} components={resolved} keep={false} />
+              <StreamingTail text={parts.tail} components={resolved} allowFenceFastPath={allowFenceFastPath} />
             </StreamingContext.Provider>
           )}
         </>
@@ -328,7 +348,11 @@ export const Markdown = memo(function Markdown(props: {
         ))
       ) : (
         <StreamingContext.Provider value={Boolean(streaming)}>
-          <MarkdownChunk text={text} components={resolved} keep={!streaming} />
+          {streaming ? (
+            <StreamingTail text={text} components={resolved} allowFenceFastPath={allowFenceFastPath} />
+          ) : (
+            <MarkdownChunk text={text} components={resolved} keep />
+          )}
         </StreamingContext.Provider>
       )}
     </div>

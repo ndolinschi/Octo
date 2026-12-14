@@ -6,6 +6,7 @@ import { STREAK_EMPTY } from "../../lib/streakPresets";
 import { cn } from "../../lib/cn";
 import { allTabs, focusedGroup, parseTab, type Group, type TabId } from "../../state/workspace/layout";
 import { ProjectProvider, useProject } from "../../state/project";
+import { PanelVisibleProvider } from "../../state/panelVisible";
 import { initPanelHost, reconcilePanelHost } from "../../state/workspace/panelHost";
 import { useWorkspace } from "../../state/workspace/WorkspaceProvider";
 import { panelClass } from "../shell/Panel";
@@ -280,9 +281,11 @@ const DockPanel = memo(function DockPanel(props: {
       onFocusCapture={focus}
       className="absolute flex flex-col overflow-clip rounded-[calc(var(--radius-xl)-1px)] focus:outline-none focus-visible:shadow-none max-sm:rounded-none phone:rounded-none"
     >
-      <GroupProvider group={group}>
-        <TabView tab={tab} />
-      </GroupProvider>
+      <PanelVisibleProvider visible={!hidden}>
+        <GroupProvider group={group}>
+          <TabView tab={tab} />
+        </GroupProvider>
+      </PanelVisibleProvider>
     </div>
   );
 });

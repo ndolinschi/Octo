@@ -43,6 +43,7 @@ import { useWidth } from "../../lib/useWidth";
 /** Below this width the file list becomes a picker above the diff. */
 const NARROW_BELOW = 760;
 const FILES_WIDTH = 288;
+const EMPTY_ZONES: readonly DiffZone[] = [];
 const FILES_MIN = 180;
 const FILES_MAX = 560;
 const DIFF_MIN_PX = 360;
@@ -342,7 +343,10 @@ function Ready(props: {
     () => (split ? fileThreads.apart : [...fileThreads.apart, ...fileThreads.inline.filter((t) => t.side === "old")]),
     [split, fileThreads],
   );
-  const zones = useMemo<DiffZone[]>(() => drawn.map((t) => ({ key: t.id, side: t.side, line: t.line ?? 1 })), [drawn]);
+  const zones = useMemo<readonly DiffZone[]>(
+    () => (drawn.length === 0 ? EMPTY_ZONES : drawn.map((t) => ({ key: t.id, side: t.side, line: t.line ?? 1 }))),
+    [drawn],
+  );
   const rows = useMemo(() => threadRows(drawn, apart), [drawn, apart]);
   const showThread = (id: string | null, row: ThreadRow | null) => {
     setCurrentThread(id);

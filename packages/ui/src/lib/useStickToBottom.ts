@@ -16,7 +16,7 @@ export type ScrollPosition = { top: number; atBottom: boolean };
  * never left under the composer. A view hidden by its tab (display: none) keeps its intent: shown again,
  * it returns to the end or its saved reading position. Scroll events of the smooth Jump-to-latest animation are not the reader's.
  */
-export function useStickToBottom<T extends HTMLElement>(deps: unknown[], initialStick = true) {
+export function useStickToBottom<T extends HTMLElement>(deps: unknown[], initialStick = true, visible = true) {
   const ref = useRef<T>(null);
   const [atBottom, setAtBottom] = useState(true);
   const atBottomRef = useRef(initialStick);
@@ -37,6 +37,7 @@ export function useStickToBottom<T extends HTMLElement>(deps: unknown[], initial
   const touchY = useRef<number | null>(null);
   const pointerHeld = useRef(false);
   useEffect(() => {
+    if (!visible) return;
     const inside = (e: Event) => e.target instanceof Node && !!ref.current?.contains(e.target);
     const stopGlide = () => {
       if (!gliding.current) return;
@@ -144,7 +145,7 @@ export function useStickToBottom<T extends HTMLElement>(deps: unknown[], initial
       window.removeEventListener("blur", onUp);
       document.removeEventListener("selectionchange", onSelection);
     };
-  }, []);
+  }, [visible]);
 
   const onScroll = useCallback(() => {
     const el = ref.current;
@@ -257,16 +258,22 @@ export function useStickToBottom<T extends HTMLElement>(deps: unknown[], initial
   }, [initialStick]);
 
   useLayoutEffect(() => {
-    if (atBottomRef.current && !gliding.current && !pointerHeld.current) scrollToBottom(false);
-  }, deps);
+    if (visible && atBottomRef.current && !gliding.current && !pointerHeld.current) scrollToBottom(false);
+  }, [visible, ...deps]);
 
   // Reflow (a group resized, a prompt expanded, the composer shrank) keeps a reader at the bottom there;
   // coming back from hidden (the tab was in the background while the turn went on) returns to the end or reading position.
   const observed = useRef<{ el: Element; child: Element | null; ro: ResizeObserver } | null>(null);
   useEffect(() => {
+    if (!visible) {
+      observed.current?.ro.disconnect();
+      observed.current = null;
+      hidden.current = true;
+      return;
+    }
     const el = ref.current;
     // The content wrapper can be replaced under the same scroller (loading state → transcript): observe the current one.
-    if (observed.current?.el === el && observed.current.child === el.firstElementChild) return;
+    if (observed.current?.el === el && observed.current.child === el?.firstElementChild) return;
     observed.current?.ro.disconnect();
     observed.current = null;
     if (!el || typeof ResizeObserver === "undefined") return;
@@ -299,7 +306,8 @@ export function useStickToBottom<T extends HTMLElement>(deps: unknown[], initial
     ro.observe(el);
     if (el.firstElementChild) ro.observe(el.firstElementChild);
     observed.current = { el, child: el.firstElementChild, ro };
-  });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `deps` is caller-supplied layout/message keys
+  }, [visible, ...deps]);
   useEffect(
     () => () => {
       // Cleared too: a remount (React strict mode, a kept-alive tab) must observe again, not trust a disconnected observer.

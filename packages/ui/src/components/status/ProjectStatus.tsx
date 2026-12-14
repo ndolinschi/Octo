@@ -1,5 +1,5 @@
-import { eventInSession } from "@octo/agent-client";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { sessionBridge } from "@octo/agent-client";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { budgetState } from "../../lib/modelsMore";
 import { modelName } from "../../lib/models";
@@ -7,12 +7,13 @@ import { settingsHref } from "../../lib/route";
 import { topModelLines } from "../../lib/usage/modelLines";
 import { changedFileCount, changedText } from "../../lib/statusBar";
 import { runningRuns, runningText } from "../../lib/projectRuns";
-import { useRunsSelector } from "../../state/projectRuns";
+import { useRunsMetaSelector } from "../../state/projectRuns";
 import { StateGlyph } from "../primitives/StateGlyph";
 import { useApp } from "../../state/app";
-import { useProject } from "../../state/project";
+import { useProject, useProjectEnv, useProjectMetaSelector } from "../../state/project";
 import { useStatusSlots } from "../../state/statusSlots";
-import { useOptionalWorkspace } from "../../state/workspace/WorkspaceProvider";
+import { bindTurnChangesEvents, loadTurnChanges, subscribeTurnChanges, turnChangesEntry } from "../../state/turnChanges";
+import { useOptionalWorkspace, useOptionalWorkspaceActions } from "../../state/workspace/WorkspaceProvider";
 import { Glyph } from "../primitives/Glyph";
 import { MiddleText } from "../primitives/MiddleText";
 import { GLYPH } from "../primitives/glyphs";
@@ -36,40 +37,23 @@ export function ProjectStatus() {
 }
 
 function useChangedFiles(): number {
-  const { bridge } = useApp();
-  const { projectId, state, parallel, onEvent } = useProject();
+  const { bridge, projectId, onEvent, reload } = useProjectEnv();
+  const parallel = useProjectMetaSelector((m) => m.parallel);
+  const defaultId = useProjectMetaSelector((m) => m.defaultSessionId);
   const ws = useOptionalWorkspace();
-  const sessionId = parallel ? (ws?.focusedSessionId ?? state.sessions.defaultId) : null;
-  const [result, setResult] = useState<{ projectId: string; sessionId: string | null; count: number } | null>(null);
-  const [recorded, setRecorded] = useState(0);
-  useEffect(
-    () =>
-      onEvent((e) => {
-        if (e.type !== "change.recorded") return;
-        if (sessionId && !eventInSession(e, sessionId)) return;
-        setRecorded((n) => n + 1);
-      }),
-    [onEvent, sessionId],
-  );
-  useEffect(() => {
-    const listChanges = bridge.listChanges;
-    if (!listChanges) return;
-    let alive = true;
-    // A harness without recorded changes (or a failed read) shows no count: the Changes tab itself says why.
-    listChanges.call(bridge, projectId, undefined, sessionId ? { sessionId } : undefined).then(
-      (turns) => alive && setResult({ projectId, sessionId, count: changedFileCount(turns) }),
-      () => alive && setResult({ projectId, sessionId, count: 0 }),
-    );
-    return () => {
-      alive = false;
-    };
-  }, [bridge, projectId, sessionId, recorded]);
-  return result && result.projectId === projectId && result.sessionId === sessionId ? result.count : 0;
+  const sessionId = parallel ? (ws?.focusedSessionId ?? defaultId) : null;
+  const scopedBridge = useMemo(() => (sessionId ? sessionBridge(bridge, sessionId) : bridge), [bridge, sessionId]);
+  const e = turnChangesEntry(scopedBridge, projectId);
+  const subscribe = useCallback((l: () => void) => subscribeTurnChanges(e, l), [e]);
+  const count = useSyncExternalStore(subscribe, () => (e.data ? changedFileCount(e.data) : 0));
+  useEffect(() => void loadTurnChanges(scopedBridge, projectId, e, reload), [scopedBridge, projectId, e, reload]);
+  useEffect(() => bindTurnChangesEvents(e, scopedBridge, projectId, onEvent), [e, scopedBridge, projectId, onEvent]);
+  return count;
 }
 
 function Start() {
   const { project } = useProject();
-  const ws = useOptionalWorkspace();
+  const ws = useOptionalWorkspaceActions();
   const changed = useChangedFiles();
   if (!project || project.id === "__bots__") return null;
   const { folders } = project;
@@ -101,9 +85,9 @@ function Start() {
 
 function End() {
   const { project } = useProject();
-  const ws = useOptionalWorkspace();
+  const ws = useOptionalWorkspaceActions();
   const budget = project ? budgetState(project.spent_usd, project.budget_usd) : null;
-  const running = useRunsSelector((s) => runningRuns(s).length);
+  const running = useRunsMetaSelector((s) => runningRuns(s).length);
   const text = runningText(running);
   return (
     <>
@@ -119,9 +103,9 @@ function End() {
 }
 
 function Budget({ budget, spent }: { budget: NonNullable<ReturnType<typeof budgetState>>; spent: number | null }) {
-  const ws = useOptionalWorkspace();
+  const ws = useOptionalWorkspaceActions();
   const { bridge } = useApp();
-  const { projectId } = useProject();
+  const { projectId } = useProjectEnv();
   // Decision 86 d: the tooltip adds the project's top models by tokens, read on the first hover or focus (and again once the spend changed).
   const [usage, setUsage] = useState<{ projectId: string; lines: string[] } | null>(null);
   const readAt = useRef<{ projectId: string; spent: number | null } | null>(null);

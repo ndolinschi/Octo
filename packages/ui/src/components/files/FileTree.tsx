@@ -3,7 +3,20 @@ import { Button } from "../primitives/Button";
 import { CommandLine } from "../primitives/CommandLine";
 import { Glyph } from "../primitives/Glyph";
 import { Notice } from "../primitives/Notice";
-import { forwardRef, lazy, memo, Suspense, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import {
+  forwardRef,
+  lazy,
+  memo,
+  Suspense,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from "react";
 import { cn } from "../../lib/cn";
 import { fileKey, fileName, parentPath } from "../../lib/files";
 import { useCompactFolders } from "../../lib/compactFoldersPref";
@@ -14,14 +27,16 @@ import { useCode } from "../../state/code";
 import { useOptionalProject } from "../../state/project";
 import { useOptionalWorkspace } from "../../state/workspace/WorkspaceProvider";
 import { isNode, treeRows, TYPE_AHEAD_MS, typeAhead, type NodeRow, type Row, type StateRow } from "./treeRows";
+import { computeTreeWindow, FILE_TREE_VIRTUAL_THRESHOLD, treeRowTop } from "./treeWindow";
 import { useOptionalComments } from "../../state/comments";
 import { CommentCount, commentsDescription } from "./CommentCount";
 import { fileIcon } from "../primitives/fileIcons";
 import { Highlight } from "../primitives/Highlight";
 import { MiddleText } from "../primitives/MiddleText";
 import { distinctSplit } from "../../lib/distinctSplit";
-import { useLatest } from "../../lib/hooks";
+import { useLatest, useMediaQuery } from "../../lib/hooks";
 import { useDelayedLoading } from "../../lib/hooksMore";
+import { usePhone } from "../../lib/phone";
 import { Spinner } from "../primitives/Status";
 import { Menu, type MenuItem } from "../primitives/Menu";
 import { Presence } from "../primitives/Presence";
@@ -293,9 +308,14 @@ export const FileTree = forwardRef<
   const [menu, setMenu] = useState<{ row: NodeRow; x: number; y: number } | null>(null);
   const [action, setAction] = useState<FileTreeAction | null>(null);
   const openMenu = useCallback((row: NodeRow, at: { x: number; y: number }) => setMenu({ row, ...at }), []);
+  const treeEl = useRef<HTMLDivElement>(null);
   const refs = useRef(new Map<string, HTMLDivElement>());
+  const pendingFocusRef = useRef<string | null>(null);
   const scrollCtrl = useRef(new TreeScrollController());
   const typed = useRef({ text: "", at: 0 });
+  const coarsePointer = useMediaQuery("(pointer: coarse)");
+  const phone = usePhone();
+  const rowHeight = phone ? 44 : coarsePointer ? 40 : 24;
 
   const setRowRef = useCallback((id: string, el: HTMLDivElement | null) => {
     if (el) refs.current.set(id, el);
@@ -312,33 +332,150 @@ export const FileTree = forwardRef<
     scrollCtrl.current.sync(revealTick, selectedKey);
   }, [revealTick, selectedKey]);
 
-  useEffect(() => {
-    const key = scrollCtrl.current.consume(revealTick, selectedKey, (k) => refs.current.has(k));
-    if (key) refs.current.get(key)?.scrollIntoView({ block: "nearest" });
-  }, [revealTick, selectedKey, rows]);
-
-  const { ids, idSet, compactAlias } = useMemo(() => {
+  const { ids, idSet, idIndex, compactAlias } = useMemo(() => {
     const list: string[] = [];
     const set = new Set<string>();
+    const indexMap = new Map<string, number>();
     const alias = new Map<string, string>();
-    for (const r of rows) {
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i];
+      if (!r) continue;
       list.push(r.id);
       set.add(r.id);
+      indexMap.set(r.id, i);
       if (isNode(r) && r.paths.length > 1) {
         for (const p of r.paths) alias.set(fileKey(r.folder, p), r.id);
       }
     }
-    return { ids: list, idSet: set, compactAlias: alias };
+    return { ids: list, idSet: set, idIndex: indexMap, compactAlias: alias };
   }, [rows]);
   // A directory revealed in the middle of a compact row selects that row (decision 98).
   const selectedId = selectedKey ? (compactAlias.get(selectedKey) ?? selectedKey) : null;
   const tabId = focusId && idSet.has(focusId) ? focusId : selectedId && idSet.has(selectedId) ? selectedId : ids[0];
 
-  const focus = useCallback((id: string | undefined) => {
-    if (!id) return;
-    setFocusId(id);
-    refs.current.get(id)?.focus();
-  }, []);
+  const firstRoot = useMemo(() => rows.find((r) => r.kind === "dir" && r.path === ""), [rows]);
+  const rootGapIndexes = useMemo(() => {
+    const out: number[] = [];
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i];
+      if (r && isNode(r) && r.kind === "dir" && r.path === "" && r !== firstRoot) out.push(i);
+    }
+    return out;
+  }, [rows, firstRoot]);
+  const hasRootError = useMemo(() => rows.some((r) => r.kind === "error" && r.path === ""), [rows]);
+  const virtualActive = !hasRootError && rows.length > FILE_TREE_VIRTUAL_THRESHOLD;
+  const [scrollMetrics, setScrollMetrics] = useState<{ scrollTop: number; viewportHeight: number }>({ scrollTop: 0, viewportHeight: 0 });
+  const win = useMemo(
+    () =>
+      virtualActive
+        ? computeTreeWindow({
+            count: rows.length,
+            rowHeight,
+            rootGapIndexes,
+            scrollTop: scrollMetrics.scrollTop,
+            viewportHeight: scrollMetrics.viewportHeight,
+          })
+        : { virtual: false, start: 0, end: rows.length, topPad: 0, bottomPad: 0, totalHeight: 0 },
+    [virtualActive, rows.length, rowHeight, rootGapIndexes, scrollMetrics],
+  );
+
+  useLayoutEffect(() => {
+    const scroller = treeEl.current?.parentElement;
+    if (!virtualActive || !scroller) return;
+    let frame = 0;
+    const sync = () => {
+      frame = 0;
+      const scrollTop = scroller.scrollTop;
+      const viewportHeight = scroller.clientHeight || 600;
+      const next = computeTreeWindow({ count: rows.length, rowHeight, rootGapIndexes, scrollTop, viewportHeight });
+      setScrollMetrics((cur) => {
+        const curWin = computeTreeWindow({
+          count: rows.length,
+          rowHeight,
+          rootGapIndexes,
+          scrollTop: cur.scrollTop,
+          viewportHeight: cur.viewportHeight,
+        });
+        if (curWin.start === next.start && curWin.end === next.end && curWin.topPad === next.topPad && curWin.bottomPad === next.bottomPad) {
+          return cur;
+        }
+        return { scrollTop, viewportHeight };
+      });
+    };
+    const onScroll = () => {
+      if (!frame) frame = requestAnimationFrame(sync);
+    };
+    sync();
+    scroller.addEventListener("scroll", onScroll, { passive: true });
+    const ro = new ResizeObserver(onScroll);
+    ro.observe(scroller);
+    return () => {
+      if (frame) cancelAnimationFrame(frame);
+      scroller.removeEventListener("scroll", onScroll);
+      ro.disconnect();
+    };
+  }, [virtualActive, rows.length, rowHeight, rootGapIndexes]);
+
+  useEffect(() => {
+    const key = scrollCtrl.current.consume(revealTick, selectedKey, (k) => refs.current.has(k));
+    if (key) {
+      refs.current.get(key)?.scrollIntoView({ block: "nearest" });
+      return;
+    }
+    if (virtualActive && selectedKey && scrollCtrl.current.isPendingFor(revealTick, selectedKey)) {
+      const idx = idIndex.get(selectedId ?? selectedKey);
+      const scroller = treeEl.current?.parentElement;
+      if (idx !== undefined && scroller) {
+        const vh = scroller.clientHeight || 600;
+        const top = treeRowTop(idx, rowHeight, rootGapIndexes);
+        scroller.scrollTop = Math.max(0, top - vh / 2);
+        setScrollMetrics({ scrollTop: scroller.scrollTop, viewportHeight: vh });
+      }
+    }
+  }, [revealTick, selectedKey, selectedId, rows, virtualActive, idIndex, rowHeight, rootGapIndexes, win.start, win.end]);
+
+  useLayoutEffect(() => {
+    const pendingId = pendingFocusRef.current;
+    if (!pendingId) return;
+    const el = refs.current.get(pendingId);
+    if (el) {
+      pendingFocusRef.current = null;
+      el.focus();
+    }
+  }, [win.start, win.end]);
+
+  const virtualActiveRef = useLatest(virtualActive);
+  const idIndexRef = useLatest(idIndex);
+  const rowHeightRef = useLatest(rowHeight);
+  const rootGapIndexesRef = useLatest(rootGapIndexes);
+
+  const focus = useCallback(
+    (id: string | undefined) => {
+      if (!id) return;
+      setFocusId(id);
+      const mounted = refs.current.get(id);
+      if (mounted) {
+        pendingFocusRef.current = null;
+        mounted.focus();
+        return;
+      }
+      if (virtualActiveRef.current) {
+        const idx = idIndexRef.current.get(id);
+        const scroller = treeEl.current?.parentElement;
+        if (idx !== undefined && scroller) {
+          pendingFocusRef.current = id;
+          const rh = rowHeightRef.current;
+          const vh = scroller.clientHeight || 600;
+          const top = treeRowTop(idx, rh, rootGapIndexesRef.current);
+          const bottom = top + rh;
+          if (top < scroller.scrollTop) scroller.scrollTop = top;
+          else if (bottom > scroller.scrollTop + vh) scroller.scrollTop = bottom - vh;
+          setScrollMetrics({ scrollTop: scroller.scrollTop, viewportHeight: vh });
+        }
+      }
+    },
+    [virtualActiveRef, idIndexRef, rowHeightRef, rootGapIndexesRef],
+  );
 
   useImperativeHandle(handle, () => ({
     // While filtering, the first match (not its folder) is where ↓ from the input lands.
@@ -417,11 +554,17 @@ export const FileTree = forwardRef<
     [idsRef, rowsRef, focus, onExitTopRef, codeRef, queryRef, activate],
   );
 
-  const firstRoot = rows.find((r) => r.kind === "dir" && r.path === "");
   const roots = useMemo(() => folders.map((f) => f.label), [folders]);
+  const visibleRows = win.virtual ? rows.slice(win.start, win.end) : rows;
   return (
-    <div role="tree" aria-label={label} className="flex flex-col">
-      {rows.map((row) => {
+    <div
+      ref={treeEl}
+      role="tree"
+      aria-label={label}
+      style={win.virtual ? { paddingTop: win.topPad, paddingBottom: win.bottomPad } : undefined}
+      className="flex flex-col"
+    >
+      {visibleRows.map((row) => {
         const indent = indentOf(row.level);
         if (!isNode(row)) {
           if (row.kind === "error" && row.path === "") {

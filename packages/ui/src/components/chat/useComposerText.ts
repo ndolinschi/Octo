@@ -56,24 +56,84 @@ export function useComposerText(draft: ComposerDraft | undefined) {
     member.current?.save(value);
   }, []);
 
-  const metricsRef = useRef<{ lineHeight: string; minHeight: string; maxHeight: string } | null>(null);
-  const fit = useCallback(() => {
+  const metricsRef = useRef<{ line: number; min: number; max: number; lineHeight: string; minHeight: string; maxHeight: string } | null>(null);
+  const lastFitRef = useRef<{ text: string; width: number; h: number; raw: number; min: number; max: number } | null>(null);
+  const shrinkFrameRef = useRef(0);
+  const fit = useCallback((force = false) => {
     const el = area.current;
     if (!el || SIZED_BY_CSS) return;
-    const top = el.scrollTop;
-    el.style.height = "0px";
-    const cs = (metricsRef.current ??= (() => {
+    const width = el.clientWidth;
+    const prev = lastFitRef.current;
+    const value = el.value;
+    const metrics = (metricsRef.current ??= (() => {
       const s = getComputedStyle(el);
-      return { lineHeight: s.lineHeight, minHeight: s.minHeight, maxHeight: s.maxHeight };
+      const line = px(s.lineHeight) || COMPOSER_LINE;
+      const min = Math.max(line, px(s.minHeight) || 0);
+      const cssMax = px(s.maxHeight);
+      const max = Math.max(min, Number.isNaN(cssMax) ? line * COMPOSER_MAX_LINES : Math.min(cssMax, line * COMPOSER_MAX_LINES));
+      return { line, min, max, lineHeight: s.lineHeight, minHeight: s.minHeight, maxHeight: s.maxHeight };
     })());
-    const raw = el.scrollHeight;
-    const h = fitHeight(raw, cs.lineHeight, cs.minHeight, cs.maxHeight);
-    el.style.height = `${h}px`;
-    // Scrolls once the text is taller than the box it got (the phone caps it lower than ten lines: CSS max-height).
-    el.style.overflowY = raw > h + 1 ? "auto" : "hidden";
-    if (el.scrollTop !== top) el.scrollTop = top;
+
+    if (!force && prev && prev.width === width) {
+      if (value === "") {
+        if (prev.h !== metrics.min) {
+          el.style.height = `${metrics.min}px`;
+          el.style.overflowY = "hidden";
+        }
+        lastFitRef.current = { text: "", width, h: metrics.min, raw: metrics.min, min: metrics.min, max: metrics.max };
+        return;
+      }
+      const isAppend = value.length >= prev.text.length && value.startsWith(prev.text);
+      if (isAppend) {
+        // Already clamped at 10 lines (scrolling): appending more text cannot change height or overflowY.
+        if (prev.h >= metrics.max && prev.raw > metrics.max + 1) {
+          lastFitRef.current = { ...prev, text: value };
+          return;
+        }
+        // Forward typing below max: read scrollHeight directly without forcing a 0px collapse reflow.
+        const raw = el.scrollHeight;
+        if (raw <= prev.h + 1) {
+          lastFitRef.current = { ...prev, text: value, raw };
+          return;
+        }
+        const h = fitHeight(raw, metrics.lineHeight, metrics.minHeight, metrics.maxHeight);
+        if (h !== prev.h) el.style.height = `${h}px`;
+        el.style.overflowY = raw > h + 1 ? "auto" : "hidden";
+        lastFitRef.current = { text: value, width, h, raw, min: metrics.min, max: metrics.max };
+        return;
+      }
+      // Shrinking while already at 1-line minimum height cannot shrink further.
+      if (prev.h <= metrics.min && value.length < prev.text.length) {
+        lastFitRef.current = { ...prev, text: value };
+        return;
+      }
+    }
+
+    const measure = () => {
+      const top = el.scrollTop;
+      el.style.height = "0px";
+      const raw = el.scrollHeight;
+      const h = fitHeight(raw, metrics.lineHeight, metrics.minHeight, metrics.maxHeight);
+      el.style.height = `${h}px`;
+      // Scrolls once the text is taller than the box it got (the phone caps it lower than ten lines: CSS max-height).
+      el.style.overflowY = raw > h + 1 ? "auto" : "hidden";
+      if (el.scrollTop !== top) el.scrollTop = top;
+      lastFitRef.current = { text: el.value, width: el.clientWidth, h, raw, min: metrics.min, max: metrics.max };
+    };
+
+    if (!force && prev && prev.width === width && value.length < prev.text.length && typeof requestAnimationFrame === "function") {
+      if (shrinkFrameRef.current) cancelAnimationFrame(shrinkFrameRef.current);
+      shrinkFrameRef.current = requestAnimationFrame(() => {
+        shrinkFrameRef.current = 0;
+        if (area.current === el) measure();
+      });
+      return;
+    }
+    measure();
   }, []);
-  useLayoutEffect(fit, [text, fit]);
+  useLayoutEffect(() => {
+    fit(false);
+  }, [text, fit]);
   useEffect(() => {
     const el = area.current;
     if (!el || SIZED_BY_CSS || typeof ResizeObserver === "undefined") return;
@@ -82,10 +142,13 @@ export function useComposerText(draft: ComposerDraft | undefined) {
       if (el.clientWidth === width) return;
       width = el.clientWidth;
       metricsRef.current = null;
-      fit();
+      fit(true);
     });
     ro.observe(el);
-    return () => ro.disconnect();
+    return () => {
+      if (shrinkFrameRef.current) cancelAnimationFrame(shrinkFrameRef.current);
+      ro.disconnect();
+    };
   }, [fit]);
 
   /** Replaces the text and puts the caret at `caret` (default: the end) once it is rendered. */

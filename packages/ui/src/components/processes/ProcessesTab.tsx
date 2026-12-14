@@ -35,7 +35,7 @@ import { useApp } from "../../state/app";
 import { useOptionalCode } from "../../state/code";
 import { useHost } from "../../state/host";
 import { useProject } from "../../state/project";
-import { useProjectRunsState, useRunsStore } from "../../state/projectRuns";
+import { useProjectRunsMetaState, useRunsStore } from "../../state/projectRuns";
 import { Button } from "../primitives/Button";
 import { FilterTabs, type Filter } from "../primitives/FilterTabs";
 import { Glyph } from "../primitives/Glyph";
@@ -65,7 +65,7 @@ export default function ProcessesTab() {
   const activeWorkspaceId = code?.workspaceId;
   const defaultCwd = code?.folders[0]?.path ?? project?.folders[0]?.path ?? "";
   const canManage = mayChangeProject(useHost().remoteDevice);
-  const runsState = useProjectRunsState();
+  const runsState = useProjectRunsMetaState();
   const store = useRunsStore();
 
   const [workersState, setWorkersState] = useState<{ projectId: string; list: WorkerProcess[] }>({ projectId, list: [] });
@@ -133,7 +133,7 @@ export default function ProcessesTab() {
 
   // Hydrate tail output for a selected command run whose live stream was not observed in this window.
   const currentCmdId = current?.kind === "command" ? current.run.id : null;
-  const needsTail = current?.kind === "command" && current.output === "" && current.run.output_bytes > 0;
+  const needsTail = current?.kind === "command" && current.run.output_bytes > 0 && store.getOutput(current.run.id) === "";
   useEffect(() => {
     if (!bridge.getCommandRun || !currentCmdId || !needsTail) return;
     let alive = true;

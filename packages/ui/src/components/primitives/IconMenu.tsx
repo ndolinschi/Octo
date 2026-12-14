@@ -12,7 +12,7 @@ import { Presence } from "./Presence";
  *
  * Not for: a menu whose trigger has a word (`MenuButton`), a value choice (`Select`), a context menu at the pointer (`Menu`).
  */
-export function IconMenu(props: { label: string; items: MenuItem[]; icon?: LucideIcon; size?: ControlSize; className?: string }) {
+export function IconMenu(props: { label: string; items: MenuItem[]; icon?: LucideIcon; size?: ControlSize; className?: string; tabIndex?: number }) {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const button = useRef<HTMLButtonElement>(null);
   return (
@@ -24,6 +24,7 @@ export function IconMenu(props: { label: string; items: MenuItem[]; icon?: Lucid
         size={props.size ?? "sm"}
         aria-haspopup="menu"
         aria-expanded={menu !== null}
+        {...(props.tabIndex !== undefined ? { tabIndex: props.tabIndex } : {})}
         className={cn(menu && "bg-active text-fg", props.className)}
         onClick={() => {
           const r = button.current?.getBoundingClientRect();

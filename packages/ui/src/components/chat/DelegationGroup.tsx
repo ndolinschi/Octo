@@ -1,5 +1,5 @@
 import { agentBySpawnToolUse, descendantCount, type Agent } from "@octo/agent-client";
-import { Suspense, useCallback, useRef, type MouseEvent } from "react";
+import { memo, Suspense, useCallback, useRef, type MouseEvent } from "react";
 import { usePhone } from "../../lib/phone";
 import { roleText } from "../../lib/orchestrator";
 import { agentActivity } from "../../lib/orchestratorMore";
@@ -51,7 +51,7 @@ function progress(statuses: SpawnStatus[], interrupted = false): string {
  * Decision 101: a row opens into its run card; while the orchestrator waits on the round, the agents it waits on open by
  * themselves (`waitedCards`: each when at most two, else the first), so the wait shows what it consists of.
  */
-export function DelegationGroup({
+export const DelegationGroup = memo(function DelegationGroup({
   uses,
   live = false,
   end = null,
@@ -101,7 +101,7 @@ export function DelegationGroup({
       </ul>
     </section>
   );
-}
+});
 
 /** The message "Retry" puts in the composer: the helper's name and its task, trimmed to one line. */
 export function retryText(role: string, task: string | undefined): string {

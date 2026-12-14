@@ -5,7 +5,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, use
 import { cn } from "../../lib/cn";
 import { errorMessage } from "../../lib/format";
 import { PANEL_COLUMN } from "../../lib/panelColumn";
-import { useLatest } from "../../lib/hooks";
+import { useBatched, useLatest } from "../../lib/hooks";
 import { useStickToBottom } from "../../lib/useStickToBottom";
 import { settingsHref } from "../../lib/route";
 import { useApp } from "../../state/app";
@@ -92,8 +92,8 @@ function SidePanelBody() {
   const getPendingSideId = useCallback(() => streamStore.getSidePending()?.side_id ?? null, [streamStore]);
   const pendingSideId = useSyncExternalStore(streamStore.subscribeSidePending, getPendingSideId, getPendingSideId);
   const hasPending = pendingSideId !== null;
-  const { ref: scroller, onScroll, restick } = useStickToBottom<HTMLDivElement>([list.length, pendingSideId]);
   const shown = ws ? ws.isVisible(TAB) : true;
+  const { ref: scroller, onScroll, restick } = useStickToBottom<HTMLDivElement>([list.length, pendingSideId], true, shown);
   useLayoutEffect(() => {
     if (shown) restick();
   }, [shown, restick]);
@@ -342,12 +342,15 @@ function SidePanelBody() {
 /** An answer in flight: the agent's reasoning (dim, as it streams), the text so far, and what it is doing now. */
 function Answering({ sideId }: { sideId: string }) {
   const pending = useSidePending();
-  if (pending?.side_id !== sideId) return null;
-  const label = pending.activity?.label ?? (pending.text ? null : "Thinking…");
+  const active = pending?.side_id === sideId;
+  const text = useBatched(active ? pending.text : "");
+  const thinking = useBatched(active ? (pending.thinking ?? "") : "");
+  if (!active) return null;
+  const label = pending.activity?.label ?? (text ? null : "Thinking…");
   return (
     <div className="flex min-w-0 flex-col gap-2">
-      {pending.thinking && !pending.text && <p className="line-clamp-4 text-xs wrap-anywhere whitespace-pre-wrap text-fg-3">{pending.thinking}</p>}
-      {pending.text && <Markdown text={pending.text} className={proseClass("compact")} streaming />}
+      {thinking && !text && <p className="line-clamp-4 text-xs wrap-anywhere whitespace-pre-wrap text-fg-3">{thinking}</p>}
+      {text && <Markdown text={text} className={proseClass("compact")} streaming />}
       {label && (
         <p role="status" className="flex min-h-ctl-xs items-center gap-2 text-sm text-fg-3">
           <Spinner className="text-accent" />

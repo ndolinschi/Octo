@@ -3,6 +3,7 @@ import {
   hasParallelSessions,
   retryDelay,
   sessionRoot,
+  type Bridge,
   type BridgeEvent,
   type Note,
   type NoteDocument,
@@ -16,7 +17,7 @@ import {
 } from "@octo/agent-client";
 import { rewoundLabel } from "../lib/compact";
 import { withDeadline } from "../lib/deadline";
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useApp } from "./app";
 import { useActivity } from "./activity";
 import { projectReducer } from "./projectReducer";
@@ -31,6 +32,70 @@ import { createStreamStore, StreamStoreProvider } from "./streamStore";
 export type SessionChange = { kind: "upsert"; session: ProjectSession } | { kind: "remove"; ids: string[] } | { kind: "current"; id: string; previous: string };
 
 export type LiveStatus = "connecting" | "live" | "reconnecting";
+
+/** How long a snapshot hydrated by `ProjectPreload` counts as fresh so immediate handoff skips duplicate `syncAll()`. */
+export const PRELOAD_FRESH_TTL_MS = 5000;
+
+export type ProjectEnvValue = {
+  projectId: string;
+  bridge: Bridge;
+  onEvent(listener: (event: BridgeEvent) => void): () => void;
+  reload(): Promise<void>;
+};
+
+export const {
+  Provider: ProjectEnvContextProvider,
+  useRequired: useProjectEnv,
+  useOptional: useOptionalProjectEnv,
+} = createRequiredContext<ProjectEnvValue>("useProjectEnv");
+
+export type ProjectMeta = {
+  live: LiveStatus;
+  projectName: string | null;
+  sessions: readonly ProjectSession[];
+  parallel: boolean;
+  defaultSessionId: string | null;
+};
+
+type MetaStore = {
+  get(): ProjectMeta;
+  set(next: ProjectMeta): void;
+  subscribe(listener: () => void): () => void;
+};
+
+function createMetaStore(initial: ProjectMeta): MetaStore {
+  let cur = initial;
+  const listeners = new Set<() => void>();
+  return {
+    get: () => cur,
+    set: (next) => {
+      if (
+        cur.live === next.live &&
+        cur.projectName === next.projectName &&
+        cur.sessions === next.sessions &&
+        cur.parallel === next.parallel &&
+        cur.defaultSessionId === next.defaultSessionId
+      )
+        return;
+      cur = next;
+      for (const l of listeners) l();
+    },
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  };
+}
+
+const { Provider: ProjectMetaContextProvider, useRequired: useMetaStore } = createRequiredContext<MetaStore>("useProjectMeta");
+
+/** Subscribes to a derived slice of project metadata without subscribing to volatile `ProjectState`. */
+export function useProjectMetaSelector<T>(select: (meta: ProjectMeta) => T): T {
+  const store = useMetaStore();
+  return useSyncExternalStore(store.subscribe, () => select(store.get()));
+}
 
 type ProjectValue = {
   projectId: string;
@@ -91,6 +156,7 @@ export function ProjectProvider({ projectId, children }: { projectId: string; ch
   // A project read before starts from what was known then (decision 99): its conversation paints complete in the first frame,
   // and `syncAll` below reads everything again, as after a reopened stream (A11).
   const [kept] = useState(() => projectSnapshots(bridge).get(projectId));
+  const [freshPreload] = useState(() => kept?.syncedAt !== undefined && Date.now() - kept.syncedAt < PRELOAD_FRESH_TTL_MS);
   const [state, dispatch] = useReducer(projectReducer, undefined, () => kept?.state ?? emptyProjectState());
   const [streamStore] = useState(() => createStreamStore(kept?.state));
   const [project, setProject] = useState<Project | null>(kept?.project ?? null);
@@ -108,21 +174,22 @@ export function ProjectProvider({ projectId, children }: { projectId: string; ch
       existing.state = state;
       return;
     }
-    const entry: ProjectSnapshot = { project, state, loaded: loaded.current, kept: reads };
+    const entry: ProjectSnapshot = { project, state, loaded: loaded.current, kept: reads, ...(kept?.syncedAt ? { syncedAt: kept.syncedAt } : {}) };
     snapshotRef.current = entry;
     keepLatest(snapshots, projectId, entry);
-  }, [bridge, projectId, project, state, reads]);
+  }, [bridge, projectId, project, state, reads, kept]);
   const flushSnapshot = useLatest(() => {
     const entry = snapshotRef.current;
     if (!entry) return;
     entry.state = streamStore.mergeIntoState(entry.state);
+    entry.syncedAt = undefined;
     const snapshots = projectSnapshots(bridge);
-    if (snapshots.get(projectId) !== entry) keepLatest(snapshots, projectId, entry);
+    keepLatest(snapshots, projectId, entry);
   });
   useEffect(() => () => flushSnapshot.current(), [flushSnapshot]);
   const observers = useRef(new Set<(event: BridgeEvent) => void>());
   const [steered, setSteered] = useState<readonly string[]>([]);
-  const [synced, setSynced] = useState(0);
+  const [synced, setSynced] = useState(() => (freshPreload ? 1 : 0));
   const [epoch, setEpoch] = useState(0);
 
   // A14: loads that failed, by agent id (its conversation) or "" (the project). While any is here, `syncAll` (which reads
@@ -167,7 +234,8 @@ export function ProjectProvider({ projectId, children }: { projectId: string; ch
   );
 
   const sessionsRef = useLatest(state.sessions);
-  const orchestratorRef = useRef<string | null>(null);
+  const orchestratorRef = useRef<string | null>(kept?.project.orchestrator_agent_id ?? null);
+  const skipMountSync = useRef(freshPreload);
   /** `session.current`: the conversation shows the new current session (resumed: only its messages; the newest: all, with markers). */
   const showSession = useCallback(
     (currentId: string) => {
@@ -334,7 +402,11 @@ export function ProjectProvider({ projectId, children }: { projectId: string; ch
         for (const observe of observers.current) observe(event);
       },
     });
-    void syncAll();
+    if (skipMountSync.current) {
+      skipMountSync.current = false;
+    } else {
+      void syncAll();
+    }
     return () => {
       if (raf) cancelFrame(raf);
       pending = [];
@@ -577,9 +649,22 @@ export function ProjectProvider({ projectId, children }: { projectId: string; ch
     ],
   );
 
+  const projectName = project?.name ?? null;
+  const defaultSessionId = state.sessions.defaultId;
+  const [metaStore] = useState(() => createMetaStore({ live, projectName, sessions: state.sessions.list, parallel, defaultSessionId }));
+  useEffect(() => {
+    metaStore.set({ live, projectName, sessions: state.sessions.list, parallel, defaultSessionId });
+  }, [metaStore, live, projectName, state.sessions.list, parallel, defaultSessionId]);
+
+  const envValue = useMemo<ProjectEnvValue>(() => ({ projectId, bridge, onEvent, reload: syncAll }), [projectId, bridge, onEvent, syncAll]);
+
   return (
     <StreamStoreProvider value={streamStore}>
-      <ProjectContextProvider value={value}>{children}</ProjectContextProvider>
+      <ProjectEnvContextProvider value={envValue}>
+        <ProjectMetaContextProvider value={metaStore}>
+          <ProjectContextProvider value={value}>{children}</ProjectContextProvider>
+        </ProjectMetaContextProvider>
+      </ProjectEnvContextProvider>
     </StreamStoreProvider>
   );
 }

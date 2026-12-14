@@ -487,3 +487,35 @@ test("capped change and answeredInput records evict oldest past 200", () => {
   assert.ok(s.answeredInputs.inp_6);
   assert.ok(s.answeredInputs.inp_205);
 });
+
+test("agentBySpawnToolUse and descendantCount scale linearly across 500 agents via WeakMap cache", () => {
+  const list: Agent[] = [agent("root", null)];
+  for (let i = 1; i < 500; i++) {
+    const parentId = i === 1 ? "root" : `a${Math.floor(i / 2)}`;
+    list.push(agent(`a${i}`, parentId, { spawn_tool_use_id: `tu_${i}` }));
+  }
+  const s = withAgents(emptyProjectState(), list);
+  assert.equal(descendantCount(s, "root"), 499);
+  assert.equal(agentBySpawnToolUse(s, "tu_499")?.id, "a499");
+  assert.equal(agentBySpawnToolUse(s, "missing"), undefined);
+
+  const t0 = Date.now();
+  let sum = 0;
+  for (let i = 1; i < 500; i++) {
+    const found = agentBySpawnToolUse(s, `tu_${i}`);
+    if (found) sum += descendantCount(s, found.id);
+  }
+  const elapsedMs = Date.now() - t0;
+  assert.ok(sum > 0);
+  assert.ok(elapsedMs < 200, `expected O(A) indexed lookup across 500 agents, got ${elapsedMs.toFixed(2)}ms`);
+
+  // Updating state.agents builds a fresh index without stale entries.
+  const next = applyEvent(s, {
+    type: "agent.created",
+    seq: 1,
+    agent: agent("a500", "a499", { spawn_tool_use_id: "tu_500" }),
+  });
+  assert.equal(descendantCount(next, "root"), 500);
+  assert.equal(agentBySpawnToolUse(next, "tu_500")?.id, "a500");
+  assert.equal(descendantCount(s, "root"), 499);
+});

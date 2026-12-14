@@ -1,10 +1,11 @@
 import { ChevronDown, ChevronUp } from "lucide-react";
-import { useMemo, type ReactNode } from "react";
-import type { ReviewFile, ReviewFileDiff } from "@octo/agent-client";
+import { useCallback, useMemo, useState, type ReactNode } from "react";
+import type { ReviewFile } from "@octo/agent-client";
+import { cn } from "../../lib/cn";
 import { useDelayedLoading } from "../../lib/hooksMore";
 import { hunksToTexts } from "../../lib/review/changes";
 import { plural, sizeChange, splitPath } from "../../lib/review/files";
-import type { Anchor } from "../../lib/review/position";
+import type { Anchor, LineRun } from "../../lib/review/position";
 import { Button } from "../primitives/Button";
 import { IconButton } from "../primitives/IconButton";
 import { IconMenu } from "../primitives/IconMenu";
@@ -18,11 +19,20 @@ import type { DiffLoad } from "./useReview";
 import type { ReviewDiffLayout } from "../../lib/review/diffLayout";
 
 const STATUS_WORD = { added: "Added", modified: "Modified", deleted: "Deleted", renamed: "Renamed", copied: "Copied", typechange: "Type changed" } as const;
+const EMPTY_MARKED: readonly Marked[] = [];
+const EMPTY_ZONES: readonly DiffZone[] = [];
 
 const DIFF_LAYOUTS: readonly { id: ReviewDiffLayout; label: string; title: string }[] = [
   { id: "unified", label: "Unified", title: "Show changes in a single column" },
   { id: "split", label: "Split", title: "Show old and new code side by side" },
 ];
+
+type ReadyDiffSnapshot = {
+  path: string;
+  before: string;
+  after: string;
+  runs: { new: readonly LineRun[]; old: readonly LineRun[] };
+};
 
 /** The centre of the review: a 40px toolbar for the file, then its diff (or why there is none), then the comment box. */
 export function DiffPane(props: {
@@ -69,10 +79,78 @@ export function DiffPane(props: {
   openWhere?: string;
 }) {
   const f = props.file;
-  const canOpen = props.onOpenAt !== undefined && f.status !== "deleted" && !f.binary;
+  const { onOpenAt } = props;
+  const canOpen = onOpenAt !== undefined && f.status !== "deleted" && !f.binary;
+  const onGoToLine = useCallback((line: number) => onOpenAt?.(line), [onOpenAt]);
   const { dir, name } = splitPath(f.path);
   const loading = useDelayedLoading(props.diff.status === "loading");
   const layoutValue: ReviewDiffLayout = props.split ? "split" : "unified";
+
+  const readyDiff = props.diff.status === "ready" ? props.diff.diff : null;
+  const hasCodeDiff = readyDiff !== null && !f.image && !f.binary && !readyDiff.too_large && readyDiff.hunks.length > 0;
+  const computedTexts = useMemo(
+    () => (!hasCodeDiff || !readyDiff || props.texts ? null : hunksToTexts(readyDiff.hunks)),
+    [hasCodeDiff, props.texts, readyDiff],
+  );
+  const texts = props.texts ?? computedTexts ?? { before: "", after: "" };
+  const runs = useMemo(() => (hasCodeDiff && readyDiff ? runsOf(readyDiff.hunks) : null), [hasCodeDiff, readyDiff]);
+
+  const [lastReady, setLastReady] = useState<ReadyDiffSnapshot | null>(() =>
+    hasCodeDiff && runs ? { path: f.path, before: texts.before, after: texts.after, runs } : null,
+  );
+  if (hasCodeDiff && runs && (lastReady?.path !== f.path || lastReady.before !== texts.before || lastReady.after !== texts.after || lastReady.runs !== runs)) {
+    setLastReady({ path: f.path, before: texts.before, after: texts.after, runs });
+  }
+
+  let cover: ReactNode = null;
+  if (props.diff.status === "error") {
+    cover = (
+      <Notice
+        tone="err"
+        title="The diff did not load"
+        actions={
+          <Button size="sm" variant="secondary" onClick={props.onRetry}>
+            Retry
+          </Button>
+        }
+      >
+        {props.diff.message}.
+      </Notice>
+    );
+  } else if (props.diff.status !== "ready") {
+    cover = loading ? (
+      <div className="grid flex-1 place-items-center">
+        <Spinner />
+      </div>
+    ) : (
+      <div className="flex-1" />
+    );
+  } else if (f.image) {
+    cover = <ImageDiff file={f} rawUrl={props.rawUrl} />;
+  } else if (f.binary) {
+    cover = (
+      <Notice title="Binary file">
+        {STATUS_WORD[f.status]}: {sizeChange(f)}. There is no text to compare.
+      </Notice>
+    );
+  } else if (props.diff.diff.too_large) {
+    cover = (
+      <Notice title="This diff is too large to show here">
+        {plural(f.added + f.removed, "changed line")} in {f.path}. Read it in your editor or on GitHub; you can still mark it viewed and comment on the file.
+      </Notice>
+    );
+  } else if (props.diff.diff.hunks.length === 0) {
+    cover = (
+      <Notice title={f.status === "renamed" ? "Renamed, content unchanged" : "No lines to show"}>
+        {f.status === "renamed" && f.old_path
+          ? `${f.old_path} became ${f.path}.`
+          : props.diff.diff.whitespace_ignored
+            ? "Only whitespace changed. Turn off “Ignore whitespace” to see it."
+            : "The file changed in a way that has no lines (for example its mode)."}
+      </Notice>
+    );
+  }
+
   return (
     <div className="@container/diff flex min-h-0 min-w-0 flex-1 flex-col">
       {/* R4 (polish step 6b): the file's bar is one 40px line with the editor bar's controls (28px, 16px glyphs, gap 4): the
@@ -134,84 +212,34 @@ export function DiffPane(props: {
         </span>
       </div>
       {props.threadList}
-      <div className="flex min-h-0 flex-1 flex-col">
-        {props.diff.status === "error" ? (
-          <Notice
-            tone="err"
-            title="The diff did not load"
-            actions={
-              <Button size="sm" variant="secondary" onClick={props.onRetry}>
-                Retry
-              </Button>
-            }
-          >
-            {props.diff.message}.
-          </Notice>
-        ) : props.diff.status !== "ready" ? (
-          loading ? (
-            <div className="grid flex-1 place-items-center">
-              <Spinner />
-            </div>
-          ) : null
-        ) : (
-          <Body {...props} file={f} diff={props.diff.diff} />
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        {lastReady && (
+          <div className={cn("absolute inset-0 isolate flex flex-col", cover !== null && "invisible [&_.scrollbar]:invisible!")} inert={cover !== null}>
+            <ReviewDiff
+              loadMonaco={props.loadMonaco}
+              theme={props.theme}
+              path={lastReady.path}
+              before={lastReady.before}
+              after={lastReady.after}
+              split={props.split}
+              ignoreWhitespace={props.ignoreWhitespace}
+              expanded={props.expanded}
+              runs={lastReady.runs}
+              commented={hasCodeDiff ? props.commented : EMPTY_MARKED}
+              flagged={hasCodeDiff ? props.flagged : EMPTY_MARKED}
+              reveal={hasCodeDiff ? props.reveal : null}
+              scrollTo={hasCodeDiff ? (props.scrollTo ?? null) : null}
+              zones={hasCodeDiff ? props.zones : EMPTY_ZONES}
+              renderZone={props.renderZone}
+              onAnchor={props.onAnchor}
+              onSelection={props.onSelection}
+              {...(canOpen ? { onGoToLine } : {})}
+            />
+          </div>
         )}
+        {cover !== null && <div className="absolute inset-0 z-10 flex flex-col bg-panel">{cover}</div>}
       </div>
       {props.composer}
     </div>
-  );
-}
-
-function Body(props: Omit<Parameters<typeof DiffPane>[0], "diff"> & { diff: ReviewFileDiff }) {
-  const { file: f, diff } = props;
-  const computedTexts = useMemo(() => (props.texts ? null : hunksToTexts(diff.hunks)), [props.texts, diff.hunks]);
-  const texts = props.texts ?? computedTexts ?? { before: "", after: "" };
-  const runs = useMemo(() => runsOf(diff.hunks), [diff.hunks]);
-  if (f.image) {
-    return <ImageDiff file={f} rawUrl={props.rawUrl} />;
-  }
-  if (f.binary)
-    return (
-      <Notice title="Binary file">
-        {STATUS_WORD[f.status]}: {sizeChange(f)}. There is no text to compare.
-      </Notice>
-    );
-  if (diff.too_large)
-    return (
-      <Notice title="This diff is too large to show here">
-        {plural(f.added + f.removed, "changed line")} in {f.path}. Read it in your editor or on GitHub; you can still mark it viewed and comment on the file.
-      </Notice>
-    );
-  if (diff.hunks.length === 0)
-    return (
-      <Notice title={f.status === "renamed" ? "Renamed, content unchanged" : "No lines to show"}>
-        {f.status === "renamed" && f.old_path
-          ? `${f.old_path} became ${f.path}.`
-          : diff.whitespace_ignored
-            ? "Only whitespace changed. Turn off “Ignore whitespace” to see it."
-            : "The file changed in a way that has no lines (for example its mode)."}
-      </Notice>
-    );
-  return (
-    <ReviewDiff
-      loadMonaco={props.loadMonaco}
-      theme={props.theme}
-      path={f.path}
-      before={texts.before}
-      after={texts.after}
-      split={props.split}
-      ignoreWhitespace={props.ignoreWhitespace}
-      expanded={props.expanded}
-      runs={runs}
-      commented={props.commented}
-      flagged={props.flagged}
-      reveal={props.reveal}
-      scrollTo={props.scrollTo ?? null}
-      zones={props.zones}
-      renderZone={props.renderZone}
-      onAnchor={props.onAnchor}
-      onSelection={props.onSelection}
-      {...(props.onOpenAt && f.status !== "deleted" ? { onGoToLine: (line: number) => props.onOpenAt?.(line) } : {})}
-    />
   );
 }

@@ -1,10 +1,10 @@
 import type * as Monaco from "monaco-editor";
-import { useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
+import { memo, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { MonacoApi } from "../../lib/buffers";
 import { cn } from "../../lib/cn";
 import { errorMessage } from "../../lib/format";
-import { useLatest } from "../../lib/hooks";
+import { useAutoLayout, useLatest } from "../../lib/hooks";
 import { monoFont } from "../../lib/monoFont";
 import { useDelayedLoading } from "../../lib/hooksMore";
 import { usePhone } from "../../lib/phone";
@@ -12,6 +12,7 @@ import type { ChangeBlock } from "../../lib/review/changes";
 import { DIFF_WAIT_MS, DIFF_WAIT_START, diffWait } from "../../lib/review/diffWait";
 import { commentableRuns, type Anchor, type LineRun, type Side } from "../../lib/review/position";
 import { DIFF_FLASH_MS } from "../../lib/v7/changes";
+import { usePanelVisible } from "../../state/panelVisible";
 import { EditorContextMenu } from "../shared/EditorContextMenu";
 import { EmptyState } from "../primitives/EmptyState";
 import { Spinner } from "../primitives/Status";
@@ -36,7 +37,7 @@ let uriSeq = 0;
  * column. Hovering a commentable line shows a "+" in the gutter; the selection is reported so `c` and `s` know where to
  * comment. Lines that carry a pending comment get a rail, lines a finding points at a tint.
  */
-export function ReviewDiff(props: {
+export const ReviewDiff = memo(function ReviewDiff(props: {
   loadMonaco(): Promise<ReviewMonaco>;
   theme: Theme;
   path: string;
@@ -66,6 +67,8 @@ export function ReviewDiff(props: {
   const [mod, setMod] = useState<ReviewMonaco | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [editor, setEditor] = useState<Monaco.editor.IStandaloneDiffEditor | null>(null);
+  const panelVisible = usePanelVisible();
+  useAutoLayout(host, editor, panelVisible);
   // Item 4 (work-surface polish): new models stay hidden behind the spinner until their diff is computed (lib/review/diffWait).
   const [wait, dispatchWait] = useReducer(diffWait, DIFF_WAIT_START);
   const loading = useDelayedLoading((!mod && !failed) || wait.pending);
@@ -90,7 +93,7 @@ export function ReviewDiff(props: {
       renderSideBySide: latest.current.split,
       readOnly: true,
       originalEditable: false,
-      automaticLayout: true,
+      automaticLayout: false,
       fontFamily: monoFont(),
       fontSize: 13,
       lineHeight: 20,
@@ -447,7 +450,7 @@ export function ReviewDiff(props: {
       )}
     </div>
   );
-}
+});
 
 /** The commentable runs of both sides of a diff, for the gutter's "+". */
 export function runsOf(hunks: Parameters<typeof commentableRuns>[0]) {
