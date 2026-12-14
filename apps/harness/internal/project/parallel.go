@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 
 	"github.com/ndolinschi/Octo/apps/harness/internal/approval"
 	"github.com/ndolinschi/Octo/apps/harness/internal/changes"
@@ -585,12 +587,9 @@ func (s *Service) SessionChanges(ctx context.Context, pid string, turn int64, si
 	if err != nil {
 		return nil, err
 	}
-	list, err := db.Changes(ctx, turn)
+	list, err := db.ChangesForSession(ctx, turn, sid)
 	if err != nil {
 		return nil, err
-	}
-	if sid != "" {
-		list = slices.DeleteFunc(list, func(c projectstore.Change) bool { return c.SessionID != sid })
 	}
 	return changes.Summarize(ctx, db, list)
 }
@@ -624,8 +623,7 @@ func (s *Service) summarizeSessionsWithState(ctx context.Context, db *projectsto
 		if err != nil {
 			return out
 		}
-		for _, i := range list {
-			v := s.turns.SessionView(ctx, db, i)
+		for _, v := range s.sessionViews(ctx, db, list) {
 			out.Total++
 			switch v.State {
 			case projectstore.SessionWorking, projectstore.SessionWaiting:
@@ -719,25 +717,81 @@ func (s *Service) AllSessions(ctx context.Context, q AllSessionsQuery) ([]Global
 	if err != nil {
 		return nil, err
 	}
-	out := []GlobalSession{}
-	for _, id := range ids {
+	if len(ids) == 0 {
+		return []GlobalSession{}, nil
+	}
+	// Note: Before filters LastActivityAt (ended_at), whereas ListSessions's Before filters
+	// started_at; only forward limit (bounded by requested limit when Before is empty, else 200).
+	perProjLimit := strconv.Itoa(limit)
+	if q.Before != "" {
+		perProjLimit = "200"
+	}
+	loadOne := func(id string) ([]GlobalSession, error) {
 		db, err := s.store.Get(ctx, id)
 		if err != nil {
-			continue
+			return nil, nil
 		}
-		info, err := db.Info(ctx)
+		name, err := db.ProjectName(ctx)
 		if err != nil {
-			continue
+			return nil, nil
 		}
-		list, err := s.ListSessions(ctx, id, SessionQuery{Kind: projectstore.KindMain, State: q.State, Archived: q.Archived, Limit: "200"})
+		list, err := s.ListSessions(ctx, id, SessionQuery{
+			Kind:     projectstore.KindMain,
+			State:    q.State,
+			Archived: q.Archived,
+			Limit:    perProjLimit,
+		})
 		if err != nil {
 			return nil, err
 		}
+		local := make([]GlobalSession, 0, len(list))
 		for _, v := range list {
 			if q.Before != "" && v.LastActivityAt >= q.Before {
 				continue
 			}
-			out = append(out, GlobalSession{SessionView: v, ProjectID: id, ProjectName: info.Name})
+			local = append(local, GlobalSession{SessionView: v, ProjectID: id, ProjectName: name})
+		}
+		return local, nil
+	}
+	out := []GlobalSession{}
+	if len(ids) == 1 {
+		local, err := loadOne(ids[0])
+		if err != nil {
+			return nil, err
+		}
+		out = local
+	} else {
+		perProj := make([][]GlobalSession, len(ids))
+		errs := make([]error, len(ids))
+		var next atomic.Int64
+		workers := min(len(ids), maxProjectWorkers)
+		var wg sync.WaitGroup
+		wg.Add(workers)
+		for range workers {
+			go func() {
+				defer wg.Done()
+				for {
+					idx := int(next.Add(1) - 1)
+					if idx >= len(ids) || ctx.Err() != nil {
+						return
+					}
+					perProj[idx], errs[idx] = loadOne(ids[idx])
+				}
+			}()
+		}
+		wg.Wait()
+		for _, e := range errs {
+			if e != nil {
+				return nil, e
+			}
+		}
+		total := 0
+		for _, p := range perProj {
+			total += len(p)
+		}
+		out = make([]GlobalSession, 0, total)
+		for _, p := range perProj {
+			out = append(out, p...)
 		}
 	}
 	slices.SortStableFunc(out, func(a, b GlobalSession) int { return strings.Compare(b.LastActivityAt, a.LastActivityAt) })

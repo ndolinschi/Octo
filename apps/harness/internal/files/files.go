@@ -50,10 +50,10 @@ const MaxChain = 32
 
 // chain follows abs down while it holds exactly one entry (`.git` and protected dirs aside) and that entry is a real directory.
 // Caller has already verified abs is not protected.
-func chain(root, abs string) []string {
+func chain(guard *local.WalkGuard, abs string) []string {
 	var out []string
 	for len(out) < MaxChain {
-		name, ok := onlyChildDir(root, abs)
+		name, ok := onlyChildDir(guard, abs)
 		if !ok {
 			break
 		}
@@ -64,7 +64,7 @@ func chain(root, abs string) []string {
 }
 
 // onlyChildDir reads entries until it can tell "one visible child besides .git and protected dirs" from "more".
-func onlyChildDir(root, abs string) (string, bool) {
+func onlyChildDir(guard *local.WalkGuard, abs string) (string, bool) {
 	d, err := os.Open(abs)
 	if err != nil {
 		return "", false
@@ -83,7 +83,7 @@ func onlyChildDir(root, abs string) (string, bool) {
 			// Only directories or non-regular entries (symlinks) can match a protected directory
 			// once abs itself has been verified unprotected.
 			if typ.IsDir() || !typ.IsRegular() {
-				if local.IsProtectedFor(root, filepath.Join(abs, name)) {
+				if guard.IsProtected(filepath.Join(abs, name), typ&os.ModeSymlink != 0) {
 					continue
 				}
 			}
@@ -153,6 +153,7 @@ func List(root, rel string) ([]Entry, error) {
 	if err != nil {
 		return nil, err
 	}
+	guard := local.NewWalkGuard(root)
 	dirF, err := os.Open(abs)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
@@ -199,19 +200,19 @@ func List(root, rel string) ([]Entry, error) {
 		}
 		if typ.IsDir() {
 			full := filepath.Join(abs, name)
-			if local.IsProtectedFor(root, full) {
+			if guard.IsProtected(full, false) {
 				continue
 			}
 			out = append(out, Entry{
 				Name:  name,
 				Path:  entryPath,
 				Type:  "dir",
-				Chain: chain(root, full),
+				Chain: chain(guard, full),
 			})
 			continue
 		}
 		if !typ.IsRegular() {
-			if local.IsProtectedFor(root, filepath.Join(abs, name)) {
+			if guard.IsProtected(filepath.Join(abs, name), false) {
 				continue
 			}
 		}

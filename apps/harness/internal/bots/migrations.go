@@ -203,6 +203,9 @@ func openSQLite(ctx context.Context, path string) (*sql.DB, error) {
 		`PRAGMA synchronous = NORMAL`,
 		`PRAGMA busy_timeout = 5000`,
 		`PRAGMA foreign_keys = ON`,
+		`PRAGMA cache_size = -8000`,
+		`PRAGMA temp_store = MEMORY`,
+		`PRAGMA journal_size_limit = 67108864`,
 	} {
 		if _, err := db.ExecContext(ctx, pragma); err != nil {
 			_ = db.Close()
@@ -229,8 +232,15 @@ func checkVersion(ctx context.Context, db *sql.DB, path string) error {
 }
 
 func migrate(ctx context.Context, db *sql.DB, path string) error {
-	if err := checkVersion(ctx, db, path); err != nil {
-		return err
+	var v int
+	if err := db.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&v); err != nil {
+		return fmt.Errorf("read bots schema version: %w", err)
+	}
+	if v > SchemaVersion {
+		return &NewerSchemaError{Path: path, Version: v}
+	}
+	if v == SchemaVersion {
+		return nil
 	}
 	if _, err := db.ExecContext(ctx, botsSchema); err != nil {
 		return fmt.Errorf("apply bots schema: %w", err)
@@ -246,10 +256,6 @@ INSERT OR IGNORE INTO bots_settings (
 	)
 	if err != nil {
 		return fmt.Errorf("seed bots settings: %w", err)
-	}
-	var v int
-	if err := db.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&v); err != nil {
-		return fmt.Errorf("read bots schema version: %w", err)
 	}
 	if err := migrateV2RoutineIndexes(ctx, db, v); err != nil {
 		return err

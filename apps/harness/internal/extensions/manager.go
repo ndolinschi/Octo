@@ -70,17 +70,23 @@ func NewManager(opts Options) (*Manager, error) {
 	return m, nil
 }
 
-// Start activates every enabled extension persisted in StateStore. Individual
-// activation failures are recorded on that plugin and do not abort startup.
+// Start activates every enabled extension persisted in StateStore concurrently.
+// Individual activation failures are recorded on that plugin and do not abort startup.
 func (m *Manager) Start(ctx context.Context) error {
+	var wg sync.WaitGroup
 	for _, rec := range m.store.List() {
 		if !rec.Enabled {
 			continue
 		}
-		if _, err := m.Enable(ctx, rec.ID); err != nil {
-			slog.Warn("failed to start enabled plugin", "plugin", rec.ID, "err", err)
-		}
+		wg.Add(1)
+		go func(id string) {
+			defer wg.Done()
+			if _, err := m.Enable(ctx, id); err != nil {
+				slog.Warn("failed to start enabled plugin", "plugin", id, "err", err)
+			}
+		}(rec.ID)
 	}
+	wg.Wait()
 	return nil
 }
 

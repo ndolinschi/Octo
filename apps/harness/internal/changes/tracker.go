@@ -37,15 +37,30 @@ const (
 
 type entry struct {
 	stamp
-	// hash is "" for a file that was not read (too large to keep).
+	// hash is "" for a file that was not read (too large to keep, or backed by gitRef).
 	hash   string
 	shadow bool
+	// gitRef is the commit SHA whose blob matches this file's pre-image when clean
+	// at baseline (resolved lazily via git show only if the file changes).
+	gitRef string
+}
+
+type pendingRecord struct {
+	scope      Scope
+	folder     string
+	folderPath string
+	rel        string
+	before     Side
+	beforeRef  string // non-empty when before should be lazily loaded via git show <beforeRef>:./<rel>
+	beforeSize int64
+	after      Side
 }
 
 // Tracker records the changes of one project. It keeps, per folder, an index
-// of every file seen (size, mtime, hash) and a copy of each text file up to
-// MaxShadowFile in the project's data directory (the pre-image of a later
-// change), within MaxShadowTotal; past that a change is recorded without diff.
+// of every file seen (size, mtime, hash or git commit ref) and a copy of each
+// dirty/non-git text file up to MaxShadowFile in the project's data directory
+// (the pre-image of a later change), within MaxShadowTotal; past that a change
+// is recorded without diff.
 type Tracker struct {
 	db *projectstore.DB
 	// OnChange is called for every recorded change (outside the tracker's lock).
@@ -98,7 +113,8 @@ func (t *Tracker) End(ctx context.Context, folders []Folder, scope Scope) []proj
 	if len(folders) == 0 {
 		return nil
 	}
-	var recorded []projectstore.Change
+	wctx := context.WithoutCancel(ctx)
+	var pending []pendingRecord
 	t.mu.Lock()
 	for _, f := range folders {
 		if n := t.inflight[f.Path] - 1; n > 0 {
@@ -107,8 +123,10 @@ func (t *Tracker) End(ctx context.Context, folders []Folder, scope Scope) []proj
 			delete(t.inflight, f.Path)
 		}
 	}
-	t.scan(context.WithoutCancel(ctx), folders, true, scope, &recorded)
+	t.scan(wctx, folders, true, scope, &pending)
 	t.mu.Unlock()
+
+	recorded := t.commitPending(wctx, pending)
 	t.notify(recorded)
 	return recorded
 }
@@ -144,12 +162,19 @@ func (t *Tracker) PostWrite(ctx context.Context, scope Scope, f Folder, rel stri
 	if m := t.idx[f.Path]; m != nil {
 		t.setIndex(m, rel, after)
 	}
-	c, ok := t.record(context.WithoutCancel(ctx), scope, f.Label, rel, before, after)
 	t.mu.Unlock()
-	if ok {
-		t.notify([]projectstore.Change{c})
+
+	nc, ok := buildNewChange(scope, f.Label, rel, before, after)
+	if !ok {
+		return projectstore.Change{}, false
 	}
-	return c, ok
+	c, err := t.db.AddChange(context.WithoutCancel(ctx), nc)
+	if err != nil {
+		slog.Error("record change", "folder", f.Label, "path", rel, "err", err)
+		return projectstore.Change{}, false
+	}
+	t.notify([]projectstore.Change{c})
+	return c, true
 }
 
 // setIndex stores the file's state s in the index (and the pre-image copy).
@@ -169,13 +194,14 @@ func (t *Tracker) setIndex(m map[string]*entry, rel string, s Side) {
 }
 
 // scan walks every folder. With record false it only brings the index up to
-// date; with record true each difference becomes a change of scope.
-func (t *Tracker) scan(ctx context.Context, folders []Folder, record bool, scope Scope, out *[]projectstore.Change) {
+// date; with record true each difference is queued into out for batched commit
+// outside Tracker.mu.
+func (t *Tracker) scan(ctx context.Context, folders []Folder, record bool, scope Scope, out *[]pendingRecord) {
 	for _, f := range folders {
 		if ctx.Err() != nil && !record {
 			return
 		}
-		files, truncated := list(ctx, f.Path)
+		files, isGit, truncated := listWithGit(ctx, f.Path)
 		if truncated {
 			warnTruncated(f.Path)
 		}
@@ -183,7 +209,7 @@ func (t *Tracker) scan(ctx context.Context, folders []Folder, record bool, scope
 		if m == nil {
 			m = map[string]*entry{}
 			t.idx[f.Path] = m
-			t.baseline(f, files, m)
+			t.baseline(ctx, f, files, isGit, m)
 			continue
 		}
 		for rel, st := range files {
@@ -196,14 +222,27 @@ func (t *Tracker) scan(ctx context.Context, folders []Folder, record bool, scope
 			if err != nil || !after.Exists {
 				continue
 			}
-			before := t.sideOfEntry(old)
 			if old != nil && old.hash != "" && old.hash == after.Hash {
 				old.stamp = st // touched, not changed
 				continue
 			}
-			t.setIndex(m, rel, after)
+			var before Side
+			var beforeRef string
+			var beforeSize int64
 			if record {
-				t.recordInto(ctx, scope, f.Label, rel, before, after, out)
+				if old != nil && old.gitRef != "" && !old.shadow && old.hash == "" {
+					beforeRef = old.gitRef
+					beforeSize = old.size
+				} else {
+					before = t.sideOfEntry(old)
+				}
+			}
+			t.setIndex(m, rel, after)
+			if record && out != nil {
+				*out = append(*out, pendingRecord{
+					scope: scope, folder: f.Label, folderPath: f.Path, rel: rel,
+					before: before, beforeRef: beforeRef, beforeSize: beforeSize, after: after,
+				})
 			}
 		}
 		for rel, old := range m {
@@ -215,22 +254,45 @@ func (t *Tracker) scan(ctx context.Context, folders []Folder, record bool, scope
 				continue // still there (beyond the walk cap) or unreadable
 			}
 			delete(m, rel)
-			if record {
-				t.recordInto(ctx, scope, f.Label, rel, t.sideOfEntry(old), Side{}, out)
+			if record && out != nil {
+				var before Side
+				var beforeRef string
+				var beforeSize int64
+				if old != nil && old.gitRef != "" && !old.shadow && old.hash == "" {
+					beforeRef = old.gitRef
+					beforeSize = old.size
+				} else {
+					before = t.sideOfEntry(old)
+				}
+				*out = append(*out, pendingRecord{
+					scope: scope, folder: f.Label, folderPath: f.Path, rel: rel,
+					before: before, beforeRef: beforeRef, beforeSize: beforeSize,
+				})
 			}
 		}
 	}
 }
 
-func (t *Tracker) recordInto(ctx context.Context, scope Scope, folder, rel string, before, after Side, out *[]projectstore.Change) {
-	if c, ok := t.record(ctx, scope, folder, rel, before, after); ok && out != nil {
-		*out = append(*out, c)
-	}
-}
-
 // baseline indexes a folder seen for the first time: nothing is recorded.
-func (t *Tracker) baseline(f Folder, files map[string]stamp, m map[string]*entry) {
+// For git worktrees with a HEAD commit, clean tracked files record the commit
+// SHA lazily (zero disk reads or shadow copies); only dirty/untracked files
+// (or non-git folders) are hashed and copied to the shadow store upfront.
+func (t *Tracker) baseline(ctx context.Context, f Folder, files map[string]stamp, isGit bool, m map[string]*entry) {
+	var headRev string
+	var dirty map[string]bool
+	if isGit {
+		if rev, ok := gitHead(ctx, f.Path); ok {
+			if d, ok := gitDirtySet(ctx, f.Path); ok {
+				headRev = rev
+				dirty = d
+			}
+		}
+	}
 	for rel, st := range files {
+		if headRev != "" && !dirty[rel] {
+			m[rel] = &entry{stamp: st, gitRef: headRev}
+			continue
+		}
 		e := &entry{stamp: st}
 		if st.size <= MaxShadowFile {
 			abs := filepath.Join(f.Path, filepath.FromSlash(rel))
@@ -265,18 +327,54 @@ func (t *Tracker) sideOfEntry(e *entry) Side {
 	return s
 }
 
-// record stores one change; false when before and after are the same content.
-func (t *Tracker) record(ctx context.Context, scope Scope, folder, rel string, before, after Side) (projectstore.Change, bool) {
+func resolveGitPreimage(ctx context.Context, folderPath, rel, rev string, size int64) Side {
+	if size > MaxShadowFile {
+		return Side{Exists: true, Size: size, Note: projectstore.NoteTooLarge}
+	}
+	data, err := gitShow(ctx, folderPath, rev, rel)
+	if err != nil {
+		return Side{Exists: true, Size: size, Note: projectstore.NoteNoPreimage}
+	}
+	return sideOfBytes(data)
+}
+
+func (t *Tracker) commitPending(ctx context.Context, pending []pendingRecord) []projectstore.Change {
+	if len(pending) == 0 {
+		return nil
+	}
+	batch := make([]projectstore.NewChange, 0, len(pending))
+	for _, p := range pending {
+		before := p.before
+		if p.beforeRef != "" {
+			before = resolveGitPreimage(ctx, p.folderPath, p.rel, p.beforeRef, p.beforeSize)
+		}
+		if nc, ok := buildNewChange(p.scope, p.folder, p.rel, before, p.after); ok {
+			batch = append(batch, nc)
+		}
+	}
+	if len(batch) == 0 {
+		return nil
+	}
+	recorded, err := t.db.AddChanges(ctx, batch)
+	if err != nil {
+		slog.Error("record changes batch", "count", len(batch), "err", err)
+		return nil
+	}
+	return recorded
+}
+
+// buildNewChange prepares one NewChange (computing line diffs); false when before and after are identical.
+func buildNewChange(scope Scope, folder, rel string, before, after Side) (projectstore.NewChange, bool) {
 	kind := projectstore.ChangeModified
 	switch {
 	case !before.Exists && !after.Exists:
-		return projectstore.Change{}, false
+		return projectstore.NewChange{}, false
 	case !before.Exists:
 		kind = projectstore.ChangeCreated
 	case !after.Exists:
 		kind = projectstore.ChangeDeleted
 	case before.Hash != "" && before.Hash == after.Hash:
-		return projectstore.Change{}, false
+		return projectstore.NewChange{}, false
 	}
 	nc := projectstore.NewChange{Change: projectstore.Change{
 		TurnID: scope.TurnID, AgentID: scope.AgentID, SessionID: scope.SessionID, WorkspaceID: scope.WorkspaceID,
@@ -298,12 +396,7 @@ func (t *Tracker) record(ctx context.Context, scope Scope, folder, rel string, b
 		a, r := diff.Count(string(before.Blob), string(after.Blob))
 		nc.Added, nc.Removed = &a, &r
 	}
-	c, err := t.db.AddChange(ctx, nc)
-	if err != nil {
-		slog.Error("record change", "folder", folder, "path", rel, "err", err)
-		return projectstore.Change{}, false
-	}
-	return c, true
+	return nc, true
 }
 
 func firstNote(n, def string) string {

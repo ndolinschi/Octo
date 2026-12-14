@@ -9,9 +9,11 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 )
@@ -67,7 +69,17 @@ type Router struct {
 	out outcomes
 }
 
-// New probes baseURL's origin once, synchronously and with a short timeout.
+func isLoopbackHost(host string) bool {
+	h := strings.ToLower(host)
+	if h == "localhost" || strings.HasSuffix(h, ".localhost") {
+		return true
+	}
+	ip := net.ParseIP(h)
+	return ip != nil && ip.IsLoopback()
+}
+
+// New probes baseURL's origin once (synchronously for loopback origins,
+// asynchronously for remote hosts so startup never stalls on network I/O).
 // When the probe fails (or the base URL is empty) the router stays off and is
 // probed again lazily, off the request path, at most once a minute until it
 // answers; ctx bounds those background probes.
@@ -79,13 +91,22 @@ func New(ctx context.Context, baseURL, octoKey string, opts ...Option) *Router {
 	for _, o := range opts {
 		o(r)
 	}
+	var host string
 	if u, err := url.Parse(baseURL); err == nil && u.Scheme != "" && u.Host != "" {
 		r.origin = u.Scheme + "://" + u.Host
+		host = u.Hostname()
 	}
 	if r.origin == "" {
 		return r
 	}
-	r.runProbe()
+	if isLoopbackHost(host) {
+		r.runProbe()
+	} else {
+		r.mu.Lock()
+		r.probing = true
+		r.mu.Unlock()
+		go r.runProbe()
+	}
 	return r
 }
 
@@ -116,7 +137,10 @@ func (r *Router) probe() (bool, []string, string) {
 	if err != nil {
 		return false, nil, ""
 	}
-	defer resp.Body.Close()
+	defer func() {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+		_ = resp.Body.Close()
+	}()
 	var h healthBody
 	if resp.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(resp.Body, 1<<16)).Decode(&h) != nil {
 		return false, nil, ""

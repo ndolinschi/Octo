@@ -18,16 +18,20 @@ func (s *Service) Agents(ctx context.Context, pid string) ([]projectstore.Agent,
 	return db.Agents(ctx)
 }
 
-func (s *Service) Agent(ctx context.Context, pid, aid string) (projectstore.Agent, error) {
-	db, err := s.db(ctx, pid)
-	if err != nil {
-		return projectstore.Agent{}, err
-	}
+func agentOf(ctx context.Context, db *projectstore.DB, aid string) (projectstore.Agent, error) {
 	a, err := db.Agent(ctx, aid)
 	if errors.Is(err, projectstore.ErrNotFound) {
 		return a, notFound("agent")
 	}
 	return a, err
+}
+
+func (s *Service) Agent(ctx context.Context, pid, aid string) (projectstore.Agent, error) {
+	db, err := s.db(ctx, pid)
+	if err != nil {
+		return projectstore.Agent{}, err
+	}
+	return agentOf(ctx, db, aid)
 }
 
 func (s *Service) requireAgent(ctx context.Context, pid, aid string) (*projectstore.DB, error) {

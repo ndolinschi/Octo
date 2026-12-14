@@ -227,7 +227,7 @@ func serve(ctx context.Context, cfg config.Config, addr string) error {
 	// pid and start time; this one records its own in the same file.
 	children := proctree.OpenLedger(cfg.DataDir)
 	children.Reap(proctree.DefaultGrace)
-	store, err := projectstore.Open(cfg.DataDir)
+	store, err := projectstore.OpenWith(cfg.DataDir, projectstore.OpenOptions{DeferPerms: true})
 	if err != nil {
 		// The list of projects cannot be worked around: stop, naming the file and what to do; it is left untouched.
 		if u := usererr.As(err); u != nil {
@@ -309,7 +309,7 @@ func serve(ctx context.Context, cfg config.Config, addr string) error {
 	var orchRef atomic.Pointer[orchestrator.Orchestrator]
 	provSvc := providers.New(providers.Options{
 		Discovery: modelDiscovery(&orchRef),
-		DataDir:   cfg.DataDir, Builtin: builtin, Router: octo, Agents: pluginReg.Agents, Recheck: pluginReg.Recheck, Fresh: pluginReg.Fresh,
+		DataDir:   cfg.DataDir, Builtin: builtin, Router: octo, Agents: pluginReg.Agents, AgentsSnapshot: pluginReg.AgentsSnapshot, Recheck: pluginReg.Recheck, Fresh: pluginReg.Fresh,
 		// Ollama, and the built-in loop on a local base URL, read ready only while their server answers.
 		Reach: providers.HTTPReach, APIBaseURL: func() string { return cfg.BaseURL },
 		Ollama: func() (string, string) {
@@ -317,6 +317,12 @@ func serve(ctx context.Context, cfg config.Config, addr string) error {
 				return o.OllamaConfig()
 			}
 			return cfg.OllamaBaseURL, cfg.Models.SmallModel()
+		},
+		OllamaActive: func() bool {
+			if s := svcRef.Load(); s != nil {
+				return s.Defaults().Models.IsOllamaCompletion()
+			}
+			return cfg.CompletionMode == config.CompletionSmall || cfg.Models.IsOllamaCompletion()
 		},
 		Defaults: func() config.Models {
 			if s := svcRef.Load(); s != nil {
@@ -340,7 +346,7 @@ func serve(ctx context.Context, cfg config.Config, addr string) error {
 		NoPromptCaching: !cfg.PromptCaching,
 		Limits:          cfg.Limits,
 		Remote:          remoteReg.All(),
-		Agents:          pluginReg.Agents(),
+		Agents:          pluginReg.AgentsSnapshot(),
 		AgentSource:     provSvc.Agents,
 		OnAgentLogin: func(id string, ok bool) {
 			if pluginReg.SeenLogin(id, ok) {
@@ -376,6 +382,7 @@ func serve(ctx context.Context, cfg config.Config, addr string) error {
 		DefaultOrchestrator:  cfg.Models.Orchestrator,
 	})
 	orchRef.Store(orch)
+	store.SetActiveCheck(orch.Active)
 	orch.OnAdvertisedModels(func(agentID string) {
 		if a, ok := orch.AdvertisedModels(agentID); ok {
 			infos := make([]providers.ModelInfo, len(a.Models))
@@ -516,11 +523,26 @@ func serve(ctx context.Context, cfg config.Config, addr string) error {
 		ReadHeaderTimeout: 10 * time.Second,
 		BaseContext:       func(net.Listener) context.Context { return baseCtx },
 	}
-	if err := extMgr.Start(ctx); err != nil {
-		slog.Warn("extensions startup", "err", err)
-	}
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- srv.Serve(ln) }()
+	extStartDone := make(chan struct{})
+	go func() {
+		defer close(extStartDone)
+		if err := extMgr.Start(ctx); err != nil {
+			slog.Warn("extensions startup", "err", err)
+		}
+	}()
+	go store.TightenPerms()
+	go func() {
+		t := time.NewTimer(5 * time.Second)
+		defer t.Stop()
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			svc.PruneBlobsAll(ctx)
+		}
+	}()
 	provSvc.Watch(ctx, providersWatchEvery)
 	slog.Info("harness serving", "addr", ln.Addr().String(), "data_dir", cfg.DataDir)
 
@@ -538,6 +560,10 @@ func serve(ctx context.Context, cfg config.Config, addr string) error {
 	defer cancel()
 	if err := orch.Shutdown(shutdownCtx); err != nil {
 		slog.Error("orchestrator shutdown", "err", err)
+	}
+	select {
+	case <-extStartDone:
+	case <-shutdownCtx.Done():
 	}
 	if err := extMgr.Shutdown(shutdownCtx); err != nil {
 		slog.Error("extensions shutdown", "err", err)

@@ -243,6 +243,12 @@ type Options struct {
 	APIBaseURL func() string
 	// Agents lists the ACP agents of the loaded plugins, manifest models only.
 	Agents func() []plugins.Agent
+	// AgentsSnapshot, when set, is used by background Refresh/Watch and passive
+	// snapshots to read cached agent state without triggering subprocess login probes.
+	AgentsSnapshot func() []plugins.Agent
+	// OllamaActive, when set, reports whether Ollama is configured for active use;
+	// background Refresh/Watch skips periodic Ollama HTTP dials when false.
+	OllamaActive func() bool
 	// Recheck runs an agent's login probe now (plugins.Registry.Recheck); Fresh
 	// does so unless a probe ran a moment ago (Registry.Fresh), for a request
 	// about to be refused. Nil: the cached login is all there is.
@@ -298,8 +304,19 @@ var preferredAgents = []string{"claude-code", "codex", "copilot"}
 // listFirst is the order agents are listed in before the rest (manifest order).
 var listFirst = []string{"claude-code", "copilot", "grok"}
 
-// Snapshot is the current picture.
+// Snapshot is the current picture (explicit caller: refreshes stale probes and
+// probes Ollama reachability when enabled).
 func (s *Service) Snapshot() Response {
+	return s.snapshot(false)
+}
+
+// PassiveSnapshot returns the current picture using cached agent probe state
+// and skipping periodic Ollama reachability probes unless Ollama is configured.
+func (s *Service) PassiveSnapshot() Response {
+	return s.snapshot(true)
+}
+
+func (s *Service) snapshot(passive bool) Response {
 	builtinOK, builtinWhy := true, ""
 	if s.opts.Builtin != nil {
 		builtinOK, builtinWhy = s.opts.Builtin()
@@ -311,7 +328,9 @@ func (s *Service) Snapshot() Response {
 	}
 
 	var agents []plugins.Agent
-	if s.opts.Agents != nil {
+	if passive && s.opts.AgentsSnapshot != nil {
+		agents = s.opts.AgentsSnapshot()
+	} else if s.opts.Agents != nil {
 		agents = s.opts.Agents()
 	}
 
@@ -321,6 +340,7 @@ func (s *Service) Snapshot() Response {
 	}
 	var ollamaBase, ollamaSmall string
 	hasOllama := s.opts.Ollama != nil
+	probeOllama := hasOllama && (!passive || s.opts.OllamaActive == nil || s.opts.OllamaActive())
 	if hasOllama {
 		ollamaBase, ollamaSmall = s.opts.Ollama()
 		ollamaBase = strings.TrimSpace(ollamaBase)
@@ -332,7 +352,7 @@ func (s *Service) Snapshot() Response {
 		}
 	}
 	// When both local URLs are uncached on a cold snapshot, probe them concurrently instead of blocking sequentially.
-	if apiLocalBase != "" && hasOllama && apiLocalBase != ollamaBase && s.opts.Reach != nil {
+	if apiLocalBase != "" && probeOllama && apiLocalBase != ollamaBase && s.opts.Reach != nil {
 		s.warmReach(apiLocalBase, ollamaBase)
 	}
 
@@ -379,13 +399,23 @@ func (s *Service) Snapshot() Response {
 			AcceptsCustomModel: true,
 			ModelsNote:         "Dedicated small tier (" + ollamaBase + ") for inline editor completions.",
 		}
-		// The list is a catalogue: only a probe of the server says whether any of it can run.
-		reach, r := s.reachOf(ollamaBase)
-		ol.Reach = reach
-		if reach == ReachNotRunning {
-			ol.State = StateNotRunning
-			ol.Problem = notRunning(ol.Label, ollamaBase, r, "ollama serve")
-			ol.Reason = ol.Problem.Message
+		if probeOllama {
+			// The list is a catalogue: only a probe of the server says whether any of it can run.
+			reach, r := s.reachOf(ollamaBase)
+			ol.Reach = reach
+			if reach == ReachNotRunning {
+				ol.State = StateNotRunning
+				ol.Problem = notRunning(ol.Label, ollamaBase, r, "ollama serve")
+				ol.Reason = ol.Problem.Message
+			}
+		} else {
+			reach, r := s.cachedReachOf(ollamaBase)
+			ol.Reach = reach
+			if reach == ReachNotRunning {
+				ol.State = StateNotRunning
+				ol.Problem = notRunning(ol.Label, ollamaBase, r, "ollama serve")
+				ol.Reason = ol.Problem.Message
+			}
 		}
 		resp.Providers = append(resp.Providers, ol)
 	}
@@ -712,7 +742,9 @@ func CheckIn(snap Response, model string) *Unavailable {
 // agent whose manifest lists no models still accepts any model id.
 func (s *Service) Agents() []plugins.Agent {
 	var in []plugins.Agent
-	if s.opts.Agents != nil {
+	if s.opts.AgentsSnapshot != nil {
+		in = s.opts.AgentsSnapshot()
+	} else if s.opts.Agents != nil {
 		in = s.opts.Agents()
 	}
 	out := make([]plugins.Agent, len(in))
@@ -760,7 +792,7 @@ func (s *Service) RecordModels(agentID string, models []ModelInfo, current strin
 // (timestamps aside), calls Options.Publish. The first call only remembers the
 // picture. Call it when a probe result or a relevant setting may have changed.
 func (s *Service) Refresh() {
-	fp := fingerprint(s.Snapshot())
+	fp := fingerprint(s.PassiveSnapshot())
 	s.mu.Lock()
 	prev := s.fingerprint
 	s.fingerprint = fp.key

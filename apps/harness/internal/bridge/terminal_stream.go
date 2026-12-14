@@ -84,10 +84,35 @@ func (s *Server) terminalEvents(w http.ResponseWriter, r *http.Request) {
 	h.Set("Cache-Control", "no-cache")
 	h.Set("Connection", "keep-alive")
 	h.Set("X-Accel-Buffering", "no")
-	if _, err := fmt.Fprint(w, ": connected\n\n"); err != nil {
+
+	bw := acquireSSEWriter(w)
+	defer releaseSSEWriter(bw)
+	if _, err := bw.WriteString(": connected\n\n"); err != nil {
+		return
+	}
+	if err := bw.Flush(); err != nil {
 		return
 	}
 	flusher.Flush()
+
+	var b64Scratch []byte
+	writeChunk := func(chunk []byte) error {
+		need := base64.StdEncoding.EncodedLen(len(chunk))
+		if cap(b64Scratch) < need {
+			b64Scratch = make([]byte, need)
+		} else {
+			b64Scratch = b64Scratch[:need]
+		}
+		base64.StdEncoding.Encode(b64Scratch, chunk)
+		if _, err := bw.WriteString("event: output\ndata: {\"data\":\""); err != nil {
+			return err
+		}
+		if _, err := bw.Write(b64Scratch); err != nil {
+			return err
+		}
+		_, err := bw.WriteString("\"}\n\n")
+		return err
+	}
 
 	ticker := time.NewTicker(s.ping)
 	defer ticker.Stop()
@@ -97,22 +122,44 @@ func (s *Server) terminalEvents(w http.ResponseWriter, r *http.Request) {
 			return
 		case chunk, open := <-ch:
 			if !open {
+				_ = bw.Flush()
 				s.terminalExit(w, r, sess)
 				flusher.Flush()
 				return
 			}
-			payload, err := json.Marshal(map[string]string{
-				"data": base64.StdEncoding.EncodeToString(chunk),
-			})
-			if err != nil {
+			if err := writeChunk(chunk); err != nil {
 				return
 			}
-			if _, err := fmt.Fprintf(w, "event: output\ndata: %s\n\n", payload); err != nil {
+			closed := false
+		drain:
+			for drained := 1; drained < sseMaxBatch; drained++ {
+				select {
+				case next, ok := <-ch:
+					if !ok {
+						closed = true
+						break drain
+					}
+					if err := writeChunk(next); err != nil {
+						return
+					}
+				default:
+					break drain
+				}
+			}
+			if err := bw.Flush(); err != nil {
 				return
 			}
 			flusher.Flush()
+			if closed {
+				s.terminalExit(w, r, sess)
+				flusher.Flush()
+				return
+			}
 		case <-ticker.C:
-			if _, err := fmt.Fprint(w, ": ping\n\n"); err != nil {
+			if _, err := bw.WriteString(": ping\n\n"); err != nil {
+				return
+			}
+			if err := bw.Flush(); err != nil {
 				return
 			}
 			flusher.Flush()

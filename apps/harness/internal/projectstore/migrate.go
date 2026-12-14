@@ -63,9 +63,10 @@ var columnsAdded = []struct {
 // sessions (kind, parent, state, current; session ids on messages and compactions), 14 task state and the M6 clean-up of
 // request-only tasks, 15 parallel sessions (a root agent per main session, per-session queue, workspace and
 // coordination tables), 16 query indexes (usage by agent; sessions by root, parent and agent; messages and live
-// exchanges by session). The next free version is 17; take it and add `migrate_v17_<name>.go` (parallel work renumbers
+// exchanges by session), 17 performance indexes (changes, API usage partial, running agents/sessions/commands, plans,
+// side messages). The next free version is 18; take it and add `migrate_v18_<name>.go` (parallel work renumbers
 // its migration when it lands).
-const SchemaVersion = 16
+const SchemaVersion = 17
 
 // NewerSchemaError says a database belongs to a newer version of the app. The
 // database is not touched.
@@ -105,9 +106,18 @@ func stampVersion(ctx context.Context, db *sql.DB) error {
 // migrate brings a project database up to the current schema. It is
 // idempotent: new tables use IF NOT EXISTS and columns are added only when
 // missing, so it is safe on fresh, current and older databases alike.
+// A database already stamped with SchemaVersion returns immediately with no
+// DDL checks or header writes.
 func (d *DB) migrate(ctx context.Context) error {
-	if err := checkVersion(ctx, d.sql, d.dir); err != nil {
+	v, err := userVersion(ctx, d.sql)
+	if err != nil {
 		return err
+	}
+	if v > SchemaVersion {
+		return &NewerSchemaError{Path: d.dir, Version: v}
+	}
+	if v == SchemaVersion {
+		return nil
 	}
 	if _, err := d.sql.ExecContext(ctx, projectSchema); err != nil {
 		return fmt.Errorf("project schema: %w", err)
@@ -145,17 +155,13 @@ func (d *DB) migrate(ctx context.Context) error {
 	if err := d.migrateV11Attachments(ctx); err != nil {
 		return err
 	}
-	if v, err := userVersion(ctx, d.sql); err != nil {
-		return err
-	} else if v < 2 {
+	if v < 2 {
 		// Schema 2 added the search indexes: index what the project already says.
 		if err := d.backfillMessages(ctx); err != nil {
 			return fmt.Errorf("index existing messages: %w", err)
 		}
 	}
-	if v, err := userVersion(ctx, d.sql); err != nil {
-		return err
-	} else if v < 5 {
+	if v < 5 {
 		// Schema 5 added the stemmed index: index what the project already says.
 		if err := d.reindexStemmed(ctx); err != nil {
 			return fmt.Errorf("index stems: %w", err)
@@ -189,6 +195,10 @@ func (d *DB) migrate(ctx context.Context) error {
 	// Schema 16: query indexes (migrate_v16_query_indexes.go), including usage_agent and the session
 	// performance indexes that used to be created unversioned after v15.
 	if err := d.migrateV16QueryIndexes(ctx); err != nil {
+		return err
+	}
+	// Schema 17: performance indexes (migrate_v17_perf_indexes.go).
+	if err := d.migrateV17PerfIndexes(ctx); err != nil {
 		return err
 	}
 	return stampVersion(ctx, d.sql)

@@ -68,10 +68,27 @@ func (s *Server) lspEvents(w http.ResponseWriter, r *http.Request) {
 	h.Set("Cache-Control", "no-cache")
 	h.Set("Connection", "keep-alive")
 	h.Set("X-Accel-Buffering", "no")
-	if _, err := fmt.Fprint(w, ": connected\n\n"); err != nil {
+
+	bw := acquireSSEWriter(w)
+	defer releaseSSEWriter(bw)
+	if _, err := bw.WriteString(": connected\n\n"); err != nil {
+		return
+	}
+	if err := bw.Flush(); err != nil {
 		return
 	}
 	flusher.Flush()
+
+	writeMsg := func(data []byte) error {
+		if _, err := bw.WriteString("event: message\ndata: "); err != nil {
+			return err
+		}
+		if _, err := bw.Write(data); err != nil {
+			return err
+		}
+		_, err := bw.WriteString("\n\n")
+		return err
+	}
 
 	ticker := time.NewTicker(s.ping)
 	defer ticker.Stop()
@@ -81,16 +98,44 @@ func (s *Server) lspEvents(w http.ResponseWriter, r *http.Request) {
 			return
 		case data, open := <-ch:
 			if !open {
+				_ = bw.Flush()
 				s.lspExit(w, r, sess)
 				flusher.Flush()
 				return
 			}
-			if _, err := fmt.Fprintf(w, "event: message\ndata: %s\n\n", data); err != nil {
+			if err := writeMsg(data); err != nil {
+				return
+			}
+			closed := false
+		drain:
+			for drained := 1; drained < sseMaxBatch; drained++ {
+				select {
+				case next, ok := <-ch:
+					if !ok {
+						closed = true
+						break drain
+					}
+					if err := writeMsg(next); err != nil {
+						return
+					}
+				default:
+					break drain
+				}
+			}
+			if err := bw.Flush(); err != nil {
 				return
 			}
 			flusher.Flush()
+			if closed {
+				s.lspExit(w, r, sess)
+				flusher.Flush()
+				return
+			}
 		case <-ticker.C:
-			if _, err := fmt.Fprint(w, ": ping\n\n"); err != nil {
+			if _, err := bw.WriteString(": ping\n\n"); err != nil {
+				return
+			}
+			if err := bw.Flush(); err != nil {
 				return
 			}
 			flusher.Flush()

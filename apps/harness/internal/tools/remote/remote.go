@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/ndolinschi/Octo/apps/harness/internal/cache"
@@ -24,23 +25,55 @@ type remoteTool struct {
 
 func Register(ctx context.Context, reg *tools.Registry, bases []string, cacheDir string) error {
 	c := cache.New(cacheDir)
-	client := &http.Client{Timeout: 30 * time.Second}
-	for _, base := range bases {
-		base = strings.TrimRight(base, "/")
-		if base == "" {
-			continue
+	fetchClient := &http.Client{Timeout: 5 * time.Second}
+	invokeClient := &http.Client{Timeout: 30 * time.Second}
+
+	cleaned := make([]string, 0, len(bases))
+	for _, b := range bases {
+		if b = strings.TrimRight(b, "/"); b != "" {
+			cleaned = append(cleaned, b)
 		}
-		toolsURL := base + "/tools"
-		body, fromCache, err := fetchTools(ctx, client, c, toolsURL)
-		if err != nil {
-			return fmt.Errorf("%s: %w", toolsURL, err)
+	}
+	if len(cleaned) == 0 {
+		return nil
+	}
+
+	type fetchResult struct {
+		base      string
+		toolsURL  string
+		body      []byte
+		fromCache bool
+		err       error
+	}
+	results := make([]fetchResult, len(cleaned))
+	if len(cleaned) == 1 {
+		u := cleaned[0] + "/tools"
+		body, fromCache, err := fetchTools(ctx, fetchClient, c, u)
+		results[0] = fetchResult{base: cleaned[0], toolsURL: u, body: body, fromCache: fromCache, err: err}
+	} else {
+		var wg sync.WaitGroup
+		wg.Add(len(cleaned))
+		for i, base := range cleaned {
+			go func(idx int, b string) {
+				defer wg.Done()
+				u := b + "/tools"
+				body, fromCache, err := fetchTools(ctx, fetchClient, c, u)
+				results[idx] = fetchResult{base: b, toolsURL: u, body: body, fromCache: fromCache, err: err}
+			}(i, base)
+		}
+		wg.Wait()
+	}
+
+	for _, res := range results {
+		if res.err != nil {
+			return fmt.Errorf("%s: %w", res.toolsURL, res.err)
 		}
 		var defs []remoteTool
-		if err := json.Unmarshal(body, &defs); err != nil {
-			return fmt.Errorf("%s: decode tools: %w", toolsURL, err)
+		if err := json.Unmarshal(res.body, &defs); err != nil {
+			return fmt.Errorf("%s: decode tools: %w", res.toolsURL, err)
 		}
-		if !fromCache {
-			if err := c.Put(toolsURL, body); err != nil {
+		if !res.fromCache {
+			if err := c.Put(res.toolsURL, res.body); err != nil {
 				return err
 			}
 		}
@@ -49,17 +82,17 @@ func Register(ctx context.Context, reg *tools.Registry, bases []string, cacheDir
 				continue
 			}
 			if _, ok := reg.Get(rt.Name); ok {
-				slog.Warn("remote tool skipped: name already registered", "name", rt.Name, "base", base)
+				slog.Warn("remote tool skipped: name already registered", "name", rt.Name, "base", res.base)
 				continue
 			}
-			toolBase := base
+			toolBase := res.base
 			toolName := rt.Name
 			d := tools.Def{
 				Name:        rt.Name,
 				Description: rt.Description,
 				InputSchema: rt.InputSchema,
-				Handle:      invokeHandler(client, toolBase, toolName),
-				Server:      serverLabel(base),
+				Handle:      invokeHandler(invokeClient, toolBase, toolName),
+				Server:      serverLabel(res.base),
 			}
 			if err := reg.Register(d); err != nil {
 				return err

@@ -225,6 +225,19 @@ func (r *Registry) Agents() []Agent {
 	return out
 }
 
+// AgentsSnapshot returns every ACP agent with its current cached probe/version
+// state without triggering background login-probe subprocess refreshes.
+func (r *Registry) AgentsSnapshot() []Agent {
+	out := []Agent{}
+	if r == nil {
+		return out
+	}
+	for _, p := range r.plugins {
+		out = append(out, r.agentsWithState(r.withAccounts(p.Agents))...)
+	}
+	return out
+}
+
 // Agent looks up an ACP agent by id.
 func (r *Registry) Agent(id string) (Agent, bool) {
 	if r == nil {

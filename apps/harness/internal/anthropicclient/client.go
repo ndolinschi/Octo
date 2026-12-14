@@ -1,12 +1,35 @@
 package anthropicclient
 
 import (
+	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 
 	"github.com/anthropics/anthropic-sdk-go/v2"
 	"github.com/anthropics/anthropic-sdk-go/v2/option"
 )
+
+type modelCtxKey struct{}
+
+// WithRequestModel attaches the requested model ID to ctx so ResponseObserver
+// avoids re-reading and parsing the full JSON request body.
+func WithRequestModel(ctx context.Context, model string) context.Context {
+	if model == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, modelCtxKey{}, model)
+}
+
+func requestModelFromContext(ctx context.Context) string {
+	if ctx == nil {
+		return ""
+	}
+	if m, ok := ctx.Value(modelCtxKey{}).(string); ok {
+		return m
+	}
+	return ""
+}
 
 // ResponseObserver is told, for every HTTP response, the host the request went
 // to, the model it asked for ("" when unknown) and the response headers. It
@@ -70,7 +93,10 @@ func currentKey(f func() string) option.Middleware {
 
 func observe(o ResponseObserver) option.Middleware {
 	return func(req *http.Request, next option.MiddlewareNext) (*http.Response, error) {
-		model := requestModel(req)
+		model := requestModelFromContext(req.Context())
+		if model == "" {
+			model = requestModel(req)
+		}
 		resp, err := next(req)
 		if err == nil && resp != nil {
 			o(req.URL.Host, model, resp.Header)
@@ -79,7 +105,8 @@ func observe(o ResponseObserver) option.Middleware {
 	}
 }
 
-// requestModel reads "model" from a copy of the request body.
+// requestModel extracts top-level "model" from a copy of the request body,
+// stopping immediately once found instead of decoding the entire conversation.
 func requestModel(req *http.Request) string {
 	if req.GetBody == nil {
 		return ""
@@ -89,11 +116,63 @@ func requestModel(req *http.Request) string {
 		return ""
 	}
 	defer body.Close()
-	var m struct {
-		Model string `json:"model"`
-	}
-	if err := json.NewDecoder(body).Decode(&m); err != nil {
+	dec := json.NewDecoder(body)
+	tok, err := dec.Token()
+	if err != nil {
 		return ""
 	}
-	return m.Model
+	if d, ok := tok.(json.Delim); !ok || d != '{' {
+		return ""
+	}
+	for dec.More() {
+		keyTok, err := dec.Token()
+		if err != nil {
+			return ""
+		}
+		key, _ := keyTok.(string)
+		if key == "model" {
+			valTok, err := dec.Token()
+			if err != nil {
+				return ""
+			}
+			if s, ok := valTok.(string); ok {
+				return s
+			}
+			return ""
+		}
+		if err := skipJSONValue(dec); err != nil {
+			return ""
+		}
+	}
+	return ""
+}
+
+func skipJSONValue(dec *json.Decoder) error {
+	tok, err := dec.Token()
+	if err != nil {
+		return err
+	}
+	d, ok := tok.(json.Delim)
+	if !ok {
+		return nil
+	}
+	depth := 1
+	for depth > 0 {
+		t, err := dec.Token()
+		if err != nil {
+			if err == io.EOF {
+				return io.ErrUnexpectedEOF
+			}
+			return err
+		}
+		if dd, ok := t.(json.Delim); ok {
+			if dd == '{' || dd == '[' {
+				depth++
+			} else {
+				depth--
+			}
+		}
+	}
+	_ = d
+	return nil
 }

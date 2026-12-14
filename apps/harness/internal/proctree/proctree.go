@@ -118,19 +118,34 @@ func (l *Ledger) Reap(grace time.Duration) []Entry {
 	}
 	l.mu.Lock()
 	old := l.m
+	if len(old) == 0 {
+		l.mu.Unlock()
+		return nil
+	}
 	l.m = map[int]Entry{}
 	l.saveLocked()
 	l.mu.Unlock()
-	var stopped []Entry
+	var (
+		wg      sync.WaitGroup
+		mu      sync.Mutex
+		stopped []Entry
+	)
 	for _, e := range old {
 		start, err := StartTime(e.PID)
 		if err != nil || start != e.Start {
 			continue // gone, or a different process now has the pid
 		}
-		KillSession(e.PID, grace)
-		stopped = append(stopped, e)
-		slog.Warn("stopped a process left running by a previous harness", "pid", e.PID, "kind", e.Kind, "what", e.What)
+		wg.Add(1)
+		go func(ent Entry) {
+			defer wg.Done()
+			KillSession(ent.PID, grace)
+			slog.Warn("stopped a process left running by a previous harness", "pid", ent.PID, "kind", ent.Kind, "what", ent.What)
+			mu.Lock()
+			stopped = append(stopped, ent)
+			mu.Unlock()
+		}(e)
 	}
+	wg.Wait()
 	return stopped
 }
 

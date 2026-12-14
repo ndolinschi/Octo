@@ -16,11 +16,15 @@ func (s *Service) RecentFolders(ctx context.Context, max int) ([]string, error) 
 	var out []string
 	seen := map[string]bool{}
 	for _, sum := range list {
-		p, err := s.Get(ctx, sum.ID)
+		db, err := s.store.Get(ctx, sum.ID)
 		if err != nil {
-			return nil, err
+			continue
 		}
-		for _, f := range p.Folders {
+		folders, err := db.Folders(ctx)
+		if err != nil {
+			continue
+		}
+		for _, f := range folders {
 			if seen[f.Path] {
 				continue
 			}

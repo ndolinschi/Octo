@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/ndolinschi/Octo/apps/harness/internal/activity"
 	"net/http"
 	"slices"
 	"strings"
@@ -14,6 +13,8 @@ import (
 	"github.com/anthropics/anthropic-sdk-go/v2/option"
 	"golang.org/x/sync/errgroup"
 
+	"github.com/ndolinschi/Octo/apps/harness/internal/activity"
+	"github.com/ndolinschi/Octo/apps/harness/internal/anthropicclient"
 	"github.com/ndolinschi/Octo/apps/harness/internal/router"
 	"github.com/ndolinschi/Octo/apps/harness/internal/tools"
 )
@@ -97,6 +98,14 @@ func (l *Loop) Run(ctx context.Context, history []anthropic.MessageParam) (Resul
 		markStaticPrefix(&params)
 	}
 
+	// Precompute static tool + system JSON byte sizes once across all turns of the loop.
+	toolsBytes := jsonEncodedLen(params.Tools)
+	sysJSONBytes := jsonEncodedLen(params.System)
+	sysTextLen := 0
+	if len(params.System) > 0 {
+		sysTextLen = len(params.System[0].Text)
+	}
+
 	var res Result
 	messages := slices.Clone(history)
 	for turn := 1; turn <= maxTurns; turn++ {
@@ -109,15 +118,8 @@ func (l *Loop) Run(ctx context.Context, history []anthropic.MessageParam) (Resul
 			}
 		}
 		if l.Clear != nil {
-			sys, tl := 0, 0
-			if len(params.System) > 0 {
-				sys = len(params.System[0].Text)
-			}
-			if raw, err := json.Marshal(params.Tools); err == nil {
-				tl = len(raw)
-			}
 			var n int
-			if messages, n = l.Clear.Apply(sys, tl, messages); n > 0 {
+			if messages, n = l.Clear.Apply(sysTextLen, toolsBytes, messages); n > 0 {
 				if obs, ok := l.Sink.(ClearObserver); ok {
 					obs.Cleared(n)
 				}
@@ -130,14 +132,25 @@ func (l *Loop) Run(ctx context.Context, history []anthropic.MessageParam) (Resul
 			// reach the stored history.
 			send.Messages = withMessageBreakpoint(messages)
 		}
+		var (
+			cachedInput int64
+			hasInput    bool
+		)
+		inputTokens := func() int64 {
+			if !hasInput {
+				cachedInput = int64((sysJSONBytes + toolsBytes + jsonEncodedLen(send.Messages)) / 4)
+				hasInput = true
+			}
+			return cachedInput
+		}
 		if l.Afford != nil {
-			if err := l.Afford(ctx, func() int64 { return estimateInput(send) }); err != nil {
+			if err := l.Afford(ctx, inputTokens); err != nil {
 				return res, err
 			}
 		}
 		capped := false
 		if l.OutputCap != nil && l.BudgetCut != nil {
-			if c := l.OutputCap(ctx, func() int64 { return estimateInput(send) }); c > 0 && c < send.MaxTokens {
+			if c := l.OutputCap(ctx, inputTokens); c > 0 && c < send.MaxTokens {
 				send.MaxTokens, capped = c, true
 			}
 		}
@@ -217,15 +230,32 @@ func (l *Loop) storeStopped(ctx context.Context, msg anthropic.MessageParam) err
 	return l.Sink.Message(ctx, "assistant", msg)
 }
 
+type countingWriter int
+
+func (c *countingWriter) Write(p []byte) (int, error) {
+	*c += countingWriter(len(p))
+	return len(p), nil
+}
+
+// jsonEncodedLen returns the JSON byte length of v without materializing a []byte buffer.
+func jsonEncodedLen(v any) int {
+	var cw countingWriter
+	enc := json.NewEncoder(&cw)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		return 0
+	}
+	// json.Encoder.Encode appends a trailing '\n'.
+	if cw > 0 {
+		return int(cw) - 1
+	}
+	return 0
+}
+
 // estimateInput is a rough count of a request's input tokens (4 bytes a token
 // of its JSON): enough to price the input of a request before it is sent.
 func estimateInput(p anthropic.MessageNewParams) int64 {
-	n := 0
-	for _, part := range []any{p.System, p.Tools, p.Messages} {
-		if raw, err := json.Marshal(part); err == nil {
-			n += len(raw)
-		}
-	}
+	n := jsonEncodedLen(p.System) + jsonEncodedLen(p.Tools) + jsonEncodedLen(p.Messages)
 	return int64(n / 4)
 }
 
@@ -236,6 +266,7 @@ func (l *Loop) activity(kind, label, toolID string) {
 }
 
 func (l *Loop) call(ctx context.Context, params anthropic.MessageNewParams, opts []option.RequestOption, httpResp **http.Response) (anthropic.Message, error) {
+	ctx = anthropicclient.WithRequestModel(ctx, string(params.Model))
 	if l.Stream {
 		return l.streamMessage(ctx, params, opts, httpResp)
 	}

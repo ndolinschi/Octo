@@ -9,6 +9,7 @@ import (
 	"github.com/ndolinschi/Octo/apps/harness/internal/memory"
 	"github.com/ndolinschi/Octo/apps/harness/internal/projcfg"
 	"github.com/ndolinschi/Octo/apps/harness/internal/projectstore"
+	"github.com/ndolinschi/Octo/apps/harness/internal/providers"
 	"github.com/ndolinschi/Octo/apps/harness/internal/usererr"
 )
 
@@ -123,10 +124,14 @@ func (s *Service) load(ctx context.Context, db *projectstore.DB) (Project, error
 	if u := projectstore.MissingFolder(folders); u != nil {
 		p.Error = u.Info() // the project stays usable to fix it; turns, terminals and runs answer this case
 	}
-	p.Commands = loadCommands(ctx, db)
-	p.Review = loadReviewConfig(ctx, db)
-	if ws, err := db.ReviewWorkspace(ctx); err == nil {
-		p.ReviewWorkspace = ws
+	settingsMap, _ := db.Settings(ctx)
+	p.Commands = commandsFromSettings(settingsMap)
+	p.Review = reviewConfigFromSettings(settingsMap)
+	if raw, ok := settingsMap[projectstore.SettingReviewWorkspace]; ok && raw != "" && raw != "null" {
+		var ws projectstore.ReviewWorkspace
+		if json.Unmarshal([]byte(raw), &ws) == nil && ws.ReviewID != "" && ws.Path != "" {
+			p.ReviewWorkspace = &ws
+		}
 	}
 	p.PendingApprovals, p.PendingInputs = s.turns.Attention(info.ID)
 	p.NeedsYou = p.PendingApprovals+p.PendingInputs > 0
@@ -135,7 +140,13 @@ func (s *Service) load(ctx context.Context, db *projectstore.DB) (Project, error
 	}
 	p.ModelsUnavailable = []ModelIssue{}
 	if s.provider != nil {
-		p.ModelsUnavailable = unusableModels(s.provider.Snapshot(), models)
+		var snap providers.Response
+		if ps, ok := s.provider.(interface{ PassiveSnapshot() providers.Response }); ok {
+			snap = ps.PassiveSnapshot()
+		} else {
+			snap = s.provider.Snapshot()
+		}
+		p.ModelsUnavailable = unusableModels(snap, models)
 	}
 	spent, known, err := s.meter().Spent(ctx, db)
 	if err != nil {
@@ -158,8 +169,8 @@ func (s *Service) load(ctx context.Context, db *projectstore.DB) (Project, error
 		failed = failed || a.Status == projectstore.StatusFailed ||
 			(a.Error != nil && *a.Error != "" && !strings.HasPrefix(*a.Error, "warning:"))
 	}
-	p.SessionSettings = db.SessionsSettings(ctx)
-	p.CodeMode = db.CodeMode(ctx)
+	p.SessionSettings = sessionsSettingsFromSettings(settingsMap)
+	p.CodeMode = codeModeFromSettings(settingsMap)
 	// Read last: a project whose orchestrator row says idle is still running until
 	// turn.finished has been published (see Orchestrator.finish).
 	active := s.turns.Active(info.ID)

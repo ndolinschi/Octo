@@ -270,14 +270,15 @@ type TurnRecoverer interface {
 	RecoverInterrupted(ctx context.Context, db *projectstore.DB) error
 }
 
-// Recover settles agents a previous process left running.
+// Recover settles agents a previous process left running across projects using
+// bounded concurrency. Blob pruning is intentionally deferred to PruneBlobsAll
+// so startup is not blocked by historical change scans.
 func (s *Service) Recover(ctx context.Context) error {
 	ids, err := s.store.IDs(ctx)
-	if err != nil {
+	if err != nil || len(ids) == 0 {
 		return err
 	}
-	for _, id := range ids {
-		// One project whose database cannot be opened or read is listed as unavailable; the others start.
+	runOne := func(id string) error {
 		if err := s.recoverOne(ctx, id); err != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()
@@ -285,8 +286,29 @@ func (s *Service) Recover(ctx context.Context) error {
 			err = s.store.Classify(id, err)
 			slog.Error("project unavailable: restart recovery skipped it; its files were left untouched", "project", id, "err", err)
 		}
+		return nil
 	}
-	return nil
+	if len(ids) == 1 {
+		return runOne(ids[0])
+	}
+	workers := min(len(ids), maxProjectWorkers)
+	var next atomic.Int64
+	var wg sync.WaitGroup
+	wg.Add(workers)
+	for range workers {
+		go func() {
+			defer wg.Done()
+			for {
+				idx := int(next.Add(1) - 1)
+				if idx >= len(ids) || ctx.Err() != nil {
+					return
+				}
+				_ = runOne(ids[idx])
+			}
+		}()
+	}
+	wg.Wait()
+	return ctx.Err()
 }
 
 func (s *Service) recoverOne(ctx context.Context, id string) error {
@@ -300,11 +322,29 @@ func (s *Service) recoverOne(ctx context.Context, id string) error {
 			slog.Error("close the interrupted turn", "project", id, "err", err)
 		}
 	}
-	if err := db.RecoverInterrupted(ctx); err != nil {
-		return err
+	return db.RecoverInterrupted(ctx)
+}
+
+// PruneBlobsAll prunes expired change blobs across every registered project.
+// Call asynchronously after startup so blob GC never delays server readiness.
+func (s *Service) PruneBlobsAll(ctx context.Context) {
+	ids, err := s.store.IDs(ctx)
+	if err != nil {
+		return
 	}
-	_, err = db.PruneBlobs(ctx, projectstore.Stamp(s.now().Add(-ChangeRetention)))
-	return err
+	cutoff := projectstore.Stamp(s.now().Add(-ChangeRetention))
+	for _, id := range ids {
+		if ctx.Err() != nil {
+			return
+		}
+		db, err := s.store.Get(ctx, id)
+		if err != nil {
+			continue
+		}
+		if _, err := db.PruneBlobs(ctx, cutoff); err != nil && ctx.Err() == nil {
+			slog.Warn("prune expired change blobs failed", "project", id, "err", err)
+		}
+	}
 }
 
 func (s *Service) db(ctx context.Context, pid string) (*projectstore.DB, error) {

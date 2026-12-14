@@ -89,16 +89,105 @@ func IsProtectedFor(workspace, target string) bool {
 	return false
 }
 
-// isProtectedFor reports whether target (an absolute path) is in or under a
-// protected directory that workspace is not authorized to access. Access is
-// allowed only when workspace itself is strictly inside a managed checkout root
-// (<protected>/projects/<pid>/worktrees/<wid>/<label>[/...] or
-// <protected>/projects/<pid>/review/<rid>[/...]) and target stays inside
-// workspace.
-func isProtectedFor(workspace, target string) bool {
+// WalkGuard caches protected-directory overlap analysis for a single workspace
+// root walk so per-entry checks avoid repeating Abs/Lstat/EvalSymlinks syscalls
+// when the workspace is disjoint from every protected directory.
+type WalkGuard struct {
+	workspace     string
+	absWorkspace  string
+	realWorkspace string
+	protected     []string
+	rootProtected bool
+	overlap       bool // true if any protected dir lies inside absWorkspace or realWorkspace
+}
+
+// NewWalkGuard snapshots the current protected directory list and precomputes
+// whether workspace itself is protected or contains any protected directory.
+func NewWalkGuard(workspace string) *WalkGuard {
 	protectedMu.RLock()
-	defer protectedMu.RUnlock()
-	for _, d := range protected {
+	var dirs []string
+	if len(protected) > 0 {
+		dirs = make([]string, len(protected))
+		copy(dirs, protected)
+	}
+	protectedMu.RUnlock()
+	g := &WalkGuard{workspace: workspace, protected: dirs}
+	if len(dirs) == 0 {
+		return g
+	}
+	absW, err := filepath.Abs(workspace)
+	if err != nil {
+		g.overlap = true
+		return g
+	}
+	g.absWorkspace = absW
+	realW := absW
+	if rw, err := filepath.EvalSymlinks(absW); err == nil {
+		realW = rw
+	}
+	g.realWorkspace = realW
+	if isProtectedAgainst(dirs, absW, absW) || (realW != absW && isProtectedAgainst(dirs, realW, realW)) {
+		g.rootProtected = true
+		return g
+	}
+	for _, d := range dirs {
+		if pathWithinRoot(d, absW) || pathWithinRoot(d, realW) {
+			g.overlap = true
+			break
+		}
+	}
+	return g
+}
+
+// RootProtected reports whether the workspace root itself is protected.
+func (g *WalkGuard) RootProtected() bool {
+	return g != nil && g.rootProtected
+}
+
+// HasProtected reports whether any protected directories are registered.
+func (g *WalkGuard) HasProtected() bool {
+	return g != nil && len(g.protected) > 0
+}
+
+// IsProtected reports whether target (under g.workspace, with no unchecked
+// symlinked ancestor) is protected. When isSymlink is false and workspace does
+// not overlap any protected dir, this returns false in O(1) with zero syscalls.
+func (g *WalkGuard) IsProtected(target string, isSymlink bool) bool {
+	if g == nil || len(g.protected) == 0 {
+		return false
+	}
+	if g.rootProtected {
+		return true
+	}
+	if !isSymlink && !g.overlap {
+		return false
+	}
+	if !isSymlink {
+		absT := target
+		if !filepath.IsAbs(absT) {
+			var err error
+			if absT, err = filepath.Abs(target); err != nil {
+				return false
+			}
+		}
+		if isProtectedAgainst(g.protected, g.absWorkspace, absT) {
+			return true
+		}
+		if g.realWorkspace != g.absWorkspace {
+			if rel, err := filepath.Rel(g.absWorkspace, absT); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+				if isProtectedAgainst(g.protected, g.realWorkspace, filepath.Join(g.realWorkspace, rel)) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	return IsProtectedFor(g.workspace, target)
+}
+
+// isProtectedAgainst is the lock-free equivalent of isProtectedFor using a snapshot of protected dirs.
+func isProtectedAgainst(dirs []string, workspace, target string) bool {
+	for _, d := range dirs {
 		if !pathWithinRoot(target, d) {
 			continue
 		}
@@ -108,6 +197,18 @@ func isProtectedFor(workspace, target string) bool {
 		return true
 	}
 	return false
+}
+
+// isProtectedFor reports whether target (an absolute path) is in or under a
+// protected directory that workspace is not authorized to access. Access is
+// allowed only when workspace itself is strictly inside a managed checkout root
+// (<protected>/projects/<pid>/worktrees/<wid>/<label>[/...] or
+// <protected>/projects/<pid>/review/<rid>[/...]) and target stays inside
+// workspace.
+func isProtectedFor(workspace, target string) bool {
+	protectedMu.RLock()
+	defer protectedMu.RUnlock()
+	return isProtectedAgainst(protected, workspace, target)
 }
 
 // isManagedCheckoutRoot reports whether workspace is strictly inside an

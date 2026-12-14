@@ -40,30 +40,25 @@ func (o *Orchestrator) RecoverInterrupted(ctx context.Context, db *projectstore.
 	if err != nil {
 		return err
 	}
-	agents, err := db.Agents(ctx)
+	running, err := db.RunningAgents(ctx)
 	if err != nil {
 		return err
 	}
+	if len(running) == 0 {
+		return nil
+	}
 	rt := &runtime{o: o, db: db}
 	var roots []projectstore.Agent // one per main session whose turn was cut (schema 15: sessions run at once)
-	running := []projectstore.Agent{}
-	lastAt := map[string]string{} // the newest message of each running agent, before anything is added
-	ends := map[string]string{}   // per main session: the last sign of life of its turn
-	for _, a := range agents {
-		if a.Status != projectstore.StatusRunning {
-			continue
-		}
+	lastAt := map[string]string{}  // the newest message of each running agent, before anything is added
+	ends := map[string]string{}    // per main session: the last sign of life of its turn
+	for _, a := range running {
 		if a.ParentID == nil {
 			roots = append(roots, a)
 		}
-		running = append(running, a)
 		if m, err := db.LastMessage(ctx, a.ID); err == nil {
 			lastAt[a.ID] = m.CreatedAt
 			ends[a.SessionID] = max(ends[a.SessionID], m.CreatedAt)
 		}
-	}
-	if len(running) == 0 {
-		return nil
 	}
 	for _, a := range running {
 		if err := rt.repairDangling(ctx, a.ID); err != nil {

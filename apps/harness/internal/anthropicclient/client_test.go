@@ -61,3 +61,26 @@ func TestObserverSeesHostModelAndHeaders(t *testing.T) {
 		})
 	}
 }
+
+func TestObserverWithRequestModelContext(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"m","type":"message","role":"assistant","model":"x","content":[],"stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":1}}`))
+	}))
+	defer srv.Close()
+
+	var gotModel string
+	c := anthropicclient.New("k", srv.URL, "", anthropicclient.WithResponseObserver(func(_, model string, _ http.Header) {
+		gotModel = model
+	}))
+	ctx := anthropicclient.WithRequestModel(context.Background(), "claude-ctx-fast")
+	_, err := c.Messages.New(ctx, anthropic.MessageNewParams{
+		Model: "claude-body", MaxTokens: 8, Messages: []anthropic.MessageParam{anthropic.NewUserMessage(anthropic.NewTextBlock("hi"))},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotModel != "claude-ctx-fast" {
+		t.Fatalf("observed model = %q, want claude-ctx-fast from context", gotModel)
+	}
+}

@@ -173,18 +173,43 @@ func (s *Service) db(ctx context.Context, pid string) (*projectstore.DB, error) 
 // process is gone, so they end as errors. Call it once at start.
 func (s *Service) Recover(ctx context.Context) {
 	ids, err := s.store.IDs(ctx)
-	if err != nil {
+	if err != nil || len(ids) == 0 {
 		return
 	}
-	for _, id := range ids {
+	recoverOne := func(id string) {
 		db, err := s.store.Get(ctx, id)
 		if err != nil {
-			continue
+			return
 		}
-		if rows, err := db.Runs(ctx, "", 1000); err == nil {
+		if rows, err := db.RunningCommandRuns(ctx); err == nil && len(rows) > 0 {
 			s.markInterrupted(ctx, db, id, rows)
 		}
 	}
+	if len(ids) == 1 {
+		recoverOne(ids[0])
+		return
+	}
+	const maxWorkers = 4
+	workers := min(len(ids), maxWorkers)
+	ch := make(chan string, len(ids))
+	for _, id := range ids {
+		ch <- id
+	}
+	close(ch)
+	var wg sync.WaitGroup
+	wg.Add(workers)
+	for range workers {
+		go func() {
+			defer wg.Done()
+			for id := range ch {
+				if ctx.Err() != nil {
+					return
+				}
+				recoverOne(id)
+			}
+		}()
+	}
+	wg.Wait()
 }
 
 // resolveDir picks the directory a command runs in. Without a review: the

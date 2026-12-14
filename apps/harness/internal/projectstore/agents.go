@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"log/slog"
+	"strings"
 )
 
 // agentSelect reads an agent row with its newest main-thread API usage row's
@@ -164,12 +165,12 @@ func (d *DB) CreateAgent(ctx context.Context, in NewAgent) (Agent, error) {
 // HasAgent reports whether an agent row exists without running usage subqueries.
 func (d *DB) HasAgent(ctx context.Context, id string) (bool, error) {
 	var exists int
-	err := d.sql.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM agents WHERE id = ?)`, id).Scan(&exists)
+	err := d.ro().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM agents WHERE id = ?)`, id).Scan(&exists)
 	return exists == 1, err
 }
 
 func (d *DB) Agent(ctx context.Context, id string) (Agent, error) {
-	a, err := d.scanAgent(d.sql.QueryRowContext(ctx, agentSelect+` WHERE a.id = ?`, id))
+	a, err := d.scanAgent(d.ro().QueryRowContext(ctx, agentSelect+` WHERE a.id = ?`, id))
 	if err == sql.ErrNoRows {
 		return a, ErrNotFound
 	}
@@ -177,7 +178,7 @@ func (d *DB) Agent(ctx context.Context, id string) (Agent, error) {
 }
 
 func (d *DB) Agents(ctx context.Context) ([]Agent, error) {
-	rows, err := d.sql.QueryContext(ctx, agentSelect+` WHERE a.rewound_at IS NULL ORDER BY a.rowid`)
+	rows, err := d.ro().QueryContext(ctx, agentSelect+` WHERE a.rewound_at IS NULL ORDER BY a.rowid`)
 	if err != nil {
 		return nil, err
 	}
@@ -193,10 +194,93 @@ func (d *DB) Agents(ctx context.Context) ([]Agent, error) {
 	return out, rows.Err()
 }
 
+// RunningAgents returns only non-rewound agents currently marked status='running',
+// using the agents_running partial index without scanning completed agents or usage rows.
+func (d *DB) RunningAgents(ctx context.Context) ([]Agent, error) {
+	rows, err := d.ro().QueryContext(ctx, `SELECT a.id, a.parent_id, a.depth, a.role, a.title, a.task, a.model, a.tier, a.status, a.result, a.error,
+		a.spawn_tool_use_id, a.input_tokens, a.output_tokens, a.created_at, a.started_at, a.finished_at,
+		a.context_used, a.context_size, a.route_reason, a.route_band, a.route_request_id, a.route_choice,
+		NULL, NULL, a.plan_json, a.error_hint, a.session_id
+		FROM agents a WHERE a.status = 'running' AND a.rewound_at IS NULL ORDER BY a.rowid`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Agent{}
+	for rows.Next() {
+		a, err := d.scanAgent(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+// AgentSessionMeta holds the fields needed to compute CanMessage/MessageBlocked for
+// an agent session in batch without N+1 db.Agent/db.HasMessages/db.SessionACPOf queries.
+type AgentSessionMeta struct {
+	SessionID   string
+	AgentID     string
+	AgentExists bool
+	Model       string
+	Status      AgentStatus
+	HasMessages bool
+	HasACP      bool
+}
+
+// AgentSessionMetas batch-loads agent status, model, stored-message presence, and ACP
+// session presence for the given agent session IDs in a single SQLite query.
+func (d *DB) AgentSessionMetas(ctx context.Context, sessionIDs []string) (map[string]AgentSessionMeta, error) {
+	out := make(map[string]AgentSessionMeta, len(sessionIDs))
+	if len(sessionIDs) == 0 {
+		return out, nil
+	}
+	const chunkSize = 400
+	for start := 0; start < len(sessionIDs); start += chunkSize {
+		end := min(start+chunkSize, len(sessionIDs))
+		chunk := sessionIDs[start:end]
+		args := make([]any, len(chunk))
+		for i, id := range chunk {
+			args[i] = id
+		}
+		q := `SELECT s.id, s.agent_id,
+			(a.id IS NOT NULL),
+			COALESCE(a.model, ''),
+			COALESCE(a.status, ''),
+			CASE WHEN a.id IS NOT NULL THEN EXISTS(SELECT 1 FROM messages m WHERE m.agent_id = a.id AND m.rewound_at IS NULL) ELSE 0 END,
+			(COALESCE(s.acp_session_id, '') != '')
+			FROM sessions s
+			LEFT JOIN agents a ON a.id = s.agent_id
+			WHERE s.id IN (?` + strings.Repeat(`,?`, len(chunk)-1) + `)`
+		rows, err := d.ro().QueryContext(ctx, q, args...)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var m AgentSessionMeta
+			var status string
+			if err := rows.Scan(&m.SessionID, &m.AgentID, &m.AgentExists, &m.Model, &status, &m.HasMessages, &m.HasACP); err != nil {
+				_ = rows.Close()
+				return nil, err
+			}
+			m.Status = AgentStatus(status)
+			out[m.SessionID] = m
+		}
+		if err := rows.Close(); err != nil {
+			return nil, err
+		}
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
 // AgentCount is how many agents the project has (rewound rows excluded).
 func (d *DB) AgentCount(ctx context.Context) (int, error) {
 	var n int
-	err := d.sql.QueryRowContext(ctx, `SELECT COUNT(*) FROM agents WHERE rewound_at IS NULL`).Scan(&n)
+	err := d.ro().QueryRowContext(ctx, `SELECT COUNT(*) FROM agents WHERE rewound_at IS NULL`).Scan(&n)
 	return n, err
 }
 
@@ -208,7 +292,7 @@ func (d *DB) Orchestrator(ctx context.Context) (Agent, error) {
 
 // Roots lists the root agents of the project (one per main session that has run), oldest first.
 func (d *DB) Roots(ctx context.Context) ([]Agent, error) {
-	rows, err := d.sql.QueryContext(ctx, agentSelect+` WHERE a.parent_id IS NULL AND a.rewound_at IS NULL ORDER BY a.rowid`)
+	rows, err := d.ro().QueryContext(ctx, agentSelect+` WHERE a.parent_id IS NULL AND a.rewound_at IS NULL ORDER BY a.rowid`)
 	if err != nil {
 		return nil, err
 	}
@@ -279,25 +363,50 @@ func (d *DB) UpdateAgent(ctx context.Context, id string, p AgentPatch) (Agent, e
 }
 
 // RecoverInterrupted settles agents left running by a previous process.
+// On a cleanly idle project it avoids opening any write transaction.
 func (d *DB) RecoverInterrupted(ctx context.Context) error {
+	var hasRunning, hasWorking, hasQueued int
+	if err := d.ro().QueryRowContext(ctx, `SELECT
+		EXISTS(SELECT 1 FROM agents WHERE status = 'running'),
+		EXISTS(SELECT 1 FROM sessions WHERE kind = 'agent' AND state = 'working'),
+		EXISTS(SELECT 1 FROM sessions s WHERE s.kind = 'main' AND s.queue_paused = 0 AND EXISTS (SELECT 1 FROM queue q WHERE q.session_id = s.id))`).
+		Scan(&hasRunning, &hasWorking, &hasQueued); err != nil {
+		return err
+	}
+	if hasRunning == 0 && hasWorking == 0 && hasQueued == 0 {
+		return nil
+	}
+	tx, err := d.sql.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
 	now := Now()
-	if _, err := d.sql.ExecContext(ctx,
-		`UPDATE agents SET status = 'idle' WHERE parent_id IS NULL AND status = 'running'`); err != nil {
-		return err
+	if hasRunning != 0 {
+		if _, err := tx.ExecContext(ctx,
+			`UPDATE agents SET status = 'idle' WHERE parent_id IS NULL AND status = 'running'`); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx,
+			`UPDATE agents SET status = 'failed', error = 'interrupted', finished_at = ? WHERE status = 'running'`, now); err != nil {
+			return err
+		}
 	}
-	if _, err := d.sql.ExecContext(ctx,
-		`UPDATE agents SET status = 'failed', error = 'interrupted', finished_at = ? WHERE status = 'running'`, now); err != nil {
-		return err
+	if hasWorking != 0 {
+		if _, err := tx.ExecContext(ctx,
+			`UPDATE sessions SET state = 'failed', ended_at = ? WHERE kind = 'agent' AND state = 'working'`, now); err != nil {
+			return err
+		}
 	}
-	if _, err := d.sql.ExecContext(ctx,
-		`UPDATE sessions SET state = 'failed', ended_at = ? WHERE kind = 'agent' AND state = 'working'`, now); err != nil {
-		return err
+	if hasQueued != 0 {
+		// Queued messages survive a restart but never run on their own after one:
+		// the turn they waited for was cut short. Each session's queue is paused on its own.
+		if _, err := tx.ExecContext(ctx,
+			`UPDATE sessions SET queue_paused = 1 WHERE kind = 'main' AND queue_paused = 0 AND EXISTS (SELECT 1 FROM queue q WHERE q.session_id = sessions.id)`); err != nil {
+			return err
+		}
 	}
-	// Queued messages survive a restart but never run on their own after one:
-	// the turn they waited for was cut short. Each session's queue is paused on its own.
-	_, err := d.sql.ExecContext(ctx,
-		`UPDATE sessions SET queue_paused = 1 WHERE kind = 'main' AND EXISTS (SELECT 1 FROM queue q WHERE q.session_id = sessions.id)`)
-	return err
+	return tx.Commit()
 }
 
 // SetPlan stores the agent's latest plan (an ACP plan update replaces the whole

@@ -231,14 +231,20 @@ func (f *Files) SearchInWorkspace(ctx context.Context, pid, query, mode, workspa
 	}
 	out := make([]FileSearchMatch, 0, limit)
 	for _, fo := range folders {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		if len(out) >= limit {
 			break
 		}
 		if fi, err := os.Stat(fo.Path); err != nil || !fi.IsDir() {
 			continue
 		}
-		hits, err := files.Search(fo.Path, query, mode, limit-len(out))
+		hits, err := files.SearchContext(ctx, fo.Path, query, mode, limit-len(out))
 		if err != nil {
+			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+				return nil, err
+			}
 			return nil, fileErr(err)
 		}
 		for _, h := range hits {

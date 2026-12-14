@@ -158,33 +158,72 @@ func (o *Orchestrator) SessionView(ctx context.Context, db *projectstore.DB, inf
 	return o.sessionView(ctx, db, info, o.ActiveSession(db.ID(), info.ID))
 }
 
-// sessionView is SessionView with whether the session is live given (a turn that is ending computes the view it
-// leaves before its slot is released: endedView).
-func (o *Orchestrator) sessionView(ctx context.Context, db *projectstore.DB, info projectstore.SessionInfo, active bool) SessionView {
-	v := SessionView{SessionInfo: info}
-	if info.Kind == projectstore.KindMain {
-		v.PendingApprovals, v.PendingInputs = o.SessionAttention(db.ID(), info.ID)
-		v.NeedsYou = v.PendingApprovals+v.PendingInputs > 0
-		switch {
-		case active:
-			v.State = projectstore.SessionWorking
-			if v.NeedsYou {
-				v.State = projectstore.SessionWaiting
-			}
-		case info.Queued > 0 && !info.QueuePaused:
-			v.State = projectstore.SessionQueued
+// SessionViews adds live state to a batch of stored sessions using O(1) batched
+// SQLite queries instead of per-session runtime/mode/agent lookups.
+func (o *Orchestrator) SessionViews(ctx context.Context, db *projectstore.DB, infos []projectstore.SessionInfo) []SessionView {
+	out := make([]SessionView, len(infos))
+	if len(infos) == 0 {
+		return out
+	}
+	var mainIDs, agentIDs []string
+	for _, info := range infos {
+		if info.Kind == projectstore.KindMain {
+			mainIDs = append(mainIDs, info.ID)
+		} else {
+			agentIDs = append(agentIDs, info.ID)
 		}
-		if blocked := o.mainMessageBlock(ctx, db, info); blocked != nil {
+	}
+	var (
+		base       sessionModesBase
+		haveBase   bool
+		mainModels map[string]string
+		agentMetas map[string]projectstore.AgentSessionMeta
+	)
+	if len(mainIDs) > 0 {
+		if b, err := o.loadSessionModesBase(ctx, db); err == nil {
+			base, haveBase = b, true
+		}
+		mainModels, _ = db.SessionModels(ctx, mainIDs)
+	}
+	if len(agentIDs) > 0 {
+		agentMetas, _ = db.AgentSessionMetas(ctx, agentIDs)
+	}
+	pid := db.ID()
+	for i, info := range infos {
+		if info.Kind == projectstore.KindMain {
+			out[i] = o.mainSessionView(pid, info, o.ActiveSession(pid, info.ID), base, haveBase, mainModels[info.ID])
+			continue
+		}
+		v := SessionView{SessionInfo: info}
+		if meta, ok := agentMetas[info.ID]; ok {
+			if blocked := o.agentMessageBlockFromMeta(meta); blocked != nil {
+				v.MessageBlocked = blocked
+			} else {
+				v.CanMessage = true
+			}
+		} else if blocked := o.agentMessageBlock(ctx, db, info); blocked != nil {
 			v.MessageBlocked = blocked
 		} else {
 			v.CanMessage = true
 		}
-		if rep, err := o.buildSessionModesReport(ctx, db, info.ID); err == nil {
-			v.ModeEnforcement = rep.Enforcement
-			v.AvailableModes = rep.Modes
-		}
-		return v
+		out[i] = v
 	}
+	return out
+}
+
+// sessionView is SessionView with whether the session is live given (a turn that is ending computes the view it
+// leaves before its slot is released: endedView).
+func (o *Orchestrator) sessionView(ctx context.Context, db *projectstore.DB, info projectstore.SessionInfo, active bool) SessionView {
+	if info.Kind == projectstore.KindMain {
+		base, err := o.loadSessionModesBase(ctx, db)
+		haveBase := err == nil
+		sessionModel, storedMode, smErr := db.SessionModel(ctx, info.ID)
+		if smErr == nil && info.Mode == "" {
+			info.Mode = storedMode
+		}
+		return o.mainSessionView(db.ID(), info, active, base, haveBase, sessionModel)
+	}
+	v := SessionView{SessionInfo: info}
 	if blocked := o.agentMessageBlock(ctx, db, info); blocked != nil {
 		v.MessageBlocked = blocked
 	} else {
@@ -193,20 +232,70 @@ func (o *Orchestrator) sessionView(ctx context.Context, db *projectstore.DB, inf
 	return v
 }
 
-// mainMessageBlock says why a main session cannot take a message (nil: it can): only when the orchestrator it
-// runs on needs the built-in loop and that is unavailable.
-func (o *Orchestrator) mainMessageBlock(ctx context.Context, db *projectstore.DB, info projectstore.SessionInfo) *SessionError {
+func (o *Orchestrator) mainSessionView(pid string, info projectstore.SessionInfo, active bool, base sessionModesBase, haveBase bool, sessionModel string) SessionView {
+	v := SessionView{SessionInfo: info}
+	v.PendingApprovals, v.PendingInputs = o.SessionAttention(pid, info.ID)
+	v.NeedsYou = v.PendingApprovals+v.PendingInputs > 0
+	switch {
+	case active:
+		v.State = projectstore.SessionWorking
+		if v.NeedsYou {
+			v.State = projectstore.SessionWaiting
+		}
+	case info.Queued > 0 && !info.QueuePaused:
+		v.State = projectstore.SessionQueued
+	}
+	if blocked := o.mainMessageBlockFast(base, haveBase, sessionModel); blocked != nil {
+		v.MessageBlocked = blocked
+	} else {
+		v.CanMessage = true
+	}
+	if haveBase {
+		rep := o.buildSessionModesReportFromBase(base, pid, info.ID, sessionModel, info.Mode)
+		v.ModeEnforcement = rep.Enforcement
+		v.AvailableModes = rep.Modes
+	}
+	return v
+}
+
+func (o *Orchestrator) mainMessageBlockFast(base sessionModesBase, haveBase bool, sessionModel string) *SessionError {
 	why := o.builtinOff()
-	if why == "" {
+	if why == "" || !haveBase {
 		return nil
 	}
-	c, cancel := dbCtx(ctx)
-	defer cancel()
-	rt, err := o.newSessionRuntime(c, db, info.ID)
-	if err != nil || rt.isACPOrchestrator() {
+	if plugins.IsACPRef(o.effectiveSessionOrch(base.projectOrch, sessionModel)) {
 		return nil
 	}
 	return sessionErr("builtin_loop_unavailable", "", why)
+}
+
+func (o *Orchestrator) agentMessageBlockFromMeta(m projectstore.AgentSessionMeta) *SessionError {
+	if !m.AgentExists {
+		return sessionErr("not_continuable", "The agent was removed.", "agent row missing")
+	}
+	acpAgent := plugins.IsACPRef(m.Model)
+	if m.Status == projectstore.StatusRunning {
+		if acpAgent {
+			return sessionErr("steer_unsupported", "", "an ACP prompt that is running takes no added input")
+		}
+		if r := o.runOf(m.AgentID); r == nil || r.box == nil {
+			return sessionErr("not_running", "", "no steerable run")
+		}
+		return nil
+	}
+	if !acpAgent {
+		if why := o.builtinOff(); why != "" {
+			return sessionErr("builtin_loop_unavailable", "", why)
+		}
+		if !m.HasMessages {
+			return sessionErr("not_continuable", "It kept no conversation to continue.", "no stored messages")
+		}
+		return nil
+	}
+	if !m.HasACP {
+		return sessionErr("not_continuable", "It ran before sessions were kept, or never opened one.", "no stored ACP session")
+	}
+	return nil
 }
 
 // agentMessageBlock says why a message cannot be sent to an agent session now (nil: it can).
