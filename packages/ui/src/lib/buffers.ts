@@ -1,4 +1,4 @@
-import type * as Monaco from "monaco-editor";
+import type * as Monaco from "monaco-editor/editor/editor.api";
 import type { FilePosition } from "./files";
 import { type FileKey } from "./files";
 

@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// Fails when the desktop app's initial JavaScript (gzip) exceeds the budget.
+// Fails when the desktop or web app's initial JavaScript (gzip) or total dist size exceeds its budget.
 // "Initial" = the entry chunk named in dist/index.html plus its static `modulepreload` chunks;
-// lazily imported chunks (Monaco, the highlighter, demo fixtures) are not counted.
-// Usage: node scripts/check-bundle-size.mjs [distDir]   (default apps/desktop/dist)
-import { readFileSync } from "node:fs";
+// lazily imported chunks (Monaco, the highlighter, demo fixtures) are counted in the total dist ceiling.
+// Usage: node scripts/check-bundle-size.mjs [distDir]   (default: apps/desktop/dist, plus apps/web/dist when built)
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
@@ -109,35 +109,95 @@ import { gzipSync } from "node:zlib";
  * carries only `@octo/agent-client` workspace_id / listPlans / queryString wiring, `PREFS.tabSessionTint`, `plans`
  * tab flag, and Rolldown's chunk table for the lazy Mermaid diagram chunks (122.67 -> 124.67 kB gzip).
  * Budget = measured + ~0.8 = 125.5.
+ * Stage 2 bundle & app size pass (2026-12-14): fixed both `[INEFFECTIVE_DYNAMIC_IMPORT]` warnings (`fileBytes.ts` and
+ * `remoteAccess.ts` split out of `index.ts`), curated `vscodeIcons` (1,719 -> 275 kB), stripped Mermaid `elk` +
+ * `cose-bilkent` (−1.58 MB), switched Monaco to selective `editor.api` + `EditorWorker`/`JsonWorker` only (−8.75 MiB
+ * workers + −210 kB `monaco`), and pre-gzipped `apps/web/dist/assets/*.{js,css}`.
+ * Desktop: initial JS ~113.2 kB gzip (budget 125.5 kB), total dist 13.06 MB (was 25.13 MB; ceiling 14.0 MB).
+ * Web: initial JS ~72.8 kB gzip (budget 80.0 kB), total dist 4.11 MB (was 24.86 MB; ceiling 4.6 MB).
  */
-const BUDGET_KB = 125.5;
+const BUDGETS = {
+  desktop: { initialKb: 125.5, totalMb: 14.0 },
+  web: { initialKb: 80.0, totalMb: 4.6 },
+};
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const dist = path.resolve(process.argv[2] ?? path.join(root, "apps/desktop/dist"));
-const html = readFileSync(path.join(dist, "index.html"), "utf8");
+const webDistDefault = path.join(root, "apps/web/dist");
+const desktopDistDefault = path.join(root, "apps/desktop/dist");
 
-const files = new Set();
-for (const tag of html.match(/<(?:script|link)\b[^>]*>/g) ?? []) {
-  const isEntry = /<script\b[^>]*type="module"/.test(tag);
-  const isPreload = /rel="modulepreload"/.test(tag);
-  if (!isEntry && !isPreload) continue;
-  const src = /(?:src|href)="([^"]+\.js)"/.exec(tag)?.[1];
-  if (src !== undefined) files.add(src.replace(/^\.?\//, ""));
-}
-if (files.size === 0) {
-  console.error(`No initial script found in ${path.join(dist, "index.html")}. Run the desktop build first.`);
-  process.exit(2);
+function totalDistBytes(dir) {
+  let bytes = 0;
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) bytes += totalDistBytes(full);
+    else if (entry.isFile()) bytes += statSync(full).size;
+  }
+  return bytes;
 }
 
-let total = 0;
-for (const file of files) {
-  const gz = gzipSync(readFileSync(path.join(dist, file))).length;
-  total += gz;
-  console.log(`  ${file}  ${(gz / 1000).toFixed(2)} kB gzip`);
+function gzipSizeOf(dist, relFile) {
+  const rawPath = path.join(dist, relFile);
+  if (existsSync(rawPath)) return gzipSync(readFileSync(rawPath)).length;
+  const gzPath = `${rawPath}.gz`;
+  if (existsSync(gzPath)) return statSync(gzPath).size;
+  throw new Error(`Missing initial chunk ${relFile} (and ${relFile}.gz) in ${dist}`);
 }
-const kb = total / 1000;
-console.log(`initial JS: ${kb.toFixed(2)} kB gzip (budget ${BUDGET_KB.toFixed(2)} kB)`);
-if (kb > BUDGET_KB) {
-  console.error(`Over budget by ${(kb - BUDGET_KB).toFixed(2)} kB. Lazy-load the new code or raise the budget with a reason.`);
-  process.exit(1);
+
+function detectTarget(dist, files) {
+  if (path.resolve(dist) === webDistDefault) return "web";
+  if (/[\\/]web[\\/]dist$/.test(dist)) return "web";
+  for (const file of files) {
+    if (!existsSync(path.join(dist, file)) && existsSync(path.join(dist, `${file}.gz`))) return "web";
+  }
+  return "desktop";
 }
+
+function checkDist(dist) {
+  const html = readFileSync(path.join(dist, "index.html"), "utf8");
+  const files = new Set();
+  for (const tag of html.match(/<(?:script|link)\b[^>]*>/g) ?? []) {
+    const isEntry = /<script\b[^>]*type="module"/.test(tag);
+    const isPreload = /rel="modulepreload"/.test(tag);
+    if (!isEntry && !isPreload) continue;
+    const src = /(?:src|href)="([^"]+\.js)"/.exec(tag)?.[1];
+    if (src !== undefined) files.add(src.replace(/^\.?\//, ""));
+  }
+  if (files.size === 0) {
+    console.error(`No initial script found in ${path.join(dist, "index.html")}. Run the build first.`);
+    process.exit(2);
+  }
+
+  const target = detectTarget(dist, files);
+  const budget = BUDGETS[target];
+  let initialBytes = 0;
+  console.log(`[${target}] ${path.relative(root, dist) || dist}`);
+  for (const file of files) {
+    const gz = gzipSizeOf(dist, file);
+    initialBytes += gz;
+    console.log(`  ${file}  ${(gz / 1000).toFixed(2)} kB gzip`);
+  }
+  const initialKb = initialBytes / 1000;
+  const totalBytes = totalDistBytes(dist);
+  const totalMb = totalBytes / 1_000_000;
+  console.log(`initial JS: ${initialKb.toFixed(2)} kB gzip (budget ${budget.initialKb.toFixed(2)} kB)`);
+  console.log(`total dist: ${totalMb.toFixed(2)} MB (budget ${budget.totalMb.toFixed(2)} MB)`);
+
+  let failed = false;
+  if (initialKb > budget.initialKb) {
+    console.error(`[${target}] Initial JS over budget by ${(initialKb - budget.initialKb).toFixed(2)} kB. Lazy-load the new code or raise the budget with a reason.`);
+    failed = true;
+  }
+  if (totalMb > budget.totalMb) {
+    console.error(`[${target}] Total dist over budget by ${(totalMb - budget.totalMb).toFixed(2)} MB. Trim large assets or raise the budget with a reason.`);
+    failed = true;
+  }
+  return !failed;
+}
+
+const explicit = process.argv[2];
+const dirs = explicit ? [path.resolve(explicit)] : [desktopDistDefault, ...(existsSync(path.join(webDistDefault, "index.html")) ? [webDistDefault] : [])];
+let ok = true;
+for (const dir of dirs) {
+  if (!checkDist(dir)) ok = false;
+}
+if (!ok) process.exit(1);

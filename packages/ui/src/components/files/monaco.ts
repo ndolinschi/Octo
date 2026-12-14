@@ -3,65 +3,120 @@
  * `loadMonaco()` (a dynamic import), so Monaco, its CSS and its codicon font end up in
  * a lazily loaded chunk; workers are bundled locally by Vite (`?worker`), never fetched
  * from a CDN.
+ *
+ * Uses selective subpath imports instead of the `monaco-editor` barrel so unused built-in
+ * language workers (`ts.worker` 6.9 MB, `css.worker` 1.1 MB, `html.worker` 0.7 MB — real
+ * project LSPs in `src/lsp` provide language intelligence), unused `monaco-lsp-client`,
+ * disabled contributions (`stickyScroll`, `contextmenu`, `quickCommand`, `colorPicker`,
+ * `codelens`, etc.), and obscure legacy grammars are not bundled into desktop or web builds.
  */
-import * as monaco from "monaco-editor";
+import * as monaco from "monaco-editor/editor/editor.api";
+import { jsonDefaults } from "monaco-editor/languages/features/json/register";
+
+// Curated editor features actually used by CodeEditor, DiffEditor, ReviewDiff, EditorComments,
+// InlineCompletion, and LspManager. Note: `inlineCompletions` must stay registered before
+// `monaco.editor.create()` runs because Monaco snapshots EditorExtensionsRegistry once in
+// CodeEditorWidget's constructor (late registration would never attach to an existing editor).
+import "monaco-editor/features/bracketMatching/register";
+import "monaco-editor/features/clipboard/register";
+import "monaco-editor/features/codeAction/register";
+import "monaco-editor/features/codeEditor/register";
+import "monaco-editor/features/codicon/register";
+import "monaco-editor/features/comment/register";
+import "monaco-editor/features/cursorUndo/register";
+import "monaco-editor/features/diffEditor/register";
+import "monaco-editor/features/dnd/register";
+import "monaco-editor/features/documentSymbols/register";
+import "monaco-editor/features/find/register";
+import "monaco-editor/features/folding/register";
+import "monaco-editor/features/format/register";
+import "monaco-editor/features/gotoError/register";
+import "monaco-editor/features/gotoLine/register";
+import "monaco-editor/features/gotoSymbol/register";
+import "monaco-editor/features/hover/register";
+import "monaco-editor/features/indentation/register";
+import "monaco-editor/features/inlayHints/register";
+import "monaco-editor/features/inlineCompletions/register";
+import "monaco-editor/features/lineSelection/register";
+import "monaco-editor/features/linesOperations/register";
+import "monaco-editor/features/linkedEditing/register";
+import "monaco-editor/features/links/register";
+import "monaco-editor/features/longLinesHelper/register";
+import "monaco-editor/features/multicursor/register";
+import "monaco-editor/features/parameterHints/register";
+import "monaco-editor/features/readOnlyMessage/register";
+import "monaco-editor/features/referenceSearch/register";
+import "monaco-editor/features/rename/register";
+import "monaco-editor/features/semanticTokens/register";
+import "monaco-editor/features/smartSelect/register";
+import "monaco-editor/features/snippet/register";
+import "monaco-editor/features/suggest/register";
+import "monaco-editor/features/tokenization/register";
+import "monaco-editor/features/wordHighlighter/register";
+import "monaco-editor/features/wordOperations/register";
+import "monaco-editor/features/wordPartOperations/register";
+
+// Curated Monarch syntax definitions (~42 modern languages; each loads its tokenizer lazily on first file open).
+import "monaco-editor/languages/definitions/bat/register";
+import "monaco-editor/languages/definitions/clojure/register";
+import "monaco-editor/languages/definitions/cpp/register";
+import "monaco-editor/languages/definitions/csharp/register";
+import "monaco-editor/languages/definitions/css/register";
+import "monaco-editor/languages/definitions/dart/register";
+import "monaco-editor/languages/definitions/dockerfile/register";
+import "monaco-editor/languages/definitions/elixir/register";
+import "monaco-editor/languages/definitions/fsharp/register";
+import "monaco-editor/languages/definitions/go/register";
+import "monaco-editor/languages/definitions/graphql/register";
+import "monaco-editor/languages/definitions/handlebars/register";
+import "monaco-editor/languages/definitions/hcl/register";
+import "monaco-editor/languages/definitions/html/register";
+import "monaco-editor/languages/definitions/ini/register";
+import "monaco-editor/languages/definitions/java/register";
+import "monaco-editor/languages/definitions/javascript/register";
+import "monaco-editor/languages/definitions/julia/register";
+import "monaco-editor/languages/definitions/kotlin/register";
+import "monaco-editor/languages/definitions/less/register";
+import "monaco-editor/languages/definitions/lua/register";
+import "monaco-editor/languages/definitions/markdown/register";
+import "monaco-editor/languages/definitions/mdx/register";
+import "monaco-editor/languages/definitions/mysql/register";
+import "monaco-editor/languages/definitions/objective-c/register";
+import "monaco-editor/languages/definitions/perl/register";
+import "monaco-editor/languages/definitions/pgsql/register";
+import "monaco-editor/languages/definitions/php/register";
+import "monaco-editor/languages/definitions/powershell/register";
+import "monaco-editor/languages/definitions/protobuf/register";
+import "monaco-editor/languages/definitions/python/register";
+import "monaco-editor/languages/definitions/r/register";
+import "monaco-editor/languages/definitions/restructuredtext/register";
+import "monaco-editor/languages/definitions/ruby/register";
+import "monaco-editor/languages/definitions/rust/register";
+import "monaco-editor/languages/definitions/scala/register";
+import "monaco-editor/languages/definitions/scss/register";
+import "monaco-editor/languages/definitions/shell/register";
+import "monaco-editor/languages/definitions/solidity/register";
+import "monaco-editor/languages/definitions/sql/register";
+import "monaco-editor/languages/definitions/swift/register";
+import "monaco-editor/languages/definitions/typescript/register";
+import "monaco-editor/languages/definitions/xml/register";
+import "monaco-editor/languages/definitions/yaml/register";
+
+import type { MonacoApi } from "../../lib/buffers";
 import { CODE_PALETTES, type CodePalette as Palette } from "../../lib/codePalette";
 import type { Theme } from "../../lib/theme";
+import { LspManager as BaseLspManager, type LspManagerOptions } from "../../lsp/manager";
 import EditorWorker from "monaco-editor/editor/editor.worker?worker";
-import CssWorker from "monaco-editor/language/css/css.worker?worker";
-import HtmlWorker from "monaco-editor/language/html/html.worker?worker";
 import JsonWorker from "monaco-editor/language/json/json.worker?worker";
-import TsWorker from "monaco-editor/language/typescript/ts.worker?worker";
 
 self.MonacoEnvironment = {
   getWorker(_id: string, label: string): Worker {
-    switch (label) {
-      case "json":
-        return new JsonWorker();
-      case "css":
-      case "scss":
-      case "less":
-        return new CssWorker();
-      case "html":
-      case "handlebars":
-      case "razor":
-        return new HtmlWorker();
-      case "typescript":
-      case "javascript":
-        return new TsWorker();
-      default:
-        return new EditorWorker();
-    }
+    if (label === "json") return new JsonWorker();
+    return new EditorWorker();
   },
 };
 
-// Built-in TypeScript intelligence stays at syntax level: files are viewed out of their project
-// context, so unresolved imports would paint every file red and hovers/completions would guess.
-// Hover, completion and definitions come from the project's language servers (src/lsp) instead,
-// which see the real project. Set before any model exists: the worker reads it once at setup.
-for (const defaults of [monaco.typescript.typescriptDefaults, monaco.typescript.javascriptDefaults]) {
-  defaults.setDiagnosticsOptions({ noSemanticValidation: true, noSuggestionDiagnostics: true });
-  defaults.setModeConfiguration({
-    ...defaults.modeConfiguration,
-    completionItems: false,
-    hovers: false,
-    definitions: false,
-    references: false,
-    documentHighlights: false,
-    signatureHelp: false,
-    rename: false,
-    codeActions: false,
-    inlayHints: false,
-  });
-  defaults.setCompilerOptions({
-    target: monaco.typescript.ScriptTarget.ESNext,
-    module: monaco.typescript.ModuleKind.ESNext,
-    jsx: monaco.typescript.JsxEmit.Preserve,
-    allowNonTsExtensions: true,
-    allowJs: true,
-  });
-}
-monaco.json.jsonDefaults.setDiagnosticsOptions({ validate: true, allowComments: true, trailingCommas: "ignore", enableSchemaRequest: false });
+jsonDefaults.setDiagnosticsOptions({ validate: true, allowComments: true, trailingCommas: "ignore", enableSchemaRequest: false });
 
 /* Themes derived from the UI tokens in styles.css; the palette is shared with the chat's code highlighter
    (`lib/codePalette.ts`), so code reads the same in the editor, the chat and the Markdown preview. */
@@ -377,4 +432,10 @@ export { monaco };
 
 /* Editor features that only exist once Monaco does: code comments and the language-server client. */
 export { EditorComments } from "./editor/EditorComments";
-export { LspManager } from "../../lsp/manager";
+
+/** Narrowed adapter so callers pass `MonacoApi` (`editor.api`) without pulling full `monaco-editor` language namespaces. */
+export class LspManager extends BaseLspManager {
+  constructor(options: Omit<LspManagerOptions, "monaco"> & { monaco: MonacoApi }) {
+    super(options as LspManagerOptions);
+  }
+}
