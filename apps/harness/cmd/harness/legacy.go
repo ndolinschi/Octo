@@ -11,6 +11,8 @@ import (
 	"github.com/ndolinschi/Octo/apps/harness/internal/agent"
 	"github.com/ndolinschi/Octo/apps/harness/internal/anthropicclient"
 	"github.com/ndolinschi/Octo/apps/harness/internal/config"
+	"github.com/ndolinschi/Octo/apps/harness/internal/openaiclient"
+	"github.com/ndolinschi/Octo/apps/harness/internal/orchestrator"
 	"github.com/ndolinschi/Octo/apps/harness/internal/store"
 	"github.com/ndolinschi/Octo/apps/harness/internal/tools"
 	"github.com/ndolinschi/Octo/apps/harness/internal/tools/local"
@@ -123,8 +125,27 @@ func cmdRun(args []string) error {
 		cfg.RemoteBases = remoteBases
 	}
 
-	if cfg.APIKey == "" {
-		return fmt.Errorf("ANTHROPIC_API_KEY is required")
+	var client agent.ModelClient
+	wireModel := cfg.Model
+	if raw, ok := config.ParseOpenCodeModel(cfg.Model); ok {
+		if cfg.OpenCodeAPIKey == "" {
+			return fmt.Errorf("OPENCODE_API_KEY is required")
+		}
+		wireModel = raw
+		ocBase := cfg.OpenCodeBaseURL
+		if cfg.BaseURL != "" {
+			ocBase = cfg.BaseURL
+		}
+		if orchestrator.SelectOpenCodeTransport(raw, cfg.OpenCodeSDK) == orchestrator.OpenCodeTransportAnthropic {
+			client = anthropicclient.New(cfg.OpenCodeAPIKey, ocBase, "", anthropicclient.WithXAPIKey())
+		} else {
+			client = openaiclient.New(cfg.OpenCodeAPIKey, ocBase)
+		}
+	} else {
+		if cfg.APIKey == "" {
+			return fmt.Errorf("ANTHROPIC_API_KEY is required")
+		}
+		client = anthropicclient.New(cfg.APIKey, cfg.BaseURL, cfg.OctoKey)
 	}
 
 	if err := os.MkdirAll(cfg.DataDir, 0o755); err != nil {
@@ -147,14 +168,14 @@ func cmdRun(args []string) error {
 		return err
 	}
 
-	client := anthropicclient.New(cfg.APIKey, cfg.BaseURL, cfg.OctoKey)
 	runner := agent.Runner{
-		Client:   client,
-		Registry: reg,
-		Store:    st,
-		Model:    cfg.Model,
-		MaxTurns: cfg.MaxTurns,
-		Stream:   cfg.Stream,
+		Client:       client,
+		Registry:     reg,
+		Store:        st,
+		Model:        cfg.Model,
+		RequestModel: wireModel,
+		MaxTurns:     cfg.MaxTurns,
+		Stream:       cfg.Stream,
 
 		NoPromptCaching: !cfg.PromptCaching,
 		Limits:          cfg.Limits,

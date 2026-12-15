@@ -1,3 +1,4 @@
+use std::collections::VecDeque;
 use std::pin::Pin;
 use std::task::{Context, Poll};
 use std::time::Instant;
@@ -12,8 +13,8 @@ use tracing::info;
 
 use crate::auto::parent_session_id;
 use crate::history::{
-    complete_dropped_usage, describe_input, request_payload, resolve_cost, response_payload,
-    token_from_headers, usage_from_parts, CallObserve, DroppedStream, FinishedCall, Millis,
+    complete_dropped_usage, extract_model_fast, resolve_cost, token_from_headers, usage_from_parts,
+    BundledCall, CallObserve, DroppedStream, FinishedCall, Millis, SessionOutcome,
 };
 use crate::proxy::error::ProxyError;
 
@@ -119,6 +120,12 @@ async fn upstream_to_response(
         .map_err(|_| ProxyError::BuildResponse)
 }
 
+#[derive(Default)]
+pub struct RequestHints {
+    pub model: Option<String>,
+    pub session_outcome: Option<SessionOutcome>,
+}
+
 pub async fn proxy_post_bytes(
     client: &Client,
     url: &str,
@@ -127,7 +134,28 @@ pub async fn proxy_post_bytes(
     apply_headers: impl FnOnce(RequestBuilder, &Parts) -> RequestBuilder,
     observe: Option<CallObserve>,
 ) -> Result<Response<Body>, ProxyError> {
-    let capture = observe.map(|observe| Capture::from_request(&observe, &parts, &body_bytes));
+    proxy_post_bytes_with_hints(
+        client,
+        url,
+        parts,
+        body_bytes,
+        apply_headers,
+        observe,
+        RequestHints::default(),
+    )
+    .await
+}
+
+pub async fn proxy_post_bytes_with_hints(
+    client: &Client,
+    url: &str,
+    parts: Parts,
+    body_bytes: Bytes,
+    apply_headers: impl FnOnce(RequestBuilder, &Parts) -> RequestBuilder,
+    observe: Option<CallObserve>,
+    hints: RequestHints,
+) -> Result<Response<Body>, ProxyError> {
+    let capture = observe.map(|observe| Capture::from_request(observe, &parts, &body_bytes, hints));
     let started = Instant::now();
     let upstream_request = apply_headers(client.post(url).body(body_bytes), &parts);
     let upstream_response = match upstream_request.send().await {
@@ -166,9 +194,8 @@ struct Capture {
     observe: CallObserve,
     token_hash: Option<String>,
     model: Option<String>,
-    message: Option<String>,
-    input: String,
-    request_payload: String,
+    raw_request_body: Option<Bytes>,
+    precomputed_outcome: Option<SessionOutcome>,
     request_bytes: usize,
     capture_limit: usize,
     started: Instant,
@@ -177,52 +204,47 @@ struct Capture {
 }
 
 impl Capture {
-    fn from_request(observe: &CallObserve, parts: &Parts, body: &Bytes) -> Self {
-        let input = String::from_utf8_lossy(body).into_owned();
-        let (model, message) = describe_input(&input);
-        let secret = token_from_headers(&parts.headers);
-        let token_hash = if secret.is_empty() {
-            None
-        } else {
-            match observe.history.token_hash(&secret) {
-                Ok(hash) => Some(hash),
-                Err(err) => {
-                    tracing::warn!(%err, "history token hash failed");
-                    None
+    fn from_request(
+        observe: CallObserve,
+        parts: &Parts,
+        body: &Bytes,
+        hints: RequestHints,
+    ) -> Self {
+        let enabled = observe.history.enabled();
+        let store_payloads = enabled && observe.history.store_payloads();
+        let model = hints.model.or_else(|| extract_model_fast(body));
+        let token_hash = if enabled {
+            let secret = token_from_headers(&parts.headers);
+            if secret.is_empty() {
+                None
+            } else {
+                match observe.history.token_hash(&secret) {
+                    Ok(hash) => Some(hash),
+                    Err(err) => {
+                        tracing::warn!(%err, "history token hash failed");
+                        None
+                    }
                 }
             }
+        } else {
+            None
         };
-        let request_payload = request_payload(observe.kind, observe.provider, &input);
+        let keep_raw_body = store_payloads
+            || (enabled && observe.session_id.is_some() && hints.session_outcome.is_none());
+        let raw_request_body = keep_raw_body.then(|| body.clone());
+        let capture_limit = if store_payloads {
+            observe.history.capture_limit()
+        } else {
+            0
+        };
         Self {
             token_hash,
-            observe: CallObserve {
-                history: observe.history.clone(),
-                kind: observe.kind,
-                provider: observe.provider,
-                rerouting: observe.rerouting,
-                rerouting_reason: observe.rerouting_reason.clone(),
-                session_id: observe.session_id.clone(),
-                tier_before: observe.tier_before.clone(),
-                tier_after: observe.tier_after.clone(),
-                decided_tier: observe.decided_tier.clone(),
-                trigger: observe.trigger.clone(),
-                trimmed_from_tokens: observe.trimmed_from_tokens,
-                client_model: observe.client_model.clone(),
-                client_has_thinking: observe.client_has_thinking,
-                client_tool_names: observe.client_tool_names.clone(),
-                bg_signal: observe.bg_signal,
-                hk_text_signal: observe.hk_text_signal,
-                auto: observe.auto.clone(),
-                on_response: observe.on_response.clone(),
-                request_id: observe.request_id.clone(),
-                budget_key: observe.budget_key.clone(),
-            },
             model,
-            message,
+            raw_request_body,
+            precomputed_outcome: hints.session_outcome,
             request_bytes: body.len(),
-            request_payload,
-            capture_limit: observe.history.capture_limit(),
-            input,
+            capture_limit,
+            observe,
             started: Instant::now(),
             header_generation_id: None,
             initial_status: 0,
@@ -245,6 +267,7 @@ impl Capture {
                 "upstream stream failed after client saw success headers"
             );
         }
+        let latency_ms = Millis::new(self.started.elapsed().as_millis() as u64);
         let usage_head = String::from_utf8_lossy(&output);
         let tail_text = String::from_utf8_lossy(&tail);
         let mut usage = usage_from_parts(&usage_head, &tail_text, response_bytes);
@@ -264,16 +287,6 @@ impl Capture {
             self.model.as_deref(),
             &self.observe.history.prices(),
         );
-        let stored_len = output.len().min(self.capture_limit);
-        let output_text = String::from_utf8_lossy(&output[..stored_len]).into_owned();
-        let response_payload = response_payload(
-            self.observe.kind,
-            self.observe.provider,
-            &output_text,
-            &tail_text,
-            response_bytes,
-        );
-        let latency_ms = Millis::new(self.started.elapsed().as_millis() as u64);
         let generation_id = self.header_generation_id.or(usage.generation_id.clone());
         let generation_id_for_row = generation_id.clone();
         let estimate_ratio = crate::history::estimate_ratio(&resolved);
@@ -291,54 +304,16 @@ impl Capture {
             .as_deref()
             .and_then(parent_session_id)
             .map(str::to_string);
-        self.observe.history.record(FinishedCall {
-            kind: self.observe.kind,
-            provider: self.observe.provider,
-            model: self.model,
-            token_hash: self.token_hash,
-            message: self.message,
-            input: self.input,
-            output: output_text.clone(),
-            request_payload: self.request_payload,
-            response_payload,
-            status,
-            latency_ms,
-            request_bytes: self.request_bytes,
-            response_bytes,
-            input_tokens: usage.input_tokens,
-            output_tokens: usage.output_tokens,
-            cost: resolved.cost,
-            or_cost: resolved.or_cost,
-            upstream_cost: resolved.upstream_cost,
-            estimated_cost: resolved.estimated_cost,
-            cost_source: resolved.source.as_str().to_string(),
-            is_byok: resolved.is_byok,
-            upstream_provider: resolved.upstream_provider,
-            trimmed_from_tokens: self.observe.trimmed_from_tokens,
-            cache_read_tokens: usage.cache_read_tokens,
-            cache_write_tokens: usage.cache_write_tokens,
-            generation_id,
-            rerouting: self.observe.rerouting,
-            rerouting_reason: self.observe.rerouting_reason.clone(),
-            session_id: self.observe.session_id.clone(),
-            parent_session_id: parent,
-            tier_before: self.observe.tier_before.clone(),
-            tier_after: self.observe.tier_after.clone(),
-            trigger: self.observe.trigger.clone(),
-            client_model: self.observe.client_model.clone(),
-            client_has_thinking: self.observe.client_has_thinking,
-            client_tool_names: self.observe.client_tool_names.clone(),
-            bg_signal: self.observe.bg_signal,
-            hk_text_signal: self.observe.hk_text_signal,
-            request_id: self.observe.request_id.clone(),
-        });
+
+        let mut budget_spend = None;
+        let mut call_row = None;
         if let Some(auto) = &self.observe.auto {
-            let spent_after = auto.charge(
-                &self.observe.history,
+            let (spent_after, persist_spend) = auto.charge_in_memory(
                 self.observe.session_id.as_deref(),
                 self.observe.budget_key.as_deref(),
                 resolved.cost.map_or(0, |c| c.0),
             );
+            budget_spend = persist_spend;
             if let Some(request_id) = &self.observe.request_id {
                 let row = crate::auto::CallRow {
                     model: call_model,
@@ -357,24 +332,84 @@ impl Capture {
                     spent_after_usd: spent_after.map(crate::auto::micros_usd),
                     route: None,
                 };
-                auto.record_call_persisted(
-                    &self.observe.history,
-                    crate::auto::PersistedCall {
-                        request_id: request_id.clone(),
-                        session_id: self.observe.session_id.clone(),
-                        budget_key: self.observe.budget_key.clone(),
-                        row,
-                    },
-                );
+                let key = self.observe.budget_key.clone().or_else(|| {
+                    self.observe
+                        .session_id
+                        .as_deref()
+                        .and_then(|id| auto.budget_key_of(id))
+                });
+                auto.record_call(request_id.clone(), row.clone());
+                call_row = Some(crate::auto::PersistedCall {
+                    request_id: request_id.clone(),
+                    session_id: self.observe.session_id.clone(),
+                    budget_key: key,
+                    row,
+                });
             }
         }
         if let Some(hook) = self.observe.on_response {
-            let text = if tail_text.is_empty() {
-                usage_head.into_owned()
+            if tail_text.is_empty() {
+                hook(&usage_head);
             } else {
-                format!("{usage_head}{tail_text}")
-            };
-            hook(&text);
+                let combined = format!("{usage_head}{tail_text}");
+                hook(&combined);
+            }
+        }
+        drop(usage_head);
+        drop(tail_text);
+
+        if self.observe.history.enabled() {
+            let store_payloads = self.observe.history.store_payloads();
+            self.observe.history.record_bundled(BundledCall {
+                call: FinishedCall {
+                    kind: self.observe.kind,
+                    provider: self.observe.provider,
+                    model: self.model,
+                    token_hash: self.token_hash,
+                    message: None,
+                    input: String::new(),
+                    output: String::new(),
+                    request_payload: String::new(),
+                    response_payload: String::new(),
+                    status,
+                    latency_ms,
+                    request_bytes: self.request_bytes,
+                    response_bytes,
+                    input_tokens: usage.input_tokens,
+                    output_tokens: usage.output_tokens,
+                    cost: resolved.cost,
+                    or_cost: resolved.or_cost,
+                    upstream_cost: resolved.upstream_cost,
+                    estimated_cost: resolved.estimated_cost,
+                    cost_source: resolved.source.as_str().to_string(),
+                    is_byok: resolved.is_byok,
+                    upstream_provider: resolved.upstream_provider,
+                    trimmed_from_tokens: self.observe.trimmed_from_tokens,
+                    cache_read_tokens: usage.cache_read_tokens,
+                    cache_write_tokens: usage.cache_write_tokens,
+                    generation_id,
+                    rerouting: self.observe.rerouting,
+                    rerouting_reason: self.observe.rerouting_reason,
+                    session_id: self.observe.session_id,
+                    parent_session_id: parent,
+                    tier_before: self.observe.tier_before,
+                    tier_after: self.observe.tier_after,
+                    trigger: self.observe.trigger,
+                    client_model: self.observe.client_model,
+                    client_has_thinking: self.observe.client_has_thinking,
+                    client_tool_names: self.observe.client_tool_names,
+                    bg_signal: self.observe.bg_signal,
+                    hk_text_signal: self.observe.hk_text_signal,
+                    request_id: self.observe.request_id,
+                },
+                raw_request_body: self.raw_request_body,
+                raw_response_prefix: if store_payloads { output } else { Vec::new() },
+                raw_response_tail: if store_payloads { tail } else { Vec::new() },
+                capture_limit: self.capture_limit,
+                precomputed_outcome: self.precomputed_outcome,
+                budget_spend,
+                call_row,
+            });
         }
     }
 }
@@ -390,6 +425,20 @@ enum Completion {
 /// so SSE `message_start` input/cache token counts survive streams longer than `USAGE_TAIL`.
 const USAGE_HEAD: usize = 16 * 1024;
 const USAGE_TAIL: usize = 64 * 1024;
+
+/// Appends `chunk` to a bounded `USAGE_TAIL` ring buffer without shifting bytes on every chunk.
+fn push_tail(tail: &mut VecDeque<u8>, chunk: &[u8]) {
+    if chunk.len() >= USAGE_TAIL {
+        tail.clear();
+        tail.extend(&chunk[chunk.len() - USAGE_TAIL..]);
+        return;
+    }
+    let total = tail.len() + chunk.len();
+    if total > USAGE_TAIL {
+        tail.drain(..total - USAGE_TAIL);
+    }
+    tail.extend(chunk);
+}
 
 /// What the end of a complete SSE response looks like, per wire format. A 2xx stream that ends (or breaks) without it
 /// was cut off: the client gets the provider's own error event so it can tell a truncated answer from a whole one.
@@ -451,7 +500,7 @@ struct Tee<S> {
     inner: S,
     status: u16,
     buf: Vec<u8>,
-    tail: Vec<u8>,
+    tail: VecDeque<u8>,
     response_bytes: usize,
     capture_limit: usize,
     capture: Option<Capture>,
@@ -469,7 +518,7 @@ impl<S> Tee<S> {
             inner,
             status,
             buf: Vec::new(),
-            tail: Vec::new(),
+            tail: VecDeque::new(),
             response_bytes: 0,
             capture_limit,
             capture: Some(capture),
@@ -483,10 +532,12 @@ impl<S> Tee<S> {
     /// told with an error event.
     fn finish_truncated(&mut self) {
         if let Some(capture) = self.capture.take() {
+            let mut tail = std::mem::take(&mut self.tail);
+            tail.make_contiguous();
             capture.finish(
                 502,
                 std::mem::take(&mut self.buf),
-                std::mem::take(&mut self.tail),
+                Vec::from(tail),
                 self.response_bytes,
                 Completion::Failed,
             );
@@ -513,11 +564,7 @@ where
                     let take = room.min(chunk.len());
                     this.buf.extend_from_slice(&chunk[..take]);
                 }
-                this.tail.extend_from_slice(&chunk);
-                if this.tail.len() > USAGE_TAIL {
-                    let drop_n = this.tail.len() - USAGE_TAIL;
-                    this.tail.drain(..drop_n);
-                }
+                push_tail(&mut this.tail, &chunk);
                 Poll::Ready(Some(Ok(chunk)))
             }
             Poll::Ready(Some(Err(err))) => {
@@ -526,7 +573,7 @@ where
                     if let Some(t) = this.terminator {
                         // Tell the client in its own format, then close cleanly instead of aborting the connection.
                         tracing::warn!(%err, "upstream stream broke off; sending an error event");
-                        let event = t.error_event(&this.tail);
+                        let event = t.error_event(this.tail.make_contiguous());
                         this.ended = true;
                         this.finish_truncated();
                         return Poll::Ready(Some(Ok(event)));
@@ -538,22 +585,25 @@ where
             }
             Poll::Ready(None) => {
                 if let Some(t) = this.terminator {
-                    if !this.stream_failed && !t.is_complete(&this.tail) {
+                    let tail_slice = this.tail.make_contiguous();
+                    if !this.stream_failed && !t.is_complete(tail_slice) {
                         tracing::warn!(
                             "upstream stream ended without its terminator; sending an error event"
                         );
                         this.stream_failed = true;
-                        let event = t.error_event(&this.tail);
+                        let event = t.error_event(tail_slice);
                         this.ended = true;
                         this.finish_truncated();
                         return Poll::Ready(Some(Ok(event)));
                     }
                 }
                 if let Some(capture) = this.capture.take() {
+                    let mut tail = std::mem::take(&mut this.tail);
+                    tail.make_contiguous();
                     capture.finish(
                         this.status,
                         std::mem::take(&mut this.buf),
-                        std::mem::take(&mut this.tail),
+                        Vec::from(tail),
                         this.response_bytes,
                         if this.stream_failed {
                             Completion::Failed
@@ -572,10 +622,12 @@ where
 impl<S> Drop for Tee<S> {
     fn drop(&mut self) {
         if let Some(capture) = self.capture.take() {
+            let mut tail = std::mem::take(&mut self.tail);
+            tail.make_contiguous();
             capture.finish(
                 self.status,
                 std::mem::take(&mut self.buf),
-                std::mem::take(&mut self.tail),
+                Vec::from(tail),
                 self.response_bytes,
                 if self.stream_failed {
                     Completion::Failed
@@ -722,7 +774,7 @@ mod tests {
             request_id: None,
             budget_key: Some("proj-long".to_string()),
         };
-        let capture = Capture::from_request(&observe, &parts, &req_bytes);
+        let capture = Capture::from_request(observe, &parts, &req_bytes, RequestHints::default());
 
         let start_event = Bytes::from_static(
             b"event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\",\"model\":\"test/model\",\"usage\":{\"input_tokens\":1000,\"cache_read_input_tokens\":5000,\"output_tokens\":0}}}\n\n",
@@ -752,5 +804,28 @@ mod tests {
         // total = 2500 micros (without head capture, input+cache_read would be 0 -> only 1000 micros)
         let (_, spent) = auto.budget_status(None, Some("proj-long")).unwrap();
         assert_eq!(spent, 2_500);
+    }
+
+    #[test]
+    fn vecdeque_tail_ring_keeps_exact_last_usage_tail_bytes() {
+        let mut tail = VecDeque::new();
+        let mut reference = Vec::new();
+        // Feed 120 KiB in small varying chunks to exercise wrap-around and draining.
+        for i in 0..400u32 {
+            let chunk: Vec<u8> = (0..317).map(|j| ((i + j) % 251) as u8).collect();
+            push_tail(&mut tail, &chunk);
+            reference.extend_from_slice(&chunk);
+        }
+        assert_eq!(tail.len(), USAGE_TAIL);
+        assert_eq!(
+            tail.make_contiguous(),
+            &reference[reference.len() - USAGE_TAIL..]
+        );
+
+        // Single chunk larger than USAGE_TAIL replaces entire ring with its final USAGE_TAIL bytes.
+        let huge: Vec<u8> = (0..(USAGE_TAIL + 1234)).map(|k| (k % 256) as u8).collect();
+        push_tail(&mut tail, &huge);
+        assert_eq!(tail.len(), USAGE_TAIL);
+        assert_eq!(tail.make_contiguous(), &huge[huge.len() - USAGE_TAIL..]);
     }
 }

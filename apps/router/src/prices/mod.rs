@@ -276,6 +276,24 @@ pub fn start(
     book: &PriceBook,
     ladder: &crate::auto::Tiers,
 ) -> Option<tokio::task::JoinHandle<()>> {
+    start_inner(config, book, ladder, None)
+}
+
+/// Like [`start`], and also populates `auto`'s model catalog whenever a fresh catalogue body is fetched.
+pub fn start_with_catalog(
+    config: &crate::config::Config,
+    book: &PriceBook,
+    auto: &crate::auto::Auto,
+) -> Option<tokio::task::JoinHandle<()>> {
+    start_inner(config, book, auto.tiers(), Some(auto.clone()))
+}
+
+fn start_inner(
+    config: &crate::config::Config,
+    book: &PriceBook,
+    ladder: &crate::auto::Tiers,
+    auto: Option<crate::auto::Auto>,
+) -> Option<tokio::task::JoinHandle<()>> {
     let status = book.status();
     if status.mode == RefreshMode::Off {
         tracing::info!(reason = %status.reason, "price catalogue refresh is off; prices.toml only");
@@ -294,7 +312,7 @@ pub fn start(
         .as_ref()
         .map(std::path::PathBuf::from)
         .or_else(|| default_cache_path(&config.history_database_path));
-    let refresher = Refresher::new(
+    let mut refresher = Refresher::new(
         book.clone(),
         config.prices.clone(),
         Arc::new(source),
@@ -302,6 +320,11 @@ pub fn start(
         std::time::Duration::from_secs(config.price_refresh.interval_secs),
     )
     .with_ladder(ladder.clone());
+    if let Some(auto) = auto {
+        refresher = refresher.with_on_models(move |models| {
+            auto.seed_catalog_sync(models);
+        });
+    }
     refresher.load_cache();
     tracing::info!(
         reason = %status.reason,

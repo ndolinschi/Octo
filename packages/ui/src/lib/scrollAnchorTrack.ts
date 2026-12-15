@@ -74,12 +74,25 @@ export function trackScrollAnchor(scroller: HTMLElement, itemSelector: string): 
   let atEnd = true;
   let width = scroller.clientWidth;
   const top = () => scroller.getBoundingClientRect().top;
-  // The candidates, read again only after the content changed (turns mount and unmount as the reader scrolls).
+  // The candidates, read again only after the content changed while scrolled away from the end.
   let items: Element[] | null = null;
+  let observing = false;
   const changed = new MutationObserver(() => {
     items = null;
   });
-  changed.observe(scroller, { childList: true, subtree: true });
+  const syncObserver = () => {
+    if (atEnd) {
+      if (observing) {
+        changed.disconnect();
+        observing = false;
+        items = null;
+      }
+    } else if (!observing) {
+      items = null;
+      changed.observe(scroller, { childList: true, subtree: true });
+      observing = true;
+    }
+  };
   const parentOf = (el: Element): Element | null => {
     const up = el.parentElement?.closest(itemSelector) ?? null;
     return up && scroller.contains(up) ? up : null;
@@ -90,6 +103,7 @@ export function trackScrollAnchor(scroller: HTMLElement, itemSelector: string): 
   };
   const remember = () => {
     atEnd = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= 2;
+    syncObserver();
     if (atEnd) {
       anchor = null;
       return;

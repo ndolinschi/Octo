@@ -26,6 +26,7 @@ type SplitCheckpoint = {
   prefix: string;
   pos: number;
   firstChar: number;
+  midChar: number;
   lastChar: number;
   stable: readonly string[];
   blockStart: number;
@@ -71,8 +72,9 @@ export function splitStableMarkdown(text: string): { stable: string[]; tail: str
       pLen > bestPrefixLen &&
       textLen >= pLen &&
       entry.firstChar === textFirst &&
+      entry.midChar === text.charCodeAt(pLen >>> 1) &&
       entry.lastChar === text.charCodeAt(pLen - 1) &&
-      text.slice(0, pLen) === entry.prefix
+      text.startsWith(entry.prefix)
     ) {
       matched = entry;
       bestPrefixLen = pLen;
@@ -184,6 +186,7 @@ export function splitStableMarkdown(text: string): { stable: string[]; tail: str
         prefix,
         pos: cpPos,
         firstChar: prefix.charCodeAt(0),
+        midChar: prefix.charCodeAt(cpPos >>> 1),
         lastChar: prefix.charCodeAt(cpPos - 1),
         stable: cpStable,
         blockStart: cpBlockStart,
@@ -202,6 +205,41 @@ export function splitStableMarkdown(text: string): { stable: string[]; tail: str
   }
 
   return { stable, tail };
+}
+
+/**
+ * If `text` starts with an unclosed fenced code block (``` or ~~~) whose opening line has completed,
+ * returns its `lang` and body `code` so streaming renders a plain `<pre><code>` without re-running ReactMarkdown.
+ */
+export function parseStreamingFence(text: string): { lang: string | undefined; code: string } | null {
+  const open = matchFence(text);
+  const marker = open?.[1];
+  if (!open || !marker) return null;
+  const nl = text.indexOf("\n", open[0].length);
+  if (nl < 0) return null;
+  const infoEnd = nl > open[0].length && text.charCodeAt(nl - 1) === 13 ? nl - 1 : nl;
+  const info = text.slice(open[0].length, infoEnd).trim();
+  const fenceChar = marker.charAt(0);
+  if (fenceChar === "`" && info.includes("`")) return null;
+  const lang = info ? info.split(/\s+/, 1)[0] : undefined;
+  let pos = nl + 1;
+  while (pos < text.length) {
+    const lineNl = text.indexOf("\n", pos);
+    const end = lineNl < 0 ? text.length : lineNl + 1;
+    let lineEnd = lineNl < 0 ? text.length : lineNl;
+    if (lineEnd > pos && text.charCodeAt(lineEnd - 1) === 13) lineEnd--;
+    const line = text.slice(pos, lineEnd);
+    const close = matchFence(line);
+    const closeMarker = close?.[1];
+    if (close && closeMarker && closeMarker.startsWith(fenceChar) && closeMarker.length >= marker.length && isBlankLine(line.slice(close[0].length))) {
+      return null;
+    }
+    pos = end;
+  }
+  let code = text.slice(nl + 1);
+  if (code.endsWith("\r\n")) code = code.slice(0, -2);
+  else if (code.endsWith("\n")) code = code.slice(0, -1);
+  return { lang, code };
 }
 
 const REF_DEF = /^ {0,3}\[[^\]]+\]:\s+\S/m;

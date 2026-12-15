@@ -92,6 +92,9 @@ async fn run(state: &AppState, request: Request, chat: bool) -> Result<Response,
     }
     state.auto.bind_hints(session.as_deref(), &hints);
     let signals = client_signals(&value, &state.config.autoroute_background_model_patterns);
+    let session_outcome = (session.is_some() && state.history.enabled())
+        .then(|| crate::history::parse_tool_results_outcome_from_value(&value))
+        .flatten();
     let server_tools = server_tool_types(&value);
     if let Some(tool) = server_tools.first() {
         if state.config.autoroute_server_tool_mode == "reject" {
@@ -136,6 +139,7 @@ async fn run(state: &AppState, request: Request, chat: bool) -> Result<Response,
                 parts,
                 forward,
                 session,
+                session_outcome,
                 chat,
                 signals,
                 server_tool: server_tools.into_iter().next(),
@@ -175,7 +179,11 @@ fn apply_server_tool_mode(forward: &mut crate::auto::Forward, _tool: &str, mode:
     };
     let updated = crate::auto::with_online_suffix(&payload);
     if let Ok(bytes) = serde_json::to_vec(&updated) {
-        forward.body = bytes;
+        forward.served_model = updated
+            .get("model")
+            .and_then(Value::as_str)
+            .map(str::to_string);
+        forward.body = Bytes::from(bytes);
     }
 }
 
@@ -184,6 +192,7 @@ struct ForwardTurn<'a> {
     parts: axum::http::request::Parts,
     forward: crate::auto::Forward,
     session: Option<String>,
+    session_outcome: Option<crate::history::SessionOutcome>,
     chat: bool,
     signals: ClientSignals,
     server_tool: Option<String>,
@@ -196,18 +205,19 @@ async fn forward_turn(plan: ForwardTurn<'_>) -> Result<Response, ProxyError> {
         parts,
         forward,
         session,
+        session_outcome,
         chat,
         signals,
         server_tool,
         hints,
     } = plan;
-    let retry_parts = clone_parts(&parts);
-    let retry_forward = forward.clone();
+    let retry_state = (!chat).then(|| (clone_parts(&parts), forward.clone()));
     let first = dispatch_forward(DispatchForward {
         state,
         parts,
         forward,
         session: session.clone(),
+        session_outcome: session_outcome.clone(),
         chat,
         signals: signals.clone(),
         server_tool: server_tool.clone(),
@@ -222,11 +232,15 @@ async fn forward_turn(plan: ForwardTurn<'_>) -> Result<Response, ProxyError> {
         Err(err) if !chat && retryable_error(&err) => (Err(err), Failure::default()),
         other => return other,
     };
+    let Some((retry_parts, retry_forward)) = retry_state else {
+        return response;
+    };
     let retried = retry_once(RetryOnce {
         state,
         parts: retry_parts,
         forward: retry_forward,
         session,
+        session_outcome,
         chat,
         signals,
         server_tool,
@@ -287,6 +301,7 @@ struct RetryOnce<'a> {
     parts: axum::http::request::Parts,
     forward: crate::auto::Forward,
     session: Option<String>,
+    session_outcome: Option<crate::history::SessionOutcome>,
     chat: bool,
     signals: ClientSignals,
     server_tool: Option<String>,
@@ -295,9 +310,14 @@ struct RetryOnce<'a> {
 }
 
 async fn retry_once(plan: RetryOnce<'_>) -> Option<Result<Response, ProxyError>> {
-    let payload: Value = serde_json::from_slice(&plan.forward.body).ok()?;
-    let current = payload.get("model").and_then(Value::as_str)?.to_string();
     let forward = if plan.failure.model_unavailable {
+        let payload: Value = serde_json::from_slice(&plan.forward.body).ok()?;
+        let current = plan.forward.served_model.clone().or_else(|| {
+            payload
+                .get("model")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+        })?;
         let tiers = plan.state.auto.tiers();
         // A price-swapped call that finds its model gone retries on the tier that was decided (the swap target is
         // the top of the ladder, so there is nothing above it); otherwise the next tier up.
@@ -344,6 +364,7 @@ async fn retry_once(plan: RetryOnce<'_>) -> Option<Result<Response, ProxyError>>
             parts: plan.parts,
             forward,
             session: plan.session,
+            session_outcome: plan.session_outcome,
             chat: plan.chat,
             signals: plan.signals,
             server_tool: plan.server_tool,
@@ -415,7 +436,8 @@ async fn escalated_forward(
     swap: bool,
 ) -> Option<crate::auto::Forward> {
     let tiers = plan.state.auto.tiers();
-    let models = plan.state.auto.cached_models().await;
+    let catalog = plan.state.auto.cached_catalog();
+    let models = catalog.as_ref().map(|cat| &cat.models);
     let decided_band = tiers.band(next);
     let ceiling = match plan.hints.policy {
         crate::auto::TierPolicy::Ceiling => plan.hints.tier,
@@ -429,7 +451,7 @@ async fn escalated_forward(
         body: payload,
         model: &served,
         previous_model: Some(current),
-        models: models.as_ref(),
+        models,
         provider_order: &tiers.provider_order,
         allow_fallbacks: tiers.allow_fallbacks,
         strip_fields: &tiers.strip_fields,
@@ -440,6 +462,12 @@ async fn escalated_forward(
     {
         shaped.body = crate::auto::with_online_suffix(&shaped.body);
     }
+    let served_model = shaped
+        .body
+        .get("model")
+        .and_then(Value::as_str)
+        .map(str::to_string);
+    let tool_names = plan.forward.tool_names.clone();
     let body = serde_json::to_vec(&shaped.body).ok()?;
     let meta = RouteMeta {
         tier_before: plan.forward.meta.tier_after.clone(),
@@ -450,7 +478,9 @@ async fn escalated_forward(
     }
     .with_stripped(&shaped.stripped);
     Some(crate::auto::Forward {
-        body,
+        body: Bytes::from(body),
+        served_model,
+        tool_names,
         meta,
         trimmed_from_tokens: None,
     })
@@ -461,6 +491,7 @@ struct DispatchForward<'a> {
     parts: axum::http::request::Parts,
     forward: crate::auto::Forward,
     session: Option<String>,
+    session_outcome: Option<crate::history::SessionOutcome>,
     chat: bool,
     signals: ClientSignals,
     server_tool: Option<String>,
@@ -469,7 +500,7 @@ struct DispatchForward<'a> {
 
 async fn dispatch_forward(plan: DispatchForward<'_>) -> Result<Response, ProxyError> {
     let session_id = plan.session.clone();
-    let tool_names = forward_tool_names(&plan.forward.body);
+    let tool_names = plan.forward.tool_names;
     let hook = (!plan.chat)
         .then_some(session_id.clone())
         .flatten()
@@ -522,14 +553,11 @@ async fn dispatch_forward(plan: DispatchForward<'_>) -> Result<Response, ProxyEr
         request_id: Some(request_id.clone()),
         budget_key: plan.hints.budget_key.clone(),
     });
-    let served_model = serde_json::from_slice::<Value>(&plan.forward.body)
-        .ok()
-        .and_then(|value| {
-            value
-                .get("model")
-                .and_then(Value::as_str)
-                .map(str::to_string)
-        });
+    let served_model = plan.forward.served_model;
+    let req_hints = crate::providers::utils::RequestHints {
+        model: served_model.clone(),
+        session_outcome: plan.session_outcome,
+    };
     let budget = plan
         .state
         .auto
@@ -541,30 +569,31 @@ async fn dispatch_forward(plan: DispatchForward<'_>) -> Result<Response, ProxyEr
         plan.state
             .llm
             .openrouter
-            .forward_chat_buffered(
+            .forward_chat_buffered_with_hints(
                 &plan.state.client,
                 plan.parts,
-                Bytes::from(plan.forward.body),
+                plan.forward.body,
                 observe,
+                req_hints,
             )
             .await
     } else if is_small {
         plan.state
             .llm
             .ollama
-            .forward_messages(
-                &plan.state.client,
-                plan.parts,
-                Bytes::from(plan.forward.body),
-                observe,
-            )
+            .forward_messages(&plan.state.client, plan.parts, plan.forward.body, observe)
             .await
     } else {
-        let request = Request::from_parts(plan.parts, Body::from(plan.forward.body));
         plan.state
             .llm
             .openrouter
-            .forward_messages(&plan.state.client, request, observe)
+            .forward_messages_bytes_with_hints(
+                &plan.state.client,
+                plan.parts,
+                plan.forward.body,
+                observe,
+                req_hints,
+            )
             .await
     };
     result.map(|mut response| {
@@ -681,28 +710,23 @@ async fn chat_compact(
         .await
 }
 
-fn forward_tool_names(body: &[u8]) -> Vec<String> {
-    let Ok(value) = serde_json::from_slice::<Value>(body) else {
-        return Vec::new();
-    };
-    value
-        .get("tools")
-        .and_then(Value::as_array)
-        .map(|tools| {
-            tools
-                .iter()
-                .filter_map(|tool| tool.get("name").and_then(Value::as_str).map(str::to_string))
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
 pub(super) fn stop_reason_is(text: &str, reason: &str) -> bool {
-    if let Ok(value) = serde_json::from_str::<Value>(text) {
-        return value.get("stop_reason").and_then(Value::as_str) == Some(reason);
+    if !text.contains(reason) {
+        return false;
+    }
+    if text.trim_start().starts_with('{') {
+        if let Ok(value) = serde_json::from_str::<Value>(text) {
+            return value.get("stop_reason").and_then(Value::as_str) == Some(reason);
+        }
     }
     text.lines().any(|line| {
-        let data = line.strip_prefix("data: ").unwrap_or(line);
+        if !line.contains(reason) {
+            return false;
+        }
+        let data = line
+            .strip_prefix("data:")
+            .map(str::trim_start)
+            .unwrap_or(line);
         serde_json::from_str::<Value>(data)
             .ok()
             .and_then(|value| {

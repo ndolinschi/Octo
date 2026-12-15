@@ -36,7 +36,7 @@ func (m Meter) Spent(ctx context.Context, db *projectstore.DB) (usd float64, kno
 			return v, true, nil
 		}
 	}
-	rows, err := db.UsageRows(ctx, "0000", "9999", projectstore.GroupProject)
+	rows, err := db.BudgetUsageRows(ctx)
 	if err != nil {
 		return 0, false, err
 	}

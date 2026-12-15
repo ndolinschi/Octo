@@ -1,37 +1,46 @@
-import { hasParallelSessions, sessionBridge, type MemoryExchange } from "@octo/agent-client";
-import { useEffect, useRef, useState } from "react";
+import { emptyProjectState, hasParallelSessions, sessionBridge } from "@octo/agent-client";
+import { useEffect, useState } from "react";
 import { SWITCH_HOLD_MS } from "../lib/constants";
+import { withDeadline } from "../lib/deadline";
 import { useLatest } from "../lib/hooks";
+import { transcriptSession } from "../lib/sessions/current";
 import { loadPref, PREFS } from "../lib/storage";
-import type { storedEndingLookup } from "../lib/storedEndings";
 import { useApp } from "./app";
-import { ProjectProvider, useProject } from "./project";
-import { hasKeptFilesFor, keptWorkspaceKey, lastSessionCodec, resetKeptFiles } from "./projectCache";
+import {
+  hasKeptFilesFor,
+  keepLatest,
+  keptWorkspaceKey,
+  lastSessionCodec,
+  notifyKeptFiles,
+  projectSnapshots,
+  resetKeptFiles,
+  type ProjectKept,
+  type ProjectSnapshot,
+} from "./projectCache";
 import { openingConversation } from "./projectOpening";
+import { projectReducer } from "./projectReducer";
 import { loadTurnChanges } from "./turnChanges";
 import { walkFolders } from "./fileWalk";
 
 /** The route switched to (its project is never null here). */
 type Target = { projectId: string | null; agentId: string | null; sessionId: string | null };
 
-/** The longest a switch waits for the project's file walk. */
-const WALK_WAIT_MS = 1000;
-
-type OwnRead = { exchanges: MemoryExchange[]; lookup: typeof storedEndingLookup } | null;
-
 /**
  * Decision 99: a project switched to that this window has not read yet is read here, out of sight, while the screen keeps
  * what it showed: the project, its sessions, what waits, the conversation the route opens, its queue, how its requests
  * ended and the files its turns changed. What is read stays in the project's snapshot (`projectCache`), so the workspace
  * mounted next paints it complete in one frame.
- * `onShow` once it is all in (or the project could not be read: its error screen is what to show then). A read slower than
- * SWITCH_HOLD_MS calls `onLate` (the shell shows the loading state) and then `onShow` no sooner than SWITCH_HOLD_MS later, so
- * the loading state never flashes. Its own chunk (the shell warms it after the first paint).
+ *
+ * Uses an imperative preloader against `bridge` (no throwaway `<ProjectProvider>` or duplicate SSE subscription) and writes
+ * `syncedAt` so the immediate `ProjectProvider` mount skips a redundant `syncAll()`. Directory walking starts in the
+ * background without blocking the project switch.
  */
 export default function ProjectPreload(props: { target: Target; onLate(): void; onShow(): void }) {
+  const { bridge } = useApp();
   const [ready, setReady] = useState(false);
   const [lateAt, setLateAt] = useState<number | null>(null);
   const calls = useLatest(props);
+
   useEffect(() => {
     const id = ready
       ? window.setTimeout(() => calls.current.onShow(), lateAt === null ? 0 : lateAt + SWITCH_HOLD_MS - performance.now())
@@ -43,121 +52,157 @@ export default function ProjectPreload(props: { target: Target; onLate(): void; 
         : undefined;
     return () => window.clearTimeout(id);
   }, [ready, lateAt, calls]);
-  return (
-    <ProjectProvider projectId={props.target.projectId ?? ""}>
-      <Ready target={props.target} onReady={() => setReady(true)} />
-    </ProjectProvider>
-  );
-}
 
-function Ready({ target, onReady }: { target: Target; onReady(): void }) {
-  const { bridge } = useApp();
-  const { projectId, project, state, synced, loadError, loadFailures, ensureMessages, kept } = useProject();
-  // Known with the project (its sessions arrive in the same update): everything below is read at once, side by side.
-  const opening = project ? openingConversation(state, project, target, loadPref(PREFS.lastSession(projectId), lastSessionCodec)) : null;
-  const agentId = opening?.agentId ?? "";
-  const sessionId = opening?.sessionId ?? "";
+  const projectId = props.target.projectId ?? "";
+  const agentTarget = props.target.agentId;
+  const sessionTarget = props.target.sessionId;
   useEffect(() => {
-    if (agentId) ensureMessages(agentId);
-  }, [agentId, ensureMessages]);
-  const messages = agentId ? state.messages[agentId] : undefined;
-  const agent = agentId ? state.agents[agentId] : undefined;
-  const loaded = messages !== undefined || (agentId !== "" && loadFailures[agentId] !== undefined);
-  // The conversation's own reads, under the keys `QueueSlot` and the transcript's stored endings use.
-  const parallel = hasParallelSessions(state);
-  const endingsOf = (parallel ? sessionId : state.sessions.currentId) ?? "";
-  const getSession = bridge.getSession;
-  const endings = agent?.parent_id === null && agent.status !== "running" && getSession ? endingsOf : "";
-  // Started as soon as the session is known (beside the messages, not after them); the other sessions' endings, which only
-  // the messages name, follow once those are in.
-  const own = useRef<{ key: string; read: Promise<OwnRead> } | null>(null);
-  const openingWorkspaceId = sessionId ? state.sessions.list.find((s) => s.id === sessionId)?.workspace?.id : undefined;
-  const workspaceId = openingWorkspaceId && openingWorkspaceId !== "shared" ? openingWorkspaceId : undefined;
-  const ownKey = agentId ? `${sessionId} ${endings} ${workspaceId ?? ""}` : "";
-  const folders = project?.folders.map((f) => f.label).join("\n") ?? "";
-  useEffect(() => {
-    if (!ownKey) return;
     let alive = true;
-    let walkTimer: number | undefined;
-    const scoped = parallel && sessionId ? sessionBridge(bridge, sessionId) : bridge;
-    const queueKey = parallel ? sessionId : "";
-    const queue = scoped.getQueue?.(projectId).then(
-      (q) => void kept.queues.set(queueKey, q),
-      // Not read: the composer's queue reads it again once shown.
-      () => undefined,
-    );
-    const first: Promise<OwnRead> =
-      endings && getSession
-        ? Promise.all([getSession(projectId, endings), import("../lib/storedEndings")]).then(
-            ([detail, m]) => ({ exchanges: detail.exchanges, lookup: m.storedEndingLookup }),
-            // Not read: the transcript reads its endings again once shown.
-            () => null,
-          )
-        : Promise.resolve(null);
-    // The turns' "N files changed" lines, scoped to the opening session when parallel sessions are active.
-    const changes = loadTurnChanges(scoped, projectId);
-    // The files, for file links in its prose (`FileLink`): walked once per workspace and waited for at most WALK_WAIT_MS (a large
-    // tree may take longer: its links then appear as the walk ends); a project shown again walks again itself.
-    const wsKey = keptWorkspaceKey(workspaceId);
-    const wsOpt = workspaceId ? { workspaceId } : undefined;
-    let walked: Promise<unknown> | null = null;
-    if (!hasKeptFilesFor(kept, workspaceId)) {
-      const folderList = folders ? folders.split("\n") : [];
-      resetKeptFiles(kept, folderList.length > 0 ? wsKey : undefined);
-      if (folderList.length > 0) {
-        walked = Promise.race([
-          walkFolders(folderList, async (folder, path) => {
-            if (!alive || kept.filesWorkspace !== wsKey) return null;
-            const entries = await bridge.listFiles(projectId, folder, path, wsOpt).catch(() => null);
-            if (!alive || kept.filesWorkspace !== wsKey) return null;
-            const paths = (entries ?? []).flatMap((e) => (e.type === "file" ? [e.path] : []));
-            kept.files.set(folder, [...(kept.files.get(folder) ?? []), ...paths]);
-            return entries;
-          }),
-          new Promise<void>((done) => {
-            walkTimer = window.setTimeout(done, WALK_WAIT_MS);
-          }),
-        ]).finally(() => {
-          if (walkTimer !== undefined) window.clearTimeout(walkTimer);
-        });
+    const snapshots = projectSnapshots(bridge);
+    const existing = snapshots.get(projectId);
+    const reads: ProjectKept = existing?.kept ?? { queues: new Map(), endings: new Map(), files: new Map() };
+    const loaded = new Set<string>(existing?.loaded);
+
+    void (async () => {
+      try {
+        const [project, agents, notes, sessions] = await withDeadline(
+          Promise.all([
+            bridge.getProject(projectId),
+            bridge.listAgents(projectId),
+            bridge.listNotes(projectId),
+            bridge.listSessions ? withDeadline(bridge.listSessions(projectId, { limit: 200, archived: "all" })).catch(() => null) : null,
+          ]),
+        );
+        if (!alive) return;
+
+        let state = projectReducer(emptyProjectState(), { type: "agents", agents });
+        state = projectReducer(state, { type: "notes", notes });
+        if (sessions) state = projectReducer(state, { type: "sessions", sessions });
+
+        const opening = openingConversation(
+          state,
+          project,
+          { agentId: agentTarget, sessionId: sessionTarget },
+          loadPref(PREFS.lastSession(projectId), lastSessionCodec),
+        );
+        const agentId = opening.agentId;
+        const sessionId = opening.sessionId;
+        const parallel = hasParallelSessions(state);
+        const resumed = sessions && !parallel ? transcriptSession(sessions, sessions.find((s) => s.kind === "main" && s.current)?.id ?? null) : undefined;
+        const transcriptScope = agentId === project.orchestrator_agent_id && resumed !== undefined ? { sessionId: resumed } : undefined;
+
+        const scoped = parallel && sessionId ? sessionBridge(bridge, sessionId) : bridge;
+        const queueKey = parallel ? sessionId : "";
+        const endingsOf = (parallel ? sessionId : state.sessions.currentId) ?? "";
+        const openingAgent = agentId ? state.agents[agentId] : undefined;
+        const getSession = bridge.getSession;
+        const endings = openingAgent?.parent_id === null && openingAgent.status !== "running" && getSession ? endingsOf : "";
+
+        const openingWorkspaceId = sessionId ? state.sessions.list.find((s) => s.id === sessionId)?.workspace?.id : undefined;
+        const workspaceId = openingWorkspaceId && openingWorkspaceId !== "shared" ? openingWorkspaceId : undefined;
+        const wsKey = keptWorkspaceKey(workspaceId);
+        const wsOpt = workspaceId ? { workspaceId } : undefined;
+
+        // Start directory walk asynchronously so it populates `kept.files` without blocking the project switch.
+        if (!hasKeptFilesFor(reads, workspaceId)) {
+          const folderList = project.folders.map((f) => f.label);
+          resetKeptFiles(reads, folderList.length > 0 ? wsKey : undefined);
+          if (folderList.length > 0) {
+            const collected = new Map<string, string[]>();
+            for (const label of folderList) collected.set(label, []);
+            void walkFolders(folderList, async (folder, path) => {
+              if (reads.filesWorkspace !== wsKey) return null;
+              const entries = await bridge.listFiles(projectId, folder, path, wsOpt).catch(() => null);
+              if (reads.filesWorkspace !== wsKey) return null;
+              const list = collected.get(folder);
+              if (list && entries) {
+                for (const e of entries) if (e.type === "file") list.push(e.path);
+              }
+              return entries;
+            }).then(() => {
+              if (reads.filesWorkspace !== wsKey) return;
+              for (const [folder, paths] of collected) {
+                if (paths.length > 0) reads.files.set(folder, paths);
+              }
+              notifyKeptFiles(reads);
+            });
+          }
+        }
+
+        const queuePromise = scoped.getQueue?.(projectId).then(
+          (q) => void reads.queues.set(queueKey, q),
+          () => undefined,
+        );
+        const firstEndingPromise =
+          endings && getSession
+            ? Promise.all([getSession(projectId, endings), import("../lib/storedEndings")]).then(
+                ([detail, m]) => ({ exchanges: detail.exchanges, lookup: m.storedEndingLookup }),
+                () => null,
+              )
+            : Promise.resolve(null);
+        const changesPromise = loadTurnChanges(scoped, projectId);
+        const waitsPromise = Promise.all([
+          bridge.listApprovals ? withDeadline(bridge.listApprovals(projectId)).catch(() => null) : null,
+          bridge.listInputs ? withDeadline(bridge.listInputs(projectId)).catch(() => null) : null,
+        ]);
+        const transcriptPromise = agentId
+          ? withDeadline(bridge.getTranscript(projectId, agentId, transcriptScope)).then((transcript) => {
+              loaded.add(agentId);
+              return transcript;
+            })
+          : Promise.resolve(null);
+
+        const [[approvals, inputs], transcript, firstEnding] = await Promise.all([
+          waitsPromise,
+          transcriptPromise,
+          firstEndingPromise,
+          queuePromise,
+          changesPromise,
+        ]);
+        if (!alive) return;
+
+        state = projectReducer(state, { type: "waits", approvals, inputs });
+        if (transcript && agentId) {
+          if (transcriptScope) {
+            state = projectReducer(state, { type: "transcript", agentId, messages: transcript.messages, markers: transcript.compactions });
+          } else {
+            state = projectReducer(state, { type: "messages", agentId, messages: transcript.messages });
+            if (transcript.compactions.length) {
+              state = projectReducer(state, { type: "compactions", agentId, markers: transcript.compactions });
+            }
+          }
+        }
+
+        if (firstEnding && endings && getSession && transcript) {
+          const messageSessions = [...new Set(transcript.messages.flatMap((m) => (m.session_id ? [m.session_id] : [])))].filter((id) => id && id !== endings);
+          const more =
+            messageSessions.length > 0
+              ? await Promise.all(
+                  messageSessions.map((id) =>
+                    getSession(projectId, id).then(
+                      (d) => d.exchanges,
+                      () => [],
+                    ),
+                  ),
+                )
+              : [];
+          if (!alive) return;
+          reads.endings.set(endings, firstEnding.lookup(firstEnding.exchanges, ...more));
+        }
+
+        const entry: ProjectSnapshot = { project, state, loaded, kept: reads, syncedAt: Date.now() };
+        keepLatest(snapshots, projectId, entry);
+        setReady(true);
+      } catch {
+        // Initial load failed: mount ProjectWorkspace so ProjectProvider renders its error & retry UI.
+        if (alive) setReady(true);
       }
-    }
-    own.current = { key: ownKey, read: Promise.all([queue, first, changes, walked]).then(([, r]) => r) };
-    return () => {
-      alive = false;
-      if (walkTimer !== undefined) window.clearTimeout(walkTimer);
-    };
-  }, [ownKey, parallel, sessionId, bridge, projectId, kept, endings, getSession, folders, workspaceId]);
-  const messageSessions = [...new Set((messages ?? []).flatMap((m) => (m.session_id ? [m.session_id] : [])))].sort().join(" ");
-  const [read, setRead] = useState(false);
-  useEffect(() => {
-    const mine = own.current;
-    if (!loaded || mine?.key !== ownKey) return;
-    let alive = true;
-    const others = messageSessions.split(" ").filter((id) => id && id !== endings);
-    const rest =
-      getSession && endings
-        ? Promise.all(
-            others.map((id) =>
-              getSession(projectId, id).then(
-                (d) => d.exchanges,
-                () => [],
-              ),
-            ),
-          )
-        : Promise.resolve([]);
-    void Promise.all([mine.read, rest]).then(([first, more]) => {
-      if (first) kept.endings.set(endings, first.lookup(first.exchanges, ...more));
-      if (alive) setRead(true);
-    });
+    })();
+
     return () => {
       alive = false;
     };
-  }, [loaded, ownKey, messageSessions, endings, getSession, projectId, kept]);
-  const ready = (loadError !== null && project === null) || (synced > 0 && loaded && read);
-  const done = useLatest(onReady);
-  useEffect(() => {
-    if (ready) done.current();
-  }, [ready, done]);
+  }, [bridge, projectId, agentTarget, sessionTarget]);
+
   return null;
 }

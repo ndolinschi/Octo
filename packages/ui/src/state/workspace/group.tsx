@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { useCode } from "../code";
+import { useLatest } from "../../lib/hooks";
+import { useCodeActions } from "../code";
 import { parseTab, type Group, type TabId } from "./layout";
-import { useWorkspace } from "./WorkspaceProvider";
+import { useWorkspaceActions } from "./WorkspaceProvider";
 import { createRequiredContext } from "../../lib/context";
 
 export type GroupValue = {
@@ -24,10 +25,12 @@ type History = { stack: TabId[]; index: number };
  * reopening it in this group when it was closed. A file gone from disk is dropped by the restore.
  */
 export function GroupProvider({ group, children }: { group: Group; children: ReactNode }) {
-  const ws = useWorkspace();
-  const code = useCode();
+  const ws = useWorkspaceActions();
+  const code = useCodeActions();
   const [history, setHistory] = useState<History>({ stack: [], index: -1 });
   const target = useRef<TabId | null>(null);
+  const historyRef = useLatest(history);
+  const tabsRef = useLatest(group.tabs);
 
   useEffect(() => {
     const tab = group.active;
@@ -46,17 +49,18 @@ export function GroupProvider({ group, children }: { group: Group; children: Rea
 
   const go = useCallback(
     (delta: -1 | 1) => {
-      const next = history.stack[history.index + delta];
+      const h = historyRef.current;
+      const next = h.stack[h.index + delta];
       if (!next) return;
       const ref = parseTab(next);
       if (ref?.kind !== "file") return;
       target.current = next;
       // `stack[index]` moves before the tab shows, so a quick second press keeps walking.
-      setHistory((h) => ({ ...h, index: h.index + delta }));
-      if (!group.tabs.includes(next)) code.restore(ref.key);
+      setHistory((cur) => ({ ...cur, index: cur.index + delta }));
+      if (!tabsRef.current.includes(next)) code.restore(ref.key);
       ws.openIn(next, group.id);
     },
-    [history, group.tabs, group.id, code, ws],
+    [historyRef, tabsRef, group.id, code, ws],
   );
 
   const value = useMemo<GroupValue>(

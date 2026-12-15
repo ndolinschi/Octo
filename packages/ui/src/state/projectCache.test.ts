@@ -58,14 +58,17 @@ test("a project can be painted once the opening conversation's messages are in",
   assert.equal(canPaint({ project, state: withMessages(state, "orc2", []) }, route("side")), true, "an empty conversation is known too");
 });
 
-test("snapshots are kept up to KEEP projects, then start over; another bridge sees none", () => {
+test("snapshots use LRU eviction up to KEEP projects; another bridge sees none", () => {
   const map = new Map<string, number>();
   for (let i = 0; i < KEEP; i++) keepLatest(map, `p${i}`, i);
   keepLatest(map, "p0", 10);
   assert.equal(map.size, KEEP);
   assert.equal(map.get("p0"), 10);
   keepLatest(map, "new", 11);
-  assert.deepEqual([...map], [["new", 11]]);
+  assert.equal(map.size, KEEP);
+  assert.equal(map.get("p1"), undefined, "oldest unrefreshed project p1 was evicted");
+  assert.equal(map.get("p0"), 10, "recently touched p0 was preserved");
+  assert.equal(map.get("new"), 11);
   assert.equal(projectSnapshots({}).get("p1"), undefined);
 });
 

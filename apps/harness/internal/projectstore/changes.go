@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 )
 
 // Kinds of a change.
@@ -57,42 +58,66 @@ const changeCols = `id, turn_id, agent_id, folder, path, kind, before_hash, afte
 
 // AddChange stores the change and its blobs in one transaction.
 func (d *DB) AddChange(ctx context.Context, nc NewChange) (Change, error) {
+	out, err := d.AddChanges(ctx, []NewChange{nc})
+	if err != nil {
+		return Change{}, err
+	}
+	return out[0], nil
+}
+
+// AddChanges stores a batch of changes and their blobs atomically in a single SQLite transaction.
+func (d *DB) AddChanges(ctx context.Context, batch []NewChange) ([]Change, error) {
+	if len(batch) == 0 {
+		return nil, nil
+	}
 	tx, err := d.sql.BeginTx(ctx, nil)
 	if err != nil {
-		return Change{}, err
+		return nil, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	for _, b := range []struct {
-		hash *string
-		data []byte
-	}{{nc.BeforeHash, nc.BeforeBlob}, {nc.AfterHash, nc.AfterBlob}} {
-		if b.hash == nil || b.data == nil {
-			continue
+	out := make([]Change, 0, len(batch))
+	seenBlob := make(map[string]struct{}, len(batch)*2)
+	for _, nc := range batch {
+		for _, b := range []struct {
+			hash *string
+			data []byte
+		}{{nc.BeforeHash, nc.BeforeBlob}, {nc.AfterHash, nc.AfterBlob}} {
+			if b.hash == nil || b.data == nil {
+				continue
+			}
+			if _, ok := seenBlob[*b.hash]; ok {
+				continue
+			}
+			seenBlob[*b.hash] = struct{}{}
+			if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO blobs (hash, content) VALUES (?, ?)`, *b.hash, b.data); err != nil {
+				return nil, err
+			}
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO blobs (hash, content) VALUES (?, ?)`, *b.hash, b.data); err != nil {
-			return Change{}, err
+		c := nc.Change
+		if c.CreatedAt == "" {
+			c.CreatedAt = Now()
 		}
+		if c.WorkspaceID == "" {
+			c.WorkspaceID = SharedWorkspace
+		}
+		res, err := tx.ExecContext(ctx,
+			`INSERT INTO changes (turn_id, agent_id, folder, path, kind, before_hash, after_hash, added, removed, note, source, tool_use_id, created_at, session_id, workspace_id)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(NULLIF(?, ''), (SELECT NULLIF(session_id, '') FROM agents WHERE id = ?),
+				(SELECT NULLIF(session_id, '') FROM messages WHERE id = ?), ''), COALESCE(NULLIF(?, ''), 'shared'))`,
+			c.TurnID, c.AgentID, c.Folder, c.Path, c.Kind, c.BeforeHash, c.AfterHash, c.Added, c.Removed, c.Note, c.Source, c.ToolUseID, c.CreatedAt,
+			c.SessionID, c.AgentID, c.TurnID, c.WorkspaceID)
+		if err != nil {
+			return nil, err
+		}
+		if c.ID, err = res.LastInsertId(); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
 	}
-	c := nc.Change
-	if c.CreatedAt == "" {
-		c.CreatedAt = Now()
+	if err := tx.Commit(); err != nil {
+		return nil, err
 	}
-	if c.WorkspaceID == "" {
-		c.WorkspaceID = SharedWorkspace
-	}
-	res, err := tx.ExecContext(ctx,
-		`INSERT INTO changes (turn_id, agent_id, folder, path, kind, before_hash, after_hash, added, removed, note, source, tool_use_id, created_at, session_id, workspace_id)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(NULLIF(?, ''), (SELECT NULLIF(session_id, '') FROM agents WHERE id = ?),
-			(SELECT NULLIF(session_id, '') FROM messages WHERE id = ?), ''), COALESCE(NULLIF(?, ''), 'shared'))`,
-		c.TurnID, c.AgentID, c.Folder, c.Path, c.Kind, c.BeforeHash, c.AfterHash, c.Added, c.Removed, c.Note, c.Source, c.ToolUseID, c.CreatedAt,
-		c.SessionID, c.AgentID, c.TurnID, c.WorkspaceID)
-	if err != nil {
-		return Change{}, err
-	}
-	if c.ID, err = res.LastInsertId(); err != nil {
-		return Change{}, err
-	}
-	return c, tx.Commit()
+	return out, nil
 }
 
 func scanChange(sc interface{ Scan(...any) error }) (Change, error) {
@@ -122,11 +147,27 @@ func scanChange(sc interface{ Scan(...any) error }) (Change, error) {
 
 // Changes lists changes oldest first: one turn's when turnID > 0, else all.
 func (d *DB) Changes(ctx context.Context, turnID int64) ([]Change, error) {
-	q, args := `SELECT `+changeCols+` FROM changes ORDER BY id`, []any{}
+	return d.ChangesForSession(ctx, turnID, "")
+}
+
+// ChangesForSession lists changes oldest first, optionally filtered by turnID and/or sessionID in SQL.
+func (d *DB) ChangesForSession(ctx context.Context, turnID int64, sessionID string) ([]Change, error) {
+	var conds []string
+	var args []any
 	if turnID > 0 {
-		q, args = `SELECT `+changeCols+` FROM changes WHERE turn_id = ? ORDER BY id`, []any{turnID}
+		conds = append(conds, `turn_id = ?`)
+		args = append(args, turnID)
 	}
-	rows, err := d.sql.QueryContext(ctx, q, args...)
+	if sessionID != "" {
+		conds = append(conds, `session_id = ?`)
+		args = append(args, sessionID)
+	}
+	q := `SELECT ` + changeCols + ` FROM changes`
+	if len(conds) > 0 {
+		q += ` WHERE ` + strings.Join(conds, ` AND `)
+	}
+	q += ` ORDER BY id`
+	rows, err := d.ro().QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -144,7 +185,7 @@ func (d *DB) Changes(ctx context.Context, turnID int64) ([]Change, error) {
 
 // Change returns one change.
 func (d *DB) Change(ctx context.Context, id int64) (Change, error) {
-	c, err := scanChange(d.sql.QueryRowContext(ctx, `SELECT `+changeCols+` FROM changes WHERE id = ?`, id))
+	c, err := scanChange(d.ro().QueryRowContext(ctx, `SELECT `+changeCols+` FROM changes WHERE id = ?`, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return c, ErrNotFound
 	}
@@ -154,17 +195,55 @@ func (d *DB) Change(ctx context.Context, id int64) (Change, error) {
 // Blob returns stored content by hash.
 func (d *DB) Blob(ctx context.Context, hash string) (string, bool, error) {
 	var b []byte
-	err := d.sql.QueryRowContext(ctx, `SELECT content FROM blobs WHERE hash = ?`, hash).Scan(&b)
+	err := d.ro().QueryRowContext(ctx, `SELECT content FROM blobs WHERE hash = ?`, hash).Scan(&b)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", false, nil
 	}
 	return string(b), err == nil, err
 }
 
+// Blobs batch-loads stored contents for a slice of hashes.
+func (d *DB) Blobs(ctx context.Context, hashes []string) (map[string]string, error) {
+	out := make(map[string]string, len(hashes))
+	if len(hashes) == 0 {
+		return out, nil
+	}
+	const chunkSize = 400
+	for start := 0; start < len(hashes); start += chunkSize {
+		end := min(start+chunkSize, len(hashes))
+		chunk := hashes[start:end]
+		args := make([]any, len(chunk))
+		for i, h := range chunk {
+			args[i] = h
+		}
+		q := `SELECT hash, content FROM blobs WHERE hash IN (?` + strings.Repeat(`,?`, len(chunk)-1) + `)`
+		rows, err := d.ro().QueryContext(ctx, q, args...)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var h string
+			var b []byte
+			if err := rows.Scan(&h, &b); err != nil {
+				_ = rows.Close()
+				return nil, err
+			}
+			out[h] = string(b)
+		}
+		if err := rows.Close(); err != nil {
+			return nil, err
+		}
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
 // HasBlob reports whether the hash has stored content.
 func (d *DB) HasBlob(ctx context.Context, hash string) (bool, error) {
 	var one int
-	err := d.sql.QueryRowContext(ctx, `SELECT 1 FROM blobs WHERE hash = ?`, hash).Scan(&one)
+	err := d.ro().QueryRowContext(ctx, `SELECT 1 FROM blobs WHERE hash = ?`, hash).Scan(&one)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
@@ -175,6 +254,13 @@ func (d *DB) HasBlob(ctx context.Context, hash string) (bool, error) {
 // the rows of older changes stay, their diffs are gone. It returns the number
 // of blobs deleted.
 func (d *DB) PruneBlobs(ctx context.Context, cutoff string) (int64, error) {
+	var any int
+	if err := d.ro().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM blobs)`).Scan(&any); err != nil {
+		return 0, err
+	}
+	if any == 0 {
+		return 0, nil
+	}
 	res, err := d.sql.ExecContext(ctx, `DELETE FROM blobs WHERE hash NOT IN (
 		SELECT before_hash FROM changes WHERE before_hash IS NOT NULL AND created_at >= ?
 		UNION SELECT after_hash FROM changes WHERE after_hash IS NOT NULL AND created_at >= ?)`, cutoff, cutoff)

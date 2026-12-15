@@ -12,6 +12,40 @@ import (
 // in the project row. They are replaced as a whole by a create or patch that
 // carries `commands`.
 
+func commandsFromSettings(m map[string]string) []projcfg.Command {
+	raw, ok := m[projectstore.SettingCommands]
+	if !ok {
+		return []projcfg.Command{}
+	}
+	return projcfg.ParseCommands(raw)
+}
+
+func reviewConfigFromSettings(m map[string]string) projcfg.ReviewConfig {
+	raw, ok := m[projectstore.SettingReviewConfig]
+	if !ok {
+		return projcfg.DefaultReview()
+	}
+	return projcfg.ParseReview(raw)
+}
+
+func sessionsSettingsFromSettings(m map[string]string) projectstore.SessionsSettings {
+	out := projectstore.DefaultSessionsSettings()
+	raw, ok := m[projectstore.SettingSessions]
+	if !ok {
+		return out
+	}
+	var s projectstore.SessionsSettings
+	if json.Unmarshal([]byte(raw), &s) != nil || s.Validate() != nil {
+		return out
+	}
+	return out.Merge(s)
+}
+
+func codeModeFromSettings(m map[string]string) bool {
+	raw := m[projectstore.SettingCodeMode]
+	return raw == "true" || raw == "1"
+}
+
 func loadCommands(ctx context.Context, db *projectstore.DB) []projcfg.Command {
 	raw, ok, err := db.Setting(ctx, projectstore.SettingCommands)
 	if err != nil || !ok {

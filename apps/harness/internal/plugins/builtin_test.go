@@ -260,6 +260,29 @@ func TestBuiltinAntigravityEntry(t *testing.T) {
 	}
 }
 
+func TestBuiltinOpenCodeEntry(t *testing.T) {
+	reg := plugins.Load(context.Background(), t.TempDir(), nil, nil, plugins.WithBuiltin(subscriptionagents.Manifest))
+	a, ok := reg.Agent("opencode")
+	if !ok {
+		t.Fatal("no opencode agent")
+	}
+	if a.FlatRate || filepath.Base(a.Command) != "opencode" || !slices.Equal(a.Args, []string{"acp"}) {
+		t.Fatalf("opencode = %+v", a)
+	}
+	if !slices.Equal(a.SearchPaths, []string{"~/.opencode/bin", "~/.local/bin"}) {
+		t.Fatalf("searchPaths = %v", a.SearchPaths)
+	}
+	if a.InstallCmd() != "curl -fsSL https://opencode.ai/install | bash" {
+		t.Fatalf("install cmd = %q", a.InstallCmd())
+	}
+	if filepath.Base(a.ProbeCommand) != "opencode" || !slices.Equal(a.ProbeArgs, []string{"auth", "list"}) {
+		t.Fatalf("probe = %q %v", a.ProbeCommand, a.ProbeArgs)
+	}
+	if a.LoginCmd() != "opencode auth login" || len(a.Logins) != 1 {
+		t.Fatalf("login = %q methods=%+v", a.LoginCmd(), a.Logins)
+	}
+}
+
 // The built-in Gemini CLI entry stays experimental and never tries browser
 // OAuth sign-ins unattended: only gemini-api-key (with GEMINI_API_KEY set) is
 // permitted, matching antigravity.

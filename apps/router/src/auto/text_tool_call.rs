@@ -132,14 +132,23 @@ fn json_candidates(text: &str) -> Vec<&str> {
 }
 
 fn collect_response_text(response: &str) -> String {
-    if let Ok(value) = serde_json::from_str::<Value>(response) {
-        return content_text(value.get("content"));
+    if response.trim_start().starts_with('{') {
+        if let Ok(value) = serde_json::from_str::<Value>(response) {
+            return content_text(value.get("content"));
+        }
     }
     let mut text = String::new();
+    let mut saw_sse = false;
     for line in response.lines() {
-        let Some(data) = line.strip_prefix("data: ") else {
+        let Some(data) = line.strip_prefix("data:").map(str::trim_start) else {
             continue;
         };
+        saw_sse = true;
+        if !(data.contains("\"content_block_delta\"") || data.contains("\"content_block_start\""))
+            || !data.contains("\"text\"")
+        {
+            continue;
+        }
         let Ok(event) = serde_json::from_str::<Value>(data) else {
             continue;
         };
@@ -151,8 +160,7 @@ fn collect_response_text(response: &str) -> String {
             {
                 text.push_str(piece);
             }
-        }
-        if event.get("type").and_then(Value::as_str) == Some("content_block_start") {
+        } else if event.get("type").and_then(Value::as_str) == Some("content_block_start") {
             if let Some(piece) = event
                 .get("content_block")
                 .and_then(|block| block.get("text"))
@@ -162,10 +170,10 @@ fn collect_response_text(response: &str) -> String {
             }
         }
     }
-    if text.is_empty() {
-        response.to_string()
-    } else {
+    if !text.is_empty() || saw_sse {
         text
+    } else {
+        response.to_string()
     }
 }
 
@@ -257,5 +265,24 @@ mod tests {
 
         let upper_tag = "<TOOL_CALL>{\"name\":\"Read\",\"arguments\":{}}</TOOL_CALL>";
         assert!(looks_like_text_tool_call(upper_tag, &tools));
+    }
+
+    #[test]
+    fn collect_response_text_returns_empty_for_tool_only_sse() {
+        let sse = concat!(
+            "event: message_start\n",
+            "data: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\"}}\n\n",
+            "event: content_block_start\n",
+            "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"tool_use\",\"id\":\"tu_1\",\"name\":\"Bash\",\"input\":{}}}\n\n",
+            "event: content_block_delta\n",
+            "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"command\\\":\\\"ls\\\"}\"}}\n\n",
+            "event: message_stop\n",
+            "data: {\"type\":\"message_stop\"}\n\n"
+        );
+        assert_eq!(collect_response_text(sse), "");
+        assert!(!response_has_text_tool_call(
+            sse,
+            &["Bash".to_string(), "Read".to_string()]
+        ));
     }
 }

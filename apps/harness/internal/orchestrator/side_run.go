@@ -79,21 +79,28 @@ func (rt *runtime) answerSide(ctx context.Context, run *side, history []anthropi
 	if err != nil {
 		return "", err
 	}
+	sideMod := rt.sideModel()
+	client, wireModel, useRouter := rt.o.clientForModel(sideMod)
+	rtr := rt.o.opts.Router
+	if !useRouter {
+		rtr = nil
+	}
 	loop := agent.Loop{
-		Client:    rt.o.opts.Client,
-		Registry:  reg,
-		Model:     rt.models.SideModel(),
-		System:    rt.sideSystemPrompt(),
-		MaxTurns:  SideMaxRounds + 1,
-		Stream:    rt.o.opts.Stream,
-		SessionID: "side:" + orch.ID,
-		Sink:      &sideSink{rt: rt, sideID: run.id, agentID: orch.ID},
+		Client:       client,
+		Registry:     reg,
+		Model:        sideMod,
+		RequestModel: wireModel,
+		System:       rt.sideSystemPrompt(),
+		MaxTurns:     SideMaxRounds + 1,
+		Stream:       rt.o.opts.Stream,
+		SessionID:    "side:" + orch.ID,
+		Sink:         &sideSink{rt: rt, sideID: run.id, agentID: orch.ID},
 
 		NoPromptCaching: rt.o.opts.NoPromptCaching,
 		Limits:          rt.o.opts.Limits,
-		Router:          rt.o.opts.Router,
+		Router:          rtr,
 		Hints:           rt.sideHints(),
-		Gate:            rt.loopGate(),
+		Gate:            rt.loopGateFor(sideMod),
 	}
 	res, err := loop.Run(ctx, history)
 	if errors.Is(err, agent.ErrMaxTurns) {
@@ -127,7 +134,7 @@ func (rt *runtime) failSide(run *side, err error) {
 	u := rt.redactProblem(describe(err))
 	fields["error"] = u.Message
 	u.AddTo(fields, "hint", "command", "action", "details")
-	if errors.Is(err, ErrNoProvider) || IsNoBuiltinLoop(err) {
+	if errors.Is(err, ErrNoProvider) || IsNoBuiltinLoop(err) || IsNoOpenCode(err) {
 		fields["code"] = "no_provider"
 	}
 	rt.publish(events.SideError, fields)

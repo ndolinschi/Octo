@@ -45,7 +45,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         tracing::error!(%err, "failed to build application state");
         err
     })?;
-    let price_refresh = crate::prices::start(&config, &state.prices, state.auto.tiers());
+    let price_refresh = crate::prices::start_with_catalog(&config, &state.prices, &state.auto);
     for warning in crate::auto::ladder_warnings(state.auto.tiers()) {
         tracing::warn!("{warning}");
     }

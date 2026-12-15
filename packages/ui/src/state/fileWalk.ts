@@ -4,10 +4,12 @@ import type { FileEntry } from "@octo/agent-client";
 const INDEX_MAX_DIRS = 200;
 const INDEX_MAX_ENTRIES = 5000;
 
+const MAX_WALK_CONCURRENCY = 8;
+
 /**
  * Decision 99: the walk of `CodeProvider`'s file index, for `projectPreload` (a project read before it is shown, so file links
- * in its prose are links in the first frame). One level at a time, the directories of a level side by side (its time is the
- * tree's depth, not its size). `list` gives a directory's entries (null: unreadable, skipped).
+ * in its prose are links in the first frame). One level at a time, bounded concurrency across directories per level (its time
+ * is the tree's depth, not its size). `list` gives a directory's entries (null: unreadable, skipped).
  */
 export async function walkFolders(
   folders: readonly string[],
@@ -23,7 +25,18 @@ export async function walkFolders(
     if (level.length > room) partial = true;
     const batch = level.slice(0, room);
     seenDirs += batch.length;
-    const read = await Promise.all(batch.map(([folder, path]) => list(folder, path)));
+    const read: (FileEntry[] | null)[] = new Array<FileEntry[] | null>(batch.length);
+    let next = 0;
+    const workerCount = Math.min(MAX_WALK_CONCURRENCY, batch.length);
+    await Promise.all(
+      Array.from({ length: workerCount }, async () => {
+        while (next < batch.length) {
+          const i = next++;
+          const pair = batch[i];
+          read[i] = pair ? await list(pair[0], pair[1]) : null;
+        }
+      }),
+    );
     onLevel?.();
     level = [];
     read.forEach((entries, i) => {

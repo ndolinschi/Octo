@@ -13,8 +13,8 @@ export function useBridge(choice: BridgeChoice): Bridge | null {
     // Image previews in Files read bytes through `readFileBytes` (an optional method the UI looks for). Its code loads
     // with the first image, not with the app.
     const bridge = createHttpBridge(options);
-    const readFileBytes = async (projectId: string, folder: string, path: string) =>
-      (await import("@octo/agent-client/fileBytes")).withFileBytes(bridge, options).readFileBytes(projectId, folder, path);
+    const readFileBytes = async (projectId: string, folder: string, path: string, opts?: { workspaceId?: string }) =>
+      (await import("@octo/agent-client/fileBytes")).withFileBytes(bridge, options).readFileBytes(projectId, folder, path, opts);
     return Object.assign(bridge, { readFileBytes });
   }, [choice]);
   const [demo, setDemo] = useState<Bridge | null>(null);

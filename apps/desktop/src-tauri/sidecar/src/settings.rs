@@ -72,15 +72,14 @@ impl fmt::Debug for RouterSettings {
 }
 
 impl RouterSettings {
-    pub fn from_text(text: &str) -> Self {
-        let pairs = parse_env(text);
+    pub fn from_pairs(pairs: &[(String, String)]) -> Self {
         let non_empty = |name: &str| {
-            lookup(&pairs, name)
+            lookup(pairs, name)
                 .map(str::trim)
                 .filter(|v| !v.is_empty())
                 .map(str::to_string)
         };
-        let enabled = lookup(&pairs, KEY_ENABLED)
+        let enabled = lookup(pairs, KEY_ENABLED)
             .map(|v| {
                 matches!(
                     v.trim().to_ascii_lowercase().as_str(),
@@ -95,11 +94,25 @@ impl RouterSettings {
         }
     }
 
+    pub fn from_text(text: &str) -> Self {
+        Self::from_pairs(&parse_env(text))
+    }
+
+    /// Reads the file once, returning both the router settings and the variable names set in the file.
+    /// A missing or unreadable file means all defaults (router off) and no user-set names.
+    pub fn load_with_keys(path: &Path) -> (Self, Vec<String>) {
+        let Ok(text) = std::fs::read_to_string(path) else {
+            return (Self::default(), Vec::new());
+        };
+        let pairs = parse_env(&text);
+        let settings = Self::from_pairs(&pairs);
+        let keys = pairs.into_iter().map(|(k, _)| k).collect();
+        (settings, keys)
+    }
+
     /// Reads the file; a missing or unreadable one means all defaults (router off).
     pub fn load(path: &Path) -> Self {
-        std::fs::read_to_string(path)
-            .map(|t| Self::from_text(&t))
-            .unwrap_or_default()
+        Self::load_with_keys(path).0
     }
 }
 

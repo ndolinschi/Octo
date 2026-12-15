@@ -4,6 +4,7 @@ import type { CommandRun, CommandSuggestion, ProjectCommand } from "@octo/agent-
 import { commandFromSuggestion, commandsProblem, menuOrder, openSuggestions, parseGlobs, renameOffered, uniqueName, withPinned } from "./config";
 import { durationText, runStatusText, runTone, stripAnsi } from "./format";
 import { OUTPUT_KEEP, emptyRuns, runsFor, runsReducer, type RunsState } from "./runs";
+import { MAX_PROJECTS, runsStoreFor } from "../projectRunsStore";
 
 const at = (s: RunsState, id: string) => s.byId[id];
 
@@ -111,4 +112,70 @@ test("a renamed command stays in the review's offered list, once", () => {
   assert.deepEqual(renameOffered(["Tests", "Build"], "tests", "Unit tests"), ["Unit tests", "Build"]);
   assert.deepEqual(renameOffered(["Tests", "Build"], "Tests", "build"), ["build"]);
   assert.deepEqual(renameOffered([], "a", "b"), []);
+});
+
+test("streaming 512 KB of 1 KB command.output chunks trims linearly and coalesces via outputBatch", () => {
+  let s = runsReducer(emptyRuns, { type: "event", event: { type: "command.started", seq: 1, run: run("big") } });
+  const chunk = `${"x".repeat(1023)}\n`;
+  const t0 = Date.now();
+  for (let i = 0; i < 512; i++) {
+    s = runsReducer(s, { type: "event", event: { type: "command.output", seq: i + 2, run_id: "big", stream: "stdout", text: chunk } });
+  }
+  const elapsedMs = Date.now() - t0;
+  const v = at(s, "big");
+  assert.ok(v);
+  assert.equal(v.clipped, true);
+  assert.equal(v.output.length, OUTPUT_KEEP);
+  assert.ok(elapsedMs < 250, `expected linear chunked streaming across 512 KB, got ${elapsedMs}ms`);
+
+  let batched = runsReducer(emptyRuns, { type: "event", event: { type: "command.started", seq: 1, run: run("b1") } });
+  batched = runsReducer(batched, {
+    type: "outputBatch",
+    chunks: new Map([
+      ["b1", "\u001b[32mok\u001b[0m\n"],
+      ["missing", "ignored"],
+    ]),
+  });
+  assert.equal(at(batched, "b1")?.output, "ok\n");
+});
+
+test("RunsStore splits metadata vs per-run output listeners and caps idle projects at MAX_PROJECTS", () => {
+  const store = runsStoreFor("proj-split-test");
+  let metaCalls = 0;
+  let r1Calls = 0;
+  let r2Calls = 0;
+  const unsubMeta = store.subscribeMeta(() => {
+    metaCalls += 1;
+  });
+  const unsubR1 = store.subscribeOutput("r1", () => {
+    r1Calls += 1;
+  });
+  const unsubR2 = store.subscribeOutput("r2", () => {
+    r2Calls += 1;
+  });
+  store.update((s) =>
+    runsReducer(runsReducer(s, { type: "event", event: { type: "command.started", seq: 1, run: run("r1") } }), {
+      type: "event",
+      event: { type: "command.started", seq: 2, run: run("r2") },
+    }),
+  );
+  assert.equal(metaCalls, 1);
+  metaCalls = 0;
+  r1Calls = 0;
+  r2Calls = 0;
+
+  store.update((s) => runsReducer(s, { type: "outputBatch", chunks: new Map([["r1", "line\n"]]) }));
+  assert.equal(metaCalls, 0, "output chunks must not notify metadata subscribers");
+  assert.equal(r1Calls, 1, "r1 output subscriber notified");
+  assert.equal(r2Calls, 0, "r2 output subscriber unaffected");
+  assert.equal(store.getOutput("r1"), "line\n");
+
+  unsubMeta();
+  unsubR1();
+  unsubR2();
+
+  // LRU eviction past MAX_PROJECTS evicts oldest idle project store.
+  const first = runsStoreFor("lru-first");
+  for (let i = 0; i < MAX_PROJECTS + 2; i++) runsStoreFor(`lru-extra-${i}`);
+  assert.notEqual(runsStoreFor("lru-first"), first);
 });

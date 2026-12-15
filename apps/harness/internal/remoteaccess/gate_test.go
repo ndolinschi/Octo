@@ -2,6 +2,7 @@ package remoteaccess
 
 import (
 	"bytes"
+	"compress/gzip"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -260,6 +261,144 @@ func TestStaticWebApp(t *testing.T) {
 	}
 	if res := r.do("POST", "/", "", nil); res.status != 405 {
 		t.Fatalf("POST /: %d", res.status)
+	}
+}
+
+func TestStaticWebAppPregzippedAssets(t *testing.T) {
+	web := t.TempDir()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	gzipBytes := func(s string) []byte {
+		var buf bytes.Buffer
+		gw := gzip.NewWriter(&buf)
+		_, err := gw.Write([]byte(s))
+		must(err)
+		must(gw.Close())
+		return buf.Bytes()
+	}
+
+	const jsRaw = "console.log('pregzipped-js-ok');"
+	const cssRaw = "body { color: #112233; }"
+	jsGZ := gzipBytes(jsRaw)
+	cssGZ := gzipBytes(cssRaw)
+
+	must(os.WriteFile(filepath.Join(web, "index.html"), []byte("<!doctype html><title>Octo</title>"), 0o644))
+	must(os.MkdirAll(filepath.Join(web, "assets"), 0o755))
+	// Only .gz exists on disk (raw removed by web-pregzip).
+	must(os.WriteFile(filepath.Join(web, "assets", "app-123.js.gz"), jsGZ, 0o644))
+	must(os.WriteFile(filepath.Join(web, "assets", "style-456.css.gz"), cssGZ, 0o644))
+	// Hidden .gz must still be rejected.
+	must(os.WriteFile(filepath.Join(web, "assets", ".hidden.js.gz"), jsGZ, 0o644))
+	// Both raw and .gz exist: gzip client gets .gz, non-gzip client gets raw.
+	must(os.WriteFile(filepath.Join(web, "assets", "both-789.js"), []byte("raw-content"), 0o644))
+	must(os.WriteFile(filepath.Join(web, "assets", "both-789.js.gz"), gzipBytes("gz-content"), 0o644))
+
+	r := newRig(t, "", func(o *Options) { o.WebDir = web })
+	r.on()
+	client := &http.Client{Transport: &http.Transport{DisableCompression: true}}
+	fetch := func(method, p, acceptEncoding string) (int, http.Header, []byte) {
+		req, err := http.NewRequest(method, r.base()+p, nil)
+		must(err)
+		if acceptEncoding != "" {
+			req.Header.Set("Accept-Encoding", acceptEncoding)
+		}
+		res, err := client.Do(req)
+		must(err)
+		defer res.Body.Close()
+		b, err := io.ReadAll(res.Body)
+		must(err)
+		return res.StatusCode, res.Header, b
+	}
+
+	// 1. Client accepting gzip receives raw .gz bytes + Content-Encoding: gzip + exact MIME type.
+	for _, tc := range []struct {
+		path string
+		ct   string
+		want []byte
+	}{
+		{"/assets/app-123.js", "application/javascript; charset=utf-8", jsGZ},
+		{"/assets/style-456.css", "text/css; charset=utf-8", cssGZ},
+	} {
+		status, hdr, body := fetch(http.MethodGet, tc.path, "gzip, deflate, br")
+		if status != http.StatusOK {
+			t.Fatalf("%s gzip status = %d", tc.path, status)
+		}
+		if hdr.Get("Content-Type") != tc.ct {
+			t.Fatalf("%s Content-Type = %q, want %q", tc.path, hdr.Get("Content-Type"), tc.ct)
+		}
+		if hdr.Get("Content-Encoding") != "gzip" {
+			t.Fatalf("%s Content-Encoding = %q, want gzip", tc.path, hdr.Get("Content-Encoding"))
+		}
+		if !strings.Contains(hdr.Get("Vary"), "Accept-Encoding") {
+			t.Fatalf("%s Vary = %q, want Accept-Encoding", tc.path, hdr.Values("Vary"))
+		}
+		if !strings.Contains(hdr.Get("Cache-Control"), "immutable") {
+			t.Fatalf("%s Cache-Control = %q", tc.path, hdr.Get("Cache-Control"))
+		}
+		if !bytes.Equal(body, tc.want) {
+			t.Fatalf("%s gzipped body mismatch", tc.path)
+		}
+	}
+
+	// 2. Client NOT accepting gzip (absent or q=0) receives transparently gunzipped bytes, no Content-Encoding.
+	for _, ae := range []string{"", "gzip;q=0"} {
+		for _, tc := range []struct {
+			path string
+			ct   string
+			want string
+		}{
+			{"/assets/app-123.js", "application/javascript; charset=utf-8", jsRaw},
+			{"/assets/style-456.css", "text/css; charset=utf-8", cssRaw},
+		} {
+			status, hdr, body := fetch(http.MethodGet, tc.path, ae)
+			if status != http.StatusOK {
+				t.Fatalf("%s (%q) status = %d", tc.path, ae, status)
+			}
+			if hdr.Get("Content-Type") != tc.ct {
+				t.Fatalf("%s (%q) Content-Type = %q, want %q", tc.path, ae, hdr.Get("Content-Type"), tc.ct)
+			}
+			if hdr.Get("Content-Encoding") != "" {
+				t.Fatalf("%s (%q) unexpected Content-Encoding = %q", tc.path, ae, hdr.Get("Content-Encoding"))
+			}
+			if !strings.Contains(hdr.Get("Vary"), "Accept-Encoding") {
+				t.Fatalf("%s (%q) Vary = %q, want Accept-Encoding", tc.path, ae, hdr.Values("Vary"))
+			}
+			if string(body) != tc.want {
+				t.Fatalf("%s (%q) body = %q, want %q", tc.path, ae, string(body), tc.want)
+			}
+		}
+	}
+
+	// 3. HEAD request without gzip sets Content-Length and MIME without body.
+	status, hdr, body := fetch(http.MethodHead, "/assets/app-123.js", "")
+	if status != http.StatusOK || len(body) != 0 || hdr.Get("Content-Type") != "application/javascript; charset=utf-8" {
+		t.Fatalf("HEAD status=%d ct=%q len=%d", status, hdr.Get("Content-Type"), len(body))
+	}
+
+	// 4. Both raw and .gz present: gzip prefers .gz, non-gzip serves raw.
+	_, hdrGZ, bodyGZ := fetch(http.MethodGet, "/assets/both-789.js", "gzip")
+	if hdrGZ.Get("Content-Encoding") != "gzip" || !bytes.Equal(bodyGZ, gzipBytes("gz-content")) {
+		t.Fatalf("both gzip: enc=%q", hdrGZ.Get("Content-Encoding"))
+	}
+	_, hdrRaw, bodyRaw := fetch(http.MethodGet, "/assets/both-789.js", "")
+	if hdrRaw.Get("Content-Encoding") != "" || string(bodyRaw) != "raw-content" {
+		t.Fatalf("both non-gzip: enc=%q body=%q", hdrRaw.Get("Content-Encoding"), string(bodyRaw))
+	}
+
+	// 5. Hidden .gz and missing files return 404; index.html stays uncompressed.
+	for _, p := range []string{"/assets/.hidden.js", "/assets/missing.js"} {
+		st, _, _ := fetch(http.MethodGet, p, "gzip")
+		if st != http.StatusNotFound {
+			t.Fatalf("%s status = %d, want 404", p, st)
+		}
+	}
+	st, hdrIdx, bodyIdx := fetch(http.MethodGet, "/", "gzip")
+	if st != http.StatusOK || hdrIdx.Get("Content-Encoding") != "" || !strings.Contains(string(bodyIdx), "<title>Octo</title>") {
+		t.Fatalf("index.html status=%d enc=%q body=%q", st, hdrIdx.Get("Content-Encoding"), string(bodyIdx))
 	}
 }
 

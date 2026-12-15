@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { isRunning, runsFor, runsReducer } from "../../lib/commands/runs";
 import { errorMessage } from "../../lib/format";
 import { useOptionalCode } from "../../state/code";
-import { useProjectRunsState, useRunsStore } from "../../state/projectRuns";
+import { useProjectRunsMetaState, useRunsStore } from "../../state/projectRuns";
 import { RunPanel } from "./RunPanel";
 import { RunsContextProvider } from "./RunsContext";
 import { startProjectRun } from "./startRun";
@@ -16,7 +16,7 @@ import { useCommandsApi } from "./useCommandsApi";
 export default function RunTab({ name }: { name: string }) {
   const api = useCommandsApi();
   const store = useRunsStore();
-  const state = useProjectRunsState();
+  const state = useProjectRunsMetaState();
   const workspaceId = useOptionalCode()?.workspaceId;
   const [selected, setSelected] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -24,7 +24,7 @@ export default function RunTab({ name }: { name: string }) {
   const runs = useMemo(() => runsFor(state, undefined).filter((v) => v.run.name.toLowerCase() === name.toLowerCase()), [state, name]);
   const current = runs.find((v) => v.run.id === selected) ?? runs[0] ?? null;
   const currentId = current?.run.id ?? null;
-  const needsTail = current !== null && current.output === "" && current.run.output_bytes > 0;
+  const needsTail = current !== null && current.run.output_bytes > 0 && store.getOutput(current.run.id) === "";
 
   useEffect(() => {
     if (!api || !store || !currentId || !needsTail) return;

@@ -20,6 +20,11 @@ export class TreeScrollController {
     this.pending = null;
   }
 
+  isPendingFor(revealTick: number, selectedKey: string | null): boolean {
+    const req = this.pending;
+    return req !== null && req.tick === revealTick && req.key === selectedKey;
+  }
+
   consume(revealTick: number, selectedKey: string | null, hasElement: (key: string) => boolean): string | null {
     const req = this.pending;
     if (!req || req.tick !== revealTick || req.key !== selectedKey) return null;

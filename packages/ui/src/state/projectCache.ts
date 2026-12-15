@@ -17,6 +17,10 @@ export type ProjectKept = {
   files: Map<string, readonly string[]>;
   /** Workspace scope of `files`: `""` for the shared checkout, a worktree id, or `undefined` when unpopulated/cleared. */
   filesWorkspace?: string | undefined;
+  /** Optional version counter bumped when background preload populates `files`. */
+  filesRevision?: number | undefined;
+  /** Optional listeners notified when background preload finishes populating `files`. */
+  filesListeners?: Set<() => void> | undefined;
 };
 
 /** Normalized workspace tag for `ProjectKept.filesWorkspace` (`""` for the shared checkout). */
@@ -35,6 +39,13 @@ export function resetKeptFiles(kept: ProjectKept, workspaceId?: string): void {
   kept.filesWorkspace = workspaceId;
 }
 
+/** Notifies subscribers that `kept.files` was populated by a background walk. */
+export function notifyKeptFiles(kept: ProjectKept): void {
+  kept.filesRevision = (kept.filesRevision ?? 0) + 1;
+  if (!kept.filesListeners) return;
+  for (const l of [...kept.filesListeners]) l();
+}
+
 /**
  * What a project's provider knew when it last ran (UI decision 99: switching projects). A switch to a project read before
  * paints this at once, complete, and reads everything again behind it (as after a reopened stream, A11).
@@ -45,6 +56,8 @@ export type ProjectSnapshot = {
   /** The agents whose conversations were asked for. */
   loaded: ReadonlySet<string>;
   kept: ProjectKept;
+  /** Timestamp (ms) when `ProjectPreload` last hydrated this snapshot, allowing immediate mount to skip duplicate syncAll(). */
+  syncedAt?: number | undefined;
 };
 
 /** How many projects are kept: the ones a person switches between. */
@@ -59,9 +72,14 @@ export function projectSnapshots(bridge: object): Map<string, ProjectSnapshot> {
   return map;
 }
 
-/** Sets `key` in `map`; past KEEP projects the others go (they are read again when shown, as the first time). */
+/** Sets `key` in `map` with true LRU ordering; past KEEP projects, only the least-recently-used entry is evicted. */
 export function keepLatest<T>(map: Map<string, T>, key: string, value: T): void {
-  if (!map.has(key) && map.size >= KEEP) map.clear();
+  if (map.has(key)) {
+    map.delete(key);
+  } else if (map.size >= KEEP) {
+    const oldest = map.keys().next().value;
+    if (oldest !== undefined) map.delete(oldest);
+  }
   map.set(key, value);
 }
 

@@ -221,11 +221,29 @@ function tabAllowed(ref: L.TabRef | null, tabFlags: TabFeatureFlags, memoryBlock
   return true;
 }
 
+export type WorkspaceActions = {
+  projectId: string;
+  toolEnabled(tool: ToolTab): boolean;
+  openTool(tool: ToolTab): void;
+  openIn(tab: TabId, groupId: string): void;
+  openAgent(agentId: string, options?: { otherSide?: boolean }): void;
+  focusChat(): void;
+  openBrowser(options?: { url?: string; newTab?: boolean; group?: string; browserId?: string }): TabId;
+  openTerminal(options?: { folder?: string; newTab?: boolean; group?: string; terminalId?: string; sessionId?: string | null }): TabId;
+  openPlan(planId: string): void;
+};
+
 export const {
   Provider: WorkspaceContextProvider,
   useRequired: useWorkspace,
   useOptional: useOptionalWorkspace,
 } = createRequiredContext<WorkspaceValue>("useWorkspace");
+
+export const {
+  Provider: WorkspaceActionsContextProvider,
+  useRequired: useWorkspaceActions,
+  useOptional: useOptionalWorkspaceActions,
+} = createRequiredContext<WorkspaceActions>("useWorkspaceActions");
 
 /** A keyboard action on a focused tab keeps focus on that tab wherever it lands; this finds it. */
 function focusedTab(): TabId | null {
@@ -1325,5 +1343,29 @@ export function WorkspaceProvider({
     return () => nav.setWorkspace(null);
   }, [nav, valueRef, focusedSessionRef, sessionsRef]);
 
-  return <WorkspaceContextProvider value={value}>{children}</WorkspaceContextProvider>;
+  const memoryBlocked = project?.memory?.auto_memory === "blocked";
+  const toolEnabledAction = useCallback(
+    (tool: ToolTab) => isTabEnabled(tabFlags, tool, { memoryBlocked }) && (!botsHost || BOTS_HOST_TOOLS.has(tool)),
+    [tabFlags, memoryBlocked, botsHost],
+  );
+  const actionsValue = useMemo<WorkspaceActions>(
+    () => ({
+      projectId,
+      toolEnabled: toolEnabledAction,
+      openTool: (tool) => valueRef.current.openTool(tool),
+      openIn: (tab, groupId) => valueRef.current.openIn(tab, groupId),
+      openAgent: (agentId, options) => valueRef.current.openAgent(agentId, options),
+      focusChat: () => valueRef.current.focusChat(),
+      openBrowser: (options) => valueRef.current.openBrowser(options),
+      openTerminal: (options) => valueRef.current.openTerminal(options),
+      openPlan: (planId) => valueRef.current.openPlan(planId),
+    }),
+    [projectId, toolEnabledAction, valueRef],
+  );
+
+  return (
+    <WorkspaceActionsContextProvider value={actionsValue}>
+      <WorkspaceContextProvider value={value}>{children}</WorkspaceContextProvider>
+    </WorkspaceActionsContextProvider>
+  );
 }

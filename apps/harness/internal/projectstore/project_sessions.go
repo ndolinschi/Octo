@@ -182,11 +182,23 @@ func sessionOfRoot(ctx context.Context, x txer, agentID string) (string, error) 
 	return ensureCurrentMain(ctx, x)
 }
 
+func (d *DB) currentMainReadFirst(ctx context.Context) (string, error) {
+	var sid string
+	err := d.ro().QueryRowContext(ctx, `SELECT id FROM sessions WHERE kind = 'main' AND current = 1 ORDER BY started_at DESC, rowid DESC LIMIT 1`).Scan(&sid)
+	if err == nil {
+		return sid, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return "", err
+	}
+	return ensureCurrentMain(ctx, d.sql)
+}
+
 // scopeSession is the main session a root agent's conversation is read from ("" for any other agent).
 func (d *DB) scopeSession(ctx context.Context, agentID string) (string, error) {
 	var isRoot bool
 	var sid string
-	err := d.sql.QueryRowContext(ctx, `SELECT a.parent_id IS NULL,
+	err := d.ro().QueryRowContext(ctx, `SELECT a.parent_id IS NULL,
 		COALESCE((SELECT s.id FROM sessions s WHERE s.kind = 'main' AND s.root_agent_id = a.id ORDER BY s.rowid LIMIT 1), '')
 		FROM agents a WHERE a.id = ?`, agentID).Scan(&isRoot, &sid)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && !isRoot) {
@@ -198,23 +210,23 @@ func (d *DB) scopeSession(ctx context.Context, agentID string) (string, error) {
 	if sid != "" {
 		return sid, nil
 	}
-	return ensureCurrentMain(ctx, d.sql)
+	return d.currentMainReadFirst(ctx)
 }
 
 // CurrentSessionID is the id of the default main session (created when the project has none yet).
 func (d *DB) CurrentSessionID(ctx context.Context) (string, error) {
-	return ensureCurrentMain(ctx, d.sql)
+	return d.currentMainReadFirst(ctx)
 }
 
 // DefaultSessionID is CurrentSessionID under its schema-15 name.
 func (d *DB) DefaultSessionID(ctx context.Context) (string, error) {
-	return ensureCurrentMain(ctx, d.sql)
+	return d.currentMainReadFirst(ctx)
 }
 
 // SessionOfAgentRow is the main session an agent works in (agents.session_id; the default for an agent that has none).
 func (d *DB) SessionOfAgentRow(ctx context.Context, agentID string) (string, error) {
 	var sid string
-	err := d.sql.QueryRowContext(ctx, `SELECT session_id FROM agents WHERE id = ?`, agentID).Scan(&sid)
+	err := d.ro().QueryRowContext(ctx, `SELECT session_id FROM agents WHERE id = ?`, agentID).Scan(&sid)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", ErrNotFound
 	}
@@ -222,7 +234,7 @@ func (d *DB) SessionOfAgentRow(ctx context.Context, agentID string) (string, err
 		return "", err
 	}
 	if sid == "" {
-		return ensureCurrentMain(ctx, d.sql)
+		return d.currentMainReadFirst(ctx)
 	}
 	return sid, nil
 }
@@ -233,12 +245,12 @@ func (d *DB) SessionOfAgentRow(ctx context.Context, agentID string) (string, err
 func (d *DB) RootAgent(ctx context.Context, sid string) (Agent, error) {
 	if sid == "" {
 		var err error
-		if sid, err = ensureCurrentMain(ctx, d.sql); err != nil {
+		if sid, err = d.currentMainReadFirst(ctx); err != nil {
 			return Agent{}, err
 		}
 	}
 	var kind, root string
-	err := d.sql.QueryRowContext(ctx, `SELECT kind, root_agent_id FROM sessions WHERE id = ?`, sid).Scan(&kind, &root)
+	err := d.ro().QueryRowContext(ctx, `SELECT kind, root_agent_id FROM sessions WHERE id = ?`, sid).Scan(&kind, &root)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && kind != KindMain) {
 		return Agent{}, ErrNotFound
 	}
@@ -394,18 +406,74 @@ func (d *DB) SetSessionSettings(ctx context.Context, sid string, model string, m
 	return nil
 }
 
+// SessionProjectDefaults holds the minimal project columns needed to build SessionView/SessionModesReport
+// without reading project instructions, memory_json, folders, or notes.
+type SessionProjectDefaults struct {
+	ModelsJSON string
+	Mode       string
+	Access     string
+}
+
+// SessionProjectDefaults reads only models_json, mode, and access from the project row.
+func (d *DB) SessionProjectDefaults(ctx context.Context) (SessionProjectDefaults, error) {
+	var out SessionProjectDefaults
+	err := d.ro().QueryRowContext(ctx, `SELECT models_json, mode, access FROM project WHERE id = 1`).
+		Scan(&out.ModelsJSON, &out.Mode, &out.Access)
+	if errors.Is(err, sql.ErrNoRows) {
+		return out, ErrNotFound
+	}
+	return out, err
+}
+
 // SessionModel is the orchestrator model chosen for a main session ("": the project's).
 func (d *DB) SessionModel(ctx context.Context, sid string) (model, mode string, err error) {
-	err = d.sql.QueryRowContext(ctx, `SELECT model, mode FROM sessions WHERE id = ? AND kind = 'main'`, sid).Scan(&model, &mode)
+	err = d.ro().QueryRowContext(ctx, `SELECT model, mode FROM sessions WHERE id = ? AND kind = 'main'`, sid).Scan(&model, &mode)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", "", ErrNotFound
 	}
 	return model, mode, err
 }
 
+// SessionModels batch-loads explicit per-session model overrides (sessions.model) for main sessions.
+func (d *DB) SessionModels(ctx context.Context, sids []string) (map[string]string, error) {
+	out := make(map[string]string, len(sids))
+	if len(sids) == 0 {
+		return out, nil
+	}
+	const chunkSize = 400
+	for start := 0; start < len(sids); start += chunkSize {
+		end := min(start+chunkSize, len(sids))
+		chunk := sids[start:end]
+		args := make([]any, len(chunk))
+		for i, id := range chunk {
+			args[i] = id
+		}
+		q := `SELECT id, model FROM sessions WHERE kind = 'main' AND id IN (?` + strings.Repeat(`,?`, len(chunk)-1) + `)`
+		rows, err := d.ro().QueryContext(ctx, q, args...)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var id, model string
+			if err := rows.Scan(&id, &model); err != nil {
+				_ = rows.Close()
+				return nil, err
+			}
+			out[id] = model
+		}
+		if err := rows.Close(); err != nil {
+			return nil, err
+		}
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
 // SessionInfoOf returns one session; ErrNotFound when there is none.
 func (d *DB) SessionInfoOf(ctx context.Context, id string) (SessionInfo, error) {
-	i, err := scanInfo(d.sql.QueryRowContext(ctx, infoSelect+` WHERE s.id = ?`, id))
+	i, err := scanInfo(d.ro().QueryRowContext(ctx, infoSelect+` WHERE s.id = ?`, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return i, ErrNotFound
 	}
@@ -414,7 +482,7 @@ func (d *DB) SessionInfoOf(ctx context.Context, id string) (SessionInfo, error) 
 
 // SessionOfAgent returns the agent session of a sub-agent; ErrNotFound when it has none.
 func (d *DB) SessionOfAgent(ctx context.Context, agentID string) (SessionInfo, error) {
-	i, err := scanInfo(d.sql.QueryRowContext(ctx, infoSelect+` WHERE s.kind = 'agent' AND s.agent_id = ?`, agentID))
+	i, err := scanInfo(d.ro().QueryRowContext(ctx, infoSelect+` WHERE s.kind = 'agent' AND s.agent_id = ?`, agentID))
 	if errors.Is(err, sql.ErrNoRows) {
 		return i, ErrNotFound
 	}
@@ -465,7 +533,7 @@ func (d *DB) ListSessions(ctx context.Context, f SessionFilter) ([]SessionInfo, 
 		q += ` LIMIT ?`
 		args = append(args, limit)
 	}
-	rows, err := d.sql.QueryContext(ctx, q, args...)
+	rows, err := d.ro().QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -483,7 +551,7 @@ func (d *DB) ListSessions(ctx context.Context, f SessionFilter) ([]SessionInfo, 
 
 // ChildSessions lists the agent sessions a main session started, oldest first.
 func (d *DB) ChildSessions(ctx context.Context, parent string) ([]SessionInfo, error) {
-	rows, err := d.sql.QueryContext(ctx, infoSelect+` WHERE s.kind = 'agent' AND s.parent_session_id = ?
+	rows, err := d.ro().QueryContext(ctx, infoSelect+` WHERE s.kind = 'agent' AND s.parent_session_id = ?
 		AND EXISTS (SELECT 1 FROM agents a WHERE a.id = s.agent_id AND a.rewound_at IS NULL) ORDER BY s.started_at, s.rowid`, parent)
 	if err != nil {
 		return nil, err
@@ -564,7 +632,7 @@ func (d *DB) ShouldAutoNameSession(ctx context.Context, id string) (bool, error)
 	var kind string
 	var edited bool
 	var exchanges int
-	err := d.sql.QueryRowContext(ctx, `SELECT s.kind, s.title_edited,
+	err := d.ro().QueryRowContext(ctx, `SELECT s.kind, s.title_edited,
 		(SELECT COUNT(*) FROM exchanges e WHERE e.session_id = s.id AND e.removed = 0)
 		FROM sessions s WHERE s.id = ?`, id).Scan(&kind, &edited, &exchanges)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -606,7 +674,7 @@ const mainSummaryWhere = `WHERE s.kind = 'main' AND s.archived = 0
 // main sessions in a single SQL aggregation query when no sessions are active
 // or awaiting user input.
 func (d *DB) SummarizeMainSessions(ctx context.Context) (total, queued, failed int, err error) {
-	err = d.sql.QueryRowContext(ctx, `SELECT
+	err = d.ro().QueryRowContext(ctx, `SELECT
 		COUNT(*),
 		COALESCE(SUM(CASE WHEN s.queue_paused = 0 AND EXISTS(SELECT 1 FROM queue q WHERE q.session_id = s.id) THEN 1 ELSE 0 END), 0),
 		COALESCE(SUM(CASE WHEN NOT (s.queue_paused = 0 AND EXISTS(SELECT 1 FROM queue q WHERE q.session_id = s.id))
@@ -619,7 +687,7 @@ func (d *DB) SummarizeMainSessions(ctx context.Context) (total, queued, failed i
 // MainSessionStatuses returns minimal status rows for non-archived main sessions
 // without running infoSelect's workspace, child, model, or count subqueries.
 func (d *DB) MainSessionStatuses(ctx context.Context) ([]MainSessionStatus, error) {
-	rows, err := d.sql.QueryContext(ctx, `SELECT s.id,
+	rows, err := d.ro().QueryContext(ctx, `SELECT s.id,
 		(s.queue_paused = 0 AND EXISTS(SELECT 1 FROM queue q WHERE q.session_id = s.id)),
 		COALESCE((SELECT x.status FROM exchanges x WHERE x.session_id = s.id AND x.removed = 0 ORDER BY x.started_at DESC, x.rowid DESC LIMIT 1), '')
 		FROM sessions s `+mainSummaryWhere)

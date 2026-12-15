@@ -1,11 +1,54 @@
-import type { Provider, ProvidersResponse, ProviderState } from "@octo/agent-client";
-import { isReady } from "./providers";
+import type { Provider, ProvidersResponse, ProviderState, SETTING_IDS } from "@octo/agent-client";
+import { OPENCODE_API_PROVIDER, OPENCODE_MODEL_PREFIX, isReady, parseOpenCode } from "./providers";
 
 /** The provider words and lookups the connect screens and lists use; `providers.ts` keeps only what the first paint needs. */
 
-/** Ids of the two providers that are not agents (`GET /v1/providers` uses the same ones). */
+/** Ids of the non-agent providers (`GET /v1/providers` uses the same ones). */
 export const API_PROVIDER = "api";
+export { OPENCODE_API_PROVIDER, OPENCODE_MODEL_PREFIX, parseOpenCode };
 export const ROUTER_PROVIDER = "router";
+
+export const OPENCODE_ZEN_URL = "https://opencode.ai/zen/v1";
+export const OPENCODE_GO_URL = "https://opencode.ai/zen/go/v1";
+
+export type OpenCodeSdkMode = "auto" | "anthropic" | "openai";
+
+export const OPENCODE_SDK_OPTIONS: readonly { id: OpenCodeSdkMode; label: string; title?: string }[] = [
+  { id: "auto", label: "Auto (by model)", title: "Claude via Anthropic /messages, GPT/Codex via OpenAI /responses, others via /chat/completions" },
+  { id: "anthropic", label: "Anthropic SDK" },
+  { id: "openai", label: "OpenAI SDK" },
+];
+
+export type OpenCodeUrlPreset = "zen" | "go" | "custom";
+
+export function openCodeUrlPreset(url: string): OpenCodeUrlPreset {
+  const clean = url.trim().replace(/\/+$/, "").toLowerCase();
+  if (!clean || clean === OPENCODE_ZEN_URL.toLowerCase()) return "zen";
+  if (clean === OPENCODE_GO_URL.toLowerCase()) return "go";
+  return "custom";
+}
+
+export function openCodeModelValue(modelId: string): string {
+  return modelId.startsWith(OPENCODE_MODEL_PREFIX) ? modelId : `${OPENCODE_MODEL_PREFIX}${modelId}`;
+}
+
+export function providerModelValue(providerId: string, modelId: string): string {
+  return providerId === OPENCODE_API_PROVIDER ? openCodeModelValue(modelId) : modelId;
+}
+
+type KeySettingId = (typeof SETTING_IDS)["anthropicApiKey"] | (typeof SETTING_IDS)["opencodeApiKey"];
+
+export function apiProviderKeySettingId(providerId: string): KeySettingId {
+  return providerId === OPENCODE_API_PROVIDER ? "OPENCODE_API_KEY" : "ANTHROPIC_API_KEY";
+}
+
+export function apiProviderKeyLabel(providerId: string): string {
+  return providerId === OPENCODE_API_PROVIDER ? "OpenCode API key" : "Anthropic API key";
+}
+
+export function apiProviderKeyPlaceholder(providerId: string): string {
+  return providerId === OPENCODE_API_PROVIDER ? "sk-…" : "sk-ant-…";
+}
 
 const STATE_TEXT: Record<ProviderState, string> = {
   ready: "Ready",
@@ -55,17 +98,21 @@ export function connectAction(p: Pick<Provider, "state" | "kind">): "Connect" | 
   return "Connect";
 }
 
-/** The provider a new project would run on (the connect screen says which one, decision 53 b). */
+/** The provider a model value runs on (the connect screen and readiness notices say which one, decision 53 b). */
 export function providerOf(list: ProvidersResponse, value: string): Provider | undefined {
   if (value === "small" || value.startsWith("ollama:")) {
     return list.providers.find((p) => p.kind === "ollama");
+  }
+  if (value.startsWith(OPENCODE_MODEL_PREFIX)) {
+    return list.providers.find((p) => p.id === OPENCODE_API_PROVIDER);
   }
   if (value.startsWith("acp:")) {
     const id = value.slice(4).split("/")[0];
     return list.providers.find((p) => p.kind === "agent" && p.id === id);
   }
   return (
-    list.providers.find((p) => (p.kind === "api" || p.kind === "router") && isReady(p) && p.models.some((m) => m.id === value)) ??
-    list.providers.find((p) => (p.kind === "api" || p.kind === "router") && isReady(p))
+    list.providers.find(
+      (p) => (p.kind === "router" || (p.kind === "api" && p.id !== OPENCODE_API_PROVIDER)) && isReady(p) && p.models.some((m) => m.id === value),
+    ) ?? list.providers.find((p) => (p.kind === "router" || (p.kind === "api" && p.id !== OPENCODE_API_PROVIDER)) && isReady(p))
   );
 }

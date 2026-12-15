@@ -89,7 +89,7 @@ func (d *DB) SetReviewThreadsError(ctx context.Context, reviewID, msg string) er
 // ReviewThreads returns a review's stored threads; ErrNotFound when none were ever fetched.
 func (d *DB) ReviewThreads(ctx context.Context, reviewID string) (ReviewThreadsRow, error) {
 	var r ReviewThreadsRow
-	err := d.sql.QueryRowContext(ctx, `SELECT threads_json, fetched_at, error FROM review_threads WHERE review_id = ?`, reviewID).
+	err := d.ro().QueryRowContext(ctx, `SELECT threads_json, fetched_at, error FROM review_threads WHERE review_id = ?`, reviewID).
 		Scan(&r.JSON, &r.FetchedAt, &r.Error)
 	if err == sql.ErrNoRows {
 		return r, ErrNotFound
@@ -107,11 +107,29 @@ const (
 // Setting returns the JSON stored under key ("" and false when none).
 func (d *DB) Setting(ctx context.Context, key string) (string, bool, error) {
 	var v string
-	err := d.sql.QueryRowContext(ctx, `SELECT value_json FROM project_settings WHERE key = ?`, key).Scan(&v)
+	err := d.ro().QueryRowContext(ctx, `SELECT value_json FROM project_settings WHERE key = ?`, key).Scan(&v)
 	if err == sql.ErrNoRows {
 		return "", false, nil
 	}
 	return v, err == nil, err
+}
+
+// Settings returns all stored project_settings rows in one query.
+func (d *DB) Settings(ctx context.Context) (map[string]string, error) {
+	rows, err := d.ro().QueryContext(ctx, `SELECT key, value_json FROM project_settings`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var k, v string
+		if err := rows.Scan(&k, &v); err != nil {
+			return nil, err
+		}
+		out[k] = v
+	}
+	return out, rows.Err()
 }
 
 // SetSetting stores JSON under key.

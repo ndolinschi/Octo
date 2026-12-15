@@ -1,5 +1,6 @@
 import type * as Monaco from "monaco-editor";
 import { useEffect } from "react";
+import type { MonacoApi } from "../../../../lib/buffers";
 import type { FileKey } from "../../../../lib/files";
 import { modelName } from "../../../../lib/models";
 import { useApp } from "../../../../state/app";
@@ -7,8 +8,6 @@ import { useProject } from "../../../../state/project";
 import { cutPrefix, cutSuffix, fileExclusion, FILE_MAX, skipNow } from "./context";
 import { CompletionEngine } from "./engine";
 import { completionStatus, stateAfterError, type CompletionState } from "./status";
-
-type MonacoApi = typeof Monaco;
 
 /** At most this many lines in one suggestion (the harness accepts 1 to 20). */
 const MAX_LINES = 8;

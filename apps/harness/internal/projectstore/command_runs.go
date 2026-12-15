@@ -89,11 +89,30 @@ func (d *DB) FinishRun(ctx context.Context, c CommandRun) error {
 
 // Run returns one run with its output tail.
 func (d *DB) Run(ctx context.Context, id string) (CommandRun, error) {
-	c, err := scanRun(d.sql.QueryRowContext(ctx, `SELECT `+runCols+`, tail FROM command_runs WHERE id = ?`, id), true)
+	c, err := scanRun(d.ro().QueryRowContext(ctx, `SELECT `+runCols+`, tail FROM command_runs WHERE id = ?`, id), true)
 	if err == sql.ErrNoRows {
 		return c, ErrNotFound
 	}
 	return c, err
+}
+
+// RunningCommandRuns lists only runs with status = 'running' (uses the
+// command_runs_running partial index), newest first.
+func (d *DB) RunningCommandRuns(ctx context.Context) ([]CommandRun, error) {
+	rows, err := d.ro().QueryContext(ctx, `SELECT `+runCols+` FROM command_runs WHERE status = 'running' ORDER BY started_at DESC, rowid DESC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []CommandRun{}
+	for rows.Next() {
+		c, err := scanRun(rows, false)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
 }
 
 // Runs lists runs, newest first (no tails); reviewID "" = all, limit <= 0 = 100.
@@ -122,7 +141,7 @@ func (d *DB) Runs(ctx context.Context, reviewID string, limit int, workspaceID .
 	}
 	q += ` ORDER BY started_at DESC, rowid DESC LIMIT ?`
 	args = append(args, limit)
-	rows, err := d.sql.QueryContext(ctx, q, args...)
+	rows, err := d.ro().QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}

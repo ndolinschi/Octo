@@ -33,11 +33,15 @@ pub use delegations::{
 };
 pub use error::HistoryError;
 pub use metrics::{CostMicros, Millis, TokenCount};
-pub use outcomes::{parse_test_summary, parse_tool_results_outcome, SessionOutcome};
+pub use outcomes::{
+    parse_test_summary, parse_tool_results_outcome, parse_tool_results_outcome_from_value,
+    SessionOutcome,
+};
 pub use payload::cost_micros_from_json;
 pub use payload::{
-    complete_dropped_usage, describe_input, is_subagent, request_payload, response_payload,
-    token_from_headers, usage_from_output, usage_from_parts, DroppedStream, ParsedUsage,
+    complete_dropped_usage, describe_input, extract_model_fast, is_subagent, request_payload,
+    response_payload, token_from_headers, usage_from_output, usage_from_parts, DroppedStream,
+    ParsedUsage,
 };
 pub use records::{PruneStats, Retention};
 
@@ -401,6 +405,174 @@ impl History {
             }
         });
     }
+
+    /// Persists a completed call together with its optional `session_outcomes`, `budget_spend`, and
+    /// `autoroute_calls` rows in a single background task and SQLite transaction. Heavy payload formatting
+    /// (`describe_input`, `request_payload`, `response_payload`) runs off the request/SSE hot path and only
+    /// when `store_payloads` is enabled.
+    pub fn record_bundled(&self, bundle: BundledCall) {
+        let Some(pool) = self.pool.clone() else {
+            return;
+        };
+        let inserts = self.inserts.clone();
+        let inflight = self.inflight.clone();
+        let idle = self.idle.clone();
+        let dropped = self.dropped_inserts.clone();
+        let store_payloads = self.store_payloads;
+        let acquire_timeout = self.insert_acquire_timeout;
+        inflight.fetch_add(1, Ordering::AcqRel);
+        tokio::spawn(async move {
+            struct Done(Arc<AtomicUsize>, Arc<Notify>);
+            impl Drop for Done {
+                fn drop(&mut self) {
+                    if self.0.fetch_sub(1, Ordering::AcqRel) == 1 {
+                        self.1.notify_waiters();
+                    }
+                }
+            }
+            let _done = Done(inflight, idle);
+            let permit = match tokio::time::timeout(acquire_timeout, inserts.acquire_owned()).await
+            {
+                Ok(Ok(permit)) => permit,
+                Ok(Err(_)) => {
+                    dropped.fetch_add(1, Ordering::Relaxed);
+                    tracing::warn!(
+                        kind = %bundle.call.kind,
+                        provider = %bundle.call.provider,
+                        session_id = bundle.call.session_id.as_deref().unwrap_or(""),
+                        "history insert skipped; insert pool closed"
+                    );
+                    return;
+                }
+                Err(_) => {
+                    dropped.fetch_add(1, Ordering::Relaxed);
+                    tracing::warn!(
+                        kind = %bundle.call.kind,
+                        provider = %bundle.call.provider,
+                        session_id = bundle.call.session_id.as_deref().unwrap_or(""),
+                        model = bundle.call.model.as_deref().unwrap_or(""),
+                        trigger = %bundle.call.trigger,
+                        "history insert skipped; queue wait timed out"
+                    );
+                    return;
+                }
+            };
+            let _permit = permit;
+            let mut call = bundle.call;
+            let raw_input_cow = bundle
+                .raw_request_body
+                .as_deref()
+                .map(String::from_utf8_lossy);
+            let session_outcome = if call.session_id.is_some() {
+                bundle.precomputed_outcome.or_else(|| {
+                    raw_input_cow
+                        .as_deref()
+                        .and_then(outcomes::parse_tool_results_outcome)
+                })
+            } else {
+                None
+            };
+            if store_payloads {
+                if let Some(input_str) = raw_input_cow.as_deref() {
+                    if call.message.is_none() || call.model.is_none() {
+                        let (parsed_model, parsed_message) = describe_input(input_str);
+                        if call.model.is_none() {
+                            call.model = parsed_model;
+                        }
+                        if call.message.is_none() {
+                            call.message = parsed_message;
+                        }
+                    }
+                    call.request_payload = request_payload(call.kind, call.provider, input_str);
+                    call.input = input_str.to_string();
+                }
+                let stored_len = bundle.raw_response_prefix.len().min(bundle.capture_limit);
+                let output_text =
+                    String::from_utf8_lossy(&bundle.raw_response_prefix[..stored_len]).into_owned();
+                let tail_text = String::from_utf8_lossy(&bundle.raw_response_tail);
+                call.response_payload = response_payload(
+                    call.kind,
+                    call.provider,
+                    &output_text,
+                    &tail_text,
+                    call.response_bytes,
+                );
+                call.output = output_text;
+            }
+            let captured_bytes = call.request_bytes.saturating_add(call.response_bytes);
+            let write_result: Result<(), sqlx::Error> = async {
+                let mut tx = pool.begin().await?;
+                insert_call(&mut *tx, &call, store_payloads).await?;
+                if let (Some(session_id), Some(outcome)) =
+                    (call.session_id.as_deref(), session_outcome.as_ref())
+                {
+                    if let Err(err) =
+                        outcomes::upsert_session_outcome_exec(&mut *tx, session_id, outcome).await
+                    {
+                        tracing::warn!(%err, session_id, "session_outcomes upsert failed");
+                    }
+                }
+                if let Some((budget_key, micros)) = bundle.budget_spend.as_ref() {
+                    if let Err(err) =
+                        records::upsert_budget_spend_exec(&mut *tx, budget_key, *micros).await
+                    {
+                        tracing::warn!(%err, budget_key, "budget spend upsert failed");
+                    }
+                }
+                if let Some(call_row) = bundle.call_row.as_ref() {
+                    if let Err(err) = records::insert_call_row_exec(&mut *tx, call_row).await {
+                        tracing::warn!(
+                            %err,
+                            request_id = %call_row.request_id,
+                            "call record insert failed"
+                        );
+                    }
+                }
+                tx.commit().await
+            }
+            .await;
+            match write_result {
+                Ok(()) => {
+                    tracing::info!(
+                        kind = %call.kind,
+                        provider = %call.provider,
+                        model = call.model.as_deref().unwrap_or(""),
+                        status = call.status,
+                        latency_ms = call.latency_ms.0,
+                        request_bytes = call.request_bytes,
+                        response_bytes = call.response_bytes,
+                        captured_bytes,
+                        input_tokens = ?call.input_tokens,
+                        output_tokens = ?call.output_tokens,
+                        cost_micros = ?call.cost.map(|c| c.0),
+                        session_id = call.session_id.as_deref().unwrap_or(""),
+                        "call stored"
+                    );
+                }
+                Err(err) => {
+                    tracing::warn!(
+                        %err,
+                        kind = %call.kind,
+                        provider = %call.provider,
+                        status = call.status,
+                        session_id = call.session_id.as_deref().unwrap_or(""),
+                        "history insert failed"
+                    );
+                }
+            }
+        });
+    }
+}
+
+pub struct BundledCall {
+    pub call: FinishedCall,
+    pub raw_request_body: Option<axum::body::Bytes>,
+    pub raw_response_prefix: Vec<u8>,
+    pub raw_response_tail: Vec<u8>,
+    pub capture_limit: usize,
+    pub precomputed_outcome: Option<SessionOutcome>,
+    pub budget_spend: Option<(String, u64)>,
+    pub call_row: Option<crate::auto::PersistedCall>,
 }
 
 fn load_token_key(database_path: &str, configured: &str) -> Result<Vec<u8>, HistoryError> {
@@ -600,11 +772,14 @@ async fn insert_decision(
     Ok(())
 }
 
-async fn insert_call(
-    pool: &SqlitePool,
+async fn insert_call<'e, E>(
+    exec: E,
     call: &FinishedCall,
     store_payloads: bool,
-) -> Result<(), sqlx::Error> {
+) -> Result<(), sqlx::Error>
+where
+    E: sqlx::SqliteExecutor<'e>,
+{
     use metrics::{byte_len_to_sql, cost_micros_to_sql, millis_to_sql, token_count_to_sql};
 
     let created_at = std::time::SystemTime::now()
@@ -733,7 +908,7 @@ async fn insert_call(
         hk_text_signal,
         request_id
     )
-    .execute(pool)
+    .execute(exec)
     .await?;
     Ok(())
 }

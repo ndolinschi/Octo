@@ -67,8 +67,11 @@ function useApprovals({ projectId, bridge, synced, initial, orchestratorId }: Id
   const seenRef = useLatest(seen);
   const resolvedRef = useLatest(resolved);
   const local = useRef<Record<string, Resolution>>({});
+  const lastSynced = useRef(synced > 0 ? synced : 0);
 
   useEffect(() => {
+    if (synced > 0 && synced === lastSynced.current) return;
+    lastSynced.current = synced;
     let alive = true;
     void bridge.listApprovals?.(projectId).then(
       (list) => {
@@ -140,8 +143,11 @@ function useForms({ projectId, bridge, synced, initial, orchestratorId }: Ids<In
   const [answered, setAnswered] = useState<Record<string, AnsweredInput>>({});
   const seenRef = useLatest(seen);
   const answeredRef = useLatest(answered);
+  const lastSynced = useRef(synced > 0 ? synced : 0);
 
   useEffect(() => {
+    if (synced > 0 && synced === lastSynced.current) return;
+    lastSynced.current = synced;
     let alive = true;
     void bridge.listInputs?.(projectId).then(
       (list) => {

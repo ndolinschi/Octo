@@ -1,5 +1,5 @@
 import type { FileEntry, Folder, Workspace } from "@octo/agent-client";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { EditorBuffers } from "../lib/buffers";
 import { ancestors, fileKey, fileName, normalizePath, splitKey, type FilePosition, type FileKey, keyInFolder, isRootKey } from "../lib/files";
 import { collectLocateFolders, locateInProject, resolveWorkspaceFolders } from "../lib/toolsMore";
@@ -9,13 +9,95 @@ import type { LspManagerOptions } from "../lsp/manager";
 import { useApp } from "./app";
 import { useOptionalNav } from "./nav";
 import { useProject } from "./project";
-import { keptWorkspaceKey, resetKeptFiles } from "./projectCache";
+import { hasKeptFilesFor, keptWorkspaceKey, resetKeptFiles } from "./projectCache";
 import { createRequiredContext } from "../lib/context";
 import { useLatest } from "../lib/hooks";
 import type { DirState, FileErrorDetail, FileNotice, OpenFile } from "./codeOps";
 import type { FileIndex, FileStatus } from "./dirCache";
 
 export type { DirState, FileErrorDetail, FileIndex, FileNotice, FileStatus, OpenFile };
+
+type FlatFile = { folder: string; path: string };
+const keptFlatCache = new WeakMap<Map<string, readonly string[]>, { refs: readonly (readonly string[])[]; files: FlatFile[] }>();
+
+function cachedKeptFiles(map: Map<string, readonly string[]>): FlatFile[] {
+  const hit = keptFlatCache.get(map);
+  if (hit && hit.refs.length === map.size) {
+    let same = true;
+    let i = 0;
+    for (const paths of map.values()) {
+      if (hit.refs[i++] !== paths) {
+        same = false;
+        break;
+      }
+    }
+    if (same) return hit.files;
+  }
+  const files: FlatFile[] = [];
+  const refs: (readonly string[])[] = [];
+  for (const [folder, paths] of map) {
+    refs.push(paths);
+    for (const path of paths) files.push({ folder, path });
+  }
+  keptFlatCache.set(map, { refs, files });
+  return files;
+}
+
+function sameFlatFiles(a: readonly FlatFile[], b: readonly FlatFile[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    const fa = a[i];
+    const fb = b[i];
+    if (!fa || !fb || fa.folder !== fb.folder || fa.path !== fb.path) return false;
+  }
+  return true;
+}
+
+export type FileIndexSnapshot = {
+  workspaceId: string | undefined;
+  status: FileIndex["status"];
+  files: readonly FlatFile[];
+  locate(raw: string): { folder: string; path: string } | null;
+  foldersCount: number;
+  openFile(folder: string, path: string, at?: FilePosition, where?: OpenWhere): void;
+  indexFiles(force?: boolean): void;
+};
+
+export type FileIndexStore = {
+  get(): FileIndexSnapshot;
+  set(next: FileIndexSnapshot): void;
+  subscribe(listener: () => void): () => void;
+};
+
+function createFileIndexStore(initial: FileIndexSnapshot): FileIndexStore {
+  let cur = initial;
+  const listeners = new Set<() => void>();
+  return {
+    get: () => cur,
+    set: (next) => {
+      const files = sameFlatFiles(cur.files, next.files) ? cur.files : next.files;
+      if (
+        cur.workspaceId === next.workspaceId &&
+        cur.status === next.status &&
+        cur.files === files &&
+        cur.locate === next.locate &&
+        cur.foldersCount === next.foldersCount &&
+        cur.openFile === next.openFile &&
+        cur.indexFiles === next.indexFiles
+      )
+        return;
+      cur = { ...next, files };
+      for (const l of listeners) l();
+    },
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  };
+}
 
 type CodeValue = {
   /** The project's folders (label + active checkout/worktree path), one tree root each. */
@@ -65,8 +147,14 @@ type CodeValue = {
   dismissNotice(key: FileKey): void;
 };
 
+export type CodeActions = Pick<
+  CodeValue,
+  "openFile" | "restore" | "select" | "revealDir" | "revealFile" | "close" | "save" | "reloadFromDisk" | "retryOpen" | "dismissNotice" | "startIntel"
+>;
+
 const NO_FOLDERS: { label: string; path: string }[] = [];
 const NO_FOLDERS_FULL: Folder[] = [];
+const NOOP_UNSUB = () => undefined;
 const normWs = (id?: string | null) => (id && id !== "shared" ? id : undefined);
 const loadOps = () => import("./codeOps");
 
@@ -86,6 +174,20 @@ function sameWorkspacePaths(a: readonly Workspace[], b: readonly Workspace[]): b
 }
 
 export const { Provider: CodeContextProvider, useRequired: useCode, useOptional: useOptionalCode } = createRequiredContext<CodeValue>("useCode");
+export const {
+  Provider: CodeActionsContextProvider,
+  useRequired: useCodeActions,
+  useOptional: useOptionalCodeActions,
+} = createRequiredContext<CodeActions>("useCodeActions");
+export const { Provider: FileIndexStoreContextProvider, useOptional: useOptionalFileIndexStore } = createRequiredContext<FileIndexStore>("useFileIndexStore");
+
+/** Subscribes to a slice of `FileIndexStore` (or returns `fallback` outside `CodeProvider`) without subscribing to `CodeValue`. */
+export function useOptionalFileIndexSelector<T>(select: (s: FileIndexSnapshot) => T, fallback: T): T {
+  const store = useOptionalFileIndexStore();
+  return useSyncExternalStore(store ? store.subscribe : NOOP_SUBSCRIBE, () => (store ? select(store.get()) : fallback));
+}
+
+const NOOP_SUBSCRIBE = () => NOOP_UNSUB;
 
 /** A group to open a file tab in, optionally replacing one of its tabs (the empty file view). */
 export type OpenWhere = { group: string; replace?: TabId };
@@ -619,6 +721,94 @@ export function CodeProvider({ children, workspaceId: rawWorkspaceId, ...callbac
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
   }, [anyModified]);
 
+  const startIntel = useCallback(
+    (create: (options: Omit<LspManagerOptions, "monaco">) => IntelClient) =>
+      intel.start(() => {
+        const client: IntelClient & { resetWorkspace?(): void; syncFile?(key: FileKey): void } = create({
+          bridge,
+          projectId,
+          folders: () => foldersRef.current ?? NO_FOLDERS_FULL,
+          workspaceId: () => workspaceIdRef.current,
+          canAttach: (key) => {
+            const f = filesRef.current.find((x) => x.key === key);
+            return Boolean(f && f.status === "ready" && f.workspaceId === workspaceIdRef.current);
+          },
+          buffers,
+          intel,
+          open: (folder, path, at) => openFile(folder, path, at),
+        });
+        intelClientRef.current = client;
+        return client;
+      }),
+    [intel, bridge, projectId, foldersRef, workspaceIdRef, filesRef, buffers, openFile],
+  );
+  const select = useCallback(
+    (key: FileKey) => {
+      if (selectedRef.current === key) return;
+      selectedRef.current = key;
+      setSelectedKey(key);
+      setRevealTick((n) => n + 1);
+    },
+    [selectedRef],
+  );
+  const dismissNotice = useCallback((key: FileKey) => patch(key, { notice: null }), [patch]);
+
+  const [keptFilesRev, setKeptFilesRev] = useState(0);
+  useEffect(() => {
+    const set = (kept.filesListeners ??= new Set());
+    const onUpdate = () => setKeptFilesRev((n) => n + 1);
+    set.add(onUpdate);
+    return () => {
+      set.delete(onUpdate);
+    };
+  }, [kept]);
+
+  const resolvedIndexFiles = useMemo(() => {
+    void keptFilesRev;
+    return fileIndex.status !== "done" && hasKeptFilesFor(kept, workspaceId) ? cachedKeptFiles(kept.files) : loadedFiles;
+  }, [fileIndex.status, kept, workspaceId, loadedFiles, keptFilesRev]);
+
+  const foldersCount = folders?.length ?? 0;
+  const [fileIndexStore] = useState(() =>
+    createFileIndexStore({
+      workspaceId,
+      status: fileIndex.status,
+      files: resolvedIndexFiles,
+      locate,
+      foldersCount,
+      openFile,
+      indexFiles,
+    }),
+  );
+  useEffect(() => {
+    fileIndexStore.set({
+      workspaceId,
+      status: fileIndex.status,
+      files: resolvedIndexFiles,
+      locate,
+      foldersCount,
+      openFile,
+      indexFiles,
+    });
+  }, [fileIndexStore, workspaceId, fileIndex.status, resolvedIndexFiles, locate, foldersCount, openFile, indexFiles]);
+
+  const actionsValue = useMemo<CodeActions>(
+    () => ({
+      openFile,
+      restore,
+      select,
+      revealDir,
+      revealFile,
+      close,
+      save,
+      reloadFromDisk,
+      retryOpen,
+      dismissNotice,
+      startIntel,
+    }),
+    [openFile, restore, select, revealDir, revealFile, close, save, reloadFromDisk, retryOpen, dismissNotice, startIntel],
+  );
+
   const value = useMemo<CodeValue>(
     () => ({
       folders: folders ?? NO_FOLDERS,
@@ -628,24 +818,7 @@ export function CodeProvider({ children, workspaceId: rawWorkspaceId, ...callbac
       file: (key) => files.find((f) => f.key === key),
       buffers,
       intel,
-      startIntel: (create) =>
-        intel.start(() => {
-          const client: IntelClient & { resetWorkspace?(): void; syncFile?(key: FileKey): void } = create({
-            bridge,
-            projectId,
-            folders: () => foldersRef.current ?? NO_FOLDERS_FULL,
-            workspaceId: () => workspaceIdRef.current,
-            canAttach: (key) => {
-              const f = filesRef.current.find((x) => x.key === key);
-              return Boolean(f && f.status === "ready" && f.workspaceId === workspaceIdRef.current);
-            },
-            buffers,
-            intel,
-            open: (folder, path, at) => openFile(folder, path, at),
-          });
-          intelClientRef.current = client;
-          return client;
-        }),
+      startIntel,
       dirs,
       indexFiles,
       fileIndex,
@@ -664,19 +837,14 @@ export function CodeProvider({ children, workspaceId: rawWorkspaceId, ...callbac
       revealTick,
       openFile,
       restore,
-      select: (key) => {
-        if (selectedRef.current === key) return;
-        selectedRef.current = key;
-        setSelectedKey(key);
-        setRevealTick((n) => n + 1);
-      },
+      select,
       revealDir,
       revealFile,
       close,
       save,
       reloadFromDisk,
       retryOpen,
-      dismissNotice: (key) => patch(key, { notice: null }),
+      dismissNotice,
     }),
     [
       folders,
@@ -685,8 +853,7 @@ export function CodeProvider({ children, workspaceId: rawWorkspaceId, ...callbac
       files,
       buffers,
       intel,
-      bridge,
-      projectId,
+      startIntel,
       dirs,
       indexFiles,
       fileIndex,
@@ -699,19 +866,22 @@ export function CodeProvider({ children, workspaceId: rawWorkspaceId, ...callbac
       revealTick,
       openFile,
       restore,
+      select,
       revealDir,
       revealFile,
       close,
       save,
       reloadFromDisk,
       retryOpen,
-      patch,
-      foldersRef,
-      filesRef,
-      workspaceIdRef,
-      selectedRef,
+      dismissNotice,
     ],
   );
 
-  return <CodeContextProvider value={value}>{children}</CodeContextProvider>;
+  return (
+    <FileIndexStoreContextProvider value={fileIndexStore}>
+      <CodeActionsContextProvider value={actionsValue}>
+        <CodeContextProvider value={value}>{children}</CodeContextProvider>
+      </CodeActionsContextProvider>
+    </FileIndexStoreContextProvider>
+  );
 }

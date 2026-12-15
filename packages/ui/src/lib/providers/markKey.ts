@@ -5,6 +5,7 @@
  */
 const PROVIDERS: Record<string, string> = {
   api: "anthropic",
+  "opencode-api": "opencode",
   "claude-code": "claude-code",
   claude: "claude-code",
   codex: "codex",
@@ -68,7 +69,8 @@ export function markKeyOf(id: string): string | null {
     if (modelId) return markKeyOf(modelId);
     return null;
   }
-  if (lower.startsWith("ollama:")) return lower.length > 7 ? "ollama" : null;
+  if (lower.startsWith("ollama:")) return lower.slice(7).trim() ? "ollama" : null;
+  if (lower.startsWith("opencode:")) return lower.slice(9).trim() ? "opencode" : null;
   const provider = PROVIDERS[lower] ?? PROVIDERS[baseAgent(lower)];
   if (provider) return provider;
   const slash = lower.indexOf("/");

@@ -58,13 +58,16 @@ function createTurnsCache(root: HTMLElement): { get(): HTMLElement[]; disconnect
  * turn that reaches the band under the top edge. So after sending, the new request is the one in view as soon as its
  * prompt shows, even while the previous turn still fills the top (v6.1 review). `key` changes when turns are added.
  */
-export function useViewTurn(root: RefObject<HTMLElement | null>, projectId: string, enabled: boolean, key: unknown) {
+export function useViewTurn(root: RefObject<HTMLElement | null>, projectId: string, enabled: boolean, key: unknown, atBottom = false) {
   const nav = useNav();
+  const atBottomRef = useLatest(atBottom);
   useEffect(() => {
     const el = root.current;
     if (!enabled || !el) return;
     let frame = 0;
     let lastId: number | null = null;
+    let lastW = el.clientWidth;
+    let lastH = el.clientHeight;
     const cache = createTurnsCache(el);
     const measure = () => {
       frame = 0;
@@ -96,18 +99,27 @@ export function useViewTurn(root: RefObject<HTMLElement | null>, projectId: stri
     const schedule = () => {
       if (!frame) frame = requestAnimationFrame(measure);
     };
+    const onResize = () => {
+      const w = el.clientWidth;
+      const h = el.clientHeight;
+      const boxResized = w !== lastW || h !== lastH;
+      lastW = w;
+      lastH = h;
+      if (!boxResized && (atBottomRef.current || el.scrollHeight - el.scrollTop - h <= 4)) return;
+      schedule();
+    };
     schedule();
     el.addEventListener("scroll", schedule, { passive: true });
-    const ro = new ResizeObserver(schedule);
+    const ro = new ResizeObserver(onResize);
     ro.observe(el);
-    for (const t of cache.get()) ro.observe(t);
+    if (el.firstElementChild) ro.observe(el.firstElementChild);
     return () => {
       cancelAnimationFrame(frame);
       el.removeEventListener("scroll", schedule);
       ro.disconnect();
       cache.disconnect();
     };
-  }, [root, projectId, enabled, key, nav]);
+  }, [root, projectId, enabled, key, nav, atBottomRef]);
 
   useEffect(() => () => nav.setViewTurn(null), [nav]);
 }

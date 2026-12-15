@@ -2,7 +2,6 @@ package bridge
 
 import (
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"strconv"
@@ -473,10 +472,39 @@ func (s *Server) botEvents(w http.ResponseWriter, r *http.Request) {
 	h.Set("Cache-Control", "no-cache")
 	h.Set("Connection", "keep-alive")
 	h.Set("X-Accel-Buffering", "no")
-	if _, err := fmt.Fprint(w, "retry: 1000\n: connected\n\n"); err != nil {
+
+	bw := acquireSSEWriter(w)
+	defer releaseSSEWriter(bw)
+	if _, err := bw.WriteString("retry: 1000\n: connected\n\n"); err != nil {
+		return
+	}
+	if err := bw.Flush(); err != nil {
 		return
 	}
 	flusher.Flush()
+
+	writeBotEv := func(ev bots.BotEvent) error {
+		if _, err := bw.WriteString("id: "); err != nil {
+			return err
+		}
+		if _, err := bw.WriteString(strconv.FormatInt(ev.Seq, 10)); err != nil {
+			return err
+		}
+		if _, err := bw.WriteString("\nevent: "); err != nil {
+			return err
+		}
+		if _, err := bw.WriteString(ev.Type); err != nil {
+			return err
+		}
+		if _, err := bw.WriteString("\ndata: "); err != nil {
+			return err
+		}
+		if _, err := bw.Write(ev.Data); err != nil {
+			return err
+		}
+		_, err := bw.WriteString("\n\n")
+		return err
+	}
 
 	ping := s.ping
 	if ping <= 0 {
@@ -492,12 +520,37 @@ func (s *Server) botEvents(w http.ResponseWriter, r *http.Request) {
 			if !open {
 				return
 			}
-			if _, err := fmt.Fprintf(w, "id: %d\nevent: %s\ndata: %s\n\n", ev.Seq, ev.Type, ev.Data); err != nil {
+			if err := writeBotEv(ev); err != nil {
+				return
+			}
+			closed := false
+		drain:
+			for drained := 1; drained < sseMaxBatch; drained++ {
+				select {
+				case next, ok := <-ch:
+					if !ok {
+						closed = true
+						break drain
+					}
+					if err := writeBotEv(next); err != nil {
+						return
+					}
+				default:
+					break drain
+				}
+			}
+			if err := bw.Flush(); err != nil {
 				return
 			}
 			flusher.Flush()
+			if closed {
+				return
+			}
 		case <-ticker.C:
-			if _, err := fmt.Fprint(w, "event: heartbeat\ndata: {}\n\n"); err != nil {
+			if _, err := bw.WriteString("event: heartbeat\ndata: {}\n\n"); err != nil {
+				return
+			}
+			if err := bw.Flush(); err != nil {
 				return
 			}
 			flusher.Flush()

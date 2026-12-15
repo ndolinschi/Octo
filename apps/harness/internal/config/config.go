@@ -114,7 +114,61 @@ const (
 	DefaultOllamaBaseURL = "http://127.0.0.1:11434"
 	// DefaultOllamaSmallModel is the default Ollama model tag used by the small completion tier.
 	DefaultOllamaSmallModel = "qwen2.5-coder:1.5b"
+
+	// OpenCodePrefix routes a model through the direct OpenCode Zen/Go API gateway.
+	OpenCodePrefix = "opencode:"
+	// DefaultOpenCodeURL is the OpenCode Zen pay-as-you-go API base URL.
+	DefaultOpenCodeURL = "https://opencode.ai/zen/v1"
+	// OpenCodeGoURL is the OpenCode Go subscription API base URL.
+	OpenCodeGoURL = "https://opencode.ai/zen/go/v1"
+	// OpenCodeSDKAuto routes Claude via Anthropic /messages, GPT/Codex via OpenAI /responses, and others via /chat/completions.
+	OpenCodeSDKAuto = "auto"
+	// OpenCodeSDKAnthropic forces Anthropic /messages transport for all OpenCode models.
+	OpenCodeSDKAnthropic = "anthropic"
+	// OpenCodeSDKOpenAI forces OpenAI transport (/responses or /chat/completions) for all OpenCode models.
+	OpenCodeSDKOpenAI = "openai"
 )
+
+// IsOpenCodeModel reports whether model has the opencode: provider prefix.
+func IsOpenCodeModel(model string) bool {
+	return strings.HasPrefix(model, OpenCodePrefix)
+}
+
+// ParseOpenCodeModel splits an opencode:<model> reference into its wire model ID.
+func ParseOpenCodeModel(model string) (rawModel string, ok bool) {
+	rest, found := strings.CutPrefix(model, OpenCodePrefix)
+	if !found {
+		return "", false
+	}
+	rest = strings.TrimSpace(rest)
+	return rest, rest != ""
+}
+
+// ValidOpenCodeSDK reports whether s is empty or one of auto, anthropic, openai.
+func ValidOpenCodeSDK(s string) bool {
+	s = strings.ToLower(strings.TrimSpace(s))
+	return s == "" || s == OpenCodeSDKAuto || s == OpenCodeSDKAnthropic || s == OpenCodeSDKOpenAI
+}
+
+// NormalizeOpenCodeSDK returns auto, anthropic, or openai (defaulting empty to auto).
+func NormalizeOpenCodeSDK(s string) string {
+	s = strings.ToLower(strings.TrimSpace(s))
+	switch s {
+	case OpenCodeSDKAnthropic, OpenCodeSDKOpenAI:
+		return s
+	default:
+		return OpenCodeSDKAuto
+	}
+}
+
+// ResolveOpenCodeBaseURL returns raw trimmed of trailing slashes, or DefaultOpenCodeURL when empty.
+func ResolveOpenCodeBaseURL(raw string) string {
+	s := strings.TrimRight(strings.TrimSpace(raw), "/")
+	if s == "" {
+		return DefaultOpenCodeURL
+	}
+	return s
+}
 
 // SmallModel returns the configured Ollama small-tier model or the built-in default.
 func (m Models) SmallModel() string {
@@ -214,14 +268,17 @@ func envOr(key, def string) string {
 }
 
 type Config struct {
-	APIKey      string
-	BaseURL     string
-	OctoKey     string
-	Model       string
-	DataDir     string
-	Workspace   string
-	RemoteBases []string
-	PluginDirs  []string
+	APIKey          string
+	BaseURL         string
+	OctoKey         string
+	OpenCodeAPIKey  string
+	OpenCodeBaseURL string
+	OpenCodeSDK     string
+	Model           string
+	DataDir         string
+	Workspace       string
+	RemoteBases     []string
+	PluginDirs      []string
 	// NoBuiltinPlugins skips the plugins embedded in the binary
 	// (--no-builtin-plugins, HARNESS_NO_BUILTIN_PLUGINS=1).
 	NoBuiltinPlugins bool
@@ -271,17 +328,24 @@ type Config struct {
 }
 
 func Load() (Config, error) {
+	sdkRaw := strings.TrimSpace(os.Getenv("OPENCODE_SDK"))
+	if !ValidOpenCodeSDK(sdkRaw) {
+		return Config{}, fmt.Errorf("OPENCODE_SDK: want auto, anthropic or openai, got %q", sdkRaw)
+	}
 	cfg := Config{
-		APIKey:         os.Getenv("ANTHROPIC_API_KEY"),
-		BaseURL:        os.Getenv("ANTHROPIC_BASE_URL"),
-		OctoKey:        os.Getenv("HARNESS_OCTO_KEY"),
-		OllamaBaseURL:  envOr("HARNESS_OLLAMA_BASE_URL", DefaultOllamaBaseURL),
-		CompletionMode: DefaultCompletionMode(),
-		DataDir:        defaultDataDir,
-		MaxTurns:       defaultMaxTurns,
-		Stream:         true,
-		Models:         defaultModels(),
-		ACPIdle:        DefaultACPIdle,
+		APIKey:          os.Getenv("ANTHROPIC_API_KEY"),
+		BaseURL:         os.Getenv("ANTHROPIC_BASE_URL"),
+		OctoKey:         os.Getenv("HARNESS_OCTO_KEY"),
+		OpenCodeAPIKey:  strings.TrimSpace(os.Getenv("OPENCODE_API_KEY")),
+		OpenCodeBaseURL: ResolveOpenCodeBaseURL(os.Getenv("OPENCODE_BASE_URL")),
+		OpenCodeSDK:     NormalizeOpenCodeSDK(sdkRaw),
+		OllamaBaseURL:   envOr("HARNESS_OLLAMA_BASE_URL", DefaultOllamaBaseURL),
+		CompletionMode:  DefaultCompletionMode(),
+		DataDir:         defaultDataDir,
+		MaxTurns:        defaultMaxTurns,
+		Stream:          true,
+		Models:          defaultModels(),
+		ACPIdle:         DefaultACPIdle,
 
 		MaxRunningSessions: DefaultMaxRunningSessions,
 
@@ -413,6 +477,10 @@ func (k *KeySource) Set(key string) { k.v.Store(&key) }
 const NoBuiltinLoopMessage = "No API key is configured for the built-in agent loop. " +
 	"Set ANTHROPIC_API_KEY (or a router), or choose an ACP agent for this project."
 
+// NoOpenCodeMessage explains why an opencode:<model> request cannot run without
+// an OpenCode API key.
+const NoOpenCodeMessage = "No OpenCode API key is configured. Set OPENCODE_API_KEY in Settings."
+
 // DefaultAPIHost is the host of the Anthropic API, the base URL used when none
 // is configured.
 const DefaultAPIHost = "api.anthropic.com"
@@ -427,6 +495,15 @@ func (c Config) BuiltinLoop() (available bool, reason string) {
 		return true, ""
 	}
 	return false, NoBuiltinLoopMessage
+}
+
+// OpenCodeReady reports whether direct OpenCode API requests (opencode:<model>)
+// can run from configuration alone (an OPENCODE_API_KEY is configured).
+func (c Config) OpenCodeReady() (available bool, reason string) {
+	if strings.TrimSpace(c.OpenCodeAPIKey) != "" {
+		return true, ""
+	}
+	return false, NoOpenCodeMessage
 }
 
 func customBaseURL(base string) bool {

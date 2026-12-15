@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   highlightable,
   hasLongWord,
+  nextPlainShaping,
   plainShaping,
   PLAIN_SHAPING_CHARS,
   LONG_WORD_CHARS,
@@ -33,6 +34,21 @@ test("plainShaping: a long word, or a very long text", () => {
   assert.equal(plainShaping("hello world"), false);
   assert.equal(plainShaping("x".repeat(LONG_WORD_CHARS)), true);
   assert.equal(plainShaping("ab ".repeat(PLAIN_SHAPING_CHARS / 3 + 1)), true);
+});
+
+test("nextPlainShaping matches plainShaping across incremental appends and deletions", () => {
+  const base = `${"word ".repeat(5000)}${"z".repeat(LONG_WORD_CHARS - 2)}`;
+  let prev = base;
+  let res = plainShaping(prev);
+  assert.equal(res, false);
+  for (const ch of ["a", "b", "c", " "]) {
+    const next = prev + ch;
+    res = nextPlainShaping(prev, res, next);
+    assert.equal(res, plainShaping(next));
+    prev = next;
+  }
+  const shrunk = prev.slice(0, prev.length - 5);
+  assert.equal(nextPlainShaping(prev, res, shrunk), plainShaping(shrunk));
 });
 
 test("triggerAt: the sigil word at the caret, as the whole-text regex found it", () => {

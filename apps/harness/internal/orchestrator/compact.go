@@ -98,8 +98,8 @@ func (o *Orchestrator) CompactSession(ctx context.Context, pid, sid string) (Com
 	case memory.ParseSettings(rt.info.MemoryJSON).Context == memory.ContextWindow:
 		return CompactResult{}, CompactUnsupportedReason("this project's memory mode is window: only recent exchanges are sent, there is no history to compact")
 	}
-	if msg := o.builtinOff(); msg != "" {
-		return CompactResult{}, noBuiltinLoopError{msg}
+	if err := o.modelAvailable(rt.sideModel()); err != nil {
+		return CompactResult{}, err
 	}
 	prev, hadPrev, err := db.LatestCompaction(ctx, orch.ID)
 	if err != nil {
@@ -187,12 +187,18 @@ func (o *Orchestrator) summarize(ctx context.Context, rt *runtime, agentID, role
 	input := rt.redact(renderHistory(history, compactInputCap))
 	cctx, cancel := context.WithTimeout(ctx, 120*time.Second)
 	defer cancel()
+	sideMod := rt.sideModel()
+	client, wireModel, useRouter := o.clientForModel(sideMod)
+	rtr := o.opts.Router
+	if !useRouter {
+		rtr = nil
+	}
 	loop := agent.Loop{
-		Client: o.opts.Client, Registry: tools.NewRegistry(), Model: rt.models.SideModel(), System: system,
+		Client: client, Registry: tools.NewRegistry(), Model: sideMod, RequestModel: wireModel, System: system,
 		MaxTurns: 1, Stream: false, SessionID: role + ":" + agentID,
 		Sink:            &digestSink{rt: rt, agentID: agentID, role: role},
-		NoPromptCaching: o.opts.NoPromptCaching, Limits: o.opts.Limits, Router: o.opts.Router,
-		Hints: rt.sideHints(), Gate: rt.loopGate(),
+		NoPromptCaching: o.opts.NoPromptCaching, Limits: o.opts.Limits, Router: rtr,
+		Hints: rt.sideHints(), Gate: rt.loopGateFor(sideMod),
 	}
 	res, err := loop.Run(cctx, []anthropic.MessageParam{anthropic.NewUserMessage(anthropic.NewTextBlock(input))})
 	if err != nil {

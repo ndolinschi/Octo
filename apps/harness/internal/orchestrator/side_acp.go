@@ -140,13 +140,29 @@ func (o *Orchestrator) reapSide() {
 	}
 	o.side.mu.Unlock()
 	now, idle := o.now(), o.sideIdle()
+	var drop []string
 	for pid, s := range all {
 		s.mu.Lock()
 		if s.client != nil && !s.busy && now.Sub(s.lastUsed) >= idle {
 			slog.Info("side conversation idle; closing its agent", "project", pid, "agent", s.pluginID)
 			s.closeLocked()
+			drop = append(drop, pid)
+		} else if s.client == nil && !s.busy && !s.lastUsed.IsZero() && now.Sub(s.lastUsed) >= idle {
+			drop = append(drop, pid)
 		}
 		s.mu.Unlock()
+	}
+	if len(drop) > 0 {
+		o.side.mu.Lock()
+		for _, pid := range drop {
+			s := all[pid]
+			s.mu.Lock()
+			if cur := o.side.sessions[pid]; cur == s && s.client == nil && !s.busy {
+				delete(o.side.sessions, pid)
+			}
+			s.mu.Unlock()
+		}
+		o.side.mu.Unlock()
 	}
 }
 
@@ -180,7 +196,7 @@ func (rt *runtime) sideRoute() (t acpTarget, isACP bool, err error) {
 		}
 		return target, true, nil
 	}
-	if rt.o.builtinOff() != "" {
+	if rt.o.modelOff(rt.sideModel()) != "" {
 		return acpTarget{}, false, noProvider("")
 	}
 	return acpTarget{}, false, nil

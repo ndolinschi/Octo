@@ -1,7 +1,7 @@
-import { createHttpBridge, sessionBridge, type Bridge, type TurnChanges } from "@octo/agent-client";
+import { createHttpBridge, sessionBridge, type Bridge, type BridgeEvent, type TurnChanges } from "@octo/agent-client";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { loadTurnChanges, refreshTurnChanges, subscribeTurnChanges, turnChangesEntry } from "./turnChanges";
+import { bindTurnChangesEvents, findTurnChanges, loadTurnChanges, refreshTurnChanges, subscribeTurnChanges, turnChangesEntry } from "./turnChanges";
 
 function makeTurn(turnId: number, sessionId: string, path = "ARCHITECTURE.md"): TurnChanges {
   return {
@@ -253,4 +253,47 @@ test("turnChangesEntry evicts idle session entries above the cap while retaining
   assert.equal(turnChangesEntry(pinnedScoped, "p1"), pinned, "subscribed entry is never evicted");
   assert.notEqual(turnChangesEntry(firstIdleScoped, "p1"), firstIdle, "oldest idle entry was evicted once the cap was exceeded");
   unsub();
+});
+
+test("bindTurnChangesEvents shares one event listener and preserves unchanged turn object identity across reloads", async () => {
+  let turns = [makeTurn(1, "ses_A", "a.ts"), makeTurn(2, "ses_A", "b.ts")];
+  let fetches = 0;
+  let listenerCount = 0;
+  const listeners = new Set<(ev: BridgeEvent) => void>();
+  const bridge = createHttpBridge({
+    baseUrl: "http://h:1",
+    fetch: async () => {
+      fetches += 1;
+      return { ok: true, status: 200, text: async () => JSON.stringify({ turns }) };
+    },
+  });
+  const onEvent = (l: (ev: BridgeEvent) => void) => {
+    listenerCount += 1;
+    listeners.add(l);
+    return () => {
+      listeners.delete(l);
+    };
+  };
+  const entry = turnChangesEntry(bridge, "p_shared");
+  await loadTurnChanges(bridge, "p_shared", entry);
+  const firstTurn1 = findTurnChanges(entry.data, 1);
+  assert.ok(firstTurn1);
+  const u1 = bindTurnChangesEvents(entry, bridge, "p_shared", onEvent);
+  const u2 = bindTurnChangesEvents(entry, bridge, "p_shared", onEvent);
+  const u3 = bindTurnChangesEvents(entry, bridge, "p_shared", onEvent);
+  assert.equal(listenerCount, 1, "multiple subscribers share one change.recorded listener");
+
+  // Reload where only turn 2 changed: turn 1 preserves exact reference identity.
+  turns = [makeTurn(1, "ses_A", "a.ts"), makeTurn(2, "ses_A", "b2.ts")];
+  for (const l of listeners) l({ type: "change.recorded", seq: 1, turn_id: 2, change: {} as never });
+  await entry.loading;
+  assert.equal(fetches, 2, "one shared fetch per change.recorded across 3 bindings");
+  assert.equal(findTurnChanges(entry.data, 1), firstTurn1, "unchanged turn keeps identical reference");
+  assert.notEqual(findTurnChanges(entry.data, 2)?.files[0]?.path, "b.ts");
+
+  u1();
+  u2();
+  assert.equal(listeners.size, 1);
+  u3();
+  assert.equal(listeners.size, 0);
 });

@@ -177,7 +177,9 @@ func (s *agentSink) TextDelta(text string) {
 	s.partial.WriteString(text)
 	s.checkpointLocked()
 	s.mu.Unlock()
-	s.rt.publish(events.MessageDelta, map[string]any{"agent_id": s.agentID, "text": text})
+	if s.rt != nil && s.rt.o != nil && s.rt.o.hub != nil {
+		s.rt.o.hub.PublishDelta(s.rt.pid(), s.rt.sessionID, s.agentID, text)
+	}
 	if s.rt != nil && s.rt.o != nil {
 		if bus := s.rt.o.opts.EventBus; bus != nil && bus.HasSubscribers(eventbus.TopicStreamChunk) {
 			bus.Publish(eventbus.Envelope{
@@ -194,6 +196,16 @@ func (s *agentSink) TextDelta(text string) {
 			})
 		}
 	}
+}
+
+func (s *agentSink) ThinkingDelta(text string) {
+	if s.rt == nil || text == "" {
+		return
+	}
+	s.rt.publish(events.ThinkingDelta, map[string]any{
+		"agent_id": s.agentID,
+		"text":     s.rt.redact(text),
+	})
 }
 
 // checkpointEvery is how often the text an agent is streaming is written to

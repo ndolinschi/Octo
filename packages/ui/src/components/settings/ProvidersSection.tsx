@@ -3,6 +3,7 @@ import { ChevronRight } from "lucide-react";
 import { Fragment, memo, useCallback, useId, useMemo, useState } from "react";
 import {
   EXPERIMENTAL_TIP,
+  OPENCODE_API_PROVIDER,
   providerDisplayLabel,
   providerSettingsGroups,
   providerStateText,
@@ -65,6 +66,8 @@ export function ProvidersSection() {
   const all = list?.providers ?? EMPTY_PROVIDERS;
   const groups = useMemo(() => providerSettingsGroups(all, { expanded }), [all, expanded]);
   const apiRestartNeeded = harness.needsRestart(SETTING_IDS.anthropicApiKey);
+  const opencodeRestartNeeded =
+    harness.needsRestart(SETTING_IDS.opencodeApiKey) || harness.needsRestart(SETTING_IDS.opencodeBaseUrl) || harness.needsRestart(SETTING_IDS.opencodeSdk);
 
   return (
     <>
@@ -130,7 +133,7 @@ export function ProvidersSection() {
                   key={provider.id}
                   provider={provider}
                   open={openIds.has(provider.id)}
-                  restartNeeded={provider.kind === "api" && apiRestartNeeded}
+                  restartNeeded={provider.id === OPENCODE_API_PROVIDER ? opencodeRestartNeeded : provider.kind === "api" && apiRestartNeeded}
                   onToggle={toggleOpen}
                   onRouter={openRouter}
                   onSelect={focusProvider}

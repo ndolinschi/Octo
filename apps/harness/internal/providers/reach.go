@@ -145,6 +145,24 @@ func (s *Service) reachOf(u string) (string, reachResult) {
 	return ReachNotRunning, r
 }
 
+// cachedReachOf returns the last cached reachability of u without starting any
+// new HTTP probe (ReachUnchecked if never probed).
+func (s *Service) cachedReachOf(u string) (string, reachResult) {
+	if s.opts.Reach == nil {
+		return ReachUnchecked, reachResult{}
+	}
+	s.mu.Lock()
+	r, seen := s.reach[u]
+	s.mu.Unlock()
+	if !seen {
+		return ReachUnchecked, reachResult{}
+	}
+	if r.ok {
+		return ReachOK, r
+	}
+	return ReachNotRunning, r
+}
+
 func reachTTL(r reachResult) time.Duration {
 	if r.ok {
 		return reachOKFor

@@ -179,10 +179,14 @@ func (d *DB) UsageRows(ctx context.Context, from, to string, g UsageGroup) ([]Us
 	if !ok {
 		return nil, fmt.Errorf("projectstore: unknown usage group %q", g)
 	}
-	rows, err := d.sql.QueryContext(ctx, `SELECT `+exprs[0]+`, `+exprs[1]+`, `+servedModel+`, u.source, u.cost_usd IS NOT NULL, u.cost_estimated, u.flat_rate,
+	fromClause := `FROM usage u`
+	if g == GroupAgent {
+		fromClause = `FROM usage u LEFT JOIN agents a ON a.id = u.agent_id`
+	}
+	rows, err := d.ro().QueryContext(ctx, `SELECT `+exprs[0]+`, `+exprs[1]+`, `+servedModel+`, u.source, u.cost_usd IS NOT NULL, u.cost_estimated, u.flat_rate,
 		SUM(u.input_tokens), SUM(u.output_tokens), SUM(u.cache_read_tokens), SUM(u.cache_write_tokens),
 		COUNT(*), COALESCE(SUM(u.cost_usd), 0), MAX(u.tokens_estimated)
-		FROM usage u LEFT JOIN agents a ON a.id = u.agent_id
+		`+fromClause+`
 		WHERE u.created_at >= ? AND u.created_at < ?
 		GROUP BY 1, 2, 3, 4, 5, 6, 7`, from, to)
 	if err != nil {
@@ -202,15 +206,39 @@ func (d *DB) UsageRows(ctx context.Context, from, to string, g UsageGroup) ([]Us
 		return nil, err
 	}
 	if g == GroupProject && len(out) > 0 {
-		info, err := d.Info(ctx)
+		name, err := d.ProjectName(ctx)
 		if err != nil {
 			return nil, err
 		}
 		for i := range out {
-			out[i].Key, out[i].Label = d.id, info.Name
+			out[i].Key, out[i].Label = d.id, name
 		}
 	}
 	return out, nil
+}
+
+// BudgetUsageRows sums all project usage rows by model/source/cost-flags for
+// spend calculation without joining agents or reading project metadata.
+func (d *DB) BudgetUsageRows(ctx context.Context) ([]UsageRow, error) {
+	rows, err := d.ro().QueryContext(ctx, `SELECT `+servedModel+`, u.source, u.cost_usd IS NOT NULL, u.cost_estimated, u.flat_rate,
+		SUM(u.input_tokens), SUM(u.output_tokens), SUM(u.cache_read_tokens), SUM(u.cache_write_tokens),
+		COUNT(*), COALESCE(SUM(u.cost_usd), 0), MAX(u.tokens_estimated)
+		FROM usage u
+		GROUP BY 1, 2, 3, 4, 5`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []UsageRow
+	for rows.Next() {
+		var r UsageRow
+		if err := rows.Scan(&r.Model, &r.Source, &r.Reported, &r.ReportedEstimated, &r.Flat, &r.InputTokens, &r.OutputTokens,
+			&r.CacheReadTokens, &r.CacheWriteTokens, &r.Requests, &r.ReportedCostUSD, &r.TokensEstimated); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
 }
 
 // UsageEntry is one stored usage row, oldest first in UsageLog.
@@ -235,7 +263,7 @@ type UsageEntry struct {
 
 // UsageLog returns every usage row in insertion order.
 func (d *DB) UsageLog(ctx context.Context) ([]UsageEntry, error) {
-	rows, err := d.sql.QueryContext(ctx, `SELECT agent_id, model, COALESCE(served_model, ''), COALESCE(tier, ''),
+	rows, err := d.ro().QueryContext(ctx, `SELECT agent_id, model, COALESCE(served_model, ''), COALESCE(tier, ''),
 		COALESCE(route_trigger, ''), COALESCE(router_request_id, ''), source, input_tokens, output_tokens, cost_usd,
 		cost_estimated, flat_rate, tokens_estimated, COALESCE(role, ''), created_at FROM usage ORDER BY id`)
 	if err != nil {
@@ -275,7 +303,7 @@ func (d *DB) AgentUsageTotals(ctx context.Context, agentID string) (UsageTotals,
 	var t UsageTotals
 	var cost sql.NullFloat64
 	var est, flat, tokEst int64
-	err := d.sql.QueryRowContext(ctx, `SELECT COALESCE(SUM(input_tokens), 0), COALESCE(SUM(output_tokens), 0),
+	err := d.ro().QueryRowContext(ctx, `SELECT COALESCE(SUM(input_tokens), 0), COALESCE(SUM(output_tokens), 0),
 		COALESCE(SUM(cache_read_tokens), 0), COALESCE(SUM(cache_write_tokens), 0), SUM(cost_usd),
 		COALESCE(MAX(cost_estimated), 0), COALESCE(MAX(flat_rate), 0), COALESCE(MAX(tokens_estimated), 0)
 		FROM usage WHERE agent_id = ? AND role IS NULL`, agentID).
@@ -295,7 +323,7 @@ func (d *DB) AgentUsageTotals(ctx context.Context, agentID string) (UsageTotals,
 // recorded at or after since: what an ACP session has reported so far, so a
 // process that resumes it can continue the session's cumulative counters.
 func (d *DB) ACPUsageSince(ctx context.Context, agentID, since string) (costUSD float64, tokens int64, err error) {
-	err = d.sql.QueryRowContext(ctx, `SELECT COALESCE(SUM(cost_usd), 0), COALESCE(SUM(input_tokens), 0)
+	err = d.ro().QueryRowContext(ctx, `SELECT COALESCE(SUM(cost_usd), 0), COALESCE(SUM(input_tokens), 0)
 		FROM usage WHERE agent_id = ? AND source = ? AND role IS NULL AND created_at >= ?`, agentID, SourceACP, since).Scan(&costUSD, &tokens)
 	return costUSD, tokens, err
 }

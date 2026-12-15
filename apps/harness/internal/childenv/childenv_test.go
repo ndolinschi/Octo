@@ -116,6 +116,8 @@ func TestScrubAllowList(t *testing.T) {
 		{"operator other name stays out", "MISTRAL_API_KEY=m", "GITHUB_TOKEN,AWS_*", false},
 		{"operator cannot pass harness prefix", "HARNESS_OCTO_KEY=s", "HARNESS_*", false},
 		{"operator cannot pass provider key", "ANTHROPIC_API_KEY=a", "ANTHROPIC_API_KEY", false},
+		{"operator cannot pass opencode key", "OPENCODE_API_KEY=oc", "OPENCODE_*", false},
+		{"operator cannot pass opencode base url", "OPENCODE_BASE_URL=https://opencode.ai/zen/v1", "OPENCODE_BASE_URL", false},
 		{"operator cannot pass router secret", "OCTO_KEY=k", "OCTO_KEY", false},
 		{"operator star is ignored", "UNKNOWN_VAR=1", "*", false},
 	}

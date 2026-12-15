@@ -6,12 +6,44 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/ndolinschi/Octo/apps/harness/internal/eventbus"
 	"github.com/ndolinschi/Octo/apps/harness/internal/projectstore"
 	"github.com/ndolinschi/Octo/apps/harness/internal/usererr"
 )
+
+// defaultExtensionEventTopics subscribes to all plugin, session, mode, and
+// turn/tool lifecycle topics while excluding per-token harness.stream.chunk
+// deltas (which already flow on /v1/projects/{pid}/events) unless explicitly
+// requested via ?topics=.
+var defaultExtensionEventTopics = []string{
+	"plugin.*",
+	"session.*",
+	"modes.*",
+	"ext.*",
+	eventbus.TopicTurnStarted,
+	eventbus.TopicToolExecuted,
+	eventbus.TopicTurnCompleted,
+}
+
+func parseExtensionEventTopics(raw string) []string {
+	if strings.TrimSpace(raw) == "" {
+		return defaultExtensionEventTopics
+	}
+	var topics []string
+	for _, part := range strings.Split(raw, ",") {
+		p := strings.TrimSpace(part)
+		if p != "" && eventbus.ValidTopicPattern(p) {
+			topics = append(topics, p)
+		}
+	}
+	if len(topics) == 0 {
+		return defaultExtensionEventTopics
+	}
+	return topics
+}
 
 func (s *Server) callExtensionRPC(w http.ResponseWriter, r *http.Request) {
 	if !s.loopbackGuard(w, r, "extensions") {
@@ -94,7 +126,8 @@ func (s *Server) extensionEvents(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusServiceUnavailable, usererr.ExtensionDisabled("event bus unavailable"))
 		return
 	}
-	ch, sub := s.eventBus.SubscribeChan("sse:"+projectstore.NewID("ext"), []string{"*"}, eventbus.DefaultBuffer)
+	topics := parseExtensionEventTopics(r.URL.Query().Get("topics"))
+	ch, sub := s.eventBus.SubscribeChan("sse:"+projectstore.NewID("ext"), topics, eventbus.DefaultBuffer)
 	defer sub.Unsubscribe()
 
 	h := w.Header()

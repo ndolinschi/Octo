@@ -9,10 +9,15 @@ export type HostState =
 
 const LOG_LINES = 20;
 
-async function invoke<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+let tauriCore: Promise<typeof import("@tauri-apps/api/core")> | null = null;
+
+function invoke<T>(command: string, args?: Record<string, unknown>): Promise<T> {
   // Loaded on demand: a browser start (and the initial bundle) never pulls the Tauri API in.
-  const { invoke } = await import("@tauri-apps/api/core");
-  return invoke<T>(command, args);
+  tauriCore ??= import("@tauri-apps/api/core").catch((e: unknown) => {
+    tauriCore = null;
+    throw e;
+  });
+  return tauriCore.then((m) => m.invoke<T>(command, args));
 }
 
 /** Notices are a courtesy: a shell without the command, or a failing call, means none. */
@@ -48,16 +53,22 @@ export function useHostBridge(enabled: boolean): { state: HostState; retry: () =
     const run = { live: true };
     inFlightRef.current = true;
     void (async () => {
-      let next: HostState;
       try {
         const { url, token } = parseConnection(await invoke<unknown>(attempt === 0 ? "bridge_url" : "bridge_restart"));
-        next = { phase: "ready", url, token, notices: await notices() };
-      } catch (e) {
-        next = await failure(e);
-      }
-      if (run.live) {
+        if (!run.live) return;
         inFlightRef.current = false;
-        setResult({ attempt, state: next });
+        // Transition to ready immediately so BridgeShell mounts without waiting for courtesy notices IPC.
+        setResult({ attempt, state: { phase: "ready", url, token, notices: [] } });
+        const list = await notices();
+        if (run.live && list.length > 0) {
+          setResult({ attempt, state: { phase: "ready", url, token, notices: list } });
+        }
+      } catch (e) {
+        const next = await failure(e);
+        if (run.live) {
+          inFlightRef.current = false;
+          setResult({ attempt, state: next });
+        }
       }
     })();
     return () => {

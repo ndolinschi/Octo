@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { splitMarkdownSections, splitStableMarkdown } from "./markdownSplit";
+import { parseStreamingFence, splitMarkdownSections, splitStableMarkdown } from "./markdownSplit";
 
 test("splitStableMarkdown keeps single-block text in tail", () => {
   assert.deepEqual(splitStableMarkdown("Hello world\nline two"), { stable: [], tail: "Hello world\nline two" });
@@ -120,4 +120,28 @@ test("splitStableMarkdown handles interleaved streams, edits, and caller array m
   assert.deepEqual(splitStableMarkdown(streamA), referenceSplitStableMarkdown(streamA));
   const edited = "Alpha ONE!\n\nAlpha two.\n\nAlpha three.";
   assert.deepEqual(splitStableMarkdown(edited), referenceSplitStableMarkdown(edited));
+});
+
+test("parseStreamingFence extracts unclosed code fence and returns null once closed", () => {
+  assert.equal(parseStreamingFence("plain paragraph"), null);
+  assert.equal(parseStreamingFence("```ts"), null, "wait until opening fence line finishes");
+  assert.equal(parseStreamingFence("```foo```"), null, "inline backtick code span is not a fence");
+  assert.deepEqual(parseStreamingFence("```mermaid\ngraph TD\n  A -->"), { lang: "mermaid", code: "graph TD\n  A -->" });
+  assert.deepEqual(parseStreamingFence('   ~~~ts title="x"\nconst a = 1;\n'), { lang: "ts", code: "const a = 1;" });
+  assert.equal(parseStreamingFence("```ts\nconst a = 1;\n```"), null, "closed fence falls back to Markdown");
+});
+
+test("splitStableMarkdown scales linearly on 50 KB streamed responses", () => {
+  const blocks: string[] = [];
+  for (let i = 0; i < 850; i++) blocks.push(`Paragraph ${i}: some streaming markdown prose with \`code\` and words.\n\n`);
+  const doc = blocks.join("");
+  assert.ok(doc.length > 50_000);
+  const t0 = performance.now();
+  for (let i = 64; i <= doc.length; i += 64) {
+    splitStableMarkdown(doc.slice(0, i));
+  }
+  const last = splitStableMarkdown(doc);
+  const elapsedMs = performance.now() - t0;
+  assert.equal([...last.stable, last.tail].join(""), doc);
+  assert.ok(elapsedMs < 250, `expected <250ms for 50KB streaming split, got ${elapsedMs.toFixed(2)}ms`);
 });

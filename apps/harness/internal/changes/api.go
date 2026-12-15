@@ -3,10 +3,44 @@ package changes
 import (
 	"context"
 	"slices"
+	"sync"
 
 	"github.com/ndolinschi/Octo/apps/harness/internal/diff"
 	"github.com/ndolinschi/Octo/apps/harness/internal/projectstore"
 )
+
+type diffPairKey struct {
+	before string
+	after  string
+}
+
+type diffPairCount struct {
+	added   int
+	removed int
+}
+
+const maxDiffCountCache = 4096
+
+var (
+	diffCacheMu sync.RWMutex
+	diffCache   = make(map[diffPairKey]diffPairCount)
+)
+
+func lookupDiffCount(beforeHash, afterHash string) (int, int, bool) {
+	diffCacheMu.RLock()
+	v, ok := diffCache[diffPairKey{beforeHash, afterHash}]
+	diffCacheMu.RUnlock()
+	return v.added, v.removed, ok
+}
+
+func storeDiffCount(beforeHash, afterHash string, added, removed int) {
+	diffCacheMu.Lock()
+	if len(diffCache) >= maxDiffCountCache {
+		clear(diffCache)
+	}
+	diffCache[diffPairKey{beforeHash, afterHash}] = diffPairCount{added: added, removed: removed}
+	diffCacheMu.Unlock()
+}
 
 // FileChange is the JSON of one recorded change.
 type FileChange struct {
@@ -84,13 +118,59 @@ func Summarize(ctx context.Context, db *projectstore.DB, list []projectstore.Cha
 		}
 		groups[k] = append(groups[k], c)
 	}
-	byTurn := map[int64]*TurnChanges{}
-	var turns []int64
+	// Collect all unique blob hashes needed across multi-edit groups that aren't already cached.
+	needHashSet := map[string]struct{}{}
 	for _, k := range order {
-		s, keep, err := summarizeFile(ctx, db, groups[k])
+		cs := groups[k]
+		if len(cs) <= 1 {
+			continue
+		}
+		first, last := cs[0], cs[len(cs)-1]
+		created, deleted := first.Kind == projectstore.ChangeCreated, last.Kind == projectstore.ChangeDeleted
+		if created && deleted {
+			continue
+		}
+		if !created && !deleted && first.BeforeHash != nil && last.AfterHash != nil && *first.BeforeHash == *last.AfterHash {
+			continue
+		}
+		var bh, ah string
+		if !created && first.BeforeHash != nil {
+			bh = *first.BeforeHash
+		}
+		if !deleted && last.AfterHash != nil {
+			ah = *last.AfterHash
+		}
+		// Only fetch blobs when both required sides have a hash.
+		if (!created && bh == "") || (!deleted && ah == "") {
+			continue
+		}
+		if _, _, ok := lookupDiffCount(bh, ah); ok {
+			continue
+		}
+		if bh != "" {
+			needHashSet[bh] = struct{}{}
+		}
+		if ah != "" {
+			needHashSet[ah] = struct{}{}
+		}
+	}
+	var blobs map[string]string
+	if len(needHashSet) > 0 {
+		hashes := make([]string, 0, len(needHashSet))
+		for h := range needHashSet {
+			hashes = append(hashes, h)
+		}
+		var err error
+		blobs, err = db.Blobs(ctx, hashes)
 		if err != nil {
 			return nil, err
 		}
+	}
+
+	byTurn := map[int64]*TurnChanges{}
+	var turns []int64
+	for _, k := range order {
+		s, keep := summarizeFile(groups[k], blobs)
 		if !keep {
 			continue
 		}
@@ -117,7 +197,7 @@ func Summarize(ctx context.Context, db *projectstore.DB, list []projectstore.Cha
 	return out, nil
 }
 
-func summarizeFile(ctx context.Context, db *projectstore.DB, cs []projectstore.Change) (FileChangeSummary, bool, error) {
+func summarizeFile(cs []projectstore.Change, blobs map[string]string) (FileChangeSummary, bool) {
 	first, last := cs[0], cs[len(cs)-1]
 	s := FileChangeSummary{
 		TurnID: first.TurnID, Folder: first.Folder, Path: first.Path, CreatedAt: last.CreatedAt,
@@ -134,7 +214,7 @@ func summarizeFile(ctx context.Context, db *projectstore.DB, cs []projectstore.C
 	created, deleted := first.Kind == projectstore.ChangeCreated, last.Kind == projectstore.ChangeDeleted
 	switch {
 	case created && deleted:
-		return s, false, nil
+		return s, false
 	case created:
 		s.Kind = projectstore.ChangeCreated
 	case deleted:
@@ -142,28 +222,44 @@ func summarizeFile(ctx context.Context, db *projectstore.DB, cs []projectstore.C
 	default:
 		s.Kind = projectstore.ChangeModified
 		if first.BeforeHash != nil && last.AfterHash != nil && *first.BeforeHash == *last.AfterHash {
-			return s, false, nil
+			return s, false
 		}
 	}
 	if len(cs) == 1 {
-		return s, true, nil
+		return s, true
 	}
 	s.Added, s.Removed, s.Note = nil, nil, ""
-	before, okB, err := side(ctx, db, first.BeforeHash, !created)
-	if err != nil {
-		return s, false, err
+	var bh, ah string
+	if !created && first.BeforeHash != nil {
+		bh = *first.BeforeHash
 	}
-	after, okA, err := side(ctx, db, last.AfterHash, !deleted)
-	if err != nil {
-		return s, false, err
+	if !deleted && last.AfterHash != nil {
+		ah = *last.AfterHash
+	}
+	if (!created && bh == "") || (!deleted && ah == "") {
+		s.Note = firstNonEmpty(first.Note, last.Note, projectstore.NoteNoPreimage)
+		return s, true
+	}
+	if a, r, ok := lookupDiffCount(bh, ah); ok {
+		s.Added, s.Removed = &a, &r
+		return s, true
+	}
+	before, okB := "", true
+	if !created {
+		before, okB = blobs[bh]
+	}
+	after, okA := "", true
+	if !deleted {
+		after, okA = blobs[ah]
 	}
 	if okB && okA {
 		a, r := diff.Count(before, after)
+		storeDiffCount(bh, ah, a, r)
 		s.Added, s.Removed = &a, &r
-		return s, true, nil
+		return s, true
 	}
 	s.Note = firstNonEmpty(first.Note, last.Note, projectstore.NoteNoPreimage)
-	return s, true, nil
+	return s, true
 }
 
 // side loads a side's content; a side that does not exist is "" and available.

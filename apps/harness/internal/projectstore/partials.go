@@ -63,7 +63,15 @@ func (d *DB) ClearPartial(ctx context.Context, agentID string) error {
 }
 
 // TakePartials returns every checkpoint and removes them all.
+// When no checkpoints exist, it returns without starting a write transaction.
 func (d *DB) TakePartials(ctx context.Context) ([]Partial, error) {
+	var any int
+	if err := d.ro().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM partials)`).Scan(&any); err != nil {
+		return nil, err
+	}
+	if any == 0 {
+		return nil, nil
+	}
 	tx, err := d.sql.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
@@ -86,6 +94,9 @@ func (d *DB) TakePartials(ctx context.Context) ([]Partial, error) {
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
+	if len(out) == 0 {
+		return nil, nil
+	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM partials`); err != nil {
 		return nil, err
 	}
@@ -101,8 +112,11 @@ func (d *DB) TurnAlive(ctx context.Context) error {
 // TakeTurnAlive returns the last TurnAlive time ("" when none) and removes it.
 func (d *DB) TakeTurnAlive(ctx context.Context) (string, error) {
 	var at string
-	err := d.sql.QueryRowContext(ctx, `SELECT at FROM turn_alive WHERE id = 1`).Scan(&at)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	err := d.ro().QueryRowContext(ctx, `SELECT at FROM turn_alive WHERE id = 1`).Scan(&at)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
 		return "", err
 	}
 	_, err = d.sql.ExecContext(ctx, `DELETE FROM turn_alive`)

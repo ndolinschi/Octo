@@ -88,3 +88,33 @@ func BenchmarkHubPublish(b *testing.B) {
 		})
 	})
 }
+
+func BenchmarkHubPublishDeltaUTF8(b *testing.B) {
+	h := NewHub()
+	ch, cancel := h.Subscribe("p1")
+	defer cancel()
+
+	const utf8Delta = "Streaming UTF-8 token — «Привет, мир!» 🚀"
+	b.ReportAllocs()
+	b.ResetTimer()
+	pending := 0
+	for i := 0; i < b.N; i++ {
+		h.PublishDelta("p1", "sess_1", "agent_123", utf8Delta)
+		pending++
+		if pending == subBuffer/2 {
+			for range pending {
+				ev, ok := <-ch
+				if !ok || len(ev.Data) == 0 {
+					b.Fatalf("subscriber dropped or empty payload: ok=%v len=%d", ok, len(ev.Data))
+				}
+			}
+			pending = 0
+		}
+	}
+	for range pending {
+		ev, ok := <-ch
+		if !ok || len(ev.Data) == 0 {
+			b.Fatalf("subscriber dropped or empty payload: ok=%v len=%d", ok, len(ev.Data))
+		}
+	}
+}

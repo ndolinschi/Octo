@@ -15,7 +15,7 @@ import {
 } from "../../lib/toolView";
 import { type ToolUse, type TurnEnd } from "../../lib/transcript";
 import { stepState, type StepState } from "../../lib/turnEnding";
-import { useOptionalCode } from "../../state/code";
+import { useOptionalFileIndexSelector } from "../../state/code";
 import { ActivityRow, type ActivityState } from "./ActivityRow";
 import { useTranscript } from "./transcriptContext";
 
@@ -117,8 +117,8 @@ const NO_LOCATE = () => null;
 
 export const ToolGroup = memo(function ToolGroup({ uses, end = null, interrupted = false }: { uses: ToolUse[]; end?: TurnEnd; interrupted?: boolean }) {
   const ctx = useTranscript();
-  const code = useOptionalCode();
-  const locate = code?.locate ?? NO_LOCATE;
+  const locate = useOptionalFileIndexSelector((s) => s.locate, NO_LOCATE);
+  const foldersCount = useOptionalFileIndexSelector((s) => s.foldersCount, 0);
   // A refusal (the agent's "rejected", the harness's deny) reads as stopped, never failed (retest3 G1).
   const items: Item[] = uses.map((use) => {
     const result = ctx.results.get(use.id);
@@ -131,7 +131,7 @@ export const ToolGroup = memo(function ToolGroup({ uses, end = null, interrupted
   const runs = mergeRuns(items, (it) =>
     it.state === "done" && it.row.path && toolKind(it.use.name, it.use.input) === "edit" ? `${it.row.folder}\u0001${it.row.path}` : "",
   );
-  const folder = (code?.folders.length ?? 0) > 1 && new Set(items.map((it) => it.row.folder).filter(Boolean)).size > 1;
+  const folder = foldersCount > 1 && new Set(items.map((it) => it.row.folder).filter(Boolean)).size > 1;
   const verbose = ctx.viewMode === "verbose";
   const [groupOpen, setGroupOpen] = useState<boolean | null>(null);
   const [prevVerbose, setPrevVerbose] = useState(verbose);

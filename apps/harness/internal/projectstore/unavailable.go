@@ -123,7 +123,7 @@ func (s *Store) Classify(id string, err error) error {
 		s.mu.Lock()
 		s.bad[id] = ue
 		if db, ok := s.dbs[id]; ok {
-			_ = db.sql.Close()
+			_ = db.close()
 			delete(s.dbs, id)
 		}
 		s.mu.Unlock()

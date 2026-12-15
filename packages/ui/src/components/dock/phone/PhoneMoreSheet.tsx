@@ -9,7 +9,7 @@ import { useHost } from "../../../state/host";
 import { useActivity } from "../../../state/activity";
 import { useApp } from "../../../state/app";
 import { useProject } from "../../../state/project";
-import { useRunsSelector, useRunsStore } from "../../../state/projectRuns";
+import { useRunsMetaSelector, useRunsStore } from "../../../state/projectRuns";
 import { StatusSlotsContext } from "../../../state/statusSlots";
 import { botTab, parseTab, toolTab, type BotTabSection, type TabId, type ToolTab } from "../../../state/workspace/layout";
 import { TOOL_PURPOSE } from "../../../lib/toolPurpose";
@@ -66,7 +66,7 @@ export default function PhoneMoreSheet(props: { active: TabId; tabs: TabId[]; se
   const commandsApi = useCommandsApi();
   const api = !isBotsHost && mayChangeProject(device) ? commandsApi : null;
   const store = useRunsStore();
-  const busyKey = useRunsSelector((s) =>
+  const busyKey = useRunsMetaSelector((s) =>
     runningRuns(s)
       .map((r) => r.name.toLowerCase())
       .join("\n"),

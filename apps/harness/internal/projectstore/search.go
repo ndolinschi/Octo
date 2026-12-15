@@ -274,7 +274,7 @@ func (d *DB) matchIDs(ctx context.Context, table, match string, q SearchQuery) (
 		args = append(args, q.Before)
 	}
 	sqlq += ` ORDER BY ` + table + `.rank LIMIT 50`
-	rows, err := d.sql.QueryContext(ctx, sqlq, args...)
+	rows, err := d.ro().QueryContext(ctx, sqlq, args...)
 	if err != nil {
 		return nil, err
 	}

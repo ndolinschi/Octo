@@ -271,12 +271,30 @@ pub fn run_login_shell(shell: &str, timeout: Duration) -> Option<String> {
         let _ = stdout.read_to_end(&mut buf);
         buf
     });
+    const POLLS_MS: [u64; 4] = [2, 5, 10, 20];
+    let mut poll_idx = 0usize;
     let deadline = Instant::now() + timeout;
     loop {
         match child.try_wait() {
             Ok(Some(_)) => break,
-            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(20)),
-            _ => {
+            Ok(None) => {
+                let now = Instant::now();
+                if now < deadline {
+                    let wait = Duration::from_millis(POLLS_MS[poll_idx]).min(deadline - now);
+                    std::thread::sleep(wait);
+                    poll_idx = (poll_idx + 1).min(POLLS_MS.len() - 1);
+                    continue;
+                }
+                let pid = child.id() as i32;
+                // SAFETY: plain signal to the group we created.
+                unsafe { libc::killpg(pid, libc::SIGKILL) };
+                let _ = child.kill();
+                let _ = child.wait();
+                // The reader ends once every holder of the pipe is dead.
+                let _ = reader.join();
+                return None;
+            }
+            Err(_) => {
                 let pid = child.id() as i32;
                 // SAFETY: plain signal to the group we created.
                 unsafe { libc::killpg(pid, libc::SIGKILL) };

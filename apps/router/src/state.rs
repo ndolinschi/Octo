@@ -51,7 +51,8 @@ impl AppState {
             client: Client::builder()
                 .connect_timeout(connect_timeout)
                 .read_timeout(request_timeout)
-                .timeout(request_timeout)
+                .tcp_nodelay(true)
+                .tcp_keepalive(Duration::from_secs(30))
                 .build()?,
             default_chat_provider,
             default_messages_provider,

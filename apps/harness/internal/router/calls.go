@@ -66,7 +66,10 @@ func (r *Router) fetchCall(ctx context.Context, id string) (Call, error) {
 	if err != nil {
 		return Call{}, err
 	}
-	defer resp.Body.Close()
+	defer func() {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+		_ = resp.Body.Close()
+	}()
 	switch {
 	case resp.StatusCode == http.StatusNotFound:
 		return Call{}, errNotReady

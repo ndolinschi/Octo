@@ -5,7 +5,10 @@ use axum::{
 use reqwest::Client;
 
 use crate::providers::openrouter::{self, apply_attribution, AttributionDefaults};
-use crate::providers::utils::{apply_openrouter_messages_auth, forward_content_type, proxy_post};
+use crate::providers::utils::{
+    apply_openrouter_messages_auth, forward_content_type, proxy_post, proxy_post_bytes_with_hints,
+    RequestHints,
+};
 use crate::proxy::error::ProxyError;
 
 #[derive(Clone)]
@@ -50,15 +53,34 @@ impl OpenRouter {
         body_bytes: Bytes,
         observe: Option<crate::history::CallObserve>,
     ) -> Result<Response<Body>, ProxyError> {
+        self.forward_chat_buffered_with_hints(
+            client,
+            parts,
+            body_bytes,
+            observe,
+            RequestHints::default(),
+        )
+        .await
+    }
+
+    pub async fn forward_chat_buffered_with_hints(
+        &self,
+        client: &Client,
+        parts: Parts,
+        body_bytes: Bytes,
+        observe: Option<crate::history::CallObserve>,
+        hints: RequestHints,
+    ) -> Result<Response<Body>, ProxyError> {
         let openrouter = self.openrouter.clone();
         let url = self.chat_completions_url.clone();
-        openrouter::authorized_attributed_post_bytes(
+        openrouter::authorized_attributed_post_bytes_with_hints(
             client,
             &url,
             parts,
             body_bytes,
             &openrouter,
             observe,
+            hints,
         )
         .await
     }
@@ -88,6 +110,54 @@ impl OpenRouter {
                 forward_content_type(upstream, parts)
             },
             observe,
+        )
+        .await
+    }
+
+    pub async fn forward_messages_bytes(
+        &self,
+        client: &Client,
+        parts: Parts,
+        body_bytes: Bytes,
+        observe: Option<crate::history::CallObserve>,
+    ) -> Result<Response<Body>, ProxyError> {
+        self.forward_messages_bytes_with_hints(
+            client,
+            parts,
+            body_bytes,
+            observe,
+            RequestHints::default(),
+        )
+        .await
+    }
+
+    pub async fn forward_messages_bytes_with_hints(
+        &self,
+        client: &Client,
+        parts: Parts,
+        body_bytes: Bytes,
+        observe: Option<crate::history::CallObserve>,
+        hints: RequestHints,
+    ) -> Result<Response<Body>, ProxyError> {
+        let openrouter = self.openrouter.clone();
+        let url = self.messages_url.clone();
+        let default_api_version = self.default_api_version.clone();
+        proxy_post_bytes_with_hints(
+            client,
+            &url,
+            parts,
+            body_bytes,
+            move |mut upstream, parts| {
+                upstream = apply_openrouter_messages_auth(upstream, parts);
+                upstream = apply_attribution(upstream, parts, &openrouter);
+                upstream = match parts.headers.get("anthropic-version") {
+                    Some(value) => upstream.header("anthropic-version", value),
+                    None => upstream.header("anthropic-version", &default_api_version),
+                };
+                forward_content_type(upstream, parts)
+            },
+            observe,
+            hints,
         )
         .await
     }

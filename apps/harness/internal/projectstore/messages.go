@@ -80,7 +80,7 @@ func (d *DB) AppendMessageCommand(ctx context.Context, agentID, role string, con
 // without loading or deserializing message transcripts.
 func (d *DB) HasMessages(ctx context.Context, agentID string) (bool, error) {
 	var exists int
-	err := d.sql.QueryRowContext(ctx,
+	err := d.ro().QueryRowContext(ctx,
 		`SELECT EXISTS(SELECT 1 FROM messages WHERE agent_id = ? AND rewound_at IS NULL)`,
 		agentID,
 	).Scan(&exists)
@@ -99,7 +99,7 @@ func (d *DB) FilterRootMessageIDs(ctx context.Context, ids []int64) (map[int64]b
 		args[i] = id
 	}
 	q := `SELECT m.id FROM messages m JOIN agents a ON a.id = m.agent_id WHERE m.id IN (?` + strings.Repeat(`,?`, len(ids)-1) + `) AND a.parent_id IS NULL`
-	rows, err := d.sql.QueryContext(ctx, q, args...)
+	rows, err := d.ro().QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -127,13 +127,13 @@ func (d *DB) LiveMessages(ctx context.Context, agentID string) ([]Message, error
 	}
 	var rows *sql.Rows
 	if sid != "" {
-		rows, err = d.sql.QueryContext(ctx,
+		rows, err = d.ro().QueryContext(ctx,
 			`SELECT id, role, content_json, created_at, stopped, command, session_id, tool_ms
 			 FROM messages
 			 WHERE agent_id = ? AND id > ? AND session_id = ? AND rewound_at IS NULL
 			 ORDER BY id`, agentID, upto, sid)
 	} else {
-		rows, err = d.sql.QueryContext(ctx,
+		rows, err = d.ro().QueryContext(ctx,
 			`SELECT id, role, content_json, created_at, stopped, command, session_id, tool_ms
 			 FROM messages
 			 WHERE agent_id = ? AND id > ? AND rewound_at IS NULL
@@ -148,7 +148,7 @@ func (d *DB) LiveMessages(ctx context.Context, agentID string) ([]Message, error
 
 // MessagesForSession returns the non-rewound messages of agentID stored in sessionID, oldest first.
 func (d *DB) MessagesForSession(ctx context.Context, agentID, sessionID string) ([]Message, error) {
-	rows, err := d.sql.QueryContext(ctx,
+	rows, err := d.ro().QueryContext(ctx,
 		`SELECT id, role, content_json, created_at, stopped, command, session_id, tool_ms
 		 FROM messages
 		 WHERE agent_id = ? AND session_id = ? AND rewound_at IS NULL
@@ -161,7 +161,7 @@ func (d *DB) MessagesForSession(ctx context.Context, agentID, sessionID string) 
 }
 
 func (d *DB) Messages(ctx context.Context, agentID string) ([]Message, error) {
-	rows, err := d.sql.QueryContext(ctx,
+	rows, err := d.ro().QueryContext(ctx,
 		`SELECT id, role, content_json, created_at, stopped, command, session_id, tool_ms FROM messages WHERE agent_id = ? AND rewound_at IS NULL ORDER BY id`, agentID)
 	if err != nil {
 		return nil, err
@@ -269,7 +269,7 @@ func (d *DB) UpdateMessageContent(ctx context.Context, id int64, contentJSON []b
 func (d *DB) LastMessage(ctx context.Context, agentID string) (Message, error) {
 	var id int64
 	var role, content, created, command, sid string
-	err := d.sql.QueryRowContext(ctx,
+	err := d.ro().QueryRowContext(ctx,
 		`SELECT id, role, content_json, created_at, command, session_id FROM messages WHERE agent_id = ? AND rewound_at IS NULL ORDER BY id DESC LIMIT 1`, agentID).
 		Scan(&id, &role, &content, &created, &command, &sid)
 	if errors.Is(err, sql.ErrNoRows) {

@@ -123,10 +123,16 @@ func (s *Service) recently(id string) bool {
 // kickDiscovery starts a background discovery for every ready agent that has
 // not had one lately. Cheap when there is nothing to do.
 func (s *Service) kickDiscovery() {
-	if s.opts.Discovery == nil || s.opts.Agents == nil {
+	if s.opts.Discovery == nil || (s.opts.AgentsSnapshot == nil && s.opts.Agents == nil) {
 		return
 	}
-	for _, a := range s.opts.Agents() {
+	var list []plugins.Agent
+	if s.opts.AgentsSnapshot != nil {
+		list = s.opts.AgentsSnapshot()
+	} else {
+		list = s.opts.Agents()
+	}
+	for _, a := range list {
 		if !readyToDiscover(a) {
 			continue
 		}
@@ -208,6 +214,12 @@ func (s *Service) SetPrefs(id string, preferred *string, roles map[string]string
 // was, and returns the provider entry (carrying models_error when it failed).
 // A discovery already running is joined, not repeated.
 func (s *Service) RefreshModels(ctx context.Context, id string) (Provider, error) {
+	if id == IDOpenCodeAPI {
+		if p, ok := s.refreshOpenCodeModels(ctx); ok {
+			return p, nil
+		}
+		return Provider{}, ErrUnknownAgent
+	}
 	a, ok := s.agent(id)
 	switch {
 	case !ok:

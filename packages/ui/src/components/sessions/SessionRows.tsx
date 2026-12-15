@@ -1,5 +1,5 @@
 import type { ProjectSession } from "@octo/agent-client";
-import { memo, useCallback, useEffect, useRef, type KeyboardEvent } from "react";
+import { memo, useCallback, useRef, type KeyboardEvent } from "react";
 import { agentWaiting, WAIT_TEXT } from "../../lib/agentWaiting";
 import { agentDuration } from "../../lib/duration";
 import { formatDuration } from "../../lib/format";
@@ -28,61 +28,78 @@ type RowMenu = {
   onDelete(session: ProjectSession): void;
 };
 
-const SessionRowItem = memo(function SessionRowItem({
-  session: s,
-  expanded,
-  selected,
-  now,
-  modelName,
-  agentMeta,
-  menu,
-  onChoose,
-}: {
-  session: ProjectSession;
-  expanded: boolean | undefined;
-  selected: boolean;
-  now: number;
-  modelName: (id: string) => string;
-  agentMeta: AgentRowMeta | undefined;
-  menu: RowMenu | undefined;
-  onChoose(session: ProjectSession): void;
-}) {
-  const r = sessionRow(s, now, modelName, agentMeta);
-  const items: MenuItem[] = [];
-  if (menu) {
-    if (s.kind === "main") items.push({ id: "open", label: "Open", run: () => menu.onResume(s) });
-    if (menu.onMoveToWorktree && canMoveToWorktree(s)) {
-      const move = menu.onMoveToWorktree;
-      items.push({ id: "worktree", label: "Move to worktree…", run: () => move(s) });
-    }
-    if (s.archived || canArchiveSession(s, menu.list)) {
-      items.push({
-        id: "archive",
-        label: s.archived ? "Unarchive" : "Archive",
-        run: () => menu.onArchive(s, !s.archived),
-      });
-    }
-    items.push({ id: "delete", label: "Delete", run: () => menu.onDelete(s) });
-  }
-  return (
-    <ListRow
-      size="md"
-      selected={selected}
-      leading={<StateGlyph state={r.glyph} />}
-      title={
-        <>
-          <span className="sr-only">{r.state}: </span>
-          {r.title}
-        </>
+function sameAgentMeta(a: AgentRowMeta | undefined, b: AgentRowMeta | undefined): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return a.role === b.role && a.statusText === b.statusText && a.glyph === b.glyph && a.tail === b.tail;
+}
+
+const SessionRowItem = memo(
+  function SessionRowItem({
+    session: s,
+    expanded,
+    selected,
+    now,
+    modelName,
+    agentMeta,
+    menu,
+    onChoose,
+  }: {
+    session: ProjectSession;
+    expanded: boolean | undefined;
+    selected: boolean;
+    now: number;
+    modelName: (id: string) => string;
+    agentMeta: AgentRowMeta | undefined;
+    menu: RowMenu | undefined;
+    onChoose(session: ProjectSession): void;
+  }) {
+    const r = sessionRow(s, now, modelName, agentMeta);
+    const items: MenuItem[] = [];
+    if (menu) {
+      if (s.kind === "main") items.push({ id: "open", label: "Open", run: () => menu.onResume(s) });
+      if (menu.onMoveToWorktree && canMoveToWorktree(s)) {
+        const move = menu.onMoveToWorktree;
+        items.push({ id: "worktree", label: "Move to worktree…", run: () => move(s) });
       }
-      description={<RowLine end={r.tail}>{r.description}</RowLine>}
-      tip={r.title}
-      {...(expanded === undefined ? {} : { expanded })}
-      onClick={() => onChoose(s)}
-      trailing={items.length > 0 ? <IconMenu label={`Actions for ${r.title}`} size="xs" items={items} /> : undefined}
-    />
-  );
-});
+      if (s.archived || canArchiveSession(s, menu.list)) {
+        items.push({
+          id: "archive",
+          label: s.archived ? "Unarchive" : "Archive",
+          run: () => menu.onArchive(s, !s.archived),
+        });
+      }
+      items.push({ id: "delete", label: "Delete", run: () => menu.onDelete(s) });
+    }
+    return (
+      <ListRow
+        size="md"
+        selected={selected}
+        leading={<StateGlyph state={r.glyph} />}
+        title={
+          <>
+            <span className="sr-only">{r.state}: </span>
+            {r.title}
+          </>
+        }
+        description={<RowLine end={r.tail}>{r.description}</RowLine>}
+        tip={r.title}
+        {...(expanded === undefined ? {} : { expanded })}
+        onClick={() => onChoose(s)}
+        trailing={items.length > 0 ? <IconMenu label={`Actions for ${r.title}`} size="xs" tabIndex={-1} items={items} /> : undefined}
+      />
+    );
+  },
+  (prev, next) =>
+    prev.session === next.session &&
+    prev.expanded === next.expanded &&
+    prev.selected === next.selected &&
+    prev.now === next.now &&
+    prev.modelName === next.modelName &&
+    prev.menu === next.menu &&
+    prev.onChoose === next.onChoose &&
+    sameAgentMeta(prev.agentMeta, next.agentMeta),
+);
 
 /**
  * The rows of the Sessions list, Memory's anatomy: state glyph, title, a dim "Nov 12 · 5 exchanges · Opus 5.5" and at its right
@@ -109,25 +126,6 @@ export function SessionRows(props: {
   const list = useRef<HTMLUListElement>(null);
   useRowKeys(list);
   useRovingRows(list);
-  useEffect(() => {
-    const el = list.current;
-    if (!el) return;
-    const untabMenus = (root: ParentNode) => {
-      for (const b of root.querySelectorAll<HTMLElement>('[aria-haspopup="menu"]')) if (b.tabIndex !== -1) b.tabIndex = -1;
-    };
-    untabMenus(el);
-    const mo = new MutationObserver((mutations) => {
-      for (const m of mutations) {
-        for (const node of m.addedNodes) {
-          if (!(node instanceof Element)) continue;
-          if (node.getAttribute("aria-haspopup") === "menu" && (node as HTMLElement).tabIndex !== -1) (node as HTMLElement).tabIndex = -1;
-          untabMenus(node);
-        }
-      }
-    });
-    mo.observe(el, { childList: true, subtree: true });
-    return () => mo.disconnect();
-  }, []);
 
   const openRef = useLatest(props.open);
   const toggleRef = useLatest(props.onToggle);

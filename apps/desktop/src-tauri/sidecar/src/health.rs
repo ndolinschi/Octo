@@ -5,7 +5,8 @@ use std::net::{SocketAddr, TcpStream};
 use std::time::{Duration, Instant};
 
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(15);
-const POLL: Duration = Duration::from_millis(100);
+const POLL_START: Duration = Duration::from_millis(5);
+const POLL_MAX: Duration = Duration::from_millis(100);
 
 /// One probe: true when `GET /health` answers 200.
 pub fn probe(addr: SocketAddr) -> bool {
@@ -52,6 +53,7 @@ pub fn wait_healthy(
     mut gone: impl FnMut() -> Option<String>,
 ) -> Result<(), WaitError> {
     let deadline = Instant::now() + timeout;
+    let mut poll = POLL_START;
     loop {
         if probe(addr) {
             return Ok(());
@@ -59,10 +61,12 @@ pub fn wait_healthy(
         if let Some(reason) = gone() {
             return Err(WaitError::Gone(reason));
         }
-        if Instant::now() >= deadline {
+        let now = Instant::now();
+        if now >= deadline {
             return Err(WaitError::Timeout);
         }
-        std::thread::sleep(POLL);
+        std::thread::sleep(poll.min(deadline - now));
+        poll = (poll * 2).min(POLL_MAX);
     }
 }
 

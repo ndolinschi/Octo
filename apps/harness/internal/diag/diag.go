@@ -188,7 +188,7 @@ type WebClientReport struct {
 }
 
 // secretNamed marks environment names whose presence is worth reporting.
-var interesting = regexp.MustCompile(`^(ANTHROPIC_|OPENAI_|XAI_|GROK_|GEMINI_|OPENROUTER_|COPILOT_|OCTO_|HARNESS_)`)
+var interesting = regexp.MustCompile(`^(ANTHROPIC_|OPENAI_|OPENCODE_|XAI_|GROK_|GEMINI_|OPENROUTER_|COPILOT_|OCTO_|HARNESS_)`)
 
 // shellForwardedExact mirrors the desktop shell's allow-list (apps/desktop/src-tauri/sidecar/src/shellenv.rs,
 // FORWARD_EXACT and FORWARD_PREFIXES) minus PATH, which has its own line.

@@ -2,6 +2,7 @@ import { Check, Copy, GitBranch, Globe, OctagonX, RotateCw, Square } from "lucid
 import { useLayoutEffect, useMemo, useRef } from "react";
 import { cn } from "../../lib/cn";
 import { durationText, stripAnsi } from "../../lib/commands/format";
+import { extractLocalUrls } from "../../lib/commands/urls";
 import { useNow } from "../../lib/hooks";
 import { useCopy } from "../../lib/hooksMore";
 import { DETAIL_COLUMN } from "../../lib/panelColumn";
@@ -18,6 +19,8 @@ import {
   processTone,
   type ProcessItem,
 } from "../../lib/processes/model";
+import { usePanelVisible } from "../../state/panelVisible";
+import { useRunOutput } from "../../state/projectRuns";
 import { useOptionalWorkspace } from "../../state/workspace/WorkspaceProvider";
 import { Button } from "../primitives/Button";
 import { CommandLine } from "../primitives/CommandLine";
@@ -33,26 +36,9 @@ const TONE_CLASS = {
 } as const;
 
 const FOLLOW_SLACK_PX = 24;
-const LOCAL_URL_RE = /https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]):\d{2,5}(?:\/[^\s"'<>)\]`]*)?/gi;
-
-function firstLocalUrl(cleanText: string): string | undefined {
-  if (!cleanText) return undefined;
-  LOCAL_URL_RE.lastIndex = 0;
-  for (const m of cleanText.matchAll(LOCAL_URL_RE)) {
-    const raw = m[0].replace(/[.,;:!?]+$/, "");
-    try {
-      const u = new URL(raw);
-      if (u.hostname === "0.0.0.0") u.hostname = "localhost";
-      return u.toString();
-    } catch {
-      // Ignore malformed match
-    }
-  }
-  return undefined;
-}
 
 /**
- * Detail view of a chosen command run or background worker: header with Open in Browser, Restart, Stop and Kill (`SIGKILL`),
+ * Detail view of a chosen command run or background worker: header with Open in Browser, Restart, Stop and Kill (`SIGTERM` / `SIGKILL`),
  * exact command line, working directory, PID/timing facts, and auto-following output / stderr tail.
  */
 export function ProcessDetail(props: {
@@ -67,6 +53,8 @@ export function ProcessDetail(props: {
 }) {
   const { item, busy, canManage } = props;
   const ws = useOptionalWorkspace();
+  const visible = usePanelVisible();
+  const liveOutput = useRunOutput(item.kind === "command" ? item.run.id : null);
   const [copied, copy] = useCopy();
   const box = useRef<HTMLPreElement>(null);
   const following = useRef(true);
@@ -78,9 +66,8 @@ export function ProcessDetail(props: {
   const startedAt = processStartedAt(item);
   const active = isProcessActive(item);
   const restartable = props.canRestart ?? canRestartProcess(item);
-  const rawOutput = item.kind === "command" ? item.output : (item.worker.output ?? "");
-  const text = useMemo(() => stripAnsi(rawOutput), [rawOutput]);
-  const localUrl = useMemo(() => (item.kind === "command" ? firstLocalUrl(text) : undefined), [item.kind, text]);
+  const text = useMemo(() => (item.kind === "command" ? stripAnsi(liveOutput) : stripAnsi(item.worker.output ?? "")), [item, liveOutput]);
+  const localUrl = useMemo(() => (item.kind === "command" ? extractLocalUrls(text)[0] : undefined), [item.kind, text]);
   const rawWs = item.kind === "command" ? item.run.workspace_id : item.worker.workspace_id;
   const worktree = props.worktree ?? (rawWs && rawWs !== "shared" ? "Worktree" : null);
 
@@ -90,8 +77,8 @@ export function ProcessDetail(props: {
 
   useLayoutEffect(() => {
     const el = box.current;
-    if (el && following.current) el.scrollTop = el.scrollHeight;
-  }, [text, item.key]);
+    if (visible && el && following.current) el.scrollTop = el.scrollHeight;
+  }, [text, item.key, visible]);
 
   const tone = processTone(item);
   const statusWords = processStatusText(item);
@@ -131,7 +118,7 @@ export function ProcessDetail(props: {
             {ticking && startedAt ? (
               <>
                 <span>·</span>
-                <LiveDuration startedAt={startedAt} />
+                <LiveDuration startedAt={startedAt} visible={visible} />
               </>
             ) : item.kind === "command" && item.run.duration_ms > 0 ? (
               <>
@@ -226,7 +213,7 @@ export function ProcessDetail(props: {
   );
 }
 
-function LiveDuration({ startedAt }: { startedAt: string }) {
-  const now = useNow(true, 1000);
+function LiveDuration({ startedAt, visible }: { startedAt: string; visible: boolean }) {
+  const now = useNow(visible, 1000, !visible);
   return <span className="tabular-nums">{durationText(Math.max(0, now - Date.parse(startedAt)))}</span>;
 }

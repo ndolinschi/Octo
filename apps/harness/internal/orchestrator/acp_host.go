@@ -275,18 +275,37 @@ func (h *acpHost) reap(ctx context.Context) {
 		case <-t.C:
 		}
 		h.mu.Lock()
-		all := make([]*orchSession, 0, len(h.sessions))
-		for _, s := range h.sessions {
-			all = append(all, s)
+		type entry struct {
+			key string
+			s   *orchSession
+		}
+		all := make([]entry, 0, len(h.sessions))
+		for k, s := range h.sessions {
+			all = append(all, entry{key: k, s: s})
 		}
 		h.mu.Unlock()
-		for _, s := range all {
-			s.mu.Lock()
-			if s.client != nil && !s.busy && time.Since(s.lastUsed) >= h.idle {
-				slog.Info("acp orchestrator idle; shutting its agent down", "project", s.pid, "agent", s.pluginID)
-				s.closeLocked()
+		var drop []entry
+		for _, e := range all {
+			e.s.mu.Lock()
+			if e.s.client != nil && !e.s.busy && time.Since(e.s.lastUsed) >= h.idle {
+				slog.Info("acp orchestrator idle; shutting its agent down", "project", e.s.pid, "agent", e.s.pluginID)
+				e.s.closeLocked()
+				drop = append(drop, e)
+			} else if e.s.client == nil && !e.s.busy && !e.s.lastUsed.IsZero() && time.Since(e.s.lastUsed) >= h.idle {
+				drop = append(drop, e)
 			}
-			s.mu.Unlock()
+			e.s.mu.Unlock()
+		}
+		if len(drop) > 0 {
+			h.mu.Lock()
+			for _, e := range drop {
+				e.s.mu.Lock()
+				if cur := h.sessions[e.key]; cur == e.s && e.s.client == nil && !e.s.busy {
+					delete(h.sessions, e.key)
+				}
+				e.s.mu.Unlock()
+			}
+			h.mu.Unlock()
 		}
 	}
 }

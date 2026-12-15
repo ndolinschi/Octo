@@ -3,7 +3,7 @@ import { useMemo, type ReactNode } from "react";
 import { createRequiredContext } from "../lib/context";
 import { useLatest } from "../lib/hooks";
 import { AppContextProvider, useApp } from "./app";
-import { ProjectContextProvider, useProject } from "./project";
+import { ProjectContextProvider, ProjectEnvContextProvider, useProject, type ProjectEnvValue } from "./project";
 import { sessionTab, type TabId } from "./workspace/layout";
 
 export type SessionScopeValue = {
@@ -64,7 +64,7 @@ function Scoped(props: { sessionId: string | null; keyed: boolean; onFollow?: ((
   const scopedBridge = useMemo(() => (active ? sessionBridge(app.bridge, sid) : app.bridge), [active, app.bridge, sid]);
   const scopedApp = useMemo(() => (active ? { ...app, bridge: scopedBridge } : app), [active, app, scopedBridge]);
   const scopedState = useMemo(() => (active ? scopeState(state, sid) : state), [active, state, sid]);
-  const { sendIn, cancelIn, onEvent, applyRewind } = base;
+  const { sendIn, cancelIn, onEvent, applyRewind, projectId, reload } = base;
   const scopedProject = useMemo(() => (project ? { ...project, orchestrator_agent_id: root } : null), [project, root]);
   const scopedSend = useMemo(
     () => async (text: string, opts?: Parameters<typeof base.send>[1]) => {
@@ -75,6 +75,10 @@ function Scoped(props: { sessionId: string | null; keyed: boolean; onFollow?: ((
   const scopedCancel = useMemo(() => () => cancelIn(sid), [cancelIn, sid]);
   const scopedRewind = useMemo(() => (messageId: number, label: string) => applyRewind(messageId, label, root || undefined), [applyRewind, root]);
   const scopedOnEvent = useMemo(() => (listener: Parameters<typeof base.onEvent>[0]) => onEvent((e) => eventInSession(e, sid) && listener(e)), [onEvent, sid]);
+  const envValue = useMemo<ProjectEnvValue>(
+    () => ({ projectId, bridge: scopedBridge, onEvent: active ? scopedOnEvent : onEvent, reload }),
+    [projectId, scopedBridge, active, scopedOnEvent, onEvent, reload],
+  );
   const value = useMemo(
     () =>
       !active
@@ -98,9 +102,11 @@ function Scoped(props: { sessionId: string | null; keyed: boolean; onFollow?: ((
   );
   return (
     <AppContextProvider value={scopedApp}>
-      <ProjectContextProvider value={value}>
-        <SessionScopeProvider value={scope}>{props.children}</SessionScopeProvider>
-      </ProjectContextProvider>
+      <ProjectEnvContextProvider value={envValue}>
+        <ProjectContextProvider value={value}>
+          <SessionScopeProvider value={scope}>{props.children}</SessionScopeProvider>
+        </ProjectContextProvider>
+      </ProjectEnvContextProvider>
     </AppContextProvider>
   );
 }

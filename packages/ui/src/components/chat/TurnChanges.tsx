@@ -4,10 +4,9 @@ import { memo, useCallback, useEffect, useMemo, useState, useSyncExternalStore }
 import { errorMessage } from "../../lib/format";
 import { firstChangedLine, lineDiff, type DiffRow } from "../../lib/toolView";
 import { filesChanged, netDiff, netIds, rowKey } from "../../lib/v7/changes";
-import { useApp } from "../../state/app";
-import { useOptionalCode } from "../../state/code";
-import { useProject } from "../../state/project";
-import { loadTurnChanges, turnChangesEntry } from "../../state/turnChanges";
+import { useOptionalFileIndexSelector } from "../../state/code";
+import { useProjectEnv } from "../../state/project";
+import { bindTurnChangesEvents, findTurnChanges, loadTurnChanges, subscribeTurnChanges, turnChangesEntry } from "../../state/turnChanges";
 import { Glyph } from "../primitives/Glyph";
 import { IconButton } from "../primitives/IconButton";
 import { ActivityRow } from "./ActivityRow";
@@ -22,29 +21,14 @@ import { BodyFrame, Counts, Disclosure, TextAction, useOpenAt, useOpenChanges } 
  */
 
 function useTurnChanges(turnId: number): TurnChangeList | null {
-  const { bridge } = useApp();
   // `reload`: one per project view (a project shown again reads its changes again, painting what it had meanwhile).
-  const { projectId, onEvent, reload } = useProject();
+  const { bridge, projectId, onEvent, reload } = useProjectEnv();
   const e = turnChangesEntry(bridge, projectId);
-  const subscribe = useCallback(
-    (l: () => void) => {
-      e.listeners.add(l);
-      return () => e.listeners.delete(l);
-    },
-    [e],
-  );
-  const data = useSyncExternalStore(subscribe, () => e.data);
+  const subscribe = useCallback((l: () => void) => subscribeTurnChanges(e, l), [e]);
+  const turn = useSyncExternalStore(subscribe, () => findTurnChanges(e.data, turnId));
   useEffect(() => void loadTurnChanges(bridge, projectId, e, reload), [bridge, projectId, e, reload]);
-  useEffect(
-    () =>
-      onEvent((ev) => {
-        if (ev.type !== "change.recorded") return;
-        e.stale = true;
-        void loadTurnChanges(bridge, projectId, e);
-      }),
-    [onEvent, bridge, projectId, e],
-  );
-  return data?.find((t) => t.turn_id === turnId) ?? null;
+  useEffect(() => bindTurnChangesEvents(e, bridge, projectId, onEvent), [e, bridge, projectId, onEvent]);
+  return turn;
 }
 
 const VERB: Record<FileChangeSummary["kind"], string> = { created: "Added", deleted: "Deleted", modified: "Edited" };
@@ -52,7 +36,7 @@ const VERB: Record<FileChangeSummary["kind"], string> = { created: "Added", dele
 export const TurnChanges = memo(function TurnChanges({ turnId }: { turnId: number }) {
   const turn = useTurnChanges(turnId);
   const openChanges = useOpenChanges();
-  const code = useOptionalCode();
+  const foldersCount = useOptionalFileIndexSelector((s) => s.foldersCount, 0);
   // Collapsed: the count and the +/− totals. Listed: a row per file (the same row and body as an edit call); `open` are the
   // rows whose diff shows.
   const [listed, setListed] = useState(false);
@@ -60,7 +44,7 @@ export const TurnChanges = memo(function TurnChanges({ turnId }: { turnId: numbe
   if (!turn || turn.files.length === 0) return null;
   const keys = turn.files.map((f) => rowKey(turn.turn_id, f));
   // The folder is named only when this turn touched more than one (the same rule as the tool rows).
-  const multi = (code?.folders.length ?? 0) > 1 && new Set(turn.files.map((f) => f.folder)).size > 1;
+  const multi = foldersCount > 1 && new Set(turn.files.map((f) => f.folder)).size > 1;
   const toggle = (key: string, on: boolean) =>
     setOpen((s) => {
       const next = new Set(s);
@@ -195,8 +179,7 @@ function FileChange(props: { turnId: number; file: FileChangeSummary }) {
 }
 
 function useFileDiff(file: FileChangeSummary): Loaded {
-  const { bridge } = useApp();
-  const { projectId } = useProject();
+  const { bridge, projectId } = useProjectEnv();
   const [loaded, setLoaded] = useState<Loaded>({ status: "loading" });
   const ids = useMemo(() => netIds(file), [file]);
   const canRead = Boolean(bridge.getChange);

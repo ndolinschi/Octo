@@ -7,7 +7,7 @@ import { cn } from "../../lib/cn";
 import { useCode } from "../../state/code";
 import { planRefreshDirs } from "../../state/dirCache";
 import { TREE_DEFAULT, TREE_MAX, TREE_MIN, useFileFilter, useFileView } from "../../state/fileView";
-import { useProject } from "../../state/project";
+import { useProjectEnv, useProjectMetaSelector } from "../../state/project";
 import type { TabId } from "../../state/workspace/layout";
 import { useWorkspace } from "../../state/workspace/WorkspaceProvider";
 import { IconButton } from "../primitives/IconButton";
@@ -39,7 +39,8 @@ export const TreeColumn = memo(function TreeColumn(props: {
 }) {
   const code = useCode();
   const fv = useFileView();
-  const { onEvent, live } = useProject();
+  const { onEvent } = useProjectEnv();
+  const live = useProjectMetaSelector((m) => m.live);
   const { filter, setFilter } = useFileFilter();
   const deferredFilter = useDeferredValue(filter);
   const ws = useWorkspace();

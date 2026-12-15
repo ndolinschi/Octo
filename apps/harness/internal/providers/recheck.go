@@ -17,6 +17,12 @@ func (s *Service) Recheck(ctx context.Context, id string) (Provider, error) {
 		p, _ := s.Provider(id)
 		return p, nil
 	}
+	if id == IDOpenCodeAPI {
+		if p, ok := s.recheckOpenCode(ctx); ok {
+			return p, nil
+		}
+		return Provider{}, ErrUnknownAgent
+	}
 	if _, ok := s.agent(id); !ok {
 		return Provider{}, ErrUnknownAgent
 	}

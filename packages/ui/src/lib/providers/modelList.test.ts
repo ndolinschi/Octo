@@ -437,3 +437,70 @@ test("choosable and searching name a model of an account 'Claude Code · Work / 
   const row = found.level === "top" ? found.groups.flatMap((g) => g.rows).find((r) => r.kind === "model") : undefined;
   assert.equal(row?.kind === "model" && row.agentLabel, "Claude Code · Work");
 });
+
+test("pickerView and choosable emit opencode:<id> values for opencode-api while keeping acp:opencode separate", () => {
+  const dual: ProviderList = {
+    connected: 3,
+    suggested: { orchestrator: "claude-sonnet-5-5", fast: "claude-sonnet-5-5", balanced: "claude-sonnet-5-5", deep: "claude-sonnet-5-5" },
+    providers: [
+      provider({
+        id: "api",
+        kind: "api",
+        label: "Anthropic API",
+        state: "ready",
+        models: [model("claude-sonnet-5-5", "Claude Sonnet 5.5")],
+      }),
+      provider({
+        id: "opencode-api",
+        kind: "api",
+        label: "OpenCode API",
+        state: "ready",
+        models: [model("claude-sonnet-4-5", "Claude Sonnet 4.5"), model("gpt-5.2-codex", "GPT-5.2 Codex")],
+        accepts_custom_model: true,
+      }),
+      provider({
+        id: "opencode",
+        kind: "agent",
+        label: "OpenCode",
+        state: "ready",
+        models: [model("opencode/big-pickle", "Big Pickle")],
+        flat_rate: true,
+      }),
+    ],
+  };
+
+  const top = pickerView(dual);
+  assert.equal(top.level, "top");
+  if (top.level !== "top") return;
+  assert.deepEqual(
+    top.groups.map((g) => [g.key, g.label, g.rows.map((r) => (r.kind === "model" || r.kind === "agent" ? r.value : r.key))]),
+    [
+      ["api", "Anthropic API", ["claude-sonnet-5-5"]],
+      ["opencode-api", "OpenCode API", ["opencode:claude-sonnet-4-5", "opencode:gpt-5.2-codex"]],
+      ["agents", "Agents", ["acp:opencode"]],
+    ],
+  );
+
+  // Search matches opencode-api models by provider label or opencode: prefix.
+  const searched = pickerView(dual, { query: "opencode codex" });
+  assert.equal(searched.level, "top");
+  if (searched.level !== "top") return;
+  assert.deepEqual(
+    searched.groups.flatMap((g) => g.rows.map((r) => (r.kind === "model" ? r.value : r.key))),
+    ["opencode:gpt-5.2-codex"],
+  );
+
+  // Hidden models match opencode:<id> values cleanly.
+  const hidden = pickerView(dual, { hidden: new Set(["opencode:gpt-5.2-codex"]) });
+  assert.deepEqual(hidden.level === "top" ? hidden.groups.find((g) => g.key === "opencode-api")?.rows.map((r) => (r.kind === "model" ? r.value : "")) : [], [
+    "opencode:claude-sonnet-4-5",
+  ]);
+
+  assert.deepEqual(choosable(dual), [
+    { group: "Anthropic API", value: "claude-sonnet-5-5", label: "Claude Sonnet 5.5" },
+    { group: "OpenCode API", value: "opencode:claude-sonnet-4-5", label: "Claude Sonnet 4.5" },
+    { group: "OpenCode API", value: "opencode:gpt-5.2-codex", label: "GPT-5.2 Codex" },
+    { group: "OpenCode", value: "acp:opencode", label: "OpenCode" },
+    { group: "OpenCode", value: "acp:opencode/opencode/big-pickle", label: "OpenCode · Big Pickle" },
+  ]);
+});

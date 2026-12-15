@@ -90,7 +90,7 @@ var endpointSuffixes = []string{"_BASE_URL", "_API_BASE"}
 // variable in a manifest's env to pass one on purpose.
 var (
 	denyPrefixes = []string{
-		"ANTHROPIC_", "OPENAI_", "XAI_", "GROK_CODE_", "GEMINI_", "GOOGLE_GENAI_",
+		"ANTHROPIC_", "OPENAI_", "OPENCODE_", "XAI_", "GROK_CODE_", "GEMINI_", "GOOGLE_GENAI_",
 		"GOOGLE_API_KEY", "OPENROUTER_", "HARNESS_", "OCTO_ROUTER_",
 	}
 	denyExact = map[string]bool{"OCTO_KEY": true, "OCTO_HISTORY_TOKEN_KEY": true, "OCTO_CONFIG": true}

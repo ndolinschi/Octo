@@ -15,10 +15,12 @@ import {
   useMemo,
   useRef,
   useState,
+  type ClipboardEvent,
   type KeyboardEvent,
   type ReactNode,
 } from "react";
 import { cn } from "../../lib/cn";
+import { useLatest } from "../../lib/hooks";
 import { readyLazy } from "../../lib/readyLazy";
 import { registerWarm } from "../../lib/warm";
 import { useChatSlots } from "../../state/chatSlots";
@@ -49,7 +51,7 @@ import { SENDING_NOTICE_MS } from "../../lib/constants";
 import { clearStopping, markStopping, STILL_STOPPING_MS, useStopping } from "../../lib/stopping";
 import { useTabFlags } from "../../state/tabFlags";
 import { useOptionalWorkspace } from "../../state/workspace/WorkspaceProvider";
-import { mayNearLimit, plainShaping, triggerAt } from "../../lib/composerInput";
+import { mayNearLimit, plainShaping, plainShapingIncremental, triggerAt } from "../../lib/composerInput";
 import type * as SizeModule from "../../lib/messageSize";
 import { usePhone } from "../../lib/phone";
 import { useNewSession, type StartedSession } from "./useNewSession";
@@ -151,6 +153,119 @@ const loadSizer = () => import("../../lib/messageSize");
 
 type MenuState = { mode: "button" } | { mode: "inline"; start: number; query: string };
 
+type ComposerInputHandle = {
+  getText(): string;
+  setText(value: string): void;
+  place(value: string, caret?: number): void;
+  focus(): void;
+  getSelection(): { start: number; end: number };
+};
+
+type ComposerInputProps = {
+  draft: ComposerDraft | undefined;
+  inputId: string;
+  labelId: string;
+  disabled: boolean;
+  placeholder: string;
+  commandNames: readonly string[];
+  inlineOpen: boolean;
+  slashOpen: boolean;
+  activeDescendant: string | undefined;
+  controlsId: string | undefined;
+  onHasTextChange: (hasText: boolean) => void;
+  onLargeTextChange: (largeText: string) => void;
+  onEdited: () => void;
+  onTrigger: (value: string, caret: number) => void;
+  onKeyDown: (e: KeyboardEvent<HTMLTextAreaElement>) => void;
+  onPasteFiles: (e: ClipboardEvent<HTMLTextAreaElement>) => void;
+  onBlur: () => void;
+};
+
+/** Isolates typing state inside the input leaf so keystrokes never re-render ComposerView, chips, or SendButton. */
+const ComposerInput = memo(
+  forwardRef<ComposerInputHandle, ComposerInputProps>(function ComposerInput(props, handle) {
+    const { text, setText, area, place } = useComposerText(props.draft);
+    const textRef = useLatest(text);
+    const [pastingLong, setPastingLong] = useState(false);
+    const [highlightActive, setHighlightActive] = useState(false);
+    const longWord = plainShapingIncremental(text) || pastingLong;
+
+    const hasText = text.trim().length > 0;
+    const { onHasTextChange, onLargeTextChange } = props;
+    useEffect(() => onHasTextChange(hasText), [hasText, onHasTextChange]);
+
+    const nearLimit = mayNearLimit(text);
+    useEffect(() => onLargeTextChange(nearLimit ? text : ""), [nearLimit, text, onLargeTextChange]);
+
+    useImperativeHandle(
+      handle,
+      () => ({
+        getText: () => textRef.current,
+        setText,
+        place,
+        focus: () => area.current?.focus(),
+        getSelection: () => ({
+          start: area.current?.selectionStart ?? textRef.current.length,
+          end: area.current?.selectionEnd ?? textRef.current.length,
+        }),
+      }),
+      [textRef, setText, place, area],
+    );
+
+    const onKeyDownRef = useLatest(props.onKeyDown);
+    const onPasteRef = useLatest(props.onPasteFiles);
+    const onBlurRef = useLatest(props.onBlur);
+
+    return (
+      /* C6: the top padding sits outside the scrolling text, so a long prompt never scrolls it away. */
+      <div data-composer-pad className="relative pt-3 pb-2">
+        <div className="relative">
+          <Suspense fallback={null}>
+            <ComposerHighlight text={text} area={area} commands={props.commandNames} onActiveChange={setHighlightActive} />
+          </Suspense>
+          <textarea
+            id={props.inputId}
+            aria-labelledby={props.labelId}
+            data-composer-input
+            ref={area}
+            rows={1}
+            value={text}
+            data-long-word={longWord || undefined}
+            disabled={props.disabled}
+            onChange={(e) => {
+              props.onEdited();
+              setText(e.target.value);
+              setPastingLong(false);
+              props.onTrigger(e.target.value, e.target.selectionStart);
+            }}
+            onSelect={(e) => (props.inlineOpen || props.slashOpen) && props.onTrigger(e.currentTarget.value, e.currentTarget.selectionStart)}
+            onKeyDown={(e) => onKeyDownRef.current(e)}
+            onPaste={(e) => {
+              if (!longWord && plainShaping(e.clipboardData.getData("text/plain"))) flushSync(() => setPastingLong(true));
+              onPasteRef.current(e);
+            }}
+            onBlur={() => onBlurRef.current()}
+            placeholder={props.placeholder}
+            // 7a (ARIA 1.2): the "@" and "/" menus are listboxes driven by aria-activedescendant, so the field is a combobox
+            // (aria-expanded is not allowed on a plain textbox; aria-multiline is not allowed on a combobox). A combobox's
+            // popup is a listbox by default, so no aria-haspopup.
+            role="combobox"
+            aria-autocomplete="list"
+            aria-expanded={props.inlineOpen || props.slashOpen}
+            aria-controls={props.controlsId}
+            aria-activedescendant={props.activeDescendant}
+            aria-keyshortcuts="Enter Shift+Enter Control+Enter Escape"
+            className={cn(
+              "octo-composer-input relative block w-full resize-none overscroll-contain bg-transparent px-3 wrap-anywhere placeholder:text-fg-3 focus:outline-none focus-visible:shadow-none disabled:cursor-not-allowed",
+              highlightActive ? "text-transparent caret-fg" : "text-fg",
+            )}
+          />
+        </div>
+      </div>
+    );
+  }),
+);
+
 /**
  * The composer (decision 62): one container (radius 14, raised, hairline that brightens on focus;
  * no glow, decision 87). Inside: the pills (queued messages, line comments, attached files), the text area
@@ -158,7 +273,9 @@ type MenuState = { mode: "button" } | { mode: "inline"; start: number; query: st
  * round 3: narrow: mode, then model, then folder), the context ring and one round button that is Send, Stop, or Queue.
  */
 const ComposerView = forwardRef<ComposerHandle, ComposerProps>(function Composer(props, handle) {
-  const { text, setText, area, place } = useComposerText(props.draft);
+  const inputRef = useRef<ComposerInputHandle>(null);
+  const [hasText, setHasText] = useState(() => (props.draft?.value.trim().length ?? 0) > 0);
+  const [largeText, setLargeText] = useState("");
   const pics = useImages();
   const attach = useAttachments(pics.add);
   const host = useHost();
@@ -188,7 +305,6 @@ const ComposerView = forwardRef<ComposerHandle, ComposerProps>(function Composer
   const slashRef = useRef<SlashMenuHandle>(null);
   const [slash, setSlash] = useState<{ query: string } | null>(null);
   const [slashActive, setSlashActive] = useState<string | null>(null);
-  const [highlightActive, setHighlightActive] = useState(false);
   const [modelRequest, setModelRequest] = useState<{ n: number; query: string } | undefined>(undefined);
   const tabFlags = useTabFlags();
   const disabledSlash = useMemo(() => disabledSlashCommands(tabFlags), [tabFlags]);
@@ -232,15 +348,15 @@ const ComposerView = forwardRef<ComposerHandle, ComposerProps>(function Composer
   useImperativeHandle(
     handle,
     () => ({
-      focus: () => area.current?.focus(),
-      fill: (value) => place(value),
+      focus: () => inputRef.current?.focus(),
+      fill: (value) => inputRef.current?.place(value),
       addFiles: (files) => addAttachedFiles(files),
       refinePlan: () => {
         void Promise.resolve(modeChoose?.("plan")).catch(() => undefined);
-        area.current?.focus();
+        inputRef.current?.focus();
       },
     }),
-    [area, place, modeChoose, addAttachedFiles],
+    [modeChoose, addAttachedFiles],
   );
 
   const overlay = menu !== null || slash !== null || commentsOpen || chipOpen > 0 || sub !== null;
@@ -256,11 +372,11 @@ const ComposerView = forwardRef<ComposerHandle, ComposerProps>(function Composer
 
   const disabled = props.disabledReason !== null;
   const pendingComments = props.comments?.count ?? 0;
-  const hasContent = text.trim().length > 0 || attach.files.length > 0 || pics.ready.length > 0 || pendingComments > 0;
+  const hasContent = hasText || attach.files.length > 0 || pics.ready.length > 0 || pendingComments > 0;
   const canSend = !disabled && !sending && !pics.busy && hasContent;
   // P2-6: the harness refuses a body over 1 MiB; the size shows near the limit and a longer message is not sent.
   // Counted in a deferred render, off the keystroke (a pass over a 2.4 MB text is ~20 ms).
-  const sizedText = useDeferredValue(text);
+  const sizedText = useDeferredValue(largeText);
   const large = mayNearLimit(sizedText);
   const [sizer, setSizer] = useState<typeof SizeModule | null>(null);
   useEffect(() => {
@@ -268,12 +384,9 @@ const ComposerView = forwardRef<ComposerHandle, ComposerProps>(function Composer
     if (large && !sizer) void loadSizer().then(setSizer, () => undefined);
   }, [large, sizer]);
   const size = useMemo(() => (large && sizer ? sizer.messageSize(sizedText) : null), [large, sizer, sizedText]);
-  // Set before a paste that brings one goes in (the browser lays the text out once while inserting it): see `plainShaping`.
-  const [pastingLong, setPastingLong] = useState(false);
-  const plainText = useMemo(() => plainShaping(text), [text]);
-  const longWord = plainText || pastingLong;
   /** The refusal of a message too long to send (until the text is edited). */
   const [refused, setRefused] = useState<string | null>(null);
+  const refusedRef = useLatest(refused);
 
   /** Runs an Octo command; one that waits for the model shows its line at once and ignores a second Enter meanwhile. */
   const runOcto = async (name: string, args: string) => {
@@ -290,12 +403,12 @@ const ComposerView = forwardRef<ComposerHandle, ComposerProps>(function Composer
     }
   };
 
-  const outgoing = () => withAttachments(text.trim(), attach.files);
+  const outgoing = () => withAttachments((inputRef.current?.getText() ?? "").trim(), attach.files);
   const queue = () => {
     const message = outgoing() || (pics.ready.length ? "See the attached image." : "");
     if (!message || disabled) return;
     props.queue.add(message);
-    setText("");
+    inputRef.current?.setText("");
     attach.clear();
     pics.clear();
   };
@@ -305,11 +418,11 @@ const ComposerView = forwardRef<ComposerHandle, ComposerProps>(function Composer
     setSlash(null);
     setStarted(null);
     setError(null);
-    setText("");
+    inputRef.current?.setText("");
     try {
       const result = await startNew(withAttachments(args, attach.files), pics.ready);
       if (result && "failed" in result) {
-        setText(kept);
+        inputRef.current?.setText(kept);
         setError(result.failed);
         return;
       }
@@ -317,7 +430,7 @@ const ComposerView = forwardRef<ComposerHandle, ComposerProps>(function Composer
       pics.clear();
       if (result) setStarted(result.started);
     } catch (e) {
-      setText(kept);
+      inputRef.current?.setText(kept);
       setError(errorMessage(e));
     }
   };
@@ -332,6 +445,7 @@ const ComposerView = forwardRef<ComposerHandle, ComposerProps>(function Composer
   };
   const submit = async () => {
     if (!canSend || submittingRef.current) return;
+    const text = inputRef.current?.getText() ?? "";
     submittingRef.current = true;
     try {
       // An Octo command typed out in full runs here; an agent's is sent as typed (B11).
@@ -352,7 +466,7 @@ const ComposerView = forwardRef<ComposerHandle, ComposerProps>(function Composer
       }
       setStarted(null);
       if (octo && attach.files.length === 0) {
-        setText("");
+        inputRef.current?.setText("");
         setSlash(null);
         await runOcto(octo.command.name, octo.args);
         return;
@@ -377,7 +491,7 @@ const ComposerView = forwardRef<ComposerHandle, ComposerProps>(function Composer
         // Images only: the harness wants some text with them.
         const body = outgoing() || (pics.ready.length ? "See the attached image." : "");
         await props.onSend(body, pics.ready.length ? { attachments: pics.ready } : undefined);
-        setText("");
+        inputRef.current?.setText("");
         attach.clear();
         pics.clear();
       } catch (e) {
@@ -395,51 +509,69 @@ const ComposerView = forwardRef<ComposerHandle, ComposerProps>(function Composer
     }
   };
 
-  /** Re-reads the word at the caret: opens, updates or closes the inline menu. */
-  const syncTrigger = (value: string, caret: number) => {
-    const q = slashQuery(value, caret);
-    setSlash(q === null ? null : { query: q });
-    if (q !== null) {
-      preloadSlashRunner();
-      setMenu(null);
-      return;
-    }
-    // Only the words before the caret are read (P1-5: a pasted megabyte must not be scanned on every keystroke).
-    const at = triggerAt(value, caret);
-    if (at) setMenu({ mode: "inline", ...at });
-    else setMenu((cur) => (cur?.mode === "inline" ? null : cur));
-  };
+  const slashLatest = useLatest(slash);
+  const menuLatest = useLatest(menu);
+  const onEdited = useCallback(() => {
+    historyRef.current = INITIAL_HISTORY;
+    if (refusedRef.current !== null) setRefused(null);
+  }, [refusedRef]);
+
+  /** Re-reads the word at the caret: opens, updates or closes the inline menu without re-rendering when unchanged. */
+  const syncTrigger = useCallback(
+    (value: string, caret: number) => {
+      const q = slashQuery(value, caret);
+      const curSlash = slashLatest.current;
+      if (q === null) {
+        if (curSlash !== null) setSlash(null);
+      } else {
+        if (curSlash?.query !== q) setSlash({ query: q });
+        preloadSlashRunner();
+        if (menuLatest.current !== null) setMenu(null);
+        return;
+      }
+      // Only the words before the caret are read (P1-5: a pasted megabyte must not be scanned on every keystroke).
+      const at = triggerAt(value, caret);
+      if (at) {
+        setMenu((cur) => (cur?.mode === "inline" && cur.start === at.start && cur.query === at.query ? cur : { mode: "inline", ...at }));
+      } else if (menuLatest.current?.mode === "inline") {
+        setMenu(null);
+      }
+    },
+    [slashLatest, menuLatest],
+  );
   // Closing the button-opened menu gives focus back: Esc to the "+" that opened it (decision 95 b), a pick or a click to the text.
   const closeMenu = useCallback(
     (reason?: "escape") => {
       setMenu((cur) => {
-        if (cur?.mode === "button") requestAnimationFrame(() => (reason === "escape" ? plus : area).current?.focus());
+        if (cur?.mode === "button") requestAnimationFrame(() => (reason === "escape" ? plus.current : inputRef.current)?.focus());
         return null;
       });
     },
-    [area, plus],
+    [plus],
   );
   const openComments = useCallback(() => setCommentsOpen(true), []);
 
   const pick = (p: MenuPick) => {
-    const el = area.current;
+    const inp = inputRef.current;
+    const text = inp?.getText() ?? "";
+    const sel = inp?.getSelection() ?? { start: text.length, end: text.length };
     const current = menu;
     setMenu(null);
     if ("run" in p) {
       // Inline: the trigger and its query were only a way into the menu.
-      if (current?.mode === "inline" && el) setText(text.slice(0, current.start) + text.slice(el.selectionStart));
+      if (current?.mode === "inline" && inp) inp.setText(text.slice(0, current.start) + text.slice(sel.start));
       p.run();
       return;
     }
-    const caret = el?.selectionStart ?? text.length;
+    const caret = sel.start;
     const from = current?.mode === "inline" ? current.start : caret;
-    const to = current?.mode === "inline" ? caret : (el?.selectionEnd ?? caret);
+    const to = current?.mode === "inline" ? caret : sel.end;
     const before = text.slice(0, from);
     const after = text.slice(to);
     const lead = before && !/\s$/.test(before) ? " " : "";
     // Never two spaces: the pick's trailing space is dropped when a space already follows.
     const insert = /^\s/.test(after) ? p.insert.replace(/\s+$/, "") : p.insert;
-    place(before + lead + insert + after, (before + lead + insert).length + (insert === p.insert ? 0 : 1));
+    inp?.place(before + lead + insert + after, (before + lead + insert).length + (insert === p.insert ? 0 : 1));
   };
 
   const chooseSlash = (row: SlashRow, how: "run" | "complete") => {
@@ -447,14 +579,14 @@ const ComposerView = forwardRef<ComposerHandle, ComposerProps>(function Composer
     // A command that needs an argument, and every agent command, goes into the text to be completed; one whose argument is
     // optional runs on Enter or a click (Tab completes it); the rest run now.
     if (row.group === "agent" || (row.args && !(how === "run" && argsOptional(row)))) {
-      place(`/${row.name} `);
+      inputRef.current?.place(`/${row.name} `);
       return;
     }
     if (row.name === "new") {
       void runNew("", "/new");
       return;
     }
-    setText("");
+    inputRef.current?.setText("");
     void runOcto(row.name, "");
   };
 
@@ -485,13 +617,14 @@ const ComposerView = forwardRef<ComposerHandle, ComposerProps>(function Composer
     if ((e.key === "ArrowUp" || e.key === "ArrowDown") && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && props.recentRequests.length > 0) {
       const up = e.key === "ArrowUp";
       const el = e.currentTarget;
+      const text = el.value;
       const edge = el.selectionStart === el.selectionEnd && !(up ? text.slice(0, el.selectionStart) : text.slice(el.selectionStart)).includes("\n");
       if (edge && (historyRef.current.index >= 0 || (up && !text))) {
         const next = stepHistory(props.recentRequests, historyRef.current, up ? -1 : 1, text);
         if (next) {
           e.preventDefault();
           historyRef.current = next.state;
-          place(next.text);
+          inputRef.current?.place(next.text);
           return;
         }
       }
@@ -524,6 +657,10 @@ const ComposerView = forwardRef<ComposerHandle, ComposerProps>(function Composer
     });
   };
   const inlineOpen = menu?.mode === "inline";
+  const onInputBlur = useCallback(() => {
+    if (menuLatest.current?.mode === "inline") setMenu(null);
+    if (slashLatest.current !== null) setSlash(null);
+  }, [menuLatest, slashLatest]);
   const pickHostImages = host.pickImages;
   const pickImage = useCallback(() => {
     if (pickHostImages) void pickHostImages().then(addAttachedFiles, () => undefined);
@@ -730,7 +867,7 @@ const ComposerView = forwardRef<ComposerHandle, ComposerProps>(function Composer
             // A click on the container's padding (or the text box's fixed top padding) still puts the caret in the text.
             if (e.target === e.currentTarget || (e.target instanceof HTMLElement && e.target.hasAttribute("data-composer-pad"))) {
               e.preventDefault();
-              area.current?.focus();
+              inputRef.current?.focus();
             }
           }}
           {...attach.dropProps}
@@ -753,55 +890,26 @@ const ComposerView = forwardRef<ComposerHandle, ComposerProps>(function Composer
           <label id={labelId} htmlFor={inputId} className="sr-only">
             Message Octo
           </label>
-          {/* C6: the top padding sits outside the scrolling text, so a long prompt never scrolls it away. */}
-          <div data-composer-pad className="relative pt-3 pb-2">
-            <div className="relative">
-              <Suspense fallback={null}>
-                <ComposerHighlight text={text} area={area} commands={commandNames} onActiveChange={setHighlightActive} />
-              </Suspense>
-              <textarea
-                id={inputId}
-                aria-labelledby={labelId}
-                data-composer-input
-                ref={area}
-                rows={1}
-                value={text}
-                data-long-word={longWord || undefined}
-                disabled={disabled}
-                onChange={(e) => {
-                  historyRef.current = INITIAL_HISTORY;
-                  setText(e.target.value);
-                  setRefused(null);
-                  setPastingLong(false);
-                  syncTrigger(e.target.value, e.target.selectionStart);
-                }}
-                onSelect={(e) => (inlineOpen || slash !== null) && syncTrigger(e.currentTarget.value, e.currentTarget.selectionStart)}
-                onKeyDown={onKeyDown}
-                onPaste={(e) => {
-                  if (!longWord && plainShaping(e.clipboardData.getData("text/plain"))) flushSync(() => setPastingLong(true));
-                  attach.onPaste(e);
-                }}
-                onBlur={() => {
-                  if (inlineOpen) setMenu(null);
-                  setSlash(null);
-                }}
-                placeholder={props.disabledReason ?? (phone ? "Ask anything" : "Ask anything, @ to mention a file")}
-                // 7a (ARIA 1.2): the "@" and "/" menus are listboxes driven by aria-activedescendant, so the field is a combobox
-                // (aria-expanded is not allowed on a plain textbox; aria-multiline is not allowed on a combobox). A combobox's
-                // popup is a listbox by default, so no aria-haspopup.
-                role="combobox"
-                aria-autocomplete="list"
-                aria-expanded={inlineOpen || slash !== null}
-                aria-controls={slash ? slashListId : inlineOpen ? listId : undefined}
-                aria-activedescendant={slash ? (slashActive ?? undefined) : inlineOpen && activeOption ? activeOption : undefined}
-                aria-keyshortcuts="Enter Shift+Enter Control+Enter Escape"
-                className={cn(
-                  "octo-composer-input relative block w-full resize-none overscroll-contain bg-transparent px-3 wrap-anywhere placeholder:text-fg-3 focus:outline-none focus-visible:shadow-none disabled:cursor-not-allowed",
-                  highlightActive ? "text-transparent caret-fg" : "text-fg",
-                )}
-              />
-            </div>
-          </div>
+          <ComposerInput
+            ref={inputRef}
+            draft={props.draft}
+            inputId={inputId}
+            labelId={labelId}
+            disabled={disabled}
+            placeholder={props.disabledReason ?? (phone ? "Ask anything" : "Ask anything, @ to mention a file")}
+            commandNames={commandNames}
+            inlineOpen={inlineOpen}
+            slashOpen={slash !== null}
+            activeDescendant={slash ? (slashActive ?? undefined) : inlineOpen && activeOption ? activeOption : undefined}
+            controlsId={slash ? slashListId : inlineOpen ? listId : undefined}
+            onHasTextChange={setHasText}
+            onLargeTextChange={setLargeText}
+            onEdited={onEdited}
+            onTrigger={syncTrigger}
+            onKeyDown={onKeyDown}
+            onPasteFiles={attach.onPaste}
+            onBlur={onInputBlur}
+          />
           <div data-composer-row className="box-content flex h-7 min-w-0 items-center gap-1 px-1.5 pb-2">
             <IconButton
               ref={plus}

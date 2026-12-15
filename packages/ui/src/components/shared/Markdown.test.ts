@@ -43,3 +43,11 @@ test("streaming mermaid blocks render source with a quiet waiting status", () =>
   assert.match(out, /Waiting for diagram…/);
   assert.match(out, /graph TD/);
 });
+
+test("streaming unclosed code fence renders plain pre/code block without waiting diagram label", () => {
+  const out = renderToStaticMarkup(createElement(Markdown, { text: "Intro\n\n```ts\nconst answer = 42;\nconsole.log(answer)", streaming: true }));
+  assert.match(out, /octo-code-surface/);
+  assert.match(out, />ts</);
+  assert.match(out, /const answer = 42;/);
+  assert.doesNotMatch(out, /Waiting for diagram/);
+});

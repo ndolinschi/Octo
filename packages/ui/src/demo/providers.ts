@@ -75,6 +75,21 @@ const API_MODELS: ProviderModel[] = [
   { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5", source: "catalogue" },
   { id: "claude-haiku-5-5", label: "Claude Haiku 5.5", source: "catalogue" },
 ];
+const OPENCODE_ZEN_MODELS: ProviderModel[] = [
+  { id: "claude-sonnet-4-5", label: "Claude Sonnet 4.5", source: "catalogue" },
+  { id: "claude-opus-4-6", label: "Claude Opus 4.6", source: "catalogue" },
+  { id: "gpt-5.2-codex", label: "GPT-5.2 Codex", source: "catalogue" },
+  { id: "gpt-5.2", label: "GPT-5.2", source: "catalogue" },
+  { id: "qwen3-coder", label: "Qwen3 Coder", source: "catalogue" },
+  { id: "deepseek-v3", label: "DeepSeek V3", source: "catalogue" },
+];
+const OPENCODE_GO_MODELS: ProviderModel[] = [
+  { id: "glm-4.7", label: "GLM-4.7", source: "catalogue" },
+  { id: "kimi-k2", label: "Kimi K2", source: "catalogue" },
+  { id: "minimax-m2", label: "MiniMax M2", source: "catalogue" },
+  { id: "qwen3-coder", label: "Qwen3 Coder", source: "catalogue" },
+  { id: "deepseek-v3", label: "DeepSeek V3", source: "catalogue" },
+];
 /** An agent's models carry their id as the label (the harness has no better name); one was not advertised last time. */
 const manifest = (id: string): ProviderModel => ({ id, label: id, source: "manifest" });
 /** What a refresh finds for Codex, which starts with no known model (the empty second level of the picker). */
@@ -93,6 +108,23 @@ const SEEN_AT = "2026-11-11T12:00:00Z";
 
 const settingDefs: Omit<Setting, "source" | "editable">[] = [
   { id: "ANTHROPIC_API_KEY", kind: "secret", label: "Anthropic API key", group: "keys", applies: "restart" },
+  { id: "OPENCODE_API_KEY", kind: "secret", label: "OpenCode API key", group: "keys", applies: "now" },
+  {
+    id: "OPENCODE_BASE_URL",
+    kind: "text",
+    label: "OpenCode API base URL",
+    group: "keys",
+    applies: "now",
+    hint: "OpenCode Zen (https://opencode.ai/zen/v1) or Go (https://opencode.ai/zen/go/v1).",
+  },
+  {
+    id: "OPENCODE_SDK",
+    kind: "text",
+    label: "OpenCode SDK transport",
+    group: "keys",
+    applies: "now",
+    hint: "auto (Claude via Anthropic, GPT/Codex via OpenAI Responses, others via OpenAI Chat), anthropic, or openai.",
+  },
   { id: "OCTO_ROUTER_UPSTREAM_KEY", kind: "secret", label: "Router upstream key (for example OpenRouter)", group: "router", applies: "restart" },
   {
     id: "HARNESS_MODEL_ORCHESTRATOR",
@@ -179,13 +211,15 @@ const settingDefs: Omit<Setting, "source" | "editable">[] = [
   },
 ];
 
-const URL_SETTINGS = new Set(["HARNESS_OLLAMA_BASE_URL", "OCTO_ROUTER_BASE_URL"]);
+const URL_SETTINGS = new Set(["HARNESS_OLLAMA_BASE_URL", "OCTO_ROUTER_BASE_URL", "OPENCODE_BASE_URL"]);
 
 const BOOL_DEFAULTS: Record<string, boolean> = {
   HARNESS_FEATURE_AUTO_MEMORY: true,
 };
 
 const BUILTIN: Record<string, string> = {
+  OPENCODE_BASE_URL: "https://opencode.ai/zen/v1",
+  OPENCODE_SDK: "auto",
   HARNESS_MODEL_ORCHESTRATOR: "claude-sonnet-5-5",
   HARNESS_MODEL_FAST: "claude-haiku-5-5",
   HARNESS_MODEL_BALANCED: "claude-sonnet-5-5",
@@ -293,6 +327,11 @@ export function demoProviders(options: DemoProvidersOptions = {}): Required<
 
   const providers = (): ProvidersResponse => {
     const apiReady = file.has("ANTHROPIC_API_KEY");
+    const ocReady = file.has("OPENCODE_API_KEY");
+    const rawOcUrl = file.get("OPENCODE_BASE_URL");
+    const ocUrl = typeof rawOcUrl === "string" && rawOcUrl !== "" ? rawOcUrl : (BUILTIN.OPENCODE_BASE_URL ?? "https://opencode.ai/zen/v1");
+    const ocGo = ocUrl.toLowerCase().includes("/zen/go");
+    const ocModels = ocGo ? OPENCODE_GO_MODELS : OPENCODE_ZEN_MODELS;
     // The router is listed only while one is detected (`?router=on`, below).
     const list: Provider[] = owner
       ? ownerProviders(apiReady)
@@ -308,6 +347,19 @@ export function demoProviders(options: DemoProvidersOptions = {}): Required<
             models: API_MODELS,
             default_model: "claude-sonnet-5-5",
             flat_rate: false,
+          },
+          {
+            id: "opencode-api",
+            kind: "api",
+            label: "OpenCode API",
+            state: ocReady ? "ready" : "not_connected",
+            reason: ocReady ? "" : "No OpenCode API key is configured.",
+            install_hint: "",
+            login_hint: "Add an API key in Settings (OPENCODE_API_KEY).",
+            models: ocModels,
+            default_model: ocGo ? "glm-4.7" : "claude-sonnet-4-5",
+            flat_rate: ocGo,
+            accepts_custom_model: true,
           },
           {
             id: "claude-code",
@@ -389,7 +441,8 @@ export function demoProviders(options: DemoProvidersOptions = {}): Required<
     ];
     // `?ollama=down`: nothing answers at the Ollama URL (the harness's reach probe); "Check again" with `?recheck=ok` starts it.
     const ollamaDown = knob("ollama") === "down" && !ollamaStarted;
-    list.splice(routerOn() ? 2 : 1, 0, {
+    const apiInsertAt = owner ? (routerOn() ? 2 : 1) : routerOn() ? 3 : 2;
+    list.splice(apiInsertAt, 0, {
       id: "ollama",
       kind: "ollama",
       label: "Ollama",
@@ -443,8 +496,9 @@ export function demoProviders(options: DemoProvidersOptions = {}): Required<
     );
     list.splice(0, list.length, ...all);
     const connected = list.filter((p) => p.state === "ready").length;
-    const agent = !apiReady && !none ? "acp:claude-code" : null;
-    const m = (id: string) => agent ?? (typeof file.get(id) === "string" ? String(file.get(id)) : (BUILTIN[id] ?? ""));
+    const ocSuggested = !apiReady && !routerOn() && ocReady ? `opencode:${ocGo ? "glm-4.7" : "claude-sonnet-4-5"}` : null;
+    const agent = !apiReady && !routerOn() && !ocReady && !none ? "acp:claude-code" : null;
+    const m = (id: string) => ocSuggested ?? agent ?? (typeof file.get(id) === "string" ? String(file.get(id)) : (BUILTIN[id] ?? ""));
     return {
       connected,
       suggested: {
@@ -482,6 +536,10 @@ export function demoProviders(options: DemoProvidersOptions = {}): Required<
         trace("recheck", { id });
         return providers().providers.find((x) => x.id === id) ?? null;
       }
+      if (p?.id === "opencode-api") {
+        trace("recheck", { id });
+        return p;
+      }
       if (!p || p.kind !== "agent") throw new BridgeError(404, "not_found", "no such agent");
       if (p.state === "not_logged_in" && knob("recheck") === "ok") loggedIn.add(id);
       trace("recheck", { id });
@@ -490,7 +548,15 @@ export function demoProviders(options: DemoProvidersOptions = {}): Required<
     unusable: (models) => {
       const out: ModelIssue[] = [];
       for (const [field, value] of Object.entries(models)) {
-        if (typeof value !== "string" || !value.startsWith("acp:") || field === "tier_policy") continue;
+        if (typeof value !== "string" || field === "tier_policy") continue;
+        if (value.startsWith("opencode:")) {
+          const oc = providers().providers.find((x) => x.id === "opencode-api");
+          if (!oc || oc.state !== "ready") {
+            out.push({ field, model: value, provider: "opencode-api", reason: "OpenCode API is not connected." });
+          }
+          continue;
+        }
+        if (!value.startsWith("acp:")) continue;
         const p = providers().providers.find((x) => x.id === value.slice(4).split("/")[0]);
         if (!p || p.state === "ready") continue;
         const loggedOut = p.state === "not_logged_in";

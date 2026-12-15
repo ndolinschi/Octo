@@ -61,7 +61,7 @@ func (d *DB) LastSessionMessages(ctx context.Context, id string, limit int) ([]M
 	)
 	if info.Kind == KindAgent {
 		agentID = info.AgentID
-		rows, err = d.sql.QueryContext(ctx,
+		rows, err = d.ro().QueryContext(ctx,
 			`SELECT id, role, content_json, created_at, stopped, command, session_id, tool_ms
 			 FROM messages
 			 WHERE agent_id = ? AND rewound_at IS NULL
@@ -72,7 +72,7 @@ func (d *DB) LastSessionMessages(ctx context.Context, id string, limit int) ([]M
 			return []Message{}, nil
 		}
 		agentID = info.RootAgentID
-		rows, err = d.sql.QueryContext(ctx,
+		rows, err = d.ro().QueryContext(ctx,
 			`SELECT id, role, content_json, created_at, stopped, command, session_id, tool_ms
 			 FROM messages
 			 WHERE agent_id = ? AND session_id = ? AND rewound_at IS NULL
@@ -118,7 +118,7 @@ func (d *DB) SetSessionACP(ctx context.Context, id string, a SessionACP) error {
 // SessionACPOf returns the ACP session kept for a session (ok false when none).
 func (d *DB) SessionACPOf(ctx context.Context, id string) (SessionACP, bool, error) {
 	var a SessionACP
-	err := d.sql.QueryRowContext(ctx, `SELECT acp_agent, acp_model, acp_session_id FROM sessions WHERE id = ?`, id).Scan(&a.Agent, &a.Model, &a.SessionID)
+	err := d.ro().QueryRowContext(ctx, `SELECT acp_agent, acp_model, acp_session_id FROM sessions WHERE id = ?`, id).Scan(&a.Agent, &a.Model, &a.SessionID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return a, false, nil
 	}

@@ -268,3 +268,35 @@ func BenchmarkServiceTranscript(b *testing.B) {
 		benchProjectSink = len(tr.Messages) + len(tr.Compactions) + len(tr.Conversations)
 	}
 }
+
+func BenchmarkListSessions50(b *testing.B) {
+	ctx := context.Background()
+	svc, pids := setupBenchService(b, 1, 0)
+	pid := pids[0]
+	db, err := svc.store.Get(ctx, pid)
+	if err != nil {
+		b.Fatal(err)
+	}
+	// Seed 45 additional main sessions (50 total) + notes so any N+1 shows clearly.
+	for i := 0; i < 10; i++ {
+		if _, err := db.CreateNote(ctx, fmt.Sprintf("note-%d", i), "Detailed markdown note body for benchmark testing.", "user"); err != nil {
+			b.Fatal(err)
+		}
+	}
+	for sIdx := 5; sIdx < 50; sIdx++ {
+		if _, _, err := db.CreateMainSession(ctx, projectstore.NewMainSession{
+			Title: fmt.Sprintf("Session %02d", sIdx),
+		}); err != nil {
+			b.Fatal(err)
+		}
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		views, err := svc.ListSessions(ctx, pid, SessionQuery{Kind: projectstore.KindMain, Limit: "50"})
+		if err != nil || len(views) != 50 {
+			b.Fatalf("ListSessions: len=%d err=%v", len(views), err)
+		}
+		benchProjectSink = len(views)
+	}
+}

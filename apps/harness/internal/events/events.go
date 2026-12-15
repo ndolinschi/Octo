@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"strconv"
 	"sync"
+	"unicode/utf8"
 )
 
 const (
@@ -311,14 +312,84 @@ func marshalPayload(typ string, seq int64, fields map[string]any) ([]byte, error
 	return out, nil
 }
 
+// PublishDelta delivers a MessageDelta event without allocating a map[string]any.
+func (h *Hub) PublishDelta(projectID, sessionID, agentID, text string) {
+	for {
+		s := h.stream(projectID)
+		s.mu.Lock()
+		if s.closed {
+			s.mu.Unlock()
+			continue
+		}
+		s.seq++
+		if len(s.subs) > 0 {
+			data, err := marshalDelta(s.seq, sessionID, agentID, text)
+			if err != nil {
+				slog.Error("event marshal", "type", MessageDelta, "err", err)
+			} else {
+				ev := Event{Seq: s.seq, Type: MessageDelta, Data: data}
+				for ch := range s.subs {
+					select {
+					case ch <- ev:
+					default:
+						delete(s.subs, ch)
+						close(ch)
+					}
+				}
+			}
+		}
+		s.mu.Unlock()
+		return
+	}
+}
+
+func marshalDelta(seq int64, sessionID, agentID, text string) ([]byte, error) {
+	ee := eventEncoderPool.Get().(*eventEncoder)
+	defer func() {
+		if ee.buf.Cap() <= maxPooledBufCap {
+			eventEncoderPool.Put(ee)
+		}
+	}()
+	ee.buf.Reset()
+	ee.buf.WriteString(`{"type":"message.delta","seq":`)
+	var numBuf [24]byte
+	ee.buf.Write(strconv.AppendInt(numBuf[:0], seq, 10))
+	ee.buf.WriteString(`,"agent_id":`)
+	if err := writeJSONString(&ee.buf, ee.enc, agentID); err != nil {
+		return nil, err
+	}
+	if sessionID != "" {
+		ee.buf.WriteString(`,"session_id":`)
+		if err := writeJSONString(&ee.buf, ee.enc, sessionID); err != nil {
+			return nil, err
+		}
+	}
+	ee.buf.WriteString(`,"text":`)
+	if err := writeJSONString(&ee.buf, ee.enc, text); err != nil {
+		return nil, err
+	}
+	ee.buf.WriteByte('}')
+	out := make([]byte, ee.buf.Len())
+	copy(out, ee.buf.Bytes())
+	return out, nil
+}
+
 func writeJSONString(buf *bytes.Buffer, enc *json.Encoder, s string) error {
 	origLen := buf.Len()
 	buf.WriteByte('"')
 	start := 0
-	for i := 0; i < len(s); i++ {
+	for i := 0; i < len(s); {
 		c := s[i]
-		if c >= 0x20 && c != '"' && c != '\\' && c != '<' && c != '>' && c != '&' && c < 0x80 {
+		if c >= 0x20 && c < 0x80 && c != '"' && c != '\\' && c != '<' && c != '>' && c != '&' {
+			i++
 			continue
+		}
+		if c >= 0x80 {
+			r, size := utf8.DecodeRuneInString(s[i:])
+			if r != utf8.RuneError && r != '\u2028' && r != '\u2029' {
+				i += size
+				continue
+			}
 		}
 		switch c {
 		case '"', '\\':
@@ -327,25 +398,29 @@ func writeJSONString(buf *bytes.Buffer, enc *json.Encoder, s string) error {
 			}
 			buf.WriteByte('\\')
 			buf.WriteByte(c)
-			start = i + 1
+			i++
+			start = i
 		case '\n':
 			if i > start {
 				buf.WriteString(s[start:i])
 			}
 			buf.WriteString(`\n`)
-			start = i + 1
+			i++
+			start = i
 		case '\r':
 			if i > start {
 				buf.WriteString(s[start:i])
 			}
 			buf.WriteString(`\r`)
-			start = i + 1
+			i++
+			start = i
 		case '\t':
 			if i > start {
 				buf.WriteString(s[start:i])
 			}
 			buf.WriteString(`\t`)
-			start = i + 1
+			i++
+			start = i
 		default:
 			buf.Truncate(origLen)
 			if err := enc.Encode(s); err != nil {

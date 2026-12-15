@@ -4,12 +4,11 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net/http"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
-
-	"github.com/anthropics/anthropic-sdk-go/v2"
 
 	"github.com/ndolinschi/Octo/apps/harness/internal/agent"
 	"github.com/ndolinschi/Octo/apps/harness/internal/approval"
@@ -22,6 +21,7 @@ import (
 	"github.com/ndolinschi/Octo/apps/harness/internal/memory"
 	"github.com/ndolinschi/Octo/apps/harness/internal/middleware"
 	"github.com/ndolinschi/Octo/apps/harness/internal/modes"
+	"github.com/ndolinschi/Octo/apps/harness/internal/openaiclient"
 	"github.com/ndolinschi/Octo/apps/harness/internal/plugins"
 	"github.com/ndolinschi/Octo/apps/harness/internal/prices"
 	"github.com/ndolinschi/Octo/apps/harness/internal/proctree"
@@ -53,7 +53,7 @@ type NoteBook interface {
 }
 
 type Options struct {
-	Client   anthropic.Client
+	Client   agent.ModelClient
 	MaxTurns int
 	Stream   bool
 	// NoPromptCaching drops the cache_control breakpoints from every request.
@@ -153,6 +153,15 @@ type Options struct {
 	CodeMode CodeModeFactory
 	// Children tracks spawned managed subprocesses (ACP terminals) for crash reaping.
 	Children *proctree.Ledger
+	// OpenCode configures direct opencode:<model> dispatch (Zen/Go API).
+	OpenCodeAPIKey      string
+	OpenCodeBaseURL     string
+	OpenCodeSDK         string
+	OpenCodeKeyFunc     func() string
+	OpenCodeBaseURLFunc func() string
+	OpenCodeSDKFunc     func() string
+	// ResponseObserver reports response headers from direct OpenCode API requests.
+	ResponseObserver func(host, model string, header http.Header)
 }
 
 // Orchestrator runs project turns: one at a time per main session (several sessions of a project at once,
@@ -193,6 +202,15 @@ type Orchestrator struct {
 	ollamaURL         atomic.Pointer[string] // overrides Options.OllamaBaseURL (SetOllama)
 	smallModel        atomic.Pointer[string] // overrides Options.SmallCompletionModel (SetOllama)
 	completionModeVal atomic.Pointer[string] // overrides Options.CompletionMode (SetCompletionMode)
+
+	openCodeMu      sync.RWMutex
+	openCodeKeyVal  string
+	openCodeKeySet  bool
+	openCodeBaseVal string
+	openCodeSDKVal  string
+	ocClientBase    string
+	ocAnthropic     agent.ModelClient
+	ocOpenAI        *openaiclient.Client
 
 	// autopilotMu guards autopilotSteps and cancel epochs (reset/bumped on cancel/clear/rewind).
 	autopilotMu        sync.Mutex

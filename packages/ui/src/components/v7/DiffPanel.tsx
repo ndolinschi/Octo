@@ -1,5 +1,5 @@
 import { ArrowLeft, Check, ChevronDown, ChevronUp, ExternalLink, Undo2 } from "lucide-react";
-import { memo, type ReactNode } from "react";
+import { memo, useCallback, useState, type ReactNode } from "react";
 import { cn } from "../../lib/cn";
 import { useDelayedLoading } from "../../lib/hooksMore";
 import { kindLabel, kindLetter, splitPath, type DiffLayout } from "../../lib/v7/changes";
@@ -17,6 +17,7 @@ import { LineCounts } from "./parts";
 import type { DiffState, RowState, Selection } from "./useChanges";
 
 const KIND_TONE = { A: "text-ok", M: "text-fg-3", D: "text-err" } as const;
+const NO_COMMENTED: readonly { start: number; end: number }[] = [];
 
 /**
  * The right side of the changes view: a 40px row like the file view's breadcrumb (back on narrow panes, the file,
@@ -51,7 +52,55 @@ export const DiffPanel = memo(function DiffPanel(props: {
   const reverting = props.row !== undefined && "reverting" in props.row;
   const problem = props.row !== undefined && "problem" in props.row ? props.row.problem : null;
   const loading = useDelayedLoading(props.diff.status === "loading");
-  const canOpen = props.onOpenFile !== undefined && file.kind !== "deleted";
+  const { onOpenFile } = props;
+  const canOpen = onOpenFile !== undefined && file.kind !== "deleted";
+  const onGoToLine = useCallback((line: number) => onOpenFile?.(line), [onOpenFile]);
+
+  const hasReady = props.diff.status === "ready" && "before" in props.diff;
+  const [lastReady, setLastReady] = useState<{ path: string; before: string; after: string; flash: number } | null>(() =>
+    hasReady && "before" in props.diff ? { path: file.path, before: props.diff.before, after: props.diff.after, flash: props.flash } : null,
+  );
+  if (
+    hasReady &&
+    "before" in props.diff &&
+    (lastReady?.path !== file.path || lastReady.before !== props.diff.before || lastReady.after !== props.diff.after || lastReady.flash !== props.flash)
+  ) {
+    setLastReady({ path: file.path, before: props.diff.before, after: props.diff.after, flash: props.flash });
+  }
+
+  let cover: ReactNode = null;
+  if (!hasReady) {
+    if (props.diff.status === "ready" && "unavailable" in props.diff) {
+      cover = <EmptyState title={props.diff.unavailable}>Only line counts are shown, but revert still works because the earlier content was kept.</EmptyState>;
+    } else if (props.diff.status === "error") {
+      cover = (
+        <EmptyState
+          title="The diff did not load"
+          tone="err"
+          actions={
+            <Button size="sm" variant="secondary" onClick={props.onRetry}>
+              Retry
+            </Button>
+          }
+        >
+          {props.diff.message}.
+        </EmptyState>
+      );
+    } else {
+      cover = loading ? (
+        <div className="flex min-h-0 flex-1 flex-col">
+          <div aria-hidden className="flex-[42]" />
+          <div className="flex justify-center">
+            <Spinner />
+          </div>
+          <div aria-hidden className="flex-[58]" />
+        </div>
+      ) : (
+        <div className="min-h-0 flex-1" />
+      );
+    }
+  }
+
   const moreItems: MenuItem[] = [
     { id: "prev", label: "Previous file", shortcut: "Alt+[", disabled: !props.onPrev, run: () => props.onPrev?.() },
     { id: "next", label: "Next file", shortcut: "Alt+]", disabled: !props.onNext, run: () => props.onNext?.() },
@@ -147,45 +196,26 @@ export const DiffPanel = memo(function DiffPanel(props: {
         </Banner>
       )}
       <div className="flex min-h-0 flex-1 flex-col">
-        {props.diff.status === "ready" && "before" in props.diff ? (
-          <DiffEditor
-            loadMonaco={props.loadMonaco}
-            theme={props.theme}
-            path={file.path}
-            before={props.diff.before}
-            after={props.diff.after}
-            layout={props.layout}
-            ignoreWhitespace={props.ignoreWhitespace}
-            flashKey={props.flash}
-            commented={props.commented}
-            {...(props.onOpenFile && file.kind !== "deleted" ? { onGoToLine: (line: number) => props.onOpenFile?.(line) } : {})}
-            {...(props.onAddComment ? { onAddComment: props.onAddComment } : {})}
-          />
-        ) : props.diff.status === "ready" ? (
-          <EmptyState title={props.diff.unavailable}>Only line counts are shown, but revert still works because the earlier content was kept.</EmptyState>
-        ) : props.diff.status === "error" ? (
-          <EmptyState
-            title="The diff did not load"
-            tone="err"
-            actions={
-              <Button size="sm" variant="secondary" onClick={props.onRetry}>
-                Retry
-              </Button>
-            }
-          >
-            {props.diff.message}.
-          </EmptyState>
-        ) : (
-          loading && (
-            <div className="flex min-h-0 flex-1 flex-col">
-              <div aria-hidden className="flex-[42]" />
-              <div className="flex justify-center">
-                <Spinner />
-              </div>
-              <div aria-hidden className="flex-[58]" />
+        <div className="relative min-h-0 flex-1">
+          {lastReady && (
+            <div className={cn("absolute inset-0 isolate flex flex-col", cover !== null && "invisible [&_.scrollbar]:invisible!")} inert={cover !== null}>
+              <DiffEditor
+                loadMonaco={props.loadMonaco}
+                theme={props.theme}
+                path={lastReady.path}
+                before={lastReady.before}
+                after={lastReady.after}
+                layout={props.layout}
+                ignoreWhitespace={props.ignoreWhitespace}
+                flashKey={lastReady.flash}
+                commented={hasReady ? props.commented : NO_COMMENTED}
+                {...(canOpen ? { onGoToLine } : {})}
+                {...(props.onAddComment ? { onAddComment: props.onAddComment } : {})}
+              />
             </div>
-          )
-        )}
+          )}
+          {cover !== null && <div className="absolute inset-0 z-10 flex flex-col bg-panel">{cover}</div>}
+        </div>
         <FloatRoom />
       </div>
     </div>

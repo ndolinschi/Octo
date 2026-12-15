@@ -38,7 +38,7 @@ import { sessionWorkspaceLabel } from "../../lib/sessions/current";
 import { useApp } from "../../state/app";
 import { useCode, type OpenFile } from "../../state/code";
 import { useFileFilter, useFileView } from "../../state/fileView";
-import { useProject } from "../../state/project";
+import { useProject, useProjectEnv, useProjectMetaSelector } from "../../state/project";
 import { fileTab, type TabId } from "../../state/workspace/layout";
 import { focusSoon } from "../../lib/focus";
 import { useWorkspace } from "../../state/workspace/WorkspaceProvider";
@@ -142,14 +142,12 @@ export function FileView({ tab, fileKey, floatingComposer }: { tab: TabId; fileK
   const group = useGroup();
   const fv = useFileView();
   const { filter, setFilter } = useFileFilter();
-  const { project, state: projectState } = useProject();
+  const { projectId } = useProjectEnv();
+  const projectName = useProjectMetaSelector((m) => m.projectName);
+  const worktreeLabel = useProjectMetaSelector((m) => (code.workspaceId ? workspaceLabel(m.sessions, code.workspaceId) : null));
   const { theme } = useApp();
   const file = fileKey ? code.file(fileKey) : undefined;
   const { folder, path } = fileKey ? splitKey(fileKey) : { folder: "", path: "" };
-  const worktreeLabel = useMemo(
-    () => (code.workspaceId ? workspaceLabel(projectState.sessions.list, code.workspaceId) : null),
-    [code.workspaceId, projectState.sessions.list],
-  );
   const markdown = fileKey !== null && isMarkdown(path);
   // SVG is text that is also a picture: Preview | Source like Markdown, the same remembered choice (walk B15).
   const svg = fileKey !== null && isSvg(path);
@@ -292,11 +290,11 @@ export function FileView({ tab, fileKey, floatingComposer }: { tab: TabId; fileK
         <MarkdownPreview file={file} bottomRoom={bottomRoom} onOpen={openHere} />
       </Suspense>
     );
-  } else if (svg && mode === "preview" && project) {
+  } else if (svg && mode === "preview" && projectId) {
     cover = (
       <ImagePreview
         key={`${file.key}:${code.workspaceId ?? ""}`}
-        projectId={project.id}
+        projectId={projectId}
         folder={folder}
         path={path}
         workspaceId={code.workspaceId}
@@ -377,7 +375,7 @@ export function FileView({ tab, fileKey, floatingComposer }: { tab: TabId; fileK
             <Crumbs folder={folder} path={path} />
           )
         ) : (
-          <p className="ml-1 min-w-0 flex-1 truncate px-1 text-sm text-fg-2">{project?.name}</p>
+          <p className="ml-1 min-w-0 flex-1 truncate px-1 text-sm text-fg-2">{projectName}</p>
         )}
         {worktreeLabel && !narrow && (
           <span

@@ -2,14 +2,18 @@ package files
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"errors"
 	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"unicode/utf8"
 
 	"github.com/ndolinschi/Octo/apps/harness/internal/tools/local"
@@ -144,6 +148,15 @@ func Delete(root, rel string) (string, error) {
 
 // Search searches files under root by filename (mode "name") or line content (mode "content").
 func Search(root, query, mode string, limit int) ([]SearchMatch, error) {
+	return SearchContext(context.Background(), root, query, mode, limit)
+}
+
+// SearchContext searches files under root by filename (mode "name") or line
+// content (mode "content"), aborting promptly when ctx is cancelled.
+func SearchContext(ctx context.Context, root, query, mode string, limit int) ([]SearchMatch, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if limit <= 0 {
 		limit = 50
 	}
@@ -165,9 +178,9 @@ func Search(root, query, mode string, limit int) ([]SearchMatch, error) {
 		return nil, err
 	}
 	if mode == "name" {
-		return searchByName(absRoot, q, limit)
+		return searchByName(ctx, absRoot, q, limit)
 	}
-	return searchByContent(absRoot, q, limit)
+	return searchByContent(ctx, absRoot, q, limit)
 }
 
 type scoredPath struct {
@@ -197,12 +210,16 @@ func rootTrimPrefix(absRoot string) string {
 	return absRoot + string(filepath.Separator)
 }
 
-func searchByName(absRoot, q string, limit int) ([]SearchMatch, error) {
+func searchByName(ctx context.Context, absRoot, q string, limit int) ([]SearchMatch, error) {
 	var hits []scoredPath
 	seen := 0
 	rootPrefix := rootTrimPrefix(absRoot)
 	qASCII := isASCIIString(q)
 	qBytes := []byte(q)
+	guard := local.NewWalkGuard(absRoot)
+	if guard.RootProtected() {
+		return []SearchMatch{}, nil
+	}
 
 	err := filepath.WalkDir(absRoot, func(p string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
@@ -213,8 +230,11 @@ func searchByName(absRoot, q string, limit int) ([]SearchMatch, error) {
 		}
 		name := d.Name()
 		if d.IsDir() {
-			if skipSearchDirs[name] || local.IsProtectedFor(absRoot, p) {
+			if skipSearchDirs[name] || guard.IsProtected(p, false) {
 				return filepath.SkipDir
+			}
+			if err := ctx.Err(); err != nil {
+				return err
 			}
 			return nil
 		}
@@ -222,6 +242,11 @@ func searchByName(absRoot, q string, limit int) ([]SearchMatch, error) {
 			return nil
 		}
 		seen++
+		if seen&63 == 0 {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+		}
 		if seen > maxSearchFiles {
 			return filepath.SkipAll
 		}
@@ -492,16 +517,133 @@ func readBoundedInto(f *os.File, buf []byte, maxBytes int64) ([]byte, error) {
 	}
 }
 
-func searchByContent(absRoot, q string, limit int) ([]SearchMatch, error) {
-	var out []SearchMatch
-	seen := 0
+type contentJob struct {
+	idx  int
+	path string
+}
+
+type indexedMatch struct {
+	idx   int
+	match SearchMatch
+}
+
+func searchByContent(ctx context.Context, absRoot, q string, limit int) ([]SearchMatch, error) {
+	guard := local.NewWalkGuard(absRoot)
+	if guard.RootProtected() {
+		return []SearchMatch{}, nil
+	}
 	rootPrefix := rootTrimPrefix(absRoot)
 	qASCII := isASCIIString(q)
 	qBytes := []byte(q)
-	readBuf := make([]byte, 0, 64<<10)
 
-	err := filepath.WalkDir(absRoot, func(p string, d fs.DirEntry, walkErr error) error {
-		if walkErr != nil {
+	workers := min(max(runtime.GOMAXPROCS(0), 1), 4)
+	scanCtx, cancelScan := context.WithCancel(ctx)
+	defer cancelScan()
+
+	jobs := make(chan contentJob, workers*16)
+	var (
+		mu       sync.Mutex
+		found    []indexedMatch
+		foundCnt atomic.Int64
+		wg       sync.WaitGroup
+	)
+	wg.Add(workers)
+	for range workers {
+		go func() {
+			defer wg.Done()
+			readBuf := make([]byte, 0, 64<<10)
+			for job := range jobs {
+				if scanCtx.Err() != nil {
+					return
+				}
+				f, err := os.Open(job.path)
+				if err != nil {
+					continue
+				}
+				data, readErr := readBoundedInto(f, readBuf, maxSearchBytes)
+				_ = f.Close()
+				if cap(data) > cap(readBuf) {
+					readBuf = data[:0]
+				}
+				if readErr != nil || len(data) == 0 || int64(len(data)) > maxSearchBytes {
+					continue
+				}
+				if bytes.IndexByte(data, 0) >= 0 {
+					continue
+				}
+				asciiData := isASCIIBytes(data)
+				if qASCII && asciiData {
+					if indexFoldASCII(data, qBytes) < 0 {
+						continue
+					}
+				} else if !asciiData && !utf8.Valid(data) {
+					continue
+				}
+
+				var rel string
+				relReady := false
+				var localHits []indexedMatch
+				lineNo := 0
+				for pos := 0; pos < len(data); {
+					lineNo++
+					relNL := bytes.IndexByte(data[pos:], '\n')
+					var line []byte
+					if relNL < 0 {
+						line = data[pos:]
+						pos = len(data)
+					} else {
+						line = data[pos : pos+relNL]
+						pos += relNL + 1
+					}
+					if len(line) > 0 && line[len(line)-1] == '\r' {
+						line = line[:len(line)-1]
+					}
+					idx := -1
+					if qASCII && (asciiData || isASCIIBytes(line)) {
+						idx = indexFoldASCII(line, qBytes)
+					} else {
+						idx = strings.Index(strings.ToLower(string(line)), q)
+					}
+					if idx < 0 {
+						continue
+					}
+					if !relReady {
+						var ok bool
+						rel, ok = relativeSlashPath(absRoot, rootPrefix, job.path)
+						if !ok {
+							break
+						}
+						relReady = true
+					}
+					localHits = append(localHits, indexedMatch{
+						idx: job.idx,
+						match: SearchMatch{
+							Path:    rel,
+							Line:    lineNo,
+							Column:  idx + 1,
+							Preview: trimPreviewBytes(line),
+						},
+					})
+					if len(localHits) >= limit {
+						break
+					}
+				}
+				if len(localHits) > 0 {
+					mu.Lock()
+					found = append(found, localHits...)
+					mu.Unlock()
+					if int(foundCnt.Add(int64(len(localHits)))) >= limit {
+						cancelScan()
+						return
+					}
+				}
+			}
+		}()
+	}
+
+	seen := 0
+	walkErr := filepath.WalkDir(absRoot, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
 			return nil
 		}
 		if p == absRoot {
@@ -509,8 +651,11 @@ func searchByContent(absRoot, q string, limit int) ([]SearchMatch, error) {
 		}
 		name := d.Name()
 		if d.IsDir() {
-			if skipSearchDirs[name] || local.IsProtectedFor(absRoot, p) {
+			if skipSearchDirs[name] || guard.IsProtected(p, false) {
 				return filepath.SkipDir
+			}
+			if scanCtx.Err() != nil {
+				return filepath.SkipAll
 			}
 			return nil
 		}
@@ -525,78 +670,37 @@ func searchByContent(absRoot, q string, limit int) ([]SearchMatch, error) {
 		if err != nil || !fi.Mode().IsRegular() || fi.Size() == 0 || fi.Size() > maxSearchBytes {
 			return nil
 		}
-		f, err := os.Open(p)
-		if err != nil {
-			return nil
-		}
-		data, readErr := readBoundedInto(f, readBuf, maxSearchBytes)
-		_ = f.Close()
-		if cap(data) > cap(readBuf) {
-			readBuf = data[:0]
-		}
-		if readErr != nil || len(data) == 0 || int64(len(data)) > maxSearchBytes {
-			return nil
-		}
-		if bytes.IndexByte(data, 0) >= 0 {
-			return nil
-		}
-		asciiData := isASCIIBytes(data)
-		if qASCII && asciiData {
-			if indexFoldASCII(data, qBytes) < 0 {
-				return nil
-			}
-		} else if !asciiData && !utf8.Valid(data) {
-			return nil
-		}
-
-		var rel string
-		relReady := false
-		lineNo := 0
-		for pos := 0; pos < len(data); {
-			lineNo++
-			relNL := bytes.IndexByte(data[pos:], '\n')
-			var line []byte
-			if relNL < 0 {
-				line = data[pos:]
-				pos = len(data)
-			} else {
-				line = data[pos : pos+relNL]
-				pos += relNL + 1
-			}
-			if len(line) > 0 && line[len(line)-1] == '\r' {
-				line = line[:len(line)-1]
-			}
-			idx := -1
-			if qASCII && (asciiData || isASCIIBytes(line)) {
-				idx = indexFoldASCII(line, qBytes)
-			} else {
-				idx = strings.Index(strings.ToLower(string(line)), q)
-			}
-			if idx < 0 {
-				continue
-			}
-			if !relReady {
-				var ok bool
-				rel, ok = relativeSlashPath(absRoot, rootPrefix, p)
-				if !ok {
-					return nil
-				}
-				relReady = true
-			}
-			out = append(out, SearchMatch{
-				Path:    rel,
-				Line:    lineNo,
-				Column:  idx + 1,
-				Preview: trimPreviewBytes(line),
-			})
-			if len(out) >= limit {
-				return filepath.SkipAll
-			}
+		select {
+		case jobs <- contentJob{idx: seen, path: p}:
+		case <-scanCtx.Done():
+			return filepath.SkipAll
 		}
 		return nil
 	})
-	if err != nil && !errors.Is(err, filepath.SkipAll) {
+	close(jobs)
+	wg.Wait()
+
+	if err := ctx.Err(); err != nil {
 		return nil, err
+	}
+	if walkErr != nil && !errors.Is(walkErr, filepath.SkipAll) {
+		return nil, walkErr
+	}
+	slices.SortFunc(found, func(a, b indexedMatch) int {
+		if a.idx != b.idx {
+			return a.idx - b.idx
+		}
+		if a.match.Line != b.match.Line {
+			return a.match.Line - b.match.Line
+		}
+		return a.match.Column - b.match.Column
+	})
+	if len(found) > limit {
+		found = found[:limit]
+	}
+	out := make([]SearchMatch, len(found))
+	for i, m := range found {
+		out[i] = m.match
 	}
 	return out, nil
 }

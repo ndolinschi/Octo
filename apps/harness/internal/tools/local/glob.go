@@ -49,11 +49,12 @@ func GlobFiles(ctx context.Context, root, dir, pattern string, max int) (files [
 	if relDir == "." {
 		relDir = ""
 	}
-	if IsProtectedFor(root, dir) {
+	guard := NewWalkGuard(root)
+	if guard.RootProtected() || guard.IsProtected(dir, false) {
 		return nil, false, nil
 	}
 	var all []string
-	if listed, ok := gitFiles(ctx, root, relDir); ok {
+	if listed, ok := gitFiles(ctx, root, relDir, guard); ok {
 		all = listed
 	} else {
 		visited := 0
@@ -65,12 +66,12 @@ func GlobFiles(ctx context.Context, root, dir, pattern string, max int) (files [
 				return nil
 			}
 			if d.IsDir() {
-				if IsProtectedFor(root, p) || (p != dir && globSkipDirs[d.Name()]) {
+				if guard.IsProtected(p, false) || (p != dir && globSkipDirs[d.Name()]) {
 					return filepath.SkipDir
 				}
 				return nil
 			}
-			if !d.Type().IsRegular() || IsProtectedFor(root, p) {
+			if !d.Type().IsRegular() || guard.IsProtected(p, false) {
 				return nil
 			}
 			if visited++; visited > globMaxVisited {
@@ -107,7 +108,7 @@ func GlobFiles(ctx context.Context, root, dir, pattern string, max int) (files [
 
 // gitFiles lists the files git knows (tracked, or untracked and not ignored)
 // under relDir of root; ok is false outside a work tree or without git.
-func gitFiles(ctx context.Context, root, relDir string) ([]string, bool) {
+func gitFiles(ctx context.Context, root, relDir string, guard *WalkGuard) ([]string, bool) {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	args := []string{"ls-files", "-z", "--cached", "--others", "--exclude-standard"}
@@ -125,11 +126,11 @@ func gitFiles(ctx context.Context, root, relDir string) ([]string, bool) {
 			continue
 		}
 		full := filepath.Join(root, filepath.FromSlash(p))
-		if IsProtectedFor(root, full) {
-			continue
-		}
 		fi, err := os.Lstat(full)
 		if err != nil || !fi.Mode().IsRegular() { // gone, a submodule or a symlink
+			continue
+		}
+		if guard.IsProtected(full, false) {
 			continue
 		}
 		paths = append(paths, p)

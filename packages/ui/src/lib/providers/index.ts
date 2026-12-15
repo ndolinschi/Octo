@@ -1,15 +1,26 @@
 // Decisions 53 and 58: providers and the model picker's data. The picker component renders `useModelPicker`'s view.
-export { canRun, chipLabel, isReady } from "./providers";
+export { OPENCODE_API_PROVIDER, OPENCODE_MODEL_PREFIX, canRun, chipLabel, isReady, parseOpenCode } from "./providers";
 export {
   API_PROVIDER,
   EXPERIMENTAL_TIP,
+  OPENCODE_GO_URL,
+  OPENCODE_SDK_OPTIONS,
+  OPENCODE_ZEN_URL,
   ROUTER_PROVIDER,
+  apiProviderKeyLabel,
+  apiProviderKeyPlaceholder,
+  apiProviderKeySettingId,
   canUseAnyway,
   connectAction,
   loginUnchecked,
+  openCodeModelValue,
+  openCodeUrlPreset,
+  providerModelValue,
   providerOf,
   providerStateText,
   stateText,
+  type OpenCodeSdkMode,
+  type OpenCodeUrlPreset,
 } from "./providersMore";
 export { extraReason, plainReason } from "./reasons";
 export {

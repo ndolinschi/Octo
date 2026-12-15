@@ -10,7 +10,7 @@ import { useOptionalCode } from "../../../state/code";
 import { useHost } from "../../../state/host";
 import { useProject } from "../../../state/project";
 import { useSessionScope } from "../../../state/session";
-import { useOptionalWorkspace } from "../../../state/workspace/WorkspaceProvider";
+import { useOptionalWorkspaceActions } from "../../../state/workspace/WorkspaceProvider";
 import { requestChangesFocus } from "../../../lib/changesFocus";
 import { Button } from "../../primitives/Button";
 
@@ -132,7 +132,7 @@ export function useCallTimes(use: ToolUse): { start: string | null; end: string 
 export function useOpenAt(): ((path: string, folder: string, at?: FilePosition) => void) | null {
   const { openFile } = useHost();
   const code = useOptionalCode();
-  const ws = useOptionalWorkspace();
+  const ws = useOptionalWorkspaceActions();
   if (openFile) return (path, folder) => openFile(path, folder || undefined);
   if (!code) return null;
   return (path, folder, at) => {
@@ -160,7 +160,7 @@ export function useShownPath(path: string, folder: string): string {
  * reads. Null outside a workspace.
  */
 export function useOpenChanges(): ((turnId: number, file?: { folder: string; path: string }) => void) | null {
-  const ws = useOptionalWorkspace();
+  const ws = useOptionalWorkspaceActions();
   const scope = useSessionScope();
   if (!ws) return null;
   return (turnId, file) => {

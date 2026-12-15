@@ -37,7 +37,10 @@ pub async fn open_pool(database_path: &str) -> Result<SqlitePool, HistoryError> 
 fn memory_options(database_path: &str) -> Result<SqliteConnectOptions, HistoryError> {
     database_path
         .parse::<SqliteConnectOptions>()
-        .map(|opts| opts.busy_timeout(Duration::from_secs(5)))
+        .map(|opts| {
+            opts.busy_timeout(Duration::from_secs(5))
+                .pragma("temp_store", "MEMORY")
+        })
         .map_err(|source| HistoryError::Open {
             path: database_path.to_string(),
             source,
@@ -56,5 +59,8 @@ fn file_options(database_path: &str) -> Result<SqliteConnectOptions, HistoryErro
         .create_if_missing(true)
         .journal_mode(SqliteJournalMode::Wal)
         .synchronous(SqliteSynchronous::Normal)
-        .busy_timeout(Duration::from_secs(5)))
+        .busy_timeout(Duration::from_secs(5))
+        .pragma("temp_store", "MEMORY")
+        .pragma("cache_size", "-8000")
+        .pragma("journal_size_limit", "67108864"))
 }

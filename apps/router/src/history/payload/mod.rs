@@ -68,6 +68,10 @@ pub fn is_subagent(body: &serde_json::Value) -> bool {
     claude::is_subagent(body)
 }
 
+pub fn extract_model_fast(body: &[u8]) -> Option<String> {
+    common::extract_model_fast(body)
+}
+
 pub fn describe_input(body: &str) -> (Option<String>, Option<String>) {
     common::describe_input(body)
 }
@@ -96,14 +100,14 @@ pub fn cost_micros_from_json(value: &serde_json::Value) -> Option<super::CostMic
 }
 
 pub fn request_payload(kind: CallKind, provider: CallProvider, body: &str) -> String {
-    let inner = match (kind, provider) {
-        (CallKind::Decision, CallProvider::OpenRouter) => decision::request(body),
-        (CallKind::Messages, _) | (_, CallProvider::Claude) => claude::request(body),
+    let format = match (kind, provider) {
+        (CallKind::Decision, CallProvider::OpenRouter) => "openrouter_decisions",
+        (CallKind::Messages, _) | (_, CallProvider::Claude) => "anthropic_messages",
         (_, CallProvider::OpenAi | CallProvider::OpenRouter | CallProvider::Ollama) => {
-            openai_chat::request(body)
+            "openai_chat_completions"
         }
     };
-    envelope::tagged_string(provider, inner)
+    envelope::tagged_request_string(provider, format, body)
 }
 
 pub fn response_payload(

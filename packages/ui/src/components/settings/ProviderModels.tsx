@@ -2,7 +2,7 @@ import type { Provider } from "@octo/agent-client";
 import { RefreshCw } from "lucide-react";
 import { memo, useMemo, useState } from "react";
 import { agentModelLabel } from "../../lib/models";
-import { foldModels, modelsSummary, refreshProviders } from "../../lib/providers";
+import { OPENCODE_API_PROVIDER, foldModels, modelsSummary, refreshProviders } from "../../lib/providers";
 import { useApp } from "../../state/app";
 import { Button } from "../primitives/Button";
 import { Notice } from "../primitives/Notice";
@@ -32,7 +32,7 @@ export const ProviderModels = memo(function ProviderModels({ provider: p }: { pr
       <div className="flex flex-col gap-1">
         <SectionTitle
           aside={
-            p.kind === "agent" &&
+            (p.kind === "agent" || p.id === OPENCODE_API_PROVIDER) &&
             bridge.refreshProviderModels && (
               <Button variant="quiet" size="xs" icon={RefreshCw} loading={refreshing} onClick={() => void refresh()} className="-mr-2">
                 Refresh

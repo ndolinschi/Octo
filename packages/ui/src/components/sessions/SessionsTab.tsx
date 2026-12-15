@@ -39,7 +39,8 @@ export function SessionsTab(props: { renderTranscript: TranscriptSlot; onOpenInT
   const ws = useOptionalWorkspace();
   const counts = useMemo(() => filterCounts(list), [list]);
   const visible = ws ? ws.isVisible(toolTab("sessions")) : true;
-  const now = useNow(counts.agents > 0, counts.agents > 0 ? 1000 : CLOCK_MINUTE_MS, !visible);
+  const anyRunningAgent = useMemo(() => counts.working > 0 && Object.values(state.agents).some((a) => a.status === "running"), [counts.working, state.agents]);
+  const now = useNow(anyRunningAgent, anyRunningAgent ? 1000 : CLOCK_MINUTE_MS, !visible);
   const [asked] = useState(() => peekQueuedSession(projectId));
   // The request is now this tab's: clear it (also what a tab that mounts again must not see).
   useEffect(() => {

@@ -1,6 +1,16 @@
 import type { Provider } from "@octo/agent-client";
 import { useState } from "react";
-import { billingLine, commandsIn, extraReason, primaryAction, reasonLine, recheckAgent, refreshProviders, takesAccounts } from "../../lib/providers";
+import {
+  OPENCODE_API_PROVIDER,
+  billingLine,
+  commandsIn,
+  extraReason,
+  primaryAction,
+  reasonLine,
+  recheckAgent,
+  refreshProviders,
+  takesAccounts,
+} from "../../lib/providers";
 import { cn } from "../../lib/cn";
 import { useApp } from "../../state/app";
 import { Button } from "../primitives/Button";
@@ -10,6 +20,7 @@ import { Notice } from "../primitives/Notice";
 import { LoginButton, OneAccountOnly } from "./accounts/AgentLogin";
 import { AgentPrefs } from "./AgentPrefsPane";
 import { AccountFacts, AgentAccounts } from "./AgentAccountsPane";
+import { OpenCodeConfig } from "./OpenCodeConfig";
 import { ProviderKey } from "./ProviderKey";
 import { ProviderModels } from "./ProviderModels";
 import { CONTROL_CAP } from "./parts";
@@ -17,20 +28,21 @@ import { RouterFacts, SectionTitle } from "./ProviderParts";
 
 /**
  * Expanded inline detail of a provider inside its `SettingsGroup`: setup steps & primary action, API key (API only),
- * Models, Accounts, Preferred model & Tiers, and Billing. Aligned under the parent SettingsRow's title column on desktop.
+ * OpenCode gateway controls, Models, Accounts, Preferred model & Tiers, and Billing. Aligned under the parent SettingsRow's title column on desktop.
  */
 export function ProviderDetail({ provider: p, onRouter, onSelect }: { provider: Provider; onRouter?: () => void; onSelect?: (id: string) => void }) {
   const { bridge } = useApp();
   // A2: the API provider's one action is its key form's "Save key"; a second filled "Connect" beside it did nothing visible.
   // The router's "Connect" opens the Router group below, where its switch and upstream key are.
-  // A server that does not answer (Ollama, a local base URL) has nothing to save: its action is looking again.
-  const action = p.kind === "api" && p.state !== "not_running" ? null : primaryAction(p);
+  // A server that does not answer (Ollama, a local base URL) or OpenCode API in error state can recheck immediately.
+  const action =
+    p.id === OPENCODE_API_PROVIDER && p.state === "error" ? "Check again" : p.kind === "api" && p.state !== "not_running" ? null : primaryAction(p);
   const [checking, setChecking] = useState(false);
   const [checked, setChecked] = useState(false);
   const check = async () => {
     setChecking(true);
     try {
-      // Runs the agent's login probe now (`POST /v1/providers/{id}/recheck`), then reloads the shared list.
+      // Runs the provider probe now (`POST /v1/providers/{id}/recheck`), then reloads the shared list.
       await recheckAgent(bridge, p.id);
     } catch {
       // The state shown is the one before; "Still …" below says nothing changed, and the harness log has the cause.
@@ -69,7 +81,8 @@ export function ProviderDetail({ provider: p, onRouter, onSelect }: { provider: 
       {p.kind === "agent" && !p.account_of && !p.account_env && p.account_unsupported && p.state !== "not_installed" && (
         <OneAccountOnly provider={p} withLogin={!loginInReason(p, reason)} />
       )}
-      {p.kind === "api" && <ProviderKey />}
+      {p.kind === "api" && <ProviderKey provider={p} />}
+      {p.id === OPENCODE_API_PROVIDER && <OpenCodeConfig />}
       {(p.models.length > 0 || p.state === "ready") && p.kind !== "router" && <ProviderModels provider={p} />}
       {p.account_of && <AccountFacts account={p} {...(onSelect ? { onRemoved: () => onSelect(p.account_of ?? "") } : {})} />}
       {takesAccounts(p) && p.state !== "not_installed" && <AgentAccounts agent={p} {...(onSelect ? { onOpen: onSelect } : {})} />}

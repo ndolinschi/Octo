@@ -227,7 +227,7 @@ func serve(ctx context.Context, cfg config.Config, addr string) error {
 	// pid and start time; this one records its own in the same file.
 	children := proctree.OpenLedger(cfg.DataDir)
 	children.Reap(proctree.DefaultGrace)
-	store, err := projectstore.Open(cfg.DataDir)
+	store, err := projectstore.OpenWith(cfg.DataDir, projectstore.OpenOptions{DeferPerms: true})
 	if err != nil {
 		// The list of projects cannot be worked around: stop, naming the file and what to do; it is left untouched.
 		if u := usererr.As(err); u != nil {
@@ -269,6 +269,9 @@ func serve(ctx context.Context, cfg config.Config, addr string) error {
 	// The Messages API key can change while the process runs (the settings
 	// screen writes it), so everything that sends it reads it from here.
 	keys := config.NewKeySource(cfg.APIKey)
+	openCodeKeys := config.NewKeySource(cfg.OpenCodeAPIKey)
+	openCodeBaseURLs := config.NewKeySource(cfg.OpenCodeBaseURL)
+	openCodeSDKs := config.NewKeySource(cfg.OpenCodeSDK)
 	builtin := func() (bool, string) {
 		c := cfg
 		c.APIKey = keys.Get()
@@ -309,14 +312,29 @@ func serve(ctx context.Context, cfg config.Config, addr string) error {
 	var orchRef atomic.Pointer[orchestrator.Orchestrator]
 	provSvc := providers.New(providers.Options{
 		Discovery: modelDiscovery(&orchRef),
-		DataDir:   cfg.DataDir, Builtin: builtin, Router: octo, Agents: pluginReg.Agents, Recheck: pluginReg.Recheck, Fresh: pluginReg.Fresh,
+		DataDir:   cfg.DataDir, Builtin: builtin, Router: octo, Agents: pluginReg.Agents, AgentsSnapshot: pluginReg.AgentsSnapshot, Recheck: pluginReg.Recheck, Fresh: pluginReg.Fresh,
 		// Ollama, and the built-in loop on a local base URL, read ready only while their server answers.
 		Reach: providers.HTTPReach, APIBaseURL: func() string { return cfg.BaseURL },
+		OpenCode: func() providers.OpenCodeState {
+			k := openCodeKeys.Get()
+			return providers.OpenCodeState{
+				Ready:   k != "",
+				BaseURL: openCodeBaseURLs.Get(),
+				SDK:     openCodeSDKs.Get(),
+				APIKey:  k,
+			}
+		},
 		Ollama: func() (string, string) {
 			if o := orchRef.Load(); o != nil {
 				return o.OllamaConfig()
 			}
 			return cfg.OllamaBaseURL, cfg.Models.SmallModel()
+		},
+		OllamaActive: func() bool {
+			if s := svcRef.Load(); s != nil {
+				return s.Defaults().Models.IsOllamaCompletion()
+			}
+			return cfg.CompletionMode == config.CompletionSmall || cfg.Models.IsOllamaCompletion()
 		},
 		Defaults: func() config.Models {
 			if s := svcRef.Load(); s != nil {
@@ -340,7 +358,7 @@ func serve(ctx context.Context, cfg config.Config, addr string) error {
 		NoPromptCaching: !cfg.PromptCaching,
 		Limits:          cfg.Limits,
 		Remote:          remoteReg.All(),
-		Agents:          pluginReg.Agents(),
+		Agents:          pluginReg.AgentsSnapshot(),
 		AgentSource:     provSvc.Agents,
 		OnAgentLogin: func(id string, ok bool) {
 			if pluginReg.SeenLogin(id, ok) {
@@ -374,8 +392,17 @@ func serve(ctx context.Context, cfg config.Config, addr string) error {
 		SmallCompletionModel: cfg.Models.Small,
 		CompletionMode:       cfg.CompletionMode,
 		DefaultOrchestrator:  cfg.Models.Orchestrator,
+
+		OpenCodeAPIKey:      cfg.OpenCodeAPIKey,
+		OpenCodeBaseURL:     cfg.OpenCodeBaseURL,
+		OpenCodeSDK:         cfg.OpenCodeSDK,
+		OpenCodeKeyFunc:     openCodeKeys.Get,
+		OpenCodeBaseURLFunc: openCodeBaseURLs.Get,
+		OpenCodeSDKFunc:     openCodeSDKs.Get,
+		ResponseObserver:    limitStore.Observe,
 	})
 	orchRef.Store(orch)
+	store.SetActiveCheck(orch.Active)
 	orch.OnAdvertisedModels(func(agentID string) {
 		if a, ok := orch.AdvertisedModels(agentID); ok {
 			infos := make([]providers.ModelInfo, len(a.Models))
@@ -455,7 +482,7 @@ func serve(ctx context.Context, cfg config.Config, addr string) error {
 			"/v1 routes still require the API token", "addr", ln.Addr().String(), "token_required", !cfg.NoAPIToken)
 	}
 	listenPort, _ := strconv.Atoi(portOf(ln.Addr()))
-	browserMgr := browserproxy.NewManager(browserproxy.Options{BlockedLoopbackPorts: proxyBlockedPorts(listenPort, cfg.BaseURL)})
+	browserMgr := browserproxy.NewManager(browserproxy.Options{BlockedLoopbackPorts: proxyBlockedPorts(listenPort, cfg.BaseURL, cfg.OpenCodeBaseURL)})
 	orch.SetBridgeURL("http://" + net.JoinHostPort(loopbackHost(ln.Addr()), portOf(ln.Addr())))
 	settingsMgr := settings.New(settings.Options{
 		DataDir: cfg.DataDir, FromFile: cfg.EnvFromFile, ValidateModels: svc.ValidateModels,
@@ -476,6 +503,15 @@ func serve(ctx context.Context, cfg config.Config, addr string) error {
 				keys.Set(key)
 				_, why := builtin()
 				orch.SetBuiltinUnavailable(why)
+			},
+			OpenCodeKey: func(key string) {
+				openCodeKeys.Set(key)
+				orch.SetOpenCode(key, openCodeBaseURLs.Get(), openCodeSDKs.Get())
+			},
+			OpenCode: func(baseURL, sdk string) {
+				openCodeBaseURLs.Set(baseURL)
+				openCodeSDKs.Set(sdk)
+				orch.SetOpenCode(openCodeKeys.Get(), baseURL, sdk)
 			},
 		},
 		Notify: func(ids []string) {
@@ -516,11 +552,26 @@ func serve(ctx context.Context, cfg config.Config, addr string) error {
 		ReadHeaderTimeout: 10 * time.Second,
 		BaseContext:       func(net.Listener) context.Context { return baseCtx },
 	}
-	if err := extMgr.Start(ctx); err != nil {
-		slog.Warn("extensions startup", "err", err)
-	}
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- srv.Serve(ln) }()
+	extStartDone := make(chan struct{})
+	go func() {
+		defer close(extStartDone)
+		if err := extMgr.Start(ctx); err != nil {
+			slog.Warn("extensions startup", "err", err)
+		}
+	}()
+	go store.TightenPerms()
+	go func() {
+		t := time.NewTimer(5 * time.Second)
+		defer t.Stop()
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			svc.PruneBlobsAll(ctx)
+		}
+	}()
 	provSvc.Watch(ctx, providersWatchEvery)
 	slog.Info("harness serving", "addr", ln.Addr().String(), "data_dir", cfg.DataDir)
 
@@ -538,6 +589,10 @@ func serve(ctx context.Context, cfg config.Config, addr string) error {
 	defer cancel()
 	if err := orch.Shutdown(shutdownCtx); err != nil {
 		slog.Error("orchestrator shutdown", "err", err)
+	}
+	select {
+	case <-extStartDone:
+	case <-shutdownCtx.Done():
 	}
 	if err := extMgr.Shutdown(shutdownCtx); err != nil {
 		slog.Error("extensions shutdown", "err", err)
@@ -597,24 +652,27 @@ func loopbackHost(a net.Addr) string {
 // proxyBlockedPorts are the loopback ports the Browser tab's proxy refuses: the bridge's, and the router's when
 // the model calls go to a router on this computer (ANTHROPIC_BASE_URL). The remote-access listener's port is added
 // when it opens (setupRemote).
-func proxyBlockedPorts(bridgePort int, baseURL string) []int {
+func proxyBlockedPorts(bridgePort int, baseURLs ...string) []int {
 	ports := []int{bridgePort}
-	u, err := url.Parse(strings.TrimSpace(baseURL))
-	if err != nil || u.Host == "" {
-		return ports
+	for _, baseURL := range baseURLs {
+		u, err := url.Parse(strings.TrimSpace(baseURL))
+		if err != nil || u.Host == "" {
+			continue
+		}
+		h := u.Hostname()
+		if ip := net.ParseIP(h); !strings.EqualFold(h, "localhost") && (ip == nil || !ip.IsLoopback()) {
+			continue
+		}
+		port := 80
+		if u.Scheme == "https" {
+			port = 443
+		}
+		if p, err := strconv.Atoi(u.Port()); err == nil {
+			port = p
+		}
+		ports = append(ports, port)
 	}
-	h := u.Hostname()
-	if ip := net.ParseIP(h); !strings.EqualFold(h, "localhost") && (ip == nil || !ip.IsLoopback()) {
-		return ports
-	}
-	port := 80
-	if u.Scheme == "https" {
-		port = 443
-	}
-	if p, err := strconv.Atoi(u.Port()); err == nil {
-		port = p
-	}
-	return append(ports, port)
+	return ports
 }
 
 // isLoopbackAddr is true for a listener bound to a loopback IP; 0.0.0.0 and

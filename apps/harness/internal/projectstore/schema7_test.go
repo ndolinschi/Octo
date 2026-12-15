@@ -23,7 +23,7 @@ func TestMigrateFromSchema6AddsApprovalRulesAndNetwork(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, q := range []string{
-		`DROP TABLE approval_rules`, `DROP TABLE plans`, `ALTER TABLE project DROP COLUMN network`, `ALTER TABLE project DROP COLUMN network_private`,
+		`DROP TABLE approval_rules`, `DROP TABLE plans`, `DROP INDEX IF EXISTS agents_roots`, `ALTER TABLE project DROP COLUMN network`, `ALTER TABLE project DROP COLUMN network_private`,
 		`ALTER TABLE project DROP COLUMN mode`, `ALTER TABLE messages DROP COLUMN rewound_at`, `ALTER TABLE agents DROP COLUMN rewound_at`,
 		`ALTER TABLE queue DROP COLUMN mode`, `ALTER TABLE compactions DROP COLUMN manual`, `ALTER TABLE compactions DROP COLUMN message_count`,
 		`PRAGMA user_version = 6`,

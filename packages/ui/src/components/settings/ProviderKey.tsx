@@ -1,5 +1,6 @@
-import { SETTING_IDS } from "@octo/agent-client";
+import type { Provider } from "@octo/agent-client";
 import { useEffect, useState } from "react";
+import { OPENCODE_API_PROVIDER, apiProviderKeyPlaceholder, apiProviderKeySettingId } from "../../lib/providers";
 import { Button } from "../primitives/Button";
 import { SecretForm } from "../shared/SecretForm";
 import { KeyLink } from "../shared/providers/ConnectSteps";
@@ -11,10 +12,10 @@ import { SaveStatus } from "./parts";
 import { useSave } from "./useSave";
 
 /**
- * Decision 89 d: the API provider's key is a field in its detail pane (write-only, through the settings API), never prose
+ * Decision 89 d: an API provider's key is a field in its detail pane (write-only, through the settings API), never prose
  * about an environment variable. Ready: "Replace key" and a quiet "Remove key".
  */
-export function ProviderKey() {
+export function ProviderKey({ provider }: { provider?: Pick<Provider, "id"> }) {
   const harness = useHarnessSettings();
   const { restart } = useSettingsActions();
   const [saved, run] = useSave();
@@ -30,11 +31,13 @@ export function ProviderKey() {
     document.addEventListener("keydown", onKey, true);
     return () => document.removeEventListener("keydown", onKey, true);
   }, [confirm]);
-  const id = SETTING_IDS.anthropicApiKey;
+  const providerId = provider?.id ?? "api";
+  const isOpenCode = providerId === OPENCODE_API_PROVIDER;
+  const id = apiProviderKeySettingId(providerId);
   const s = harness.get(id);
   return (
     // S5: one label for the key ("API key", the field's own), not a caption, a state line and a field label saying it thrice.
-    <section id="row-api-key" aria-label="API key" className="flex flex-col gap-3">
+    <section id={isOpenCode ? "row-opencode-api-key" : "row-api-key"} aria-label="API key" className="flex flex-col gap-3">
       {harness.load.status === "loading" && <SkeletonList count={1} size="md" />}
       {harness.load.status === "unavailable" && <p className="text-sm text-fg-2">This window can&apos;t read or change Octo&apos;s settings.</p>}
       {harness.load.status === "error" && (
@@ -57,12 +60,12 @@ export function ProviderKey() {
               label="API key"
               set={s.set === true}
               hint={s.hint}
-              placeholder="sk-ant-…"
+              placeholder={apiProviderKeyPlaceholder(providerId)}
               showSaved={!harness.needsRestart(id)}
               onSave={(value) => harness.save({ set: { [id]: value } })}
             />
           </div>
-          <KeyLink kind="api" />
+          <KeyLink kind={isOpenCode ? OPENCODE_API_PROVIDER : "api"} />
           {s.set === true && (
             <div className="flex flex-wrap items-center gap-3">
               <Button

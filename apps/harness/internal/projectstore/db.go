@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"sync/atomic"
+	"time"
 )
 
 const projectSchema = `
@@ -179,12 +180,40 @@ CREATE TABLE IF NOT EXISTS queue (
 
 // DB is one project's database. All methods are safe for concurrent use.
 type DB struct {
-	id  string
-	sql *sql.DB
+	id   string
+	sql  *sql.DB // serialized writer connection (MaxOpenConns=1)
+	read *sql.DB // concurrent query-only reader pool (nil falls back to sql)
 	// dir is the project's data directory (project.sqlite and its files).
 	dir string
 	// redact, when set, scrubs secret values from text before it is indexed.
-	redact atomic.Pointer[func(string) string]
+	redact   atomic.Pointer[func(string) string]
+	lastUsed atomic.Int64
+}
+
+func (d *DB) ro() *sql.DB {
+	if d.read != nil {
+		return d.read
+	}
+	return d.sql
+}
+
+func (d *DB) touchUsed() {
+	d.lastUsed.Store(time.Now().UnixNano())
+}
+
+func (d *DB) close() error {
+	var first error
+	if d.read != nil && d.read != d.sql {
+		if err := d.read.Close(); err != nil {
+			first = err
+		}
+	}
+	if d.sql != nil {
+		if err := d.sql.Close(); err != nil && first == nil {
+			first = err
+		}
+	}
+	return first
 }
 
 // SetRedactor sets the function that removes secret values from text before it
@@ -227,7 +256,7 @@ func (d *DB) init(ctx context.Context, in NewProject) error {
 func (d *DB) Info(ctx context.Context) (Project, error) {
 	p := Project{ID: d.id}
 	var budget sql.NullFloat64
-	err := d.sql.QueryRowContext(ctx,
+	err := d.ro().QueryRowContext(ctx,
 		`SELECT name, description, instructions, models_json, max_depth, created_at, updated_at, budget_usd, access, memory_json, network, network_private, mode FROM project WHERE id = 1`,
 	).Scan(&p.Name, &p.Description, &p.Instructions, &p.ModelsJSON, &p.MaxDepth, &p.CreatedAt, &p.UpdatedAt, &budget, &p.Access, &p.MemoryJSON, &p.Network, &p.NetworkPrivate, &p.Mode)
 	if err == sql.ErrNoRows {
@@ -287,7 +316,7 @@ type SummarySnapshot struct {
 func (d *DB) SummarySnapshot(ctx context.Context, withSessions bool) (SummarySnapshot, error) {
 	var s SummarySnapshot
 	if withSessions {
-		err := d.sql.QueryRowContext(ctx, `SELECT p.name, p.description, p.created_at, p.updated_at,
+		err := d.ro().QueryRowContext(ctx, `SELECT p.name, p.description, p.created_at, p.updated_at,
 			ag.cnt, ag.running, ag.failed,
 			ss.total, ss.queued, ss.failed
 			FROM project p
@@ -313,7 +342,7 @@ func (d *DB) SummarySnapshot(ctx context.Context, withSessions bool) (SummarySna
 		}
 		return s, err
 	}
-	err := d.sql.QueryRowContext(ctx, `SELECT p.name, p.description, p.created_at, p.updated_at,
+	err := d.ro().QueryRowContext(ctx, `SELECT p.name, p.description, p.created_at, p.updated_at,
 		ag.cnt, ag.running, ag.failed
 		FROM project p
 		CROSS JOIN (
@@ -333,7 +362,7 @@ func (d *DB) SummarySnapshot(ctx context.Context, withSessions bool) (SummarySna
 // ProjectName returns only the project's name.
 func (d *DB) ProjectName(ctx context.Context) (string, error) {
 	var name string
-	err := d.sql.QueryRowContext(ctx, `SELECT name FROM project WHERE id = 1`).Scan(&name)
+	err := d.ro().QueryRowContext(ctx, `SELECT name FROM project WHERE id = 1`).Scan(&name)
 	if err == sql.ErrNoRows {
 		return "", ErrNotFound
 	}
@@ -351,7 +380,7 @@ func touchTx(ctx context.Context, x execer, now string) error {
 }
 
 func (d *DB) Folders(ctx context.Context) ([]Folder, error) {
-	rows, err := d.sql.QueryContext(ctx, `SELECT id, label, path FROM folders ORDER BY created_at, rowid`)
+	rows, err := d.ro().QueryContext(ctx, `SELECT id, label, path FROM folders ORDER BY created_at, rowid`)
 	if err != nil {
 		return nil, err
 	}

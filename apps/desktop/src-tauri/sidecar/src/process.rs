@@ -112,13 +112,17 @@ impl Sidecar {
         {
             let pgid = self.child.id() as i32;
             signal_group(pgid, libc::SIGTERM);
+            const POLLS_MS: [u64; 3] = [5, 10, 25];
+            let mut poll_idx = 0usize;
             let deadline = Instant::now() + grace;
             loop {
                 let _ = self.child.try_wait(); // reap the leader, or the zombie keeps the group "alive"
-                if !group_alive(pgid) || Instant::now() >= deadline {
+                let now = Instant::now();
+                if !group_alive(pgid) || now >= deadline {
                     break;
                 }
-                std::thread::sleep(Duration::from_millis(25));
+                std::thread::sleep(Duration::from_millis(POLLS_MS[poll_idx]).min(deadline - now));
+                poll_idx = (poll_idx + 1).min(POLLS_MS.len() - 1);
             }
             if group_alive(pgid) {
                 signal_group(pgid, libc::SIGKILL);

@@ -63,6 +63,24 @@ func sessionErr(err error) error {
 	return storeErr(err)
 }
 
+type batchSessionViewer interface {
+	SessionViews(ctx context.Context, db *projectstore.DB, infos []projectstore.SessionInfo) []orchestrator.SessionView
+}
+
+func (s *Service) sessionViews(ctx context.Context, db *projectstore.DB, list []projectstore.SessionInfo) []orchestrator.SessionView {
+	if len(list) == 0 {
+		return []orchestrator.SessionView{}
+	}
+	if b, ok := s.turns.(batchSessionViewer); ok {
+		return b.SessionViews(ctx, db, list)
+	}
+	out := make([]orchestrator.SessionView, len(list))
+	for idx, info := range list {
+		out[idx] = s.turns.SessionView(ctx, db, info)
+	}
+	return out
+}
+
 // ListSessions is GET /sessions.
 func (s *Service) ListSessions(ctx context.Context, pid string, q SessionQuery) ([]orchestrator.SessionView, error) {
 	db, err := s.db(ctx, pid)
@@ -106,10 +124,16 @@ func (s *Service) ListSessions(ctx context.Context, pid string, q SessionQuery) 
 	if err != nil {
 		return nil, storeErr(err)
 	}
-	out := make([]orchestrator.SessionView, 0, len(list))
-	for _, i := range list {
-		v := s.turns.SessionView(ctx, db, i)
-		if q.State != "" && v.State != q.State {
+	views := s.sessionViews(ctx, db, list)
+	if q.State == "" {
+		if len(views) > limit {
+			views = views[:limit]
+		}
+		return views, nil
+	}
+	out := make([]orchestrator.SessionView, 0, min(len(views), limit))
+	for _, v := range views {
+		if v.State != q.State {
 			continue
 		}
 		if out = append(out, v); len(out) == limit {
@@ -159,9 +183,7 @@ func (s *Service) GetSession(ctx context.Context, pid, sid string, includeChildr
 		if err != nil {
 			return d, storeErr(err)
 		}
-		for _, k := range kids {
-			d.Children = append(d.Children, s.turns.SessionView(ctx, db, k))
-		}
+		d.Children = s.sessionViews(ctx, db, kids)
 		return d, nil
 	}
 	a, err := db.Agent(ctx, info.AgentID)
@@ -203,12 +225,16 @@ func (s *Service) MessagesOfSession(ctx context.Context, pid, aid, sid string) (
 	if err != nil {
 		return SessionMessages{}, err
 	}
+	a, err := agentOf(ctx, db, aid)
+	if err != nil {
+		return SessionMessages{}, storeErr(err)
+	}
 	info, err := db.SessionInfoOf(ctx, sid)
 	if err != nil || info.Kind != projectstore.KindMain {
 		return SessionMessages{}, notFound("session")
 	}
 	// Schema 15: a session's messages are on its own root agent; any root's route answers for it.
-	if a, err := db.Agent(ctx, aid); err == nil && a.ParentID == nil && info.RootAgentID != "" {
+	if a.ParentID == nil && info.RootAgentID != "" {
 		aid = info.RootAgentID
 	}
 	msgs, err := db.MessagesForSession(ctx, aid, sid)

@@ -6,6 +6,11 @@ import { markKeyOf } from "./markKey";
 test("a provider id gets that provider's own mark", () => {
   assert.equal(markKeyOf("claude-code"), "claude-code");
   assert.equal(markKeyOf("api"), "anthropic");
+  assert.equal(markKeyOf("opencode-api"), "opencode");
+  assert.equal(markKeyOf("opencode:claude-sonnet-4-5"), "opencode");
+  assert.equal(markKeyOf("opencode:gpt-5.2-codex"), "opencode");
+  assert.equal(markKeyOf("opencode:"), null);
+  assert.equal(markKeyOf("opencode:   "), null);
   assert.equal(markKeyOf("codex"), "codex");
   assert.equal(markKeyOf("copilot"), "copilot");
   assert.equal(markKeyOf("ollama"), "ollama");
