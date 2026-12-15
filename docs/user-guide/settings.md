@@ -21,7 +21,10 @@ apply at once; those that need Octo's local service to restart (an API key, the 
 - **Models.** The models new projects start with, in two scopes (for new projects, and for the open project, switched from the page header). The orchestrator
   is the main agent: a model id such as `claude-sonnet-5-5`, or an agent (`acp:claude-code`). **Fast**, **balanced** and **deep**
   are the tiers the main agent picks from when it delegates to helper agents. A project's tier models follow its agent when that
-  agent is an external one. A tier whose provider is not connected shows a warning status next to the picker.
+  agent is an external one. A tier whose provider is not connected shows a warning status next to the picker. Per project,
+  **When a limit is reached** (off by default; read-only on a paired phone) lets you list up to 4 fallback entries in order to
+  continue main-agent requests automatically on a plan usage limit (the project's saved model stays unchanged, and sub-agents
+  are not covered).
 - **Integrations.** Language servers, agents and tool servers that come from plugins.
 
 - **Several accounts of one agent.** Settings → Providers → Claude Code (or Codex) → **Accounts**: give the account a

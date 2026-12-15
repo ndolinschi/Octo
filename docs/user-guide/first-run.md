@@ -88,25 +88,36 @@ removed.
 
 **Choose an account.** In the model menu each account is its own entry (**Claude Code · Work**), and its models are inside it.
 A project uses the account its models name. **Octo never uses another account by itself:** when a project names none, only the
-first (default) account is offered to delegate work to, so a work login is not billed for personal projects.
+first (default) account is offered to delegate work to, so a work login is not billed for personal projects — unless you
+explicitly list an account in the project's **When a limit is reached** fallback order.
 
 **When a limit is reached.** If an agent says the account's usage limit is reached, the request stops with "<Agent> · <Account>
 has reached its usage limit." and two buttons: **Use another account** (the agent's other accounts, with their state) and
-**Choose another model**. Pick one and Octo sends your request again. Nothing switches without you. A different account starts a
+**Choose another model**. Pick one and Octo sends your request again. By default nothing switches without you (and if an opt-in
+fallback list is exhausted, Octo tells you no entry was usable and shows these buttons). A different account starts a
 new session with the agent, which gets a short summary of the conversation so far (at most 8000 characters), not the old
 session itself. The account that ran out shows "limit reached" in the list until it works again or the reset time passes; **Check
 again** clears it too. Octo can only react to a limit the agent reports as an error. A limit written into the agent's reply text
 is not noticed.
 
+**Continue automatically when a limit is reached.** If you want Octo to keep going on its own when your main model hits a
+plan usage limit, open Project settings → **Models** → **When a limit is reached**, switch on **Continue on another agent
+automatically**, and add up to 4 fallback entries in order (any agent account, API model, or `opencode:` model the main
+model accepts; off by default with an empty list). When a plan limit stops the main agent (not a transient rate limit, a
+stop/cancel, a budget cap, or a login error), Octo sends the request and a short recap of this chat to the next ready entry
+without changing your saved project model or raising your permission mode. Entries marked **metered** can cost money per
+token. A notice in the chat tells you which agent hit its limit (with any reset time) and which entry continued. This covers
+main orchestrator turns only — sub-agents are not covered.
+
 **Only on this computer.** Adding, renaming, removing, logging in and switching accounts are not available from a paired phone
-([Remote access](remote-access.md)). When a limit stops a request on a phone, it says "Change this on your computer" and offers the plain Retry.
+([Remote access](remote-access.md)). The automatic fallback list is also read-only on a phone, and when a limit stops a request on a phone, it says "Change this on your computer" and offers the plain Retry.
 
 **Where the logins live.** Octo stores only the names, short ids and folders. The agent itself writes its login into the
 account's folder inside Octo's data folder, and Octo never reads it ([Privacy and data](privacy-and-data.md#agent-accounts)).
 
-**Verification.** Accounts were checked only with a stand-in agent, scripted login commands and Octo's tests. **Not verified with
+**Verification.** Accounts and automatic limit fallback were checked only with a stand-in agent, scripted login commands, the mock model, the UI demo bridge, and Octo's tests. **Not verified with
 any real agent or account:** that two Claude Code logins stay apart in the macOS keychain per folder, each agent's login inside
-Octo's terminal, the real limit messages and where they arrive, the reset-time format, Gemini's login storage and Devin's
+Octo's terminal, the real limit messages and where they arrive (Claude Code, Copilot, and Grok plan-limit payloads are not captured), the reset-time format, Gemini's login storage and Devin's
 folder move. If something differs, run `harness doctor` (it lists each account with its folder and login check) and
 [tell the owner](troubleshooting.md#reporting-a-problem).
 
