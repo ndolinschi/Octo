@@ -62,5 +62,8 @@ jobs:
       - run: bash apps/harness/scripts/e2e-v7.sh
       - run: bash apps/harness/scripts/e2e-accounts.sh
       - run: bash apps/harness/scripts/e2e-bots.sh
+      - run: bash apps/harness/scripts/e2e-remote.sh
+      - run: bash apps/harness/scripts/e2e-sessions.sh
+      - run: bash apps/harness/scripts/e2e-parity.sh
       - run: pnpm test:dev-sh
       - run: pnpm test:dev-sh -- --router --mock

@@ -470,7 +470,7 @@ tokens and the tool-tab anatomy: [`packages/ui/COMPONENTS.md`](../packages/ui/CO
 | `scripts/build-sidecar.sh`, `install.sh`, `install-go-toolchain.sh` | Build the harness and router sidecars and the phone client; build and install the app; install the pinned Go |
 | `scripts/check-bundle-size.mjs`, `check-cycles.mjs`, `workflows-pinned.test.mjs`, `eslint/` | The entry-bundle budget, the import-cycle check, pinned GitHub actions, the ESLint rules `layer-imports` and `no-native-controls` |
 | `.github/workflows/ci.yml` | Router: `cargo fmt --check`, clippy, `cargo test -p octo` |
-| `.github/workflows/harness.yml` | Go: gofmt, vet, `go test -race -timeout 30m`, build; job `e2e`: five e2e scripts and `pnpm test:dev-sh` (also `--router --mock`) |
+| `.github/workflows/harness.yml` | Go: gofmt, vet, `go test -race -timeout 30m`, build; job `e2e`: eight e2e scripts and `pnpm test:dev-sh` (also `--router --mock`) |
 | `.github/workflows/audit.yml` | job `audit`: govulncheck, `cargo audit` (router + desktop shell), `pnpm audit --prod`; daily schedule, `workflow_dispatch`, and push/PR only when lockfiles or this workflow change |
 | `.github/workflows/desktop.yml` | Frontend: lint, format, all package tests, `test:scripts`, builds, bundle budget; shell: `cargo check`, fmt, clippy, `cargo test -p octo-sidecar` |
 | `.github/workflows/release.yml` | Tagged desktop releases (`v*`): unsigned Linux `x86_64` AppImage, ad-hoc signed macOS `aarch64` `.app` tarball, SHA-256 checksums, draft GitHub Release |
