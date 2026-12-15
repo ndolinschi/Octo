@@ -9,8 +9,8 @@ import type { OctoSlashCommand, SlashCommands } from "@octo/agent-client";
 export const OCTO_FALLBACK: OctoSlashCommand[] = [
   {
     name: "mode",
-    description: "Choose Agent, Autopilot, Ask or Plan for the next message",
-    args: "agent|autopilot|ask|plan",
+    description: "Switch the session mode; /mode with no argument lists them",
+    args: "mode",
     available: true,
     endpoint: "ui:mode",
   },
