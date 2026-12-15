@@ -15,7 +15,9 @@ import (
 	"github.com/ndolinschi/Octo/apps/harness/internal/events"
 	"github.com/ndolinschi/Octo/apps/harness/internal/fakeacp"
 	"github.com/ndolinschi/Octo/apps/harness/internal/mockllm"
+	"github.com/ndolinschi/Octo/apps/harness/internal/modes"
 	"github.com/ndolinschi/Octo/apps/harness/internal/project"
+	"github.com/ndolinschi/Octo/apps/harness/internal/projectstore"
 )
 
 func (r *rig) supervisedProject(t *testing.T, dir string, orchestrator string) string {
@@ -172,7 +174,22 @@ func TestACPOptionsMapToTheAnswer(t *testing.T) {
 func TestACPFullAccessIsUnchanged(t *testing.T) {
 	r := newACPRig(t, mockllm.New(0), fakeAgent("fake", true))
 	dir := t.TempDir()
-	pid := r.projectAt(t, dir) // full: the default of the library
+	full := projectstore.AccessFull
+	name := "p"
+	p, err := r.svc.Create(context.Background(), project.Input{
+		Name: &name, Folders: &[]project.FolderInput{{Path: dir}}, Access: &full,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid := p.ID
+	rep, err := r.orch.SessionModes(context.Background(), pid, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.CurrentMode != modes.ModeBypass {
+		t.Fatalf("displayed mode = %q, want bypass for allow-all project with no session mode", rep.CurrentMode)
+	}
 	r.runCollect(t, pid, "[acp] [perm] run the tests", nil)
 	child := r.acpChild(t, pid)
 	if child.Result == nil || !strings.Contains(*child.Result, "permission chosen=p-allow-once") {
