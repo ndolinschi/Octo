@@ -470,7 +470,8 @@ tokens and the tool-tab anatomy: [`packages/ui/COMPONENTS.md`](../packages/ui/CO
 | `scripts/build-sidecar.sh`, `install.sh`, `install-go-toolchain.sh` | Build the harness and router sidecars and the phone client; build and install the app; install the pinned Go |
 | `scripts/check-bundle-size.mjs`, `check-cycles.mjs`, `workflows-pinned.test.mjs`, `eslint/` | The entry-bundle budget, the import-cycle check, pinned GitHub actions, the ESLint rules `layer-imports` and `no-native-controls` |
 | `.github/workflows/ci.yml` | Router: `cargo fmt --check`, clippy, `cargo test -p octo` |
-| `.github/workflows/harness.yml` | Go: gofmt, vet, `go test -race -timeout 30m`, build; job `e2e`: five e2e scripts and `pnpm test:dev-sh` (also `--router --mock`); job `audit` |
+| `.github/workflows/harness.yml` | Go: gofmt, vet, `go test -race -timeout 30m`, build; job `e2e`: five e2e scripts and `pnpm test:dev-sh` (also `--router --mock`) |
+| `.github/workflows/audit.yml` | job `audit`: govulncheck, `cargo audit` (router + desktop shell), `pnpm audit --prod`; daily schedule, `workflow_dispatch`, and push/PR only when lockfiles or this workflow change |
 | `.github/workflows/desktop.yml` | Frontend: lint, format, all package tests, `test:scripts`, builds, bundle budget; shell: `cargo check`, fmt, clippy, `cargo test -p octo-sidecar` |
 | `.github/workflows/release.yml` | Tagged desktop releases (`v*`): unsigned Linux `x86_64` AppImage, ad-hoc signed macOS `aarch64` `.app` tarball, SHA-256 checksums, draft GitHub Release |
 | `docs/` | This file, [SYSTEM.md](SYSTEM.md), the [user guide](user-guide/README.md) |
@@ -720,7 +721,7 @@ a row that says "not verified".
 | --- | --- |
 | Router | `cargo fmt --check`, `cargo clippy -p octo --all-targets -- -D warnings`, `cargo test -p octo` |
 | Harness | `cd apps/harness && gofmt -l . && go vet ./... && go test -race ./...` (CI runs `gofmt`, `go vet`, `go test -race`, `go build`) |
-| Dependency audit (`audit` job of harness.yml) | `cd apps/harness && go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...`; `cargo audit` and `cargo audit --file apps/desktop/src-tauri/Cargo.lock` (ignores with reasons in `.cargo/audit.toml`); `pnpm audit --prod`. Dependabot (`.github/dependabot.yml`) opens weekly grouped updates |
+| Dependency audit (`audit` job of `audit.yml`) | `cd apps/harness && go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...`; `cargo audit` and `cargo audit --file apps/desktop/src-tauri/Cargo.lock` (ignores with reasons in `.cargo/audit.toml`); `pnpm audit --prod`. Dependabot (`.github/dependabot.yml`) opens weekly grouped updates |
 | agent-client | `pnpm --filter @octo/agent-client lint`, `... test`, `... format:check` |
 | ui | `pnpm --filter @octo/ui lint`, `... test`, `... format:check`; `node packages/ui/scripts/spacing-audit.mjs --url http://localhost:1420` against a dev server must print `total=0` |
 | desktop | `pnpm --filter @octo/desktop lint`, `... test`, `... build`; `node scripts/check-bundle-size.mjs` after the build |
