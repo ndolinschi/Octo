@@ -36,14 +36,15 @@ const (
 	mcpTokenEnv = "OCTO_MCP_TOKEN"
 )
 
-// isACPOrchestrator reports whether the project's orchestrator is an ACP agent.
-func (rt *runtime) isACPOrchestrator() bool { return plugins.IsACPRef(rt.models.Orchestrator) }
+// isACPOrchestrator reports whether the turn's active orchestrator is an ACP agent.
+func (rt *runtime) isACPOrchestrator() bool { return plugins.IsACPRef(rt.effectiveOrchRef()) }
 
-// acpOrchestratorTarget resolves models.orchestrator to an available agent.
+// acpOrchestratorTarget resolves the turn's active orchestrator to an available agent.
 func (rt *runtime) acpOrchestratorTarget() (acpTarget, error) {
-	id, model, ok := plugins.ParseACPRef(rt.models.Orchestrator)
+	ref := rt.effectiveOrchRef()
+	id, model, ok := plugins.ParseACPRef(ref)
 	if !ok {
-		return acpTarget{}, usererr.AgentUnavailable("orchestrator model " + rt.models.Orchestrator + " is not a valid acp:<agent-id>[/<model>] setting")
+		return acpTarget{}, usererr.AgentUnavailable("orchestrator model " + ref + " is not a valid acp:<agent-id>[/<model>] setting")
 	}
 	t, msg := rt.pickACPAgent(id, model)
 	if msg != "" {

@@ -126,7 +126,7 @@ export function siblingChoices(providers: readonly Provider[], failedId: string,
     .map(({ p }): AccountChoice => ({ id: p.id, value: `acp:${p.id}`, label: p.label, ready: isReady(p), status: accountStatus(p, now) }));
 }
 
-type Slots = Partial<Pick<Models, "orchestrator" | "fast" | "balanced" | "deep" | "side" | "auto_candidates">>;
+type Slots = Partial<Pick<Models, "orchestrator" | "fast" | "balanced" | "deep" | "side" | "auto_candidates" | "limit_fallback">>;
 
 /** `value` with its agent moved from `from` to `to` (the model part kept); undefined when it is not on `from`. */
 function moved(value: string | undefined, from: string, to: string): string | undefined {
@@ -138,7 +138,11 @@ function moved(value: string | undefined, from: string, to: string): string | un
 /** Whether any slot of the project's models (the auto candidates too) is on the agent `agentId`. */
 export function namesAgent(agentId: string, models: Slots): boolean {
   const on = (v: string | undefined) => (v ? parseAcp(v)?.id === agentId : false);
-  return (["orchestrator", "fast", "balanced", "deep", "side"] as const).some((slot) => on(models[slot])) || (models.auto_candidates ?? []).some(on);
+  return (
+    (["orchestrator", "fast", "balanced", "deep", "side"] as const).some((slot) => on(models[slot])) ||
+    (models.auto_candidates ?? []).some(on) ||
+    (models.limit_fallback ?? []).some(on)
+  );
 }
 
 /**
@@ -152,7 +156,14 @@ export function namesAgent(agentId: string, models: Slots): boolean {
 export function modelsPatchForAccountSwitch(choice: string, failedAgentId: string, models: Slots): Partial<Models> {
   const next = parseAcp(choice);
   const sibling = next !== null && next.model === null && next.id !== failedAgentId && splitAgentId(next.id).base === splitAgentId(failedAgentId).base;
-  if (!next || !sibling) return modelsPatchForSessionChoice(choice, models);
+  if (!next || !sibling) {
+    const patch = modelsPatchForSessionChoice(choice, models);
+    const nextOrch = patch.orchestrator ?? models.orchestrator;
+    if (nextOrch && models.limit_fallback?.includes(nextOrch)) {
+      patch.limit_fallback = models.limit_fallback.filter((c) => c !== nextOrch);
+    }
+    return patch;
+  }
   const patch: Partial<Models> = {};
   for (const slot of ["orchestrator", "fast", "balanced", "deep", "side"] as const) {
     const to = moved(models[slot], failedAgentId, next.id);
@@ -162,6 +173,15 @@ export function modelsPatchForAccountSwitch(choice: string, failedAgentId: strin
   if (candidates?.some((c) => moved(c, failedAgentId, next.id) !== undefined)) {
     const mapped = candidates.map((c) => moved(c, failedAgentId, next.id) ?? c);
     patch.auto_candidates = mapped.filter((c, i) => mapped.indexOf(c) === i);
+  }
+  const fallbacks = models.limit_fallback;
+  if (fallbacks?.length) {
+    const nextOrch = patch.orchestrator ?? models.orchestrator;
+    const mapped = fallbacks.map((c) => moved(c, failedAgentId, next.id) ?? c).filter((c) => !nextOrch || c !== nextOrch);
+    const deduped = mapped.filter((c, i) => mapped.indexOf(c) === i);
+    if (deduped.length !== fallbacks.length || deduped.some((c, i) => c !== fallbacks[i])) {
+      patch.limit_fallback = deduped;
+    }
   }
   return patch;
 }

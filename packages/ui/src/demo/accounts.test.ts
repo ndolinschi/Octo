@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { AgentLoginState, Provider } from "@octo/agent-client";
+import type { AgentLoginState, BridgeEvent, Provider } from "@octo/agent-client";
 import { demoProviders } from "./providers";
 
 const listOf = async (bridge: ReturnType<typeof demoProviders>): Promise<Provider[]> => (await bridge.listProviders()).providers;
@@ -114,4 +114,88 @@ test("demoProviders includes opencode-api with live Zen/Go endpoint switching an
   assert.equal(ready?.flat_rate, true);
   assert.equal(ready?.default_model, "glm-4.7");
   assert.deepEqual(demo.unusable({ orchestrator: "opencode:glm-4.7" }), []);
+});
+
+test("parseDemoFallback expands bare agent ids, preserves prefixes and models, dedupes, and caps at 4", async () => {
+  const { parseDemoFallback } = await import("./providers");
+  assert.deepEqual(parseDemoFallback(""), []);
+  assert.deepEqual(parseDemoFallback("claude-code@work, codex@second, copilot, opencode:claude-sonnet-4-5, claude-sonnet-5-5"), [
+    "acp:claude-code@work",
+    "acp:codex@second",
+    "acp:copilot",
+    "opencode:claude-sonnet-4-5",
+  ]);
+  assert.deepEqual(parseDemoFallback("claude-code@work,acp:claude-code@work,fast"), ["acp:claude-code@work", "fast"]);
+});
+
+test("?fallback= activates copilot/opencode-api when named and preserves codex@second logged out in ?accounts=all", async () => {
+  const mixed = demoProviders({ accounts: "all", fallback: "claude-code@work,codex@second,opencode:claude-sonnet-4-5" });
+  const list = (await mixed.listProviders()).providers;
+  assert.equal(list.find((p) => p.id === "claude-code@work")?.state, "ready");
+  assert.equal(list.find((p) => p.id === "codex@second")?.state, "not_logged_in");
+  const oc = list.find((p) => p.id === "opencode-api");
+  assert.equal(oc?.state, "ready");
+  assert.equal(oc?.flat_rate, false);
+
+  const withCopilot = demoProviders({ fallback: "copilot" });
+  assert.equal((await withCopilot.listProviders()).providers.find((p) => p.id === "copilot")?.state, "ready");
+});
+
+test("demo bridge continues turn with notice when usable fallback exists and reports details when exhausted", async () => {
+  const { createDemoBridge } = await import("./bridge");
+
+  const okBridge = createDemoBridge({ seed: "full", accounts: "work", limit: "claude-code", fallback: "claude-code@work" });
+  const okProjects = await okBridge.listProjects();
+  const okProj = okProjects.find((p) => p.name === "Release notes");
+  assert.ok(okProj);
+  const okDetails = await okBridge.getProject(okProj.id);
+  assert.deepEqual(okDetails.models.limit_fallback, ["acp:claude-code@work"]);
+
+  type TurnFinished = Extract<BridgeEvent, { type: "turn.finished" }>;
+  const awaitTurn = async (runFn: () => Promise<unknown>, bridge: Awaited<ReturnType<typeof createDemoBridge>>, pid: string) => {
+    const out: TurnFinished[] = [];
+    await new Promise<void>((resolve, reject) => {
+      const keepAlive = setInterval(() => undefined, 50);
+      const deadline = setTimeout(() => {
+        clearInterval(keepAlive);
+        reject(new Error("timed out waiting for turn.finished"));
+      }, 10_000);
+      const unsub = bridge.subscribe(pid, {
+        onOpen: () =>
+          void runFn().catch((err: unknown) => {
+            clearInterval(keepAlive);
+            clearTimeout(deadline);
+            unsub();
+            reject(err instanceof Error ? err : new Error("turn failed"));
+          }),
+        onEvent: (ev) => {
+          if (ev.type === "turn.finished") {
+            out.push(ev);
+            clearInterval(keepAlive);
+            clearTimeout(deadline);
+            unsub();
+            resolve();
+          }
+        },
+      });
+    });
+    return out;
+  };
+
+  const okEvents = await awaitTurn(() => okBridge.sendMessage(okProj.id, "please continue"), okBridge, okProj.id);
+  const okNotice = okEvents[0]?.notice;
+  assert.equal(okEvents[0]?.status, "completed");
+  assert.match(okNotice?.message ?? "", /Claude Code reached its usage limit \(resets [^)]+\)\. Continued on Claude Code · Work\./);
+  assert.match(okNotice?.hint ?? "", /When a limit is reached/);
+  assert.equal((await okBridge.getProject(okProj.id)).models.orchestrator, "acp:claude-code/claude-opus-5-5");
+  const agents = await okBridge.listAgents(okProj.id);
+  assert.equal(agents.find((a) => a.parent_id === null)?.model, "acp:claude-code@work");
+
+  const failBridge = createDemoBridge({ seed: "full", accounts: "all", limit: "claude-code", fallback: "codex@second" });
+  const failProj = (await failBridge.listProjects()).find((p) => p.name === "Release notes");
+  assert.ok(failProj);
+  const failEvents = await awaitTurn(() => failBridge.sendMessage(failProj.id, "try anyway"), failBridge, failProj.id);
+  assert.equal(failEvents[0]?.status, "failed");
+  assert.equal(failEvents[0]?.action, "switch_account");
+  assert.match(failEvents[0]?.details ?? "", /Fallback skipped: Codex · Second \(not logged in\)\./);
 });

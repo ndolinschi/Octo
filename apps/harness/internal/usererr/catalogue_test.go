@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 	"unicode"
 )
 
@@ -152,6 +153,8 @@ func samples() map[string]*Error {
 		"AgentLimitReachedNoAccounts": AgentLimitReached("Grok", "rate_limit: You've hit your weekly limit", false),
 		"AgentRateLimited":            AgentRateLimited("Claude Code · Work", "APIError: Upstream provider rate limit reached", true),
 		"AgentRateLimitedNoAccounts":  AgentRateLimited("OpenCode", "APIError: Upstream provider rate limit reached", false),
+		"LimitFallbackUsed":           LimitFallbackUsed("Claude Code · Work", "GitHub Copilot", new(time.Date(2026, 12, 15, 14, 5, 0, 0, time.UTC)), 2),
+		"LimitFallbackUsedNoReset":    LimitFallbackUsed("Claude Code", "GitHub Copilot", nil, 1),
 		"AccountFolderNotOwned":       AccountFolderNotOwned(),
 		"LoginUnavailable":            LoginUnavailable("Grok", "grok login", "the manifest lists no auth.login command"),
 		"BotRunning":                  BotRunning("bot is running"),

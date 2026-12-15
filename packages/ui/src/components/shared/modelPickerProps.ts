@@ -36,6 +36,8 @@ export type ModelPickerProps = {
   footer?: ReactNode;
   /** True when the project's Code Mode is active (shows a compact indicator inside the picker). */
   codeMode?: boolean;
+  /** Model/agent refs excluded from selectable rows (used by Settings → Limit fallback). */
+  exclude?: ReadonlySet<string> | undefined;
   className?: string;
   children?: ReactNode;
 };

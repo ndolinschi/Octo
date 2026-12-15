@@ -67,7 +67,13 @@ type Models struct {
 	// "auto" may choose from: fast, balanced, deep or acp:<id>[/<model>].
 	// Empty means every API tier and every ready ACP agent.
 	AutoCandidates []string `json:"auto_candidates,omitempty"`
+	// LimitFallback optionally lists ordered fallback targets (up to MaxLimitFallback)
+	// used within a turn when the orchestrator hits a plan usage limit.
+	LimitFallback []string `json:"limit_fallback,omitempty"`
 }
+
+// MaxLimitFallback caps the number of fallback entries in Models.LimitFallback.
+const MaxLimitFallback = 4
 
 // ValidAutoCandidate reports whether s has the shape of an auto candidate: a
 // tier name or an acp:<id>[/<model>] reference (existence is checked against

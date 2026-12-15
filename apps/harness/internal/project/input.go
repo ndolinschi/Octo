@@ -141,6 +141,10 @@ func mergeModels(base config.Models, over *config.Models) (config.Models, error)
 		// An empty list clears the restriction.
 		base.AutoCandidates = slices.Clone(over.AutoCandidates)
 	}
+	if over.LimitFallback != nil {
+		// An empty list disables automatic limit fallback.
+		base.LimitFallback = slices.Clone(over.LimitFallback)
+	}
 	return base, nil
 }
 

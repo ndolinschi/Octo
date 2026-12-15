@@ -31,7 +31,26 @@ export type DemoProvidersOptions = {
   accounts?: string | null;
   /** `?limit=<provider id>`: that entry has reached its plan limit (it shows `limit`; a turn on it fails with `switch_account`). */
   limit?: string | null;
+  /** `?fallback=<id>[,<id>]`: opt-in limit fallback entries seeded onto demo projects (bare agent ids expand to `acp:<id>`). */
+  fallback?: string | null;
 };
+
+const BARE_API_MODEL_RE = /^(claude-(sonnet|opus|haiku|3|4)|gpt-|o[1-9]($|-)|gemini-|deepseek|glm|kimi|minimax|qwen|llama)/i;
+
+/** Expands `?fallback=<id>[,<id>]` demo query entries into `models.limit_fallback` refs (max 4, deduplicated). */
+export function parseDemoFallback(raw: string | null | undefined): string[] {
+  if (!raw) return [];
+  const out: string[] = [];
+  for (const part of raw.split(",")) {
+    const item = part.trim();
+    if (!item) continue;
+    const isDirect = item.includes(":") || item === "fast" || item === "balanced" || item === "deep" || (!item.includes("@") && BARE_API_MODEL_RE.test(item));
+    const ref = isDirect ? item : `acp:${item}`;
+    if (!out.includes(ref)) out.push(ref);
+    if (out.length >= 4) break;
+  }
+  return out;
+}
 
 const knob = (name: string): string | null => (typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get(name));
 
@@ -286,6 +305,10 @@ export function demoProviders(options: DemoProvidersOptions = {}): Required<
   features(): Record<string, boolean>;
   /** Effective inline completion mode from `HARNESS_COMPLETION_MODE` (`undefined` when unset or `"off"`). */
   completionMode(): string | undefined;
+  /** Current provider snapshot (for demo fallback readiness resolution). */
+  providersSnapshot(): ProvidersResponse;
+  /** Initial `models.limit_fallback` seeded from `?fallback=`. */
+  initialFallback(): string[];
 } {
   const none = options.none ?? noneFromUrl();
   // The file: id → value. Secrets are kept only to know they are set; they are never returned.
@@ -306,6 +329,9 @@ export function demoProviders(options: DemoProvidersOptions = {}): Required<
     accountsKnob === "work" || accountsKnob === "all" ? [{ agent: "claude-code", id: "work", label: "Work", dir: "~/.claude-work" }] : [];
   if (accounts.length > 0) loggedIn.add("claude-code@work");
   if (accountsKnob === "all") accounts.push({ agent: "codex", id: "second", label: "Second", dir: "~/.codex-second", owned: true });
+  const fallbackRefs = parseDemoFallback(options.fallback !== undefined ? options.fallback : knob("fallback"));
+  if (fallbackRefs.some((r) => r === "acp:copilot" || r.startsWith("acp:copilot/"))) loggedIn.add("copilot");
+  if (fallbackRefs.some((r) => r.startsWith("opencode:"))) file.set("OPENCODE_API_KEY", "demo-opencode-key");
   const extras = demoAccountExtras({ limit: options.limit !== undefined ? options.limit : knob("limit"), loggedIn });
   const claudeEmpty = knob("claude") === "empty";
   const owner = knob("providers") === "owner";
@@ -575,6 +601,8 @@ export function demoProviders(options: DemoProvidersOptions = {}): Required<
       const mode = typeof raw === "string" ? raw.trim() : "";
       return !mode || mode.toLowerCase() === "off" ? undefined : mode;
     },
+    providersSnapshot: () => providers(),
+    initialFallback: () => [...fallbackRefs],
     setProviderPrefs: async (id, change) => {
       await delay();
       if (!providers().providers.some((x) => x.id === id && x.kind === "agent")) throw new BridgeError(404, "not_found", `no agent ${id}`);

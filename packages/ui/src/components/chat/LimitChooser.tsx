@@ -19,8 +19,9 @@ const ModelPickerPanel = lazy(() => import("../shared/ModelPickerPanel").then((m
  * "Use another account" (the other accounts of the same agent, ready ones first, each with its state and limit; only when the
  * agent can have accounts and another exists) and "Choose another model" (the model picker's own list). A choice updates the
  * project's models the way the composer chip does (`modelsPatchForAccountSwitch`) and then sends the failed request again
- * (`onRetry`); once that happened the old notice shows one line and no buttons. Nothing switches by itself. On a paired device
- * the project cannot be changed, so the row says where to do it and Retry stays.
+ * (`onRetry`); once that happened the old notice shows one line and no buttons. Automatic switching only happens during a turn
+ * when the project has an opt-in `models.limit_fallback` list; when that list had no usable entry on a plan limit, a short
+ * note appears above the action buttons. On a paired device the project cannot be changed, so the row says where to do it and Retry stays.
  */
 export function LimitChooser(props: { failedId: string | undefined; onRetry?: (() => Promise<void>) | undefined }) {
   const { bridge } = useApp();

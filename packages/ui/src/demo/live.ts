@@ -1,4 +1,4 @@
-import { emit } from "./store";
+import { agentById, emit, orchestratorOf } from "./store";
 import { act, delegate, say, sleep, turn, type Ctx } from "./runtime";
 
 /** Demo-only: a turn that shows live activity — thinks 2 s, publishes a plan, runs three tools 700 ms apart, streams text. */
@@ -20,13 +20,51 @@ export async function failTurn(ctx: Ctx, prompt: string): Promise<void> {
  * Demo-only (`?limit=<provider id>`): every turn on that account ends at once with the plan-limit failure, which offers
  * "Use another account" and "Choose another model" beside Retry.
  */
-export async function limitTurn(ctx: Ctx, prompt: string, label: string): Promise<void> {
+export async function limitTurn(ctx: Ctx, prompt: string, label: string, details?: string): Promise<void> {
   await turn(ctx, prompt, async () => {
     throw Object.assign(new Error(`${label} has reached its usage limit.`), {
       hint: "Pick another account or model and retry, or wait until the limit resets.",
       action: "switch_account",
       code: "agent_limit_reached",
+      ...(details ? { details } : {}),
     });
+  });
+}
+
+/**
+ * Demo-only (`?limit=<id>&fallback=<id>`): primary hits its plan limit, continues cleanly on the chosen usable
+ * backup for this turn (leaving `project.models.orchestrator` untouched), and emits a `LimitFallbackUsed`-shaped notice.
+ */
+export async function limitFallbackTurn(
+  ctx: Ctx,
+  prompt: string,
+  primaryLabel: string,
+  chosen: { resolved: string; label: string },
+  resetText?: string,
+): Promise<void> {
+  await turn(ctx, prompt, async (c, orchId) => {
+    const target = c.root ? agentById(c.rec, c.root) : orchestratorOf(c.rec);
+    target.model = chosen.resolved;
+    emit(c.rec, { type: "agent.updated", agent: structuredClone(target) });
+    await act(c, orchId, [{ name: "read_file", input: { path: "README.md" }, result: "# Atlas API", ms: 250 }]);
+    await say(
+      c,
+      orchId,
+      `Continuing with **${chosen.label}** because ${primaryLabel} reached its usage limit.\n\nFinished reviewing your request on the backup model; your project setting stays unchanged.`,
+    );
+    const stripped = resetText
+      ? resetText
+          .replace(/^limit reached\s*/i, "")
+          .replace(/^until\s+/i, "resets ")
+          .trim()
+      : "";
+    const reset = stripped ? ` (${stripped})` : "";
+    return {
+      notice: {
+        message: `${primaryLabel} reached its usage limit${reset}. Continued on ${chosen.label}.`,
+        hint: "Your project model is unchanged; adjust this under Settings → Models → When a limit is reached.",
+      },
+    };
   });
 }
 

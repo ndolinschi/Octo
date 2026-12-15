@@ -8,6 +8,7 @@ import {
   STUBBORN_TRIGGER,
   approvalTurn,
   failTurn,
+  limitFallbackTurn,
   limitTurn,
   liveTurn,
   slowTurn,
@@ -29,6 +30,9 @@ import {
   type FileBytesReader,
 } from "@octo/agent-client";
 import { basename } from "../lib/format";
+import { describeFallbackEntry, limitText, pruneFallbackForOrchestrator } from "../lib/providers";
+import { parseAcp } from "../lib/models";
+import type { ProvidersResponse } from "@octo/agent-client";
 import { atlasHistory } from "./atlas";
 import { backgroundTurn, docsHistory } from "./extra";
 import { deleteDemo, ensureSeeded, listDemoFiles, mkdirDemo, readDemoFile, readDemoFileBytes, renameDemo, searchDemoFiles, writeDemo } from "./files";
@@ -64,7 +68,15 @@ export type DemoSeed = "full" | "empty" | "one" | "many";
 export type DemoLsp = "ok" | "fail-once" | "slow" | "exit";
 
 /** `nokey`: no API key and no router — the built-in loop is unavailable, only ACP agents can run (also `?nokey=1`). */
-export type DemoOptions = { seed?: DemoSeed; lsp?: DemoLsp; plugins?: boolean; nokey?: boolean };
+export type DemoOptions = {
+  seed?: DemoSeed;
+  lsp?: DemoLsp;
+  plugins?: boolean;
+  nokey?: boolean;
+  accounts?: string | null;
+  limit?: string | null;
+  fallback?: string | null;
+};
 
 /** Demo-only trace of calls a scripted check wants to observe (console.debug, never shown). */
 function trace(event: string, detail: unknown): void {
@@ -159,11 +171,35 @@ function startScript(rec: ProjectRecord, t: number, script: (ctx: Ctx) => Promis
 }
 
 /** The scripted turn a message starts (the demo triggers: fail, live, spawn refused, slow, approval, stubborn, else generic). */
-function scriptFor(text: string, limited: (value: string) => Provider | null): (ctx: Ctx) => Promise<void> {
-  return (ctx) => {
-    // `?limit=<provider id>`: a turn whose orchestrator is that account ends in the plan-limit failure.
+function scriptFor(text: string, limited: (value: string) => Provider | null, providersSnapshot: () => ProvidersResponse): (ctx: Ctx) => Promise<void> {
+  return async (ctx) => {
+    // `?limit=<provider id>`: a turn whose orchestrator is that account ends in the plan-limit failure unless an opt-in fallback runs.
     const limit = limited(ctx.rec.project.models.orchestrator);
-    if (limit) return limitTurn(ctx, text, limit.label);
+    if (limit) {
+      const list = ctx.rec.project.models.limit_fallback ?? [];
+      if (list.length > 0) {
+        const snap = providersSnapshot();
+        const skipped: { label: string; reason: string }[] = [];
+        for (const ref of list) {
+          const info = describeFallbackEntry(ref, snap, ctx.rec.project.models);
+          const candidateId = parseAcp(info.resolved)?.id;
+          if (candidateId && candidateId === limit.id) {
+            skipped.push({ label: info.label, reason: "just hit its usage limit" });
+            continue;
+          }
+          if (info.usable && info.resolved !== ctx.rec.project.models.orchestrator) {
+            await limitFallbackTurn(ctx, text, limit.label, info, limitText(limit.limit));
+            return;
+          }
+          skipped.push({ label: info.label, reason: info.reason || info.statusText.toLowerCase() });
+        }
+        const details = skipped.length ? `Fallback skipped: ${skipped.map((s) => `${s.label} (${s.reason})`).join("; ")}.` : undefined;
+        await limitTurn(ctx, text, limit.label, details);
+        return;
+      }
+      await limitTurn(ctx, text, limit.label);
+      return;
+    }
     return scriptForText(text)(ctx);
   };
 }
@@ -532,7 +568,18 @@ export function createDemoBridge(options: DemoOptions = {}): Bridge {
     updated_at: p.updated_at,
   });
 
-  const { unusable, features, limited, completionMode, ...providerMethods } = demoProviders();
+  const { unusable, features, limited, completionMode, providersSnapshot, initialFallback, ...providerMethods } = demoProviders({
+    ...(options.accounts !== undefined ? { accounts: options.accounts } : {}),
+    ...(options.limit !== undefined ? { limit: options.limit } : {}),
+    ...(options.fallback !== undefined ? { fallback: options.fallback } : {}),
+  });
+  const seededFallback = initialFallback();
+  if (seededFallback.length > 0) {
+    for (const rec of records.values()) {
+      const next = pruneFallbackForOrchestrator(seededFallback, rec.project.models.orchestrator);
+      if (next.length > 0) rec.project.models.limit_fallback = next;
+    }
+  }
   /** A project as read: the stored models that cannot run now are listed, never refused (as the harness does). */
   const withIssues = (p: Project): Project => ({ ...clone(p), models_unavailable: unusable(p.models) });
   const remote = createDemoRemote();
@@ -580,6 +627,10 @@ export function createDemoBridge(options: DemoOptions = {}): Bridge {
       await delay();
       if (!input.name.trim()) throw new BridgeError(400, "invalid", "name is required");
       const rec = makeProject(input, Date.now());
+      if (!rec.project.models.limit_fallback?.length && seededFallback.length > 0) {
+        const next = pruneFallbackForOrchestrator(seededFallback, rec.project.models.orchestrator);
+        if (next.length > 0) rec.project.models.limit_fallback = next;
+      }
       records.set(rec.project.id, rec);
       return withIssues(rec.project);
     },
@@ -595,7 +646,12 @@ export function createDemoBridge(options: DemoOptions = {}): Bridge {
       if (patch.access !== undefined) p.access = patch.access;
       if (patch.code_mode !== undefined) p.code_mode = patch.code_mode;
       if (patch.memory !== undefined) p.memory = { context: "full", recent_exchanges: 5, auto_memory: "off", ...p.memory, ...patch.memory };
-      if (patch.models) p.models = { ...p.models, ...patch.models };
+      if (patch.models) {
+        p.models = { ...p.models, ...patch.models };
+        if (patch.models.orchestrator && patch.models.limit_fallback === undefined && p.models.limit_fallback?.length) {
+          p.models.limit_fallback = pruneFallbackForOrchestrator(p.models.limit_fallback, patch.models.orchestrator);
+        }
+      }
       if (patch.budget_usd !== undefined) {
         if (patch.budget_usd === null) delete p.budget_usd;
         else p.budget_usd = patch.budget_usd;
@@ -783,7 +839,7 @@ export function createDemoBridge(options: DemoOptions = {}): Bridge {
       const rec = get(id);
       if (rec.turn) throw new BridgeError(409, "turn_in_progress", "a turn is already running");
       trace("sendMessage", text);
-      startScript(rec, Date.now(), scriptFor(text, limited));
+      startScript(rec, Date.now(), scriptFor(text, limited, providersSnapshot));
       const orch = orchestratorOf(rec);
       const sent = [...rec.messages].reverse().find((m) => m.agent_id === orch.id && m.role === "user");
       if (!sent) throw new BridgeError(500, "internal", "message not recorded");
@@ -803,7 +859,7 @@ export function createDemoBridge(options: DemoOptions = {}): Bridge {
       if (!root) throw new BridgeError(404, "not_found", "session not found");
       if (rec.turns?.has(root.id)) throw new BridgeError(409, "turn_in_progress", "a turn is already running");
       trace("sendSessionMessage", text);
-      startScript(rec, Date.now(), scriptFor(text, limited), root.id);
+      startScript(rec, Date.now(), scriptFor(text, limited, providersSnapshot), root.id);
       const sent = [...rec.messages].reverse().find((m) => m.agent_id === root.id && m.role === "user");
       if (!sent) throw new BridgeError(500, "internal", "message not recorded");
       return { message: clone(sent) };

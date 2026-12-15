@@ -94,6 +94,9 @@ const (
 	// answers "continue" on the first turn and "done" once an autopilot turn
 	// appears in the prompt (and submits {"choice":"postgres"} for input forms).
 	EnvAutopilot = "OCTO_FAKEACP_AUTOPILOT"
+	// EnvIgnoreLimit="1" ignores prompt limit markers ([limit:rpc], [limit:agent_error])
+	// so limit-fallback tests can let the fallback agent complete the same prompt.
+	EnvIgnoreLimit = "OCTO_FAKEACP_IGNORE_LIMIT"
 )
 
 // Auth method ids offered under EnvAuth.
@@ -124,6 +127,7 @@ type options struct {
 	commands    []map[string]any
 	promptImage bool
 	compactMode string
+	ignoreLimit bool
 
 	// The agy profile (EnvProfile=agy) and what it sets.
 	profile         string
@@ -142,7 +146,7 @@ func optionsFromEnv(args []string) options {
 		loadSession: os.Getenv(EnvLoadSession) == "1", loadFail: os.Getenv(EnvLoadFail) == "1", mcpHTTP: os.Getenv(EnvMCPHTTP) == "1",
 		mcpReject: os.Getenv(EnvMCPReject) == "1", promptUsage: os.Getenv(EnvPromptUsage), unique: os.Getenv(EnvUniqueSessions) == "1",
 		modesOn: modesEnv == "1", commands: parseCommandList(os.Getenv(EnvCommands)), promptImage: os.Getenv(EnvPromptImage) == "1",
-		compactMode: os.Getenv(EnvCompact),
+		compactMode: os.Getenv(EnvCompact), ignoreLimit: os.Getenv(EnvIgnoreLimit) == "1",
 	}
 	switch modesEnv {
 	case "claude":

@@ -1,6 +1,9 @@
 package usererr
 
-import "fmt"
+import (
+	"fmt"
+	"time"
+)
 
 // The cases below are the refusals of adding or removing an agent account
 // (POST /v1/providers/{id}/accounts, DELETE .../accounts/{account}).
@@ -45,6 +48,9 @@ func AccountFolderNotOwned() *Error {
 // Code of the usage-limit cases below.
 const CodeAgentLimitReached = "agent_limit_reached"
 
+// CodeLimitFallbackUsed marks a completed turn that continued automatically on a fallback entry.
+const CodeLimitFallbackUsed = "limit_fallback_used"
+
 // AgentLimitReached: the agent (one account of it) refused a turn because its
 // plan's usage limit is reached. label names the account ("Claude Code · Work");
 // details is the agent's own text; accounts says the agent can keep several
@@ -65,6 +71,24 @@ func AgentRateLimited(label, details string, accounts bool) *Error {
 		Code: CodeAgentLimitReached, Message: label + " is being rate limited.",
 		Hint:   "Retry in a moment, or pick another " + accountOr(accounts) + "model.",
 		Action: ActionSwitchAccount, Details: clip(details),
+	}
+}
+
+// LimitFallbackUsed builds the completed-turn notice shown when opt-in limit fallback continued on another entry.
+func LimitFallbackUsed(fromLabel, toLabel string, resetsAt *time.Time, hops int) *Error {
+	reset := ""
+	if resetsAt != nil && !resetsAt.IsZero() {
+		reset = fmt.Sprintf(" (resets %s)", resetsAt.Local().Format("15:04"))
+	}
+	details := ""
+	if hops > 1 {
+		details = fmt.Sprintf("Tried %d fallback entries before %s completed the request.", hops, toLabel)
+	}
+	return &Error{
+		Code:    CodeLimitFallbackUsed,
+		Message: fmt.Sprintf("%s reached its usage limit%s. Continued on %s.", fromLabel, reset, toLabel),
+		Hint:    "Your project model is unchanged; adjust this under Settings → Models → When a limit is reached.",
+		Details: details,
 	}
 }
 

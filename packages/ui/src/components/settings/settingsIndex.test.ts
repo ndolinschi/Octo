@@ -59,4 +59,5 @@ test("searchSettings: finds auto-memory and auto-memory feature flag", () => {
   assert.ok(searchSettings("auto-save").some((r) => r.id === "editor-auto-save" && r.section === "editor"));
   assert.ok(searchSettings("recent exchanges").some((r) => r.id === "recent-exchanges" && r.section === "memory"));
   assert.ok(searchSettings("zip").some((r) => r.id === "plugins-manager" && r.section === "plugins"));
+  assert.ok(searchSettings("limit fallback").some((r) => r.id === "project-limit-fallback" && r.section === "models"));
 });

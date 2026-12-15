@@ -97,6 +97,16 @@ type runtime struct {
 	codeModePrompt string
 	// acpReportedUsage is set to true once an ACP agent reports actual token or cost usage.
 	acpReportedUsage atomic.Bool
+	// Turn-scoped limit-fallback override and completed-turn notice (never persisted to project models).
+	activeOrchModel     string
+	limitFallbackNotice *usererr.Error
+}
+
+func (rt *runtime) effectiveOrchRef() string {
+	if rt.activeOrchModel != "" {
+		return rt.activeOrchModel
+	}
+	return rt.models.Orchestrator
 }
 
 func (rt *runtime) noteAgentPlanFile(path string) {
@@ -342,6 +352,10 @@ func (rt *runtime) baseRegistry(a projectstore.Agent) (*tools.Registry, error) {
 }
 
 func (rt *runtime) runOrchestrator(ctx context.Context, orch projectstore.Agent) (agent.Result, error) {
+	return rt.runOrchestratorWithFallback(ctx, orch)
+}
+
+func (rt *runtime) runOrchestratorOnce(ctx context.Context, orch projectstore.Agent) (agent.Result, error) {
 	if rt.isACPOrchestrator() {
 		res, err := rt.runACPOrchestrator(ctx, orch)
 		if t, terr := rt.acpOrchestratorTarget(); terr == nil {

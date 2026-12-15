@@ -42,7 +42,7 @@ export type ProjectRecord = {
     status: "completed" | "failed" | "stopped";
     started_at: string;
     duration_ms: number;
-    error?: { code: string; message: string; hint?: string; action?: ErrorAction };
+    error?: { code: string; message: string; hint?: string; action?: ErrorAction; details?: string };
     interrupted?: boolean;
     kept_text?: boolean;
   }[];

@@ -198,7 +198,20 @@ func (s *Service) ValidateModels(m *config.Models) error {
 	if len(m.Completion) > 200 || strings.ContainsAny(m.Completion, " \t\n") {
 		return invalid("models.completion must be a model id, small, ollama:<model>, fast, balanced, deep or off")
 	}
-	return validateAutoCandidates(m.AutoCandidates, agents)
+	if err := validateAutoCandidates(m.AutoCandidates, agents); err != nil {
+		return err
+	}
+	if err := validateLimitFallback(m.LimitFallback, m.Orchestrator, agents); err != nil {
+		return invalid("models.%s: %s", "limit_fallback", err)
+	}
+	return nil
+}
+
+func (s *Service) loadedAgents() []plugins.Agent {
+	if s.acpAgent == nil {
+		return nil
+	}
+	return s.acpAgent.Agents()
 }
 
 // validateAutoCandidates checks models.auto_candidates: tier names or `acp:`
@@ -215,6 +228,38 @@ func validateAutoCandidates(list []string, agents []plugins.Agent) error {
 		seen[c] = true
 		if err := plugins.ValidateACPRef(c, agents); err != nil {
 			return invalid("models.auto_candidates: %s", err)
+		}
+	}
+	return nil
+}
+
+// validateLimitFallback checks models.limit_fallback entries (up to MaxLimitFallback):
+// any non-empty orchestrator-compatible target (ACP agent/account, opencode:<model>,
+// or built-in model/tier), without duplicates, Ollama tags, sentinels, or self-reference.
+func validateLimitFallback(list []string, orchestrator string, agents []plugins.Agent) error {
+	if len(list) > config.MaxLimitFallback {
+		return fmt.Errorf("at most %d entries allowed", config.MaxLimitFallback)
+	}
+	seen := map[string]bool{}
+	for _, c := range list {
+		switch {
+		case c == "":
+			return fmt.Errorf("entry must not be empty")
+		case len(c) > 200 || strings.ContainsAny(c, " \t\n\r"):
+			return fmt.Errorf("%q is not a valid model or agent setting", c)
+		case c == config.CompletionOff || c == config.JudgeAuto || c == config.CompletionSmall || strings.HasPrefix(c, config.OllamaPrefix):
+			return fmt.Errorf("%q cannot run an orchestrator turn", c)
+		case seen[c]:
+			return fmt.Errorf("duplicate %q", c)
+		case orchestrator != "" && c == orchestrator:
+			return fmt.Errorf("%q is already the project's orchestrator", c)
+		}
+		seen[c] = true
+		if err := plugins.ValidateACPRef(c, agents); err != nil {
+			return err
+		}
+		if err := validateOpenCodeRef(c); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -254,6 +299,7 @@ func (s *Service) Defaults() Defaults {
 	defer s.mu.RUnlock()
 	d := s.defaults
 	d.Models.AutoCandidates = slices.Clone(d.Models.AutoCandidates)
+	d.Models.LimitFallback = slices.Clone(d.Models.LimitFallback)
 	return d
 }
 
@@ -507,6 +553,11 @@ func (s *Service) Create(ctx context.Context, in Input) (Project, error) {
 		return Project{}, err
 	}
 	models = alignSessionModels(models, in.Models)
+	if len(models.LimitFallback) > 0 {
+		if err := validateLimitFallback(models.LimitFallback, models.Orchestrator, s.loadedAgents()); err != nil {
+			return Project{}, invalid("models.%s: %s", "limit_fallback", err)
+		}
+	}
 	if err := validBudget(in.BudgetUSD); err != nil {
 		return Project{}, err
 	}
@@ -599,6 +650,14 @@ func (s *Service) Update(ctx context.Context, pid string, in Input) (Project, er
 			return Project{}, err
 		}
 		merged = alignSessionModels(merged, in.Models)
+		switch {
+		case in.Models.LimitFallback != nil:
+			if err := validateLimitFallback(merged.LimitFallback, merged.Orchestrator, s.loadedAgents()); err != nil {
+				return Project{}, invalid("models.%s: %s", "limit_fallback", err)
+			}
+		case in.Models.Orchestrator != "" && len(merged.LimitFallback) > 0:
+			merged.LimitFallback = slices.DeleteFunc(slices.Clone(merged.LimitFallback), func(c string) bool { return c == merged.Orchestrator })
+		}
 		raw, err := json.Marshal(merged)
 		if err != nil {
 			return Project{}, err
@@ -783,6 +842,9 @@ func modelFields(m config.Models) []struct{ field, model string } {
 	}
 	for _, c := range m.AutoCandidates {
 		list = append(list, struct{ field, model string }{"auto_candidates", c})
+	}
+	for _, c := range m.LimitFallback {
+		list = append(list, struct{ field, model string }{"limit_fallback", c})
 	}
 	return list
 }

@@ -119,3 +119,16 @@ test("every error action maps to a next step, and a reached limit keeps the plai
   assert.equal(limit.sentence, "Claude Code · Work has reached its usage limit.");
   assert.doesNotMatch(limit.sentence, JARGON);
 });
+
+test("limit_fallback_used code maps to plain completion copy with no jargon", () => {
+  const withAgent = plainError("ignored raw", { code: "limit_fallback_used", agent: "Claude Code" });
+  assert.equal(withAgent.sentence, "Claude Code reached its usage limit. Continued with a backup model.");
+  assert.equal(withAgent.next, null);
+  assert.doesNotMatch(withAgent.sentence, JARGON);
+  assert.doesNotMatch(withAgent.sentence, INSIDE_WORDS);
+
+  const generic = plainError("", { code: "limit_fallback_used" });
+  assert.equal(generic.sentence, "Usage limit reached. Continued with a backup model.");
+  assert.doesNotMatch(generic.sentence, JARGON);
+  assert.doesNotMatch(generic.sentence, INSIDE_WORDS);
+});
