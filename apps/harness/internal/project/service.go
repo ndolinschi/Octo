@@ -201,7 +201,10 @@ func (s *Service) ValidateModels(m *config.Models) error {
 	if err := validateAutoCandidates(m.AutoCandidates, agents); err != nil {
 		return err
 	}
-	return validateLimitFallback(m.LimitFallback, m.Orchestrator, agents)
+	if err := validateLimitFallback(m.LimitFallback, m.Orchestrator, agents); err != nil {
+		return invalid("models.%s: %s", "limit_fallback", err)
+	}
+	return nil
 }
 
 func (s *Service) loadedAgents() []plugins.Agent {
@@ -235,28 +238,28 @@ func validateAutoCandidates(list []string, agents []plugins.Agent) error {
 // or built-in model/tier), without duplicates, Ollama tags, sentinels, or self-reference.
 func validateLimitFallback(list []string, orchestrator string, agents []plugins.Agent) error {
 	if len(list) > config.MaxLimitFallback {
-		return invalid("models.limit_fallback: at most %d entries allowed", config.MaxLimitFallback)
+		return fmt.Errorf("at most %d entries allowed", config.MaxLimitFallback)
 	}
 	seen := map[string]bool{}
 	for _, c := range list {
 		switch {
 		case c == "":
-			return invalid("models.limit_fallback: entry must not be empty")
+			return fmt.Errorf("entry must not be empty")
 		case len(c) > 200 || strings.ContainsAny(c, " \t\n\r"):
-			return invalid("models.limit_fallback: %q is not a valid model or agent setting", c)
+			return fmt.Errorf("%q is not a valid model or agent setting", c)
 		case c == config.CompletionOff || c == config.JudgeAuto || c == config.CompletionSmall || strings.HasPrefix(c, config.OllamaPrefix):
-			return invalid("models.limit_fallback: %q cannot run an orchestrator turn", c)
+			return fmt.Errorf("%q cannot run an orchestrator turn", c)
 		case seen[c]:
-			return invalid("models.limit_fallback: duplicate %q", c)
+			return fmt.Errorf("duplicate %q", c)
 		case orchestrator != "" && c == orchestrator:
-			return invalid("models.limit_fallback: %q is already the project's orchestrator", c)
+			return fmt.Errorf("%q is already the project's orchestrator", c)
 		}
 		seen[c] = true
 		if err := plugins.ValidateACPRef(c, agents); err != nil {
-			return invalid("models.limit_fallback: %s", err)
+			return err
 		}
 		if err := validateOpenCodeRef(c); err != nil {
-			return invalid("models.limit_fallback: %s", err)
+			return err
 		}
 	}
 	return nil
@@ -552,7 +555,7 @@ func (s *Service) Create(ctx context.Context, in Input) (Project, error) {
 	models = alignSessionModels(models, in.Models)
 	if len(models.LimitFallback) > 0 {
 		if err := validateLimitFallback(models.LimitFallback, models.Orchestrator, s.loadedAgents()); err != nil {
-			return Project{}, err
+			return Project{}, invalid("models.%s: %s", "limit_fallback", err)
 		}
 	}
 	if err := validBudget(in.BudgetUSD); err != nil {
@@ -650,7 +653,7 @@ func (s *Service) Update(ctx context.Context, pid string, in Input) (Project, er
 		switch {
 		case in.Models.LimitFallback != nil:
 			if err := validateLimitFallback(merged.LimitFallback, merged.Orchestrator, s.loadedAgents()); err != nil {
-				return Project{}, err
+				return Project{}, invalid("models.%s: %s", "limit_fallback", err)
 			}
 		case in.Models.Orchestrator != "" && len(merged.LimitFallback) > 0:
 			merged.LimitFallback = slices.DeleteFunc(slices.Clone(merged.LimitFallback), func(c string) bool { return c == merged.Orchestrator })
