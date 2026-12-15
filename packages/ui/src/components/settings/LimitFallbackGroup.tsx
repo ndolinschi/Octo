@@ -1,7 +1,6 @@
 import type { Project, ProjectInput, ProviderList } from "@octo/agent-client";
 import { Plus } from "lucide-react";
 import { lazy, Suspense, useId, useRef, useState } from "react";
-import { cn } from "../../lib/cn";
 import {
   appendFallback,
   describeFallbackEntry,
@@ -83,6 +82,7 @@ export function LimitFallbackGroup(props: {
       >
         <SettingsRow
           htmlFor={switchId}
+          inlineControl
           title="Continue on another agent automatically"
           description={
             readOnly ? `${ON_YOUR_COMPUTER}.` : "Off by default. Tried in order for plan usage limits on the main model; your project model stays unchanged."
@@ -95,7 +95,7 @@ export function LimitFallbackGroup(props: {
             {fallbacks.map((ref, i) => {
               const info = describeFallbackEntry(ref, props.list, props.project.models);
               const badgeText = info.metered && !info.statusText.toLowerCase().includes("metered") ? `Metered · ${info.statusText}` : info.statusText;
-              const badge = <span className={cn("text-xs whitespace-nowrap", statusClass(info.status))}>{badgeText}</span>;
+              const badge = <span className={statusClass(info.status)}>{badgeText}</span>;
               const actions: MenuItem[] = [
                 {
                   id: "up",
@@ -120,9 +120,8 @@ export function LimitFallbackGroup(props: {
                 <SettingsRow
                   key={ref}
                   actionRow
-                  statusOnTitle
                   title={`${i + 1}. ${info.label}`}
-                  status={badge}
+                  description={badge}
                   control={
                     readOnly ? null : (
                       <>

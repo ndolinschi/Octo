@@ -59,7 +59,7 @@ export function TurnBanner(props: {
   historical?: boolean;
 }) {
   const { bridge } = useApp();
-  const { projectId, send, running } = useProject();
+  const { projectId, project, send, running } = useProject();
   const [busy, setBusy] = useState(false);
   const [retryError, setRetryError] = useState<string | null>(null);
   const failed = props.status === "failed";
@@ -93,11 +93,12 @@ export function TurnBanner(props: {
   const structured = { message: (props.error ?? "").trim(), ...fields };
   const legacy = splitHint(props.error, fields?.hint);
   const limit = fields?.action === "switch_account" && !props.historical && !running;
+  const fallbackExhausted = limit && !/being rate limited/i.test(props.error ?? "") && (project?.models.limit_fallback?.length ?? 0) > 0;
   const extra: ReactNode = (
     <>
       {limit && (
         <Suspense fallback={null}>
-          <LimitChooser failedId={props.providerId} rateLimited={/being rate limited/i.test(props.error ?? "")} onRetry={canRetry ? retry : undefined} />
+          <LimitChooser failedId={props.providerId} onRetry={canRetry ? retry : undefined} />
         </Suspense>
       )}
       {retryError ? <Notice tone="error">Retry failed: {plainError(retryError, { agent: props.agent }).sentence}</Notice> : null}
@@ -115,6 +116,7 @@ export function TurnBanner(props: {
         fields={!props.fromStep && isStructured(structured) ? structured : undefined}
         raw={legacy.error || null}
         hint={legacy.hint}
+        note={fallbackExhausted ? "Your fallback list had no usable entry." : undefined}
         agent={props.agent}
         providerId={props.providerId}
         onCheck={check}

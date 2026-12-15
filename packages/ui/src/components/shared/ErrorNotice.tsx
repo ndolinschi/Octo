@@ -31,6 +31,7 @@ export function ErrorNotice(props: {
   /** The provider the failure is about, for "Connect". */
   providerId?: string | undefined;
   hint?: string | null | undefined;
+  note?: ReactNode;
   tone?: "error" | "warn" | "info";
   title?: string;
   /** "Check again" (login state re-read) for `recheck_provider`. */
@@ -112,6 +113,7 @@ export function ErrorNotice(props: {
       <Notice tone={props.tone ?? "error"} form="block" {...(props.title ? { title: props.title } : {})} {...(command ? { command } : {})} actions={actions}>
         {p.sentence}
         {p.hint && <span className="block text-fg-3">{p.hint.replace(/`/g, "")}</span>}
+        {props.note && <span className="block text-fg-3">{props.note}</span>}
         {checked && !checking && !props.hideChecked && (
           <span role="status" className="block text-xs text-fg-3">
             {/log(?:ged)? ?in/i.test(`${p.sentence} ${p.hint ?? ""}`) ? "Checked just now — still not logged in" : "Checked just now — nothing has changed"}
