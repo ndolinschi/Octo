@@ -206,3 +206,34 @@ test("splitAgentId and agentIdOf", () => {
   assert.equal(agentIdOf("claude-code", "work"), "claude-code@work");
   assert.equal(agentIdOf(splitAgentId("codex@second").base, splitAgentId("codex@second").account), "codex@second");
 });
+
+test("limit_fallback field passes through project fetch and patch cleanly", async () => {
+  const requests: { method: string; path: string; body: string | null }[] = [];
+  const sampleProject = {
+    id: "p1",
+    name: "demo",
+    folders: [],
+    models: {
+      orchestrator: "acp:claude-code",
+      fast: "f",
+      balanced: "b",
+      deep: "d",
+      limit_fallback: ["acp:claude-code@work", "opencode:claude-sonnet-4-5"],
+    },
+  };
+  const fetch: FetchLike = async (input, init) => {
+    const url = typeof input === "string" ? input : input.toString();
+    const method = init?.method ?? "GET";
+    const body = typeof init?.body === "string" ? init.body : null;
+    requests.push({ method, path: new URL(url).pathname, body });
+    return new Response(JSON.stringify(sampleProject), { status: 200, headers: { "Content-Type": "application/json" } });
+  };
+  const bridge = createHttpBridge({ baseUrl: "http://h:1", fetch });
+  const got = await bridge.getProject("p1");
+  assert.deepEqual(got.models.limit_fallback, ["acp:claude-code@work", "opencode:claude-sonnet-4-5"]);
+  await bridge.updateProject("p1", { models: { limit_fallback: ["acp:codex"] } });
+  const patch = requests.find((r) => r.method === "PATCH");
+  assert.ok(patch);
+  assert.equal(patch.path, "/v1/projects/p1");
+  assert.deepEqual(JSON.parse(patch.body ?? "{}"), { models: { limit_fallback: ["acp:codex"] } });
+});

@@ -47,7 +47,7 @@ test("a sibling's own id is the failed id's base: the default moves to another n
   assert.deepEqual(patch, { orchestrator: "acp:claude-code@home/opus" });
 });
 
-test("the side model and the auto candidates follow the account, without duplicates", () => {
+test("the side model, auto candidates, and limit_fallback follow the account, pruning self-references", () => {
   const patch = modelsPatchForAccountSwitch("acp:claude-code", "claude-code@work", {
     orchestrator: "acp:claude-code@work",
     fast: "f",
@@ -55,9 +55,37 @@ test("the side model and the auto candidates follow the account, without duplica
     deep: "d",
     side: "acp:claude-code@work/haiku",
     auto_candidates: ["acp:claude-code@work/opus", "acp:claude-code/opus", "deep"],
+    limit_fallback: ["acp:claude-code@work", "acp:claude-code@work/opus", "acp:claude-code/opus", "acp:codex"],
   });
   assert.equal(patch.side, "acp:claude-code/haiku");
   assert.deepEqual(patch.auto_candidates, ["acp:claude-code/opus", "deep"]);
+  assert.deepEqual(patch.limit_fallback, ["acp:claude-code/opus", "acp:codex"]);
+});
+
+test("limit_fallback drops entries matching a non-sibling new orchestrator choice", () => {
+  const patch = modelsPatchForAccountSwitch("acp:codex/gpt-5", "claude-code@work", {
+    orchestrator: "acp:claude-code@work",
+    fast: "acp:codex",
+    balanced: "acp:codex",
+    deep: "acp:codex",
+    limit_fallback: ["acp:codex/gpt-5", "acp:claude-code@work", "acp:copilot"],
+  });
+  assert.deepEqual(patch, {
+    orchestrator: "acp:codex/gpt-5",
+    limit_fallback: ["acp:claude-code@work", "acp:copilot"],
+  });
+
+  const directDrop = modelsPatchForAccountSwitch("acp:codex/gpt-5", "claude-code@work", {
+    orchestrator: "acp:claude-code@work",
+    fast: "acp:codex",
+    balanced: "acp:codex",
+    deep: "acp:codex",
+    limit_fallback: ["acp:codex/gpt-5", "acp:copilot"],
+  });
+  assert.deepEqual(directDrop, {
+    orchestrator: "acp:codex/gpt-5",
+    limit_fallback: ["acp:copilot"],
+  });
 });
 
 test("any other choice is the composer chip's own rule", () => {
@@ -92,10 +120,11 @@ test("a sibling choice never rewrites slots that are not on the failed agent: no
   );
 });
 
-test("namesAgent: any slot or auto candidate on the agent id counts, a sibling account does not", () => {
+test("namesAgent: any slot, auto candidate, or limit_fallback on the agent id counts, a sibling account does not", () => {
   assert.equal(namesAgent("claude-code@work", models), true);
   assert.equal(namesAgent("claude-code", models), false);
   assert.equal(namesAgent("claude-code@work", { orchestrator: "x", auto_candidates: ["acp:claude-code@work/opus"] }), true);
+  assert.equal(namesAgent("claude-code@work", { orchestrator: "x", limit_fallback: ["acp:claude-code@work/opus"] }), true);
   assert.equal(namesAgent("codex", { orchestrator: "x" }), false);
 });
 

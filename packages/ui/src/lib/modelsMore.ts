@@ -70,7 +70,7 @@ export function parseBudget(text: string): number | null {
 
 /**
  * The model ids among settings values (a project's `models`, the bridge's `default_models`), each once, in order: strings
- * only — `auto_candidates` is a list and `tier_policy` a policy word, neither is a model.
+ * only — `auto_candidates` and `limit_fallback` are lists and `tier_policy` a policy word, neither is a model.
  */
 export function modelIds(...values: readonly unknown[]): string[] {
   const out: string[] = [];

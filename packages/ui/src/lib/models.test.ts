@@ -79,7 +79,7 @@ test("parseBudget", () => {
   assert.ok(Number.isNaN(parseBudget("-3") ?? 0));
 });
 
-test("modelIds ignores lists (auto_candidates) and policy words", () => {
+test("modelIds ignores lists (auto_candidates, limit_fallback) and policy words", () => {
   const models = {
     orchestrator: "claude-opus-5-5",
     fast: "claude-haiku-5-5",
@@ -87,8 +87,16 @@ test("modelIds ignores lists (auto_candidates) and policy words", () => {
     deep: "claude-opus-5-5",
     tier_policy: "auto",
     auto_candidates: ["fast", "acp:claude-code"],
+    limit_fallback: ["acp:codex", "opencode:claude-sonnet-4-5"],
   };
-  const defaults = { orchestrator: "claude-sonnet-5-5", fast: "", balanced: "claude-sonnet-5-5", deep: "claude-opus-5-5", auto_candidates: [] };
+  const defaults = {
+    orchestrator: "claude-sonnet-5-5",
+    fast: "",
+    balanced: "claude-sonnet-5-5",
+    deep: "claude-opus-5-5",
+    auto_candidates: [],
+    limit_fallback: [],
+  };
   assert.deepEqual(modelIds(...Object.values(models), ...Object.values(defaults), undefined, null), [
     "claude-opus-5-5",
     "claude-haiku-5-5",

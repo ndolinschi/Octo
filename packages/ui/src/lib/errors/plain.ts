@@ -107,6 +107,10 @@ function loginSentence(c: Ctx): Pick<PlainError, "sentence" | "next" | "action">
 
 /** Codes the harness sends, as sentences. */
 const BY_CODE: Record<string, (c: Ctx) => Pick<PlainError, "sentence" | "next" | "action">> = {
+  limit_fallback_used: (c) => ({
+    sentence: c.agent ? `${c.agent} reached its usage limit. Continued with a backup model.` : "Usage limit reached. Continued with a backup model.",
+    next: null,
+  }),
   images_unsupported: (c) => ({ sentence: `${c.agent ?? "This model"} can't read images. Your message is still in the box.`, next: null }),
   acp_not_logged_in: loginSentence,
   not_logged_in: loginSentence,

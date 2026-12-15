@@ -41,6 +41,16 @@ export {
   type SwitchOffer,
 } from "./accounts";
 export {
+  MAX_LIMIT_FALLBACK,
+  appendFallback,
+  describeFallbackEntry,
+  fallbackExclusionSet,
+  moveFallback,
+  pruneFallbackForOrchestrator,
+  removeFallbackAt,
+} from "./limitFallback";
+export type { FallbackEntryInfo, FallbackEntryStatus } from "./limitFallback";
+export {
   agentModels,
   agentPrefsCodec,
   emptyListNote,

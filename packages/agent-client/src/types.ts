@@ -66,6 +66,11 @@ export type Models = {
    * `acp:<id>[/<model>]`. Absent or empty: every API tier and every ready ACP agent. Send `[]` to clear.
    */
   auto_candidates?: string[];
+  /**
+   * Opt-in ordered backup models/agents tried during the same turn when the orchestrator hits a plan usage
+   * limit (max 4 entries). Absent or empty: disabled (never switches automatically). Send `[]` to clear.
+   */
+  limit_fallback?: string[];
 };
 export type Folder = { id: string; label: string; path: string };
 
