@@ -1,6 +1,16 @@
 import { autoDescription, charCount } from "../lib/notes";
 import { listed, newDemoNote } from "./notes";
-import { isErrorAction, type Agent, type ContentBlock, type ErrorAction, type Message, type Note, type PlanEntry, type Tier } from "@octo/agent-client";
+import {
+  isErrorAction,
+  type Agent,
+  type ContentBlock,
+  type ErrorAction,
+  type ErrorInfo,
+  type Message,
+  type Note,
+  type PlanEntry,
+  type Tier,
+} from "@octo/agent-client";
 import { agentById, clone, emit, newId, orchestratorOf, writeDemoFile, type ProjectRecord } from "./store";
 import { errorMessage } from "../lib/format";
 
@@ -343,7 +353,15 @@ export class Interrupted extends Error {
   }
 }
 
-export async function turn(ctx: Ctx, prompt: string, body: (ctx: Ctx, orchestratorId: string) => Promise<void>): Promise<void> {
+function isTurnOutcome(x: unknown): x is { notice?: ErrorInfo } {
+  return typeof x === "object" && x !== null && "notice" in x;
+}
+
+export async function turn(
+  ctx: Ctx,
+  prompt: string,
+  body: (ctx: Ctx, orchestratorId: string) => Promise<void> | Promise<{ notice?: ErrorInfo } | undefined>,
+): Promise<void> {
   const rec = ctx.rec;
   const orch = ctx.root ? agentById(rec, ctx.root) : orchestratorOf(rec);
   const scoped = orch.session_id ? { session_id: orch.session_id } : {};
@@ -357,15 +375,19 @@ export async function turn(ctx: Ctx, prompt: string, body: (ctx: Ctx, orchestrat
   let status: "completed" | "failed" | "cancelled" = "completed";
   let error: string | null = null;
   let hint: string | undefined;
+  let details: string | undefined;
+  let notice: ErrorInfo | undefined;
   let code = "agent_failed";
   let action: ErrorAction | undefined;
   let interrupted = false;
   try {
-    await body(ctx, orch.id);
+    const raw: unknown = await body(ctx, orch.id);
+    if (isTurnOutcome(raw) && raw.notice) notice = raw.notice;
   } catch (e) {
     status = e === CANCELLED ? "cancelled" : "failed";
     error = e === CANCELLED ? null : errorMessage(e);
     if (e instanceof Error && "hint" in e && typeof e.hint === "string") hint = e.hint;
+    if (e instanceof Error && "details" in e && typeof e.details === "string") details = e.details;
     if (e instanceof Error && "code" in e && typeof e.code === "string") code = e.code;
     if (e instanceof Error && "action" in e && isErrorAction(e.action)) action = e.action;
     if (e instanceof Interrupted) {
@@ -382,8 +404,20 @@ export async function turn(ctx: Ctx, prompt: string, body: (ctx: Ctx, orchestrat
     for (const id of [...rec.streaming.keys()]) if (under(rec, id, orch.id)) rec.streaming.delete(id);
     for (const [id, t] of [...rec.activeTools]) if (under(rec, t.agentId, orch.id)) rec.activeTools.delete(id);
   }
+  const completedWarning = status === "completed" && notice ? `warning: ${notice.message}` : null;
   // Like the harness: a failed turn leaves the orchestrator `failed` with its error ("Needs you"); otherwise idle.
-  updateAgent(ctx, orch.id, status === "failed" ? { status: "failed", error, finished_at: iso(ctx) } : { status: "idle", error: null, finished_at: iso(ctx) });
+  updateAgent(
+    ctx,
+    orch.id,
+    status === "failed"
+      ? { status: "failed", error, finished_at: iso(ctx) }
+      : {
+          status: "idle",
+          error: completedWarning,
+          ...(completedWarning && notice?.hint ? { error_hint: notice.hint } : {}),
+          finished_at: iso(ctx),
+        },
+  );
   rec.turns.delete(orch.id);
   if (rec.turn === ctx.signal) rec.turn = null;
   (rec.lastStatus ??= new Map()).set(orch.id, status);
@@ -400,7 +434,9 @@ export async function turn(ctx: Ctx, prompt: string, body: (ctx: Ctx, orchestrat
       status: status === "cancelled" ? "stopped" : status,
       started_at: asked.created_at,
       duration_ms: Math.max(0, ctx.t - Date.parse(asked.created_at)),
-      ...(status === "failed" && error ? { error: { code, message: error, ...(hint ? { hint } : {}), ...(action ? { action } : {}) } } : {}),
+      ...(status === "failed" && error
+        ? { error: { code, message: error, ...(hint ? { hint } : {}), ...(action ? { action } : {}), ...(details ? { details } : {}) } }
+        : {}),
       ...(interrupted ? { interrupted: true } : {}),
       ...(status !== "completed" ? { kept_text: kept } : {}),
     });
@@ -409,9 +445,11 @@ export async function turn(ctx: Ctx, prompt: string, body: (ctx: Ctx, orchestrat
   emit(rec, {
     type: "turn.finished",
     status,
-    error,
+    error: completedWarning ?? error,
     ...(hint ? { hint } : {}),
+    ...(details ? { details } : {}),
     ...(interrupted ? { action: "retry" as const } : action ? { action } : {}),
+    ...(status === "completed" && notice ? { notice } : {}),
     ...scoped,
     agent_id: orch.id,
   });

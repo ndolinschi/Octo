@@ -138,7 +138,11 @@ function moved(value: string | undefined, from: string, to: string): string | un
 /** Whether any slot of the project's models (the auto candidates too) is on the agent `agentId`. */
 export function namesAgent(agentId: string, models: Slots): boolean {
   const on = (v: string | undefined) => (v ? parseAcp(v)?.id === agentId : false);
-  return (["orchestrator", "fast", "balanced", "deep", "side"] as const).some((slot) => on(models[slot])) || (models.auto_candidates ?? []).some(on) || (models.limit_fallback ?? []).some(on);
+  return (
+    (["orchestrator", "fast", "balanced", "deep", "side"] as const).some((slot) => on(models[slot])) ||
+    (models.auto_candidates ?? []).some(on) ||
+    (models.limit_fallback ?? []).some(on)
+  );
 }
 
 /**
@@ -173,9 +177,7 @@ export function modelsPatchForAccountSwitch(choice: string, failedAgentId: strin
   const fallbacks = models.limit_fallback;
   if (fallbacks?.length) {
     const nextOrch = patch.orchestrator ?? models.orchestrator;
-    const mapped = fallbacks
-      .map((c) => moved(c, failedAgentId, next.id) ?? c)
-      .filter((c) => !nextOrch || c !== nextOrch);
+    const mapped = fallbacks.map((c) => moved(c, failedAgentId, next.id) ?? c).filter((c) => !nextOrch || c !== nextOrch);
     const deduped = mapped.filter((c, i) => mapped.indexOf(c) === i);
     if (deduped.length !== fallbacks.length || deduped.some((c, i) => c !== fallbacks[i])) {
       patch.limit_fallback = deduped;

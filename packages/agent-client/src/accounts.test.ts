@@ -222,11 +222,10 @@ test("limit_fallback field passes through project fetch and patch cleanly", asyn
     },
   };
   const fetch: FetchLike = async (input, init) => {
-    const url = typeof input === "string" ? input : input.toString();
     const method = init?.method ?? "GET";
-    const body = typeof init?.body === "string" ? init.body : null;
-    requests.push({ method, path: new URL(url).pathname, body });
-    return new Response(JSON.stringify(sampleProject), { status: 200, headers: { "Content-Type": "application/json" } });
+    const body = init?.body ?? null;
+    requests.push({ method, path: input.replace(/^https?:\/\/[^/]+/, ""), body });
+    return { ok: true, status: 200, text: async () => JSON.stringify(sampleProject) };
   };
   const bridge = createHttpBridge({ baseUrl: "http://h:1", fetch });
   const got = await bridge.getProject("p1");

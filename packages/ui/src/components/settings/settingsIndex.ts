@@ -154,6 +154,13 @@ export const SETTINGS_INDEX: readonly IndexedRow[] = [
     description: "Replace individual tool schemas with a single sandboxed run_code TypeScript tool for a project",
     keywords: "code mode run_code typescript sandbox tools project",
   },
+  {
+    section: "models",
+    id: "project-limit-fallback",
+    title: "When a limit is reached",
+    description: "Optional backup models tried in order during a request if the main model hits its plan limit",
+    keywords: "limit fallback backup usage plan rate switch model account",
+  },
   { section: "models", id: "visible", title: "Models in menus", description: "Which models appear when you choose one", keywords: "hide show list picker" },
   {
     section: "modes",

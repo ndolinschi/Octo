@@ -97,7 +97,7 @@ export function TurnBanner(props: {
     <>
       {limit && (
         <Suspense fallback={null}>
-          <LimitChooser failedId={props.providerId} onRetry={canRetry ? retry : undefined} />
+          <LimitChooser failedId={props.providerId} rateLimited={/being rate limited/i.test(props.error ?? "")} onRetry={canRetry ? retry : undefined} />
         </Suspense>
       )}
       {retryError ? <Notice tone="error">Retry failed: {plainError(retryError, { agent: props.agent }).sentence}</Notice> : null}

@@ -268,6 +268,14 @@ export const Transcript = memo(function Transcript(props: {
   const agentName = useAgentName(agent.model);
   const warning =
     isOrchestrator && !running ? turnWarning(lastTurn?.status === "completed" ? lastTurn.error : agent.status !== "failed" ? agent.error : null) : null;
+  const noticeFields =
+    isOrchestrator && !running
+      ? lastTurn?.status === "completed" && lastTurn.notice
+        ? lastTurn.notice
+        : warning
+          ? { message: warning, ...(agent.error_hint ? { hint: agent.error_hint } : {}) }
+          : null
+      : null;
   // Finished turns only show minutes-old times; a coarse clock lets them skip the per-second tick.
   const minute = Math.floor(now / 60_000) * 60_000;
   // P1-6: only the turns near the viewport are mounted (and none before the Markdown chunk is in, so each lays out once).
@@ -432,10 +440,10 @@ export const Transcript = memo(function Transcript(props: {
             <CompactedMarker marker={m} />
           </Suspense>
         ))}
-        {warning && (
+        {noticeFields && (
           <div data-turn-warning className="-mx-3 -mt-4">
             <Suspense fallback={null}>
-              <ErrorNotice tone="info" fields={{ message: warning }} raw={`warning: ${warning}`} agent={agentName} />
+              <ErrorNotice tone="info" fields={noticeFields} raw={`warning: ${noticeFields.message}`} agent={agentName} />
             </Suspense>
           </div>
         )}

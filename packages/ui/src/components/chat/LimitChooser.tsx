@@ -19,10 +19,11 @@ const ModelPickerPanel = lazy(() => import("../shared/ModelPickerPanel").then((m
  * "Use another account" (the other accounts of the same agent, ready ones first, each with its state and limit; only when the
  * agent can have accounts and another exists) and "Choose another model" (the model picker's own list). A choice updates the
  * project's models the way the composer chip does (`modelsPatchForAccountSwitch`) and then sends the failed request again
- * (`onRetry`); once that happened the old notice shows one line and no buttons. Nothing switches by itself. On a paired device
- * the project cannot be changed, so the row says where to do it and Retry stays.
+ * (`onRetry`); once that happened the old notice shows one line and no buttons. Automatic switching only happens during a turn
+ * when the project has an opt-in `models.limit_fallback` list; when that list had no usable entry on a plan limit, a short
+ * note appears above the chooser. On a paired device the project cannot be changed, so the row says where to do it and Retry stays.
  */
-export function LimitChooser(props: { failedId: string | undefined; onRetry?: (() => Promise<void>) | undefined }) {
+export function LimitChooser(props: { failedId: string | undefined; rateLimited?: boolean | undefined; onRetry?: (() => Promise<void>) | undefined }) {
   const { bridge } = useApp();
   const { project, update } = useProject();
   const device = useHost().remoteDevice;
@@ -38,6 +39,7 @@ export function LimitChooser(props: { failedId: string | undefined; onRetry?: ((
   if (!mayChangeProject(device)) return <span className="text-sm text-fg-3">{ON_YOUR_COMPUTER}.</span>;
   if (!project) return null;
   if (retried !== null) return <span className="text-sm text-fg-3">Retried with {retried}.</span>;
+  const fallbackExhausted = props.rateLimited !== true && (project.models.limit_fallback?.length ?? 0) > 0;
   // The agent that ran out: the one the failed turn names, else the project's own (an orchestrator turn that names no agent).
   const failedId = props.failedId ?? parseAcp(project.models.orchestrator)?.id;
   const list = providers.status === "ready" || providers.status === "error" ? providers.list : null;
@@ -79,6 +81,7 @@ export function LimitChooser(props: { failedId: string | undefined; onRetry?: ((
 
   return (
     <>
+      {fallbackExhausted && <span className="w-full text-sm text-fg-3">Your fallback list had no usable entry.</span>}
       {offer.kind === "choices" && (
         <Button
           ref={accountButton}

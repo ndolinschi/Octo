@@ -62,7 +62,8 @@ export function ModelPickerPanel(props: ModelPickerProps & { anchor: RefObject<H
   const top = useMemo(() => (load.status === "ready" || load.status === "error" ? (load.list ? pickerView(load.list, { query: "" }) : null) : null), [load]);
   const typed = query.trim();
   const providerKinds = new Map((load.status === "ready" || load.status === "error" ? (load.list?.providers ?? []) : []).map((p) => [p.id, p.kind]));
-  const allRows = view ? pickerRows(view) : [];
+  const rawRows = view ? pickerRows(view) : [];
+  const allRows = props.exclude ? rawRows.filter((r) => !("value" in r && typeof r.value === "string" && props.exclude?.has(r.value))) : rawRows;
   // Settings → Providers folds "Not set up" into "N more … can be added" once something is connected; a search shows every match.
   const loose = allRows.flatMap((r) => (r.kind === "connect" ? [r] : []));
   const fold = view?.level === "top" && !unfolded && typed === "" && loose.length > 0 && loose.length < allRows.length;
@@ -77,7 +78,7 @@ export function ModelPickerPanel(props: ModelPickerProps & { anchor: RefObject<H
   const agent = view?.level === "agent" ? view.agent : null;
   const single = typed !== "" && !/\s/.test(typed);
   const taken = rows.some((r) => r.kind !== "connect" && r.kind !== "other" && r.value.replace(/^acp:[^/]*\//, "") === typed);
-  const custom: Custom | null =
+  const rawCustom: Custom | null =
     !single || taken || (agent && !agent.acceptsCustom)
       ? null
       : agent
@@ -85,6 +86,7 @@ export function ModelPickerPanel(props: ModelPickerProps & { anchor: RefObject<H
         : props.custom && inside === null
           ? { kind: "custom", key: `custom:${typed}`, value: typed, label: typed, agentId: null }
           : null;
+  const custom = rawCustom && props.exclude?.has(rawCustom.value) ? null : rawCustom;
   const entries: (PickerRow | Custom | More)[] = [...(custom ? [custom] : []), ...rows, ...(more ? [more] : [])];
   const at = entries.length ? Math.min(selected, entries.length - 1) : -1;
   const optionId = (i: number) => popupOptionId(listId, entries[i]?.key ?? "");

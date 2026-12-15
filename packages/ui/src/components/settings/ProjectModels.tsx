@@ -6,6 +6,7 @@ import { Button } from "../primitives/Button";
 import { Select } from "../primitives/Select";
 import { Switch } from "../primitives/Switch";
 import { useHarnessSettings } from "./harnessSettings";
+import { LimitFallbackGroup } from "./LimitFallbackGroup";
 import { UNAVAILABLE_REASON, withAvailability } from "./modelAvailability";
 import { ModelsProblem } from "./ModelsProblem";
 import { modelOptions, MODEL_ROWS, TIERS_NOTE, type ModelRow } from "./modelRows";
@@ -43,6 +44,7 @@ export function ProjectModels(props: { project: Project; list: ProviderList; upd
         <ProjectJudgeRow {...props} />
         <ProjectCodeModeRow project={props.project} update={props.update} />
       </SettingsGroup>
+      <LimitFallbackGroup project={props.project} list={props.list} update={(patch) => props.update(props.project.id, patch)} />
     </>
   );
 }

@@ -1,7 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { Provider, ProviderList } from "@octo/agent-client";
-import { MAX_LIMIT_FALLBACK, appendFallback, describeFallbackEntry, fallbackExclusionSet, moveFallback, pruneFallbackForOrchestrator, removeFallbackAt } from "./limitFallback";
+import {
+  MAX_LIMIT_FALLBACK,
+  appendFallback,
+  describeFallbackEntry,
+  fallbackExclusionSet,
+  moveFallback,
+  pruneFallbackForOrchestrator,
+  removeFallbackAt,
+} from "./limitFallback";
 import { API_PROVIDER, OPENCODE_API_PROVIDER } from "./providersMore";
 
 const mkProvider = (id: string, label: string, extra: Partial<Provider> = {}): Provider => ({
@@ -66,10 +74,10 @@ test("removeFallbackAt and moveFallback reorder cleanly and clamp bounds", () =>
 });
 
 test("pruneFallbackForOrchestrator drops self-reference and duplicates", () => {
-  assert.deepEqual(
-    pruneFallbackForOrchestrator(["acp:claude-code@work", "acp:codex", "acp:codex", "acp:copilot"], "acp:claude-code@work"),
-    ["acp:codex", "acp:copilot"],
-  );
+  assert.deepEqual(pruneFallbackForOrchestrator(["acp:claude-code@work", "acp:codex", "acp:codex", "acp:copilot"], "acp:claude-code@work"), [
+    "acp:codex",
+    "acp:copilot",
+  ]);
   assert.deepEqual(pruneFallbackForOrchestrator(undefined, "acp:claude-code"), []);
 });
 
