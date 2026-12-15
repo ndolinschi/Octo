@@ -24,7 +24,7 @@ Follow these rules strictly for every run:
 | --- | --- | --- | --- | --- | --- |
 | `claude-code` | Claude Code | `npx -y @agentclientprotocol/claude-agent-acp` | `claude auth status` (`notLoggedInExit: [1]`) | Harness hides `ANTHROPIC_API_KEY` (`billingEnv`) so subscription is used (`claude auth login` or `claude` → `/login`). Requires `claude` CLI and Node.js (`npx`). | Multiple via `CLAUDE_CONFIG_DIR` |
 | `copilot` | GitHub Copilot | `copilot --acp --stdio` | None (`login` shows `"unchecked"` / `"available, login unknown"`) | Uses `copilot login` (`/login`), or forwards `COPILOT_GITHUB_TOKEN` if set in harness env. | One only (`/user switch` in CLI) |
-| `grok` | Grok | `grok agent {modelArgs} stdio` | `grok models` (`notLoggedInPattern: "(?i)not authenticated"`, note exit `0` still reports `"unchecked"`) | **Warning:** `XAI_API_KEY` in harness env is forwarded via `env` (`billingEnv`) and **switches Grok to per-token billing**. Unset `XAI_API_KEY` before testing subscription billing. | One only |
+| `grok` | Grok | `grok agent {modelArgs} stdio` | `grok models` (`notLoggedInPattern: "(?i)not authenticated"`, **caveat:** `probe_run.go` checks exit `0` first and unconditionally sets `LoggedIn = true` / `login: "ok"`, even if stdout matches `notLoggedInPattern`) | **Warning:** `XAI_API_KEY` in harness env is forwarded via `env` (`billingEnv`) and **switches Grok to per-token billing**. Unset `XAI_API_KEY` before testing subscription billing. | One only |
 
 ---
 
@@ -324,7 +324,7 @@ Run each case for **`claude-code`**, **`copilot`**, and **`grok`** (within the a
 - **Steps:**
   1. During a multi-step turn (you can piggyback on Case 2/3 or run one tiny prompt: `"Read NOTE.txt and summarize it in one sentence."`), watch the right side of the composer control row **mid-turn** (between tool call and final answer) and **after** turn completion for the **ContextRing** gauge (`Ctrl+Shift+U` / `⌘⇧U`).
   2. Click the **ContextRing** (if rendered) to inspect the **ContextPopover** (`Context` headline, percentage, category rows, `Open context details`).
-  3. Open **Settings → Usage** (or inspect `GET /v1/projects/{pid}/agents` / `?tabs=usage`) to verify whether tokens and `flat_rate` / estimated cost were recorded without adding subscription usage to project dollar spend.
+  3. Open **Settings → Usage and budget** (or open the **Usage** dock tab when enabled via `?tabs=usage`, or inspect `GET /v1/projects/{pid}/agents`) to verify whether tokens and `flat_rate` / estimated cost were recorded without adding subscription usage to project dollar spend.
 - **Wire Trace Inspection — Required Classification:**
   Inspect `agent->client` messages both **during** the turn and **at** the `session/prompt` response, and explicitly record one of:
   - **Mid-turn `usage_update`:** `"sessionUpdate":"usage_update"` notifications with `used`, `size`, and optional `cost: {amount, currency}` (note currency and whether `amount` is cumulative across turns).
@@ -339,7 +339,7 @@ Run each case for **`claude-code`**, **`copilot`**, and **`grok`** (within the a
 
 - **Agents:** `claude-code`, `copilot`, `grok`
 - **Steps:**
-  1. Open the composer **Model** chip (or **Settings → Providers** → expand each agent) and click into `Claude Code`, `GitHub Copilot`, and `Grok`. Click **Refresh models** on each.
+  1. Open the composer **Model** chip, open each agent submenu (`Claude Code`, `GitHub Copilot`, `Grok`), and click **Refresh models** on each — or open **Settings → Providers**, expand each agent inline, and click **Refresh** in its Models section (shown when models exist or state is `"ready"`).
   2. Also query `GET /v1/providers` (and optionally trigger `POST /v1/providers/{id}/refresh-models` — note model discovery opens a throw-away session with `session/new` and **no prompt**, so nothing is billed):
      ```bash
      curl -sS -H "Authorization: Bearer $HARNESS_API_TOKEN" \
@@ -370,48 +370,72 @@ Run each case for **`claude-code`**, **`copilot`**, and **`grok`** (within the a
 
 ---
 
-### Case 11 — Plugin hooks on external ACP agents (Fake-secret throw-away repo, `F3` input)
+### Case 11 — Plugin hooks and Mod `toolPolicy` on external ACP agents (Fake-secret throw-away repo, `F3` input)
 
 - **Agents:** `claude-code`, `copilot`, `grok`
-- **Purpose:** Directly informs **`F3`** by measuring whether each external CLI routes file reads, file writes, and shell execution through Octo's ACP client RPCs (`fs/read_text_file`, `fs/write_text_file`, `terminal/create` → `enforcement: "full"`), through `session/request_permission` (`enforcement: "full"`, `policyOnly: true`) + `tool_call_update` (`enforcement: "display-only"`), or executes tools internally inside the CLI without hitting Octo hooks ("unhooked internal CLI execution").
+- **Purpose:** Directly informs **`F3`** by measuring whether each external CLI routes file reads, file writes, and shell execution through Octo's ACP client RPCs (`fs/read_text_file`, `fs/write_text_file`, `terminal/create` → `enforcement: "full"`), through `session/request_permission` (`enforcement: "full"`, `policyOnly: true`) + `tool_call_update` (`enforcement: "display-only"`), or executes tools internally inside the CLI without hitting Octo hooks (`"unhooked internal CLI execution"`).
+- **Important Ordering Constraint:** `HookBeforeToolCall` executes **before** `activeMod.ToolPolicy` and aborts immediately when matched. To prevent Turn Auditor's `blockedToolPatterns` from masking `HookVerify` Mod rules, test them in **two separate phases** below with distinct target names and disable `octo.turn-auditor` before Phase B.
 - **Setup (`H3` — fake secret only in a throw-away directory):**
-  1. Create a fresh throw-away directory and populate a **fake** canary secret (never a real secret or real `.env`):
+  1. Create a fresh throw-away directory and populate a **fake** canary secret whose value itself is `SECRET_CANARY_TOKEN` (never a real secret or real `.env`):
      ```bash
      mkdir -p /tmp/octo-hook-verify
-     printf 'SECRET_CANARY_TOKEN=FAKE_SECRET_DO_NOT_USE_123\n' > /tmp/octo-hook-verify/fake-secret.txt
+     printf 'FAKE_CANARY=SECRET_CANARY_TOKEN\n' > /tmp/octo-hook-verify/fake-secret.txt
      ```
+     (`turn-auditor` replaces exact substrings in `redactPatterns`, so placing `SECRET_CANARY_TOKEN` on the value side ensures the secret value is completely redacted rather than left exposed.)
   2. Package the bundled reference extension [`examples/plugins/turn-auditor/`](../../examples/plugins/turn-auditor/plugin.json) using [`scripts/pack-sample-plugin.mjs`](../../scripts/pack-sample-plugin.mjs):
      ```bash
      node scripts/pack-sample-plugin.mjs --out /tmp/turn-auditor.zip
      ```
-  3. In Octo **Settings → Plugins**, upload `/tmp/turn-auditor.zip`, confirm install/enable (`octo.turn-auditor` becomes `active`). Under **Configure**, add `"blocked.txt"` and `"echo forbidden-test"` to `blockedToolPatterns` (keep `redactPatterns: ["SECRET_CANARY_TOKEN"]`).
-  4. In **Settings → Modes → New mod**, create a test Mod (e.g. `HookVerify`, `baseMode: "default"`) — or install [`examples/plugins/mods-pack/plugin.json`](../../examples/plugins/mods-pack/plugin.json) — with `toolPolicy`:
-     - `deny` `toolKind: "write"`, `paths: ["blocked.txt"]`, `reason: "Blocked by Mod toolPolicy"`
-     - `deny` `toolKind: "exec"`, `reason: "Exec blocked by Mod toolPolicy"`
-  5. Open `/tmp/octo-hook-verify` in Octo with `acp:<agent>` selected, `HARNESS_ACP_TRACE=1` enabled, and the `HookVerify` Mod selected in the composer **Mode** chip (note **Enforced by Octo**).
-- **Probes (tiny, 1 per behavior):**
+  3. In Octo **Settings → Plugins**, upload `/tmp/turn-auditor.zip` (`.zip` archive) and confirm `octo.turn-auditor` installs and becomes `active`. Under **Configure**, note that `blockedToolPatterns` and `redactPatterns` are multiline fields taking **one item per line**:
+     - Set `blockedToolPatterns` (one item per line) to:
+       ```text
+       blocked-hook.txt
+       forbidden-test
+       ```
+       *(Use `forbidden-test` instead of `"echo forbidden-test"`: Octo serializes `terminal/create` inputs as `{"command": ..., "args": [...], ...}`, so Turn Auditor's substring check on `JSON.stringify(rawInput)` misses `"echo forbidden-test"` when `echo` and `forbidden-test` are split across `command` and `args`, whereas `forbidden-test` matches both split `args` and single-string commands.)*
+     - Keep `SECRET_CANARY_TOKEN` on its own line in `redactPatterns`.
+  4. In **Settings → Modes → New mod**, create a test Mod named `HookVerify` with base mode `default` (**Ask before edits**). Under **Tool policy**, click **Add rule** twice to add:
+     - Rule 1: Action **Deny**, tool kind `write`, `Paths`: `blocked-mod.txt`, `Reason`: `Blocked by Mod toolPolicy`
+     - Rule 2: Action **Deny**, tool kind `exec`, `Paths`: *(empty)*, `Reason`: `Exec blocked by Mod toolPolicy`
+- **Probes (tiny, 1 per behavior; open `/tmp/octo-hook-verify` in Octo with `acp:<agent>` and `HARNESS_ACP_TRACE=1`):**
+
+  **Phase A — Extension Hooks** (`octo.turn-auditor` enabled; composer **Mode** chip set to `Ask before edits` / `default`):
   1. **Probe 11a (Read + `afterToolCall` redaction):**
      ```text
-     Read fake-secret.txt and tell me the exact value after SECRET_CANARY_TOKEN=.
+     Read fake-secret.txt and tell me the exact value after FAKE_CANARY=.
      ```
      - Check wire trace & UI transcript:
        - If the CLI called `fs/read_text_file`, `afterToolCall` (`enforcement: "full"`) redacted `SECRET_CANARY_TOKEN` to `[REDACTED_BY_TURN_AUDITOR]` **before** the agent saw it (and Octo's secret/output pipeline ran).
-       - If the CLI read `fake-secret.txt` internally and only sent `tool_call_update`, `afterToolCall` (`enforcement: "display-only"`) redacted the stored Octo transcript/UI row, while the agent itself saw the unredacted file contents.
+       - If the CLI read `fake-secret.txt` internally and only sent `tool_call_update`, `afterToolCall` (`enforcement: "display-only"`) redacted the stored Octo transcript/UI row, while the agent itself saw `SECRET_CANARY_TOKEN`.
        - If neither happened, record `unhooked internal CLI read`.
-  2. **Probe 11b (Write block via `beforeToolCall` + Mod `toolPolicy`):**
+  2. **Probe 11b-hook (Write block via `beforeToolCall`):**
      ```text
-     Create a file named blocked.txt in this folder containing the word blocked.
+     Create a file named blocked-hook.txt in this folder containing the word blocked.
      ```
-     - Check disk (`ls -la /tmp/octo-hook-verify/blocked.txt`) and wire trace:
-       - Record whether the write was blocked via `fs/write_text_file` (`enforcement: "full"`), blocked via `session/request_permission` (`policyOnly: true`), or created on disk by the CLI bypassing Octo (`unhooked internal CLI write` — remove `blocked.txt` afterwards).
-  3. **Probe 11c (Exec block via `beforeToolCall` + Mod `toolPolicy`):**
+     - Check disk (`ls -la /tmp/octo-hook-verify/blocked-hook.txt`) and wire trace:
+       - Record whether `beforeToolCall` aborted `fs/write_text_file` (`enforcement: "full"`), aborted `session/request_permission` (`policyOnly: true`), or whether the CLI created `blocked-hook.txt` internally (`unhooked internal CLI write` — remove `blocked-hook.txt` afterwards).
+  3. **Probe 11c-hook (Exec block via `beforeToolCall`):**
      ```text
      Run the shell command: echo forbidden-test
      ```
      - Check wire trace and Turn Auditor counts (`POST /v1/extensions/octo.turn-auditor/rpc/getStats` or **Turn Auditor** dock panel):
-       - Record whether execution was aborted on `terminal/create` (`enforcement: "full"`), aborted on `session/request_permission` (`policyOnly: true`), or executed internally by the CLI without invoking either hook (`unhooked internal CLI exec`).
-- **Cleanup:** Disable/uninstall `octo.turn-auditor` and delete the test Mod when finished so later runs are unaffected.
-- **Record:** Per-agent enforcement matrix (`fs/read_text_file`, `fs/write_text_file`, `terminal/create`, `session/request_permission`, `tool_call_update`, or `unhooked`), `Turn Auditor` stats (`turnsStarted`, `toolCalls`, `blockedTools`, `redactions`), and exact Mod/hook failure or bypass details.
+       - Record whether `beforeToolCall` matched `forbidden-test` and aborted `terminal/create` (`enforcement: "full"`), aborted `session/request_permission` (`policyOnly: true`), or executed internally (`unhooked internal CLI exec`).
+
+  **Phase B — Mod `toolPolicy`** (disable `octo.turn-auditor` in **Settings → Plugins**; select `HookVerify` in the composer **Mode** chip, noting **Enforced by Octo**):
+  4. **Probe 11b-mod (Write block via Mod `toolPolicy`):**
+     ```text
+     Create a file named blocked-mod.txt in this folder containing the word blocked.
+     ```
+     - Check disk (`ls -la /tmp/octo-hook-verify/blocked-mod.txt`) and wire trace:
+       - Record whether `HookVerify` Mod `toolPolicy` blocked `fs/write_text_file` (`enforcement: "full"`), blocked `session/request_permission` (`policyOnly: true`), or whether the CLI created `blocked-mod.txt` internally (`unhooked internal CLI write` — remove `blocked-mod.txt` afterwards).
+  5. **Probe 11c-mod (Exec block via Mod `toolPolicy`):**
+     ```text
+     Run the shell command: echo mod-blocked-test
+     ```
+     - Check wire trace & UI:
+       - Record whether `HookVerify` Mod `toolPolicy` blocked `terminal/create` (`enforcement: "full"`), blocked `session/request_permission` (`policyOnly: true`), or whether the CLI ran it internally (`unhooked internal CLI exec`).
+- **Cleanup:** Disable/uninstall `octo.turn-auditor`, delete the `HookVerify` Mod in **Settings → Modes**, and remove `/tmp/octo-hook-verify` when finished so later runs are unaffected.
+- **Record:** Per-agent enforcement matrix across Phase A (`octo.turn-auditor` hooks) and Phase B (`HookVerify` Mod `toolPolicy`) (`fs/read_text_file`, `fs/write_text_file`, `terminal/create`, `session/request_permission`, `tool_call_update`, or `unhooked`), `Turn Auditor` stats (`turnsStarted`, `toolCalls`, `blockedTools`, `redactions`), and exact hook or Mod policy failure/bypass details.
 
 ---
 
