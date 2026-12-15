@@ -22,13 +22,13 @@ func TestSessionModeDisplayMatchesApprovalBehavior(t *testing.T) {
 	)
 
 	cases := []struct {
-		name       string
-		access     string
-		storedMode string
-		setBypass  bool // explicit bypass needs confirmed
+		name        string
+		access      string
+		storedMode  string
+		setBypass   bool // explicit bypass needs confirmed
 		wantDisplay string
-		perm       permExpect
-		planWrite  bool // plan: edit attempt should complete without write
+		perm        permExpect
+		planWrite   bool // plan: edit attempt should complete without write
 	}{
 		{"full empty", projectstore.AccessFull, "", false, modes.ModeBypass, permAuto, false},
 		{"full agent", projectstore.AccessFull, projectstore.ModeAgent, false, modes.ModeBypass, permAuto, false},
