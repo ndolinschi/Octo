@@ -1,11 +1,63 @@
 # Install
 
-**There are no signed releases yet.** Today you build Octo from its source code with one command. A build is ad-hoc signed
-on macOS, unsigned on Linux, and has no auto-update: to update, pull the new source and run the command again. Signed builds,
-notarisation and an updater are planned, not built ([status](../ARCHITECTURE.md#status)). Windows is not supported by the
-installer.
+Pre-built release binaries are **unsigned** on Linux and **ad-hoc signed only** on macOS (not signed with an Apple Developer ID certificate or notarized), with no auto-update: to update, download a newer release or rebuild from source. Signed/notarized builds, an auto-updater, and Windows binaries are planned, not built ([status](../ARCHITECTURE.md#status)).
 
-## What you need first
+## Download a pre-built release (unsigned / ad-hoc)
+
+The release workflow ([`.github/workflows/release.yml`](../../.github/workflows/release.yml)) runs on `v*` tags and uploads assets to a draft GitHub Release (`v0.2.0` once tagged and published by the maintainer on [GitHub Releases](https://github.com/ndolinschi/Octo/releases)):
+
+- `Octo-<version>-linux-x86_64.AppImage` and `Octo-<version>-linux-x86_64.AppImage.sha256` (unsigned Linux `x86_64` AppImage)
+- `Octo-<version>-macos-aarch64.tar.gz` and `Octo-<version>-macos-aarch64.tar.gz.sha256` (ad-hoc signed macOS Apple Silicon `.app` tarball)
+- `SHA256SUMS.txt` (SHA-256 checksums for both archives)
+
+**Verification status:** Both the GitHub Actions release builds in `.github/workflows/release.yml` and the macOS binaries are **not verified** yet.
+
+### Linux (`x86_64` AppImage, unsigned)
+
+The AppImage is **unsigned**. After downloading the AppImage and its checksum file from [GitHub Releases](https://github.com/ndolinschi/Octo/releases):
+
+```bash
+sha256sum -c Octo-<version>-linux-x86_64.AppImage.sha256
+# Or, if you downloaded SHA256SUMS.txt alongside the AppImage:
+# sha256sum -c --ignore-missing SHA256SUMS.txt
+
+chmod +x Octo-<version>-linux-x86_64.AppImage
+./Octo-<version>-linux-x86_64.AppImage
+```
+
+AppImages require FUSE2 (`libfuse2t64` on Ubuntu 24.04+ or `libfuse2` on older Debian/Ubuntu). If FUSE2 is unavailable, run in extraction mode:
+
+```bash
+APPIMAGE_EXTRACT_AND_RUN=1 ./Octo-<version>-linux-x86_64.AppImage
+```
+
+### macOS (Apple Silicon, ad-hoc signed — not verified on a real Mac)
+
+**Not verified on a real Mac.** The bundle is **ad-hoc signed only** (no Apple Developer ID certificate or notarization; Intel Macs are not built by `.github/workflows/release.yml`). After downloading `Octo-<version>-macos-aarch64.tar.gz` and its checksum file:
+
+```bash
+shasum -a 256 -c Octo-<version>-macos-aarch64.tar.gz.sha256
+tar -xzf Octo-<version>-macos-aarch64.tar.gz
+mv Octo.app /Applications/
+```
+
+Because the bundle is ad-hoc signed, Gatekeeper may block the first launch. Clear the quarantine attribute:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/Octo.app
+```
+
+or right-click `Octo.app` in Finder and choose **Open**.
+
+### Windows
+
+There is no pre-built Windows binary yet, and `scripts/install.sh` does not support Windows.
+
+## Build from source
+
+You can also build Octo from its source code with one command (`pnpm install:app`). A build is ad-hoc signed on macOS, unsigned on Linux, and has no auto-update: to update, pull the new source and run the command again.
+
+### What you need first
 
 The installer checks these and lists everything that is missing in one message.
 
@@ -14,13 +66,13 @@ The installer checks these and lists everything that is missing in one message.
 | Node.js | 22 or newer | |
 | pnpm | 10 or newer | `corepack enable`, or `npm install -g pnpm` |
 | Go | 1.26 or newer | Linux: `bash scripts/install-go-toolchain.sh`; macOS: `brew install go` |
-| Rust | the version in `rust-toolchain.toml` | install from <https://rustup.rs> |
+| Rust | `1.94.0` (pinned in [`rust-toolchain.toml`](../../rust-toolchain.toml)) | install from <https://rustup.rs> |
 | macOS | Xcode command-line tools | `xcode-select --install` |
 | Linux | the WebKitGTK development packages | the installer prints one install command per distribution (Debian and Ubuntu, Fedora, Arch) |
 
 You also need the agents or keys you want to use; see [First run](first-run.md). Octo does not install agent programs.
 
-## Build and install
+### Build and install
 
 From a clone of the repository:
 
@@ -28,7 +80,7 @@ From a clone of the repository:
 pnpm install:app
 ```
 
-`pnpm install:app` runs `scripts/install.sh`. It installs the JavaScript dependencies, builds the harness, the Octo router and the phone web client
+`pnpm install:app` runs [`scripts/install.sh`](../../scripts/install.sh). It installs the JavaScript dependencies, builds the harness, the Octo router and the phone web client
 for your machine (all three are bundled inside the app), builds the Tauri app, and installs it. The first build takes a while,
 mostly the Rust build of the router.
 
@@ -59,4 +111,4 @@ after upgrading.
 ## Trying Octo without installing
 
 To try the interface with no backend at all, run `pnpm dev:all -- --mock` from the clone and open the address it prints; that
-is a development mode, described in the [repository README](../../README.md#try-it-in-two-minutes-no-api-key).
+is a development mode, described in the [repository README](../../README.md#try-the-ui-without-a-real-api-key).

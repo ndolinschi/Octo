@@ -9,7 +9,7 @@
 
 ## Status
 
-Early and rough. Build from source; there are **no published release binaries** in this repository. The tree is under active development and things break between commits. Most automated checks run against Linux with a mock model and scripted agents; other platforms and real agent installs are unevenly exercised. What is and is not verified is summarized in [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md#status).
+Early and rough. A GitHub Actions release workflow ([`.github/workflows/release.yml`](./.github/workflows/release.yml)) builds an unsigned Linux `x86_64` AppImage and an ad-hoc signed macOS Apple Silicon `.app` tarball on `v*` tags as draft GitHub Releases (`v0.2.0` once tagged and published by the maintainer; no Windows binary yet). Both GitHub Actions release runs and macOS binaries remain **not verified**; building from source remains fully documented below and in [`docs/user-guide/install.md`](./docs/user-guide/install.md). The tree is under active development and things break between commits. Most automated checks run against Linux with a mock model and scripted agents; other platforms and real agent installs are unevenly exercised. What is and is not verified is summarized in [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md#status).
 
 ## What works in the default UI
 
@@ -36,7 +36,7 @@ The harness exposes providers documented in [`apps/harness/docs/providers.md`](.
 | Local server | `ollama` | When `HARNESS_OLLAMA_BASE_URL` points at a reachable Ollama |
 | ACP agents | see below | One entry per agent in the built-in plugin manifest |
 
-**Built-in ACP agent entries** (from [`apps/harness/plugins-examples/subscription-agents/plugin.json`](./apps/harness/plugins-examples/subscription-agents/plugin.json)): `claude-code`, `copilot`, `grok`, `codex`, `cursor`, `opencode`, `antigravity`, `devin`, `droid`, `omp`, `pi`. In that manifest, **`verified: true` only for `claude-code`, `copilot`, and `grok`**; the others are documented launch lines that are not marked verified. You can add or override agents with local plugin manifests ([`apps/harness/docs/providers.md`](./apps/harness/docs/providers.md)).
+**Built-in ACP agent entries** (from [`apps/harness/plugins-examples/subscription-agents/plugin.json`](./apps/harness/plugins-examples/subscription-agents/plugin.json)): `claude-code`, `copilot`, `grok`, `codex`, `cursor`, `opencode`, `gemini`, `antigravity`, `devin`, `droid`, `omp`, `pi` (12 entries). In that manifest, **`verified: true` only for `claude-code`, `copilot`, and `grok`**; the others (including experimental `gemini`) are documented launch lines that are not marked verified and are not claimed to work live. You can add or override agents with local plugin manifests ([`apps/harness/docs/providers.md`](./apps/harness/docs/providers.md)).
 
 The optional **router** (`apps/router`, Rust crate `octo`) is an HTTP proxy for OpenAI / Anthropic / OpenRouter with budgets and routing; the desktop app can start it as a sidecar. See [`apps/router/README.md`](./apps/router/README.md).
 
@@ -57,6 +57,16 @@ Processes, data locations, env vars and diagrams: [`docs/ARCHITECTURE.md`](./doc
 
 ## Quickstart
 
+### Download
+
+Pre-built release archives and SHA-256 checksums (`SHA256SUMS.txt` and per-file `.sha256`) are built by [`.github/workflows/release.yml`](./.github/workflows/release.yml) on `v*` tags and attached to draft [GitHub Releases](https://github.com/ndolinschi/Octo/releases) (`v0.2.0` once tagged and published by the maintainer):
+
+- **Linux (`x86_64`):** `Octo-<version>-linux-x86_64.AppImage` — **unsigned** (verify with `sha256sum -c`, `chmod +x`, needs FUSE2 or `APPIMAGE_EXTRACT_AND_RUN=1`).
+- **macOS (Apple Silicon):** `Octo-<version>-macos-aarch64.tar.gz` — **ad-hoc signed only** (not notarized; extract `Octo.app` to `/Applications` and clear Gatekeeper with `xattr -dr com.apple.quarantine /Applications/Octo.app` or right-click → Open; **not verified on a real Mac**).
+- **Windows:** No pre-built binary yet.
+
+GitHub Actions release builds are **not verified** yet. See [`docs/user-guide/install.md`](./docs/user-guide/install.md) for full download, checksum, Gatekeeper, and build-from-source (`pnpm install:app`) instructions.
+
 ### Prerequisites
 
 | Tool | Where defined |
@@ -64,7 +74,7 @@ Processes, data locations, env vars and diagrams: [`docs/ARCHITECTURE.md`](./doc
 | Node.js 22+ | Used by `package.json` / workspace |
 | pnpm 10+ (`pnpm@10.33.4` pinned) | [`package.json`](./package.json) `packageManager` |
 | Go 1.26+ | [`apps/harness/go.mod`](./apps/harness/go.mod) — `bash scripts/install-go-toolchain.sh` installs the pinned toolchain on Linux |
-| Rust 1.90.0 | [`rust-toolchain.toml`](./rust-toolchain.toml) |
+| Rust 1.94.0 | [`rust-toolchain.toml`](./rust-toolchain.toml) |
 | Linux / macOS | WebKitGTK dev packages on Linux for the Tauri shell (see [`docs/user-guide/install.md`](./docs/user-guide/install.md)) |
 
 ### Try the UI without a real API key
