@@ -47,6 +47,8 @@ harness at `VITE_HARNESS_BRIDGE_URL` (default `http://127.0.0.1:8790`).
 - The strict flags (`tsconfig.base.json`) and the ESLint config (`eslint.config.mjs`, repo root) enforce the rules above:
   import boundaries, `any`, `!`, empty blocks, type-only imports. Fix an error; do not add `eslint-disable` or
   `@ts-expect-error` without a reason on the same line. A new warning counts as a new violation.
+  The `lint` script passes `--max-warnings` (the current debt count in `package.json`); fix warnings in code you touch,
+  then lower that number in the same PR — do not raise it.
 - Imports go one way (`lib` ← `lsp` ← `state` ← `primitives` ← `shared` ← features ← `dock` ← `app`; `demo` sees only `lib` and `lsp`), enforced as lint errors with no exceptions and no cycles (`octo/layer-imports`, `scripts/check-cycles.mjs`). Features meet only in `dock/TabView`, which passes one feature to another as a prop or slot. Shared code moves down: a piece two features need goes to `components/shared` (it may read `state`) or `primitives` (it may not); app state to `state/`.
 - `monaco-editor` as a value only in `components/files/monaco.ts`; heavy optional code behind `import()`.
 - Spacing, row heights, radii and colours come from the tokens in `styles.css`; the audit must stay at zero.
