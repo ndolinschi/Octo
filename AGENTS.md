@@ -35,7 +35,7 @@ This repository is an **apps-directory monorepo**. Applications live under `apps
   scripts/                # dev.sh, build-sidecar.sh, install.sh, test-dev-sh.sh, install-go-toolchain.sh, checks
   .cursor/rules/          # editor/agent rules for this repo
   .claude/rules/          # typescript.md (same text as .cursor/rules/octo-typescript.mdc)
-  .github/workflows/      # CI: ci.yml (router), harness.yml (Go), desktop.yml (frontend, cargo check/test of the shell)
+  .github/workflows/      # CI: ci.yml (router), harness.yml (Go), desktop.yml (frontend, cargo check/test of the shell), release.yml (tagged desktop releases)
 ```
 
 ## Router (Octo)
@@ -59,10 +59,9 @@ bash scripts/install-go-toolchain.sh
 cd apps/harness
 gofmt -l .
 go vet ./...
-go test ./...                      # what CI runs (with gofmt -l, go vet, go build)
-go test -race -timeout 30m ./...   # NOT in CI: -race is 5-10x slower and on a loaded runner exceeded the default 10-minute
-                                   # test timeout; its duration was not measured on a quiet machine, so no CI job is added.
-                                   # Run it locally (with an explicit -timeout) before touching concurrency code.
+go test ./...                      # fast local pass without -race (also what `desktop.yml`'s macOS job runs with `-timeout 30m`)
+go test -race -timeout 30m ./...   # runs in CI on Linux (`harness.yml`, with gofmt -l, go vet, go build); -race is several times
+                                   # slower, so run it locally (with an explicit -timeout) before touching concurrency code.
 
 # Diagnostics: versions, data dir, PATH children get, each ACP agent's command and login probe, router state
 go run ./cmd/harness doctor [--json] [--data-dir PATH]
