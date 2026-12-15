@@ -72,7 +72,8 @@ func newACPRigOpts(t *testing.T, llm http.Handler, mut func(*orchestrator.Option
 func (r *rig) projectAt(t *testing.T, dir string) string {
 	t.Helper()
 	name := "p"
-	p, err := r.svc.Create(context.Background(), project.Input{Name: &name, Folders: &[]project.FolderInput{{Path: dir}}})
+	full := projectstore.AccessFull
+	p, err := r.svc.Create(context.Background(), project.Input{Name: &name, Folders: &[]project.FolderInput{{Path: dir}}, Access: &full})
 	if err != nil {
 		t.Fatal(err)
 	}
