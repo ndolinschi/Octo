@@ -104,7 +104,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       aria-disabled={loading || undefined}
       onClick={loading ? undefined : onClick}
       className={cn(
-        "touch-hit inline-flex items-center whitespace-nowrap disabled:pointer-events-none",
+        "touch-hit inline-flex max-w-full items-center whitespace-nowrap disabled:pointer-events-none",
         !(className && SHRINK_CLASS.test(className)) && "shrink-0",
         link ? "gap-1" : cn("press justify-center gap-1.5", spec.h, radius),
         pad && BUTTON_PAD[pad][size],
@@ -119,9 +119,9 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       )}
       {...rest}
     >
-      {loading ? <Spinner size={size} className="text-current" /> : Icon && <Glyph icon={Icon} size={spec.glyph} />}
+      {loading ? <Spinner size={size} className="text-current" /> : Icon && <Glyph icon={Icon} size={spec.glyph} className="shrink-0" />}
       {children}
-      {IconEnd && <Glyph icon={IconEnd} size={spec.glyph} />}
+      {IconEnd && <Glyph icon={IconEnd} size={spec.glyph} className="shrink-0" />}
     </button>
   );
 });

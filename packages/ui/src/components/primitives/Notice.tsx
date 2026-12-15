@@ -53,7 +53,7 @@ export function Notice(props: {
             </div>
           )}
           {props.command && <CommandLine command={props.command} />}
-          {props.actions && <div className="flex flex-wrap items-center gap-2">{props.actions}</div>}
+          {props.actions && <div className="flex min-w-0 flex-wrap items-center gap-2">{props.actions}</div>}
         </div>
       </div>
     );
