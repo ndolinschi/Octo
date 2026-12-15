@@ -175,9 +175,9 @@ func (a *agent) runScript(ctx context.Context, prompt string) string {
 	}
 
 	switch {
-	case has(MarkerLimitRPC):
+	case !a.opts.ignoreLimit && has(MarkerLimitRPC):
 		return stopLimitRPC
-	case has(MarkerLimitAgentError):
+	case !a.opts.ignoreLimit && has(MarkerLimitAgentError):
 		a.limitAgentError()
 		return "end_turn"
 	case has(MarkerSilent):

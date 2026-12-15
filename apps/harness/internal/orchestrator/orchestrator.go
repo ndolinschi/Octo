@@ -748,9 +748,22 @@ func (o *Orchestrator) runTurn(ctx context.Context, rt *runtime, orch projectsto
 		}
 		cancel()
 	}
-	if status == projectstore.StatusCompleted && !shortCircuit && rt.isACPOrchestrator() {
-		// A notice, not a failure: the session works without harness tools.
-		notice = o.acp.warning(rt.key())
+	if status == projectstore.StatusCompleted && !shortCircuit {
+		if rt.isACPOrchestrator() {
+			// A notice, not a failure: the session works without harness tools.
+			notice = o.acp.warning(rt.key())
+		}
+		if rt.limitFallbackNotice != nil {
+			fb := *rt.limitFallbackNotice
+			if notice != nil {
+				if fb.Details != "" {
+					fb.Details += "\n\n" + notice.Message
+				} else {
+					fb.Details = notice.Message
+				}
+			}
+			notice = &fb
+		}
 	}
 	o.approvals.EndTurn(rt.pid(), rt.turnID)
 	var savedPlan *projectstore.Plan
