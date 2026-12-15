@@ -205,6 +205,19 @@ func newBotsTestRig(t *testing.T, llmFn func(req capturedLLMReq, idx int) ([]map
 	}
 }
 
+// Finish waits for in-flight routine work and stops the bots service before the
+// test function returns (use `defer rig.Finish(t)` right after newBotsTestRig).
+func (r *botsTestRig) Finish(t *testing.T) {
+	t.Helper()
+	if r == nil || r.svc == nil {
+		return
+	}
+	r.svc.Scheduler().Wait()
+	if err := r.svc.Close(); err != nil {
+		t.Errorf("bots service close: %v", err)
+	}
+}
+
 func waitForBotIdle(t *testing.T, svc *Service, botID string) Bot {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
