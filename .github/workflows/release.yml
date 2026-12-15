@@ -1,0 +1,278 @@
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      prerelease:
+        description: "Mark the GitHub release as a prerelease (when run on a v* tag)"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  build-linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Tauri Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libssl-dev patchelf file
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 10.33.4
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+          cache: pnpm
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: apps/harness/go.mod
+          cache-dependency-path: apps/harness/go.sum
+
+      - uses: dtolnay/rust-toolchain@46ce8032f0e3e2d70554c4eb1961fc1ca5fde79f # 1.94.0 (branch)
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: |
+            .
+            apps/desktop/src-tauri
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Extract version from tauri.conf.json
+        id: meta
+        run: |
+          VERSION="$(node -e "const fs = require('node:fs'); const v = JSON.parse(fs.readFileSync('apps/desktop/src-tauri/tauri.conf.json', 'utf8')).version; if (!v) throw new Error('missing version'); console.log(v);")"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          if [[ "${GITHUB_REF:-}" == refs/tags/v* && "${GITHUB_REF_NAME:-}" != "v$VERSION" ]]; then
+            echo "::warning::Tag $GITHUB_REF_NAME does not match apps/desktop/src-tauri/tauri.conf.json version v$VERSION"
+          fi
+
+      - name: Build sidecars and web client
+        run: |
+          env -u OCTO_NO_ROUTER -u OCTO_NO_WEB bash scripts/build-sidecar.sh
+          TRIPLE="$(rustc -vV | sed -n 's/^host: //p')"
+          test -x "apps/desktop/src-tauri/binaries/harness-${TRIPLE}"
+          test -x "apps/desktop/src-tauri/binaries/octo-${TRIPLE}"
+          test "$(head -c 2 "apps/desktop/src-tauri/binaries/octo-${TRIPLE}")" != "#!"
+          if [[ ! -f apps/web/dist/index.html ]]; then
+            pnpm --filter @octo/web build
+          fi
+          test -f apps/web/dist/index.html
+
+      - name: Build Linux AppImage (unsigned)
+        env:
+          # NO_STRIP skips linuxdeploy's bundled strip on Ubuntu 24.04 .relr.dyn sections (tauri#14796).
+          NO_STRIP: "true"
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+        run: |
+          pnpm --filter @octo/desktop tauri build --bundles appimage --config '{"build":{"beforeBuildCommand":"pnpm build"}}'
+
+      - name: Stage Linux AppImage artifact
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          APPIMAGE_PATH="$(find apps/desktop/src-tauri/target/release/bundle/appimage -maxdepth 1 -name '*.AppImage' -print -quit)"
+          if [[ -z "$APPIMAGE_PATH" || ! -f "$APPIMAGE_PATH" ]]; then
+            echo "Expected an AppImage under apps/desktop/src-tauri/target/release/bundle/appimage" >&2
+            exit 1
+          fi
+          mkdir -p release-artifacts
+          OUT="release-artifacts/Octo-${VERSION}-linux-x86_64.AppImage"
+          cp -f "$APPIMAGE_PATH" "$OUT"
+          chmod +x "$OUT"
+          ls -lh "$OUT"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: octo-linux-x86_64
+          path: release-artifacts/Octo-${{ steps.meta.outputs.version }}-linux-x86_64.AppImage
+          if-no-files-found: error
+
+  build-macos:
+    # Produces an ad-hoc signed / unsigned .app bundle (no Apple Developer ID signing or notarization yet).
+    runs-on: macos-14
+    timeout-minutes: 45
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 10.33.4
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+          cache: pnpm
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: apps/harness/go.mod
+          cache-dependency-path: apps/harness/go.sum
+
+      - uses: dtolnay/rust-toolchain@46ce8032f0e3e2d70554c4eb1961fc1ca5fde79f # 1.94.0 (branch)
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: |
+            .
+            apps/desktop/src-tauri
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Extract version from tauri.conf.json
+        id: meta
+        run: |
+          VERSION="$(node -e "const fs = require('node:fs'); const v = JSON.parse(fs.readFileSync('apps/desktop/src-tauri/tauri.conf.json', 'utf8')).version; if (!v) throw new Error('missing version'); console.log(v);")"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          if [[ "${GITHUB_REF:-}" == refs/tags/v* && "${GITHUB_REF_NAME:-}" != "v$VERSION" ]]; then
+            echo "::warning::Tag $GITHUB_REF_NAME does not match apps/desktop/src-tauri/tauri.conf.json version v$VERSION"
+          fi
+
+      - name: Build sidecars and web client
+        run: |
+          env -u OCTO_NO_ROUTER -u OCTO_NO_WEB bash scripts/build-sidecar.sh
+          TRIPLE="$(rustc -vV | sed -n 's/^host: //p')"
+          test -x "apps/desktop/src-tauri/binaries/harness-${TRIPLE}"
+          test -x "apps/desktop/src-tauri/binaries/octo-${TRIPLE}"
+          test "$(head -c 2 "apps/desktop/src-tauri/binaries/octo-${TRIPLE}")" != "#!"
+          if [[ ! -f apps/web/dist/index.html ]]; then
+            pnpm --filter @octo/web build
+          fi
+          test -f apps/web/dist/index.html
+
+      - name: Build macOS .app bundle (ad-hoc / unsigned)
+        run: |
+          pnpm --filter @octo/desktop tauri build --bundles app --config '{"build":{"beforeBuildCommand":"pnpm build"}}'
+
+      - name: Ad-hoc sign and package macOS .app tarball
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          APP_PATH="$(find apps/desktop/src-tauri/target/release/bundle/macos -maxdepth 1 -name '*.app' -print -quit)"
+          if [[ -z "$APP_PATH" || ! -d "$APP_PATH" ]]; then
+            echo "Expected a .app bundle under apps/desktop/src-tauri/target/release/bundle/macos" >&2
+            exit 1
+          fi
+          # Ad-hoc signature only (no Apple Developer ID certificate or notarization yet);
+          # seals the bundle + embedded sidecars so Apple Silicon Gatekeeper reports
+          # "unverified developer" rather than "damaged".
+          codesign --force --deep -s - "$APP_PATH"
+          codesign --verify --deep --strict "$APP_PATH"
+          mkdir -p release-artifacts
+          OUT="$PWD/release-artifacts/Octo-${VERSION}-macos-aarch64.tar.gz"
+          COPYFILE_DISABLE=1 tar -C "$(dirname "$APP_PATH")" -czf "$OUT" "$(basename "$APP_PATH")"
+          ls -lh "$OUT"
+          tar -tzf "$OUT" | head -n 20
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: octo-macos-aarch64
+          path: release-artifacts/Octo-${{ steps.meta.outputs.version }}-macos-aarch64.tar.gz
+          if-no-files-found: error
+
+  draft-release:
+    needs: [build-linux, build-macos]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Generate checksums and create draft GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          LINUX_VERSION: ${{ needs.build-linux.outputs.version }}
+          MACOS_VERSION: ${{ needs.build-macos.outputs.version }}
+          IS_PRERELEASE: ${{ github.event_name == 'workflow_dispatch' && inputs.prerelease == true }}
+        run: |
+          if [[ -z "$LINUX_VERSION" || "$LINUX_VERSION" != "$MACOS_VERSION" ]]; then
+            echo "Version mismatch between build jobs: linux='$LINUX_VERSION' macos='$MACOS_VERSION'" >&2
+            exit 1
+          fi
+          VERSION="$LINUX_VERSION"
+          LINUX_ASSET="Octo-${VERSION}-linux-x86_64.AppImage"
+          MACOS_ASSET="Octo-${VERSION}-macos-aarch64.tar.gz"
+
+          cd release-assets
+          test -f "$LINUX_ASSET"
+          test -f "$MACOS_ASSET"
+
+          rm -f SHA256SUMS.txt *.sha256
+          sha256sum "$LINUX_ASSET" > "${LINUX_ASSET}.sha256"
+          sha256sum "$MACOS_ASSET" > "${MACOS_ASSET}.sha256"
+          sha256sum "$LINUX_ASSET" "$MACOS_ASSET" > SHA256SUMS.txt
+          sha256sum -c "${LINUX_ASSET}.sha256"
+          sha256sum -c "${MACOS_ASSET}.sha256"
+          sha256sum -c SHA256SUMS.txt
+          ls -lh
+          cat SHA256SUMS.txt
+
+          ASSETS=(
+            "$LINUX_ASSET"
+            "${LINUX_ASSET}.sha256"
+            "$MACOS_ASSET"
+            "${MACOS_ASSET}.sha256"
+            "SHA256SUMS.txt"
+          )
+
+          NOTES="$(cat <<EOF
+          > **Pre-built binary signing status:** These binaries are currently **unsigned** (Linux AppImage) and **ad-hoc signed only** (macOS Apple Silicon, not notarized with an Apple Developer ID).
+          >
+          > - **macOS (Apple Silicon):** Extract \`$MACOS_ASSET\`, move \`Octo.app\` to \`/Applications\`, and if Gatekeeper blocks the first launch run \`xattr -dr com.apple.quarantine /Applications/Octo.app\` (or right-click → Open).
+          > - **Linux (x86_64):** Run \`chmod +x $LINUX_ASSET && ./$LINUX_ASSET\` (requires FUSE2 \`libfuse2t64\` / \`libfuse2\`, or run with \`APPIMAGE_EXTRACT_AND_RUN=1\`).
+          > - **Checksums:** Verify downloads with \`sha256sum -c SHA256SUMS.txt\` (or the per-file \`.sha256\` files).
+          EOF
+          )"
+
+          PRERELEASE_FLAG=()
+          if [[ "$IS_PRERELEASE" == "true" ]]; then
+            PRERELEASE_FLAG+=(--prerelease)
+          fi
+
+          if IS_DRAFT="$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft' 2>/dev/null)"; then
+            if [[ "$IS_DRAFT" != "true" ]]; then
+              echo "Release $GITHUB_REF_NAME already exists and is published; refusing to overwrite." >&2
+              exit 1
+            fi
+            gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber "${ASSETS[@]}"
+          else
+            gh release create "$GITHUB_REF_NAME" \
+              --repo "$GITHUB_REPOSITORY" \
+              --verify-tag \
+              --draft \
+              ${PRERELEASE_FLAG[@]+"${PRERELEASE_FLAG[@]}"} \
+              --title "Octo $GITHUB_REF_NAME" \
+              --generate-notes \
+              --notes "$NOTES" \
+              "${ASSETS[@]}"
+          fi
