@@ -189,8 +189,16 @@ export function BranchPicker(props: {
       raw={fields ? null : errorMessage(err)}
       actions={
         offerWorktree ? (
-          <Button size="sm" variant="primary" icon={GitFork} loading={busy === `worktree:${failure.branch}`} onClick={() => worktree(failure.branch ?? "")}>
-            Start in a worktree from {failure.branch}
+          <Button
+            size="sm"
+            variant="primary"
+            icon={GitFork}
+            className="max-w-full min-w-0"
+            title={`Start in a worktree from ${failure.branch}`}
+            loading={busy === `worktree:${failure.branch}`}
+            onClick={() => worktree(failure.branch ?? "")}
+          >
+            <span className="min-w-0 truncate">Start in a worktree from {failure.branch}</span>
           </Button>
         ) : undefined
       }
@@ -207,6 +215,7 @@ export function BranchPicker(props: {
       side="bottom"
       align="start"
       gap={4}
+      widthClass="w-80 sm:w-96 max-w-[calc(100vw-16px)]"
       onQuery={setQuery}
       footer={footer}
       onClose={props.onClose}
