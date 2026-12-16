@@ -62,7 +62,8 @@ export function Sidebar(props: {
   /** Optional Bots section passed in from AppShell so `shell` never imports `components/bots`. */
   bots?: ReactNode;
 }) {
-  const { projects, health } = useApp();
+  const { projects, health, shell } = useApp();
+  const ios = shell === "ios";
   const canCreate = health === "online";
   const phone = usePhone();
   // Remote access: a device never creates a project (local only, and it needs the computer's folder dialog).
@@ -76,7 +77,7 @@ export function Sidebar(props: {
       aria-label="Projects"
       className="relative flex h-full w-sidebar shrink-0 flex-col bg-window pl-gutter [--row-surface:var(--octo-window)] phone:min-h-0 phone:w-full phone:flex-1 phone:bg-transparent phone:pl-0"
     >
-      {!phone && (
+      {!phone && !ios && (
         <Suspense fallback={null}>
           <SidebarEdge nav={nav} />
         </Suspense>
@@ -98,7 +99,7 @@ export function Sidebar(props: {
             label="Search"
             warm="palette"
             onClick={props.onSearch}
-            {...(phone ? {} : { shortcut: { hint: `${MOD}K`, keys: "Control+K Meta+K" } })}
+            {...(phone || ios ? {} : { shortcut: { hint: `${MOD}K`, keys: "Control+K Meta+K" } })}
           />
           {!device && <NavRow icon={Plus} label="New project" warm="project-dialog" onClick={props.onNewProject} disabled={!canCreate} />}
         </div>

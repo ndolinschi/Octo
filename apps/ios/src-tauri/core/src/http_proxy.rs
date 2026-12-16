@@ -12,7 +12,7 @@ use thiserror::Error;
 use tokio::sync::{watch, Mutex};
 use url::Url;
 
-const DEFAULT_TIMEOUT_MS: u64 = 30_000;
+const DEFAULT_TIMEOUT_MS: u64 = 45_000;
 const DEFAULT_SSE_CONNECT_TIMEOUT_MS: u64 = 15_000;
 const MAX_SSE_LINE_BYTES: usize = 4 * 1024 * 1024;
 

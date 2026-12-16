@@ -150,7 +150,7 @@ func TestLANFullWorkspaceGatingAndTunnelIsolation(t *testing.T) {
 	if res := call(lanBase, "POST", "/v1/projects/p1/approvals/a1", map[string]string{"decision": "allow_always"}); res.status != 403 || res.code() != "remote_decision_forbidden" {
 		t.Fatalf("default LAN allow_always = %d %s", res.status, res.raw)
 	}
-	if res := call(lanBase, "GET", "/pair/me", nil); res.status != 200 || res.body["transport"] != "lan" || res.body["full_workspace"] == true {
+	if res := call(lanBase, "GET", "/pair/me", nil); res.status != 200 || res.body["transport"] != "lan" || res.body["full_workspace"] == true || !strings.Contains(res.raw, lanBase) {
 		t.Fatalf("default LAN /pair/me = %s", res.raw)
 	}
 

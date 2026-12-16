@@ -27,6 +27,7 @@ import { SearchField } from "../primitives/SearchField";
 import { cn } from "../../lib/cn";
 import { useSidebarWidth } from "../../lib/sidebarWidth";
 import { navGroups } from "./navGroups";
+import { useApp } from "../../state/app";
 import { useHost } from "../../state/host";
 import { ON_YOUR_COMPUTER, sectionLocked } from "../../lib/remoteDevice";
 import type { SectionId } from "./settingsIndex";
@@ -65,6 +66,7 @@ export function SettingsNav(props: {
   const sections = useRef<HTMLDivElement>(null);
   useRowKeys(sections);
   const device = useHost().remoteDevice;
+  const ios = useApp().shell === "ios";
   // The sidebar's width (the person's drag of its edge): Settings' column stands where the sidebar did.
   const nav = useRef<HTMLElement>(null);
   useSidebarWidth(nav);
@@ -77,7 +79,7 @@ export function SettingsNav(props: {
           tone="quiet"
           title="Close settings"
           tip="Back to the app"
-          meta="Esc"
+          {...(ios ? {} : { meta: "Esc" })}
           leading={<Glyph icon={X} size={16} className="text-fg-2" />}
           onClick={props.onBack}
         />

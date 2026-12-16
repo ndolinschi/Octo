@@ -109,3 +109,8 @@ test("iOS native plugin avoids blocking main-thread run_mobile_plugin calls", ()
   assert.match(appRust, /async fn octo_start_discovery\(/);
   assert.match(appRust, /async fn octo_take_pending_deep_link\(/);
 });
+
+test("apps/ios/index.html declares data-ios on root html element for boot safe-area insets", () => {
+  const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+  assert.match(html, /<html\b[^>]*\bdata-ios\b/);
+});

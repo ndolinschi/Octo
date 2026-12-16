@@ -32,6 +32,8 @@ type Me struct {
 	HostID        string   `json:"host_id,omitempty"`
 	HostName      string   `json:"host_name,omitempty"`
 	Transport     string   `json:"transport,omitempty"`
+	TunnelURL     string   `json:"tunnel_url,omitempty"`
+	LANURLs       []string `json:"lan_urls,omitempty"`
 }
 
 var claimStatus = map[string]int{
@@ -114,12 +116,20 @@ func (m *Manager) meHandler(tr Transport) http.HandlerFunc {
 				perms = append(perms, string(ClassWorkspace))
 			}
 		}
+		m.mu.Lock()
 		if d.Status == StatusActive {
 			m.devices.Touch(d.ID)
-			m.mu.Lock()
 			m.activity = m.o.Now()
-			m.mu.Unlock()
 		}
+		var tunnelURL string
+		if m.state == StateOn && m.url != "" {
+			tunnelURL = m.url
+		}
+		var lanURLs []string
+		if m.lanState == StateOn && len(m.lanURLs) > 0 {
+			lanURLs = append([]string(nil), m.lanURLs...)
+		}
+		m.mu.Unlock()
 		writeJSON(w, http.StatusOK, Me{
 			DeviceID:      d.ID,
 			Name:          d.Name,
@@ -130,6 +140,8 @@ func (m *Manager) meHandler(tr Transport) http.HandlerFunc {
 			HostID:        m.devices.HostID(),
 			HostName:      m.o.HostName,
 			Transport:     string(tr),
+			TunnelURL:     tunnelURL,
+			LANURLs:       lanURLs,
 		})
 	}
 }

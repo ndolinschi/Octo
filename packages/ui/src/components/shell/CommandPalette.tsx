@@ -128,7 +128,7 @@ export function CommandPalette(props: {
   settingsIndex: () => Promise<SettingsIndex>;
   onClose(): void;
 }) {
-  const { projects, bridge, canChooseTheme, themePref, setThemePref } = useApp();
+  const { projects, bridge, canChooseTheme, themePref, setThemePref, shell } = useApp();
   const narrow = useMediaQuery("(max-width: 600px)");
   const phone = usePhone();
   const nav = useNav();
@@ -630,7 +630,7 @@ export function CommandPalette(props: {
 
   const highlightQuery = (filesOnly || effectiveCategory === "files") && query.trim().startsWith(":") ? query.trim().slice(1).trim() : query;
   return createPortal(
-    <div className="fixed inset-0 z-50 flex flex-col items-center p-3" inert={state === "closed"}>
+    <div data-palette-backdrop className="fixed inset-0 z-50 flex flex-col items-center p-3" inert={state === "closed"}>
       <div className="octo-scrim fixed inset-0 bg-scrim" data-state={state} onClick={onClose} aria-hidden />
       <div aria-hidden className="h-[8vh] shrink-0 sm:h-[12vh]" />
       <div
@@ -787,7 +787,7 @@ export function CommandPalette(props: {
             </p>
           )}
         </div>
-        {!phone && (
+        {!phone && shell !== "ios" && (
           <div className="flex shrink-0 items-center gap-4 border-t border-line px-3 py-2 text-xs text-fg-3">
             <span className="flex items-center gap-1.5">
               Close <KeyHint>Esc</KeyHint>

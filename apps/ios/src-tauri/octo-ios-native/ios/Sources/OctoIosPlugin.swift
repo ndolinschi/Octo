@@ -31,6 +31,8 @@ public final class OctoIosPlugin: Plugin {
     private var browser: NWBrowser?
     private var resolvedHosts: [String: DiscoveredHostPayload] = [:]
     private var resolvers: [String: NWConnection] = [:]
+    private var activeEndpoints: [String: NWBrowser.Result] = [:]
+    private var retriedResolvers: Set<String> = []
     private var bgTaskId: UIBackgroundTaskIdentifier = .invalid
 
     @objc public func startDiscovery(_ invoke: Invoke) {
@@ -38,15 +40,18 @@ public final class OctoIosPlugin: Plugin {
             guard let self else { return }
             self.stopBrowserLocked()
 
-            let params = NWParameters()
+            let params = NWParameters.tcp
             params.includePeerToPeer = true
             let browser = NWBrowser(for: .bonjourWithTXTRecord(type: "_octo._tcp", domain: "local."), using: params)
             browser.browseResultsChangedHandler = { [weak self] results, _ in
                 self?.handleBrowseResults(results)
             }
             browser.stateUpdateHandler = { [weak self] state in
-                if case .failed = state {
+                switch state {
+                case .failed, .cancelled:
                     self?.stopBrowserLocked()
+                default:
+                    break
                 }
             }
             self.browser = browser
@@ -158,6 +163,8 @@ public final class OctoIosPlugin: Plugin {
             conn.cancel()
         }
         resolvers.removeAll()
+        activeEndpoints.removeAll()
+        retriedResolvers.removeAll()
         resolvedHosts.removeAll()
     }
 
@@ -166,54 +173,78 @@ public final class OctoIosPlugin: Plugin {
         for result in results {
             guard case let .service(name, _, _, _) = result.endpoint else { continue }
             activeKeys.insert(name)
-
-            var hostId: String?
-            var hostName: String?
-            if case let .bonjour(txt) = result.metadata {
-                hostId = txt.dictionary["id"]
-                hostName = txt.dictionary["name"] ?? name
-            } else {
-                hostName = name
-            }
-
-            if resolvers[name] != nil {
-                continue
-            }
-            let conn = NWConnection(to: result.endpoint, using: .tcp)
-            resolvers[name] = conn
-            conn.stateUpdateHandler = { [weak self, weak conn] state in
-                guard let self, let conn else { return }
-                switch state {
-                case .ready:
-                    if case let .hostPort(host, port) = conn.currentPath?.remoteEndpoint,
-                       let url = Self.httpURL(host: host, port: port.rawValue) {
-                        self.resolvedHosts[name] = DiscoveredHostPayload(
-                            name: name,
-                            hostId: hostId,
-                            hostName: hostName,
-                            urls: [url]
-                        )
-                        self.emitDiscovered()
-                    }
-                    conn.cancel()
-                    self.resolvers.removeValue(forKey: name)
-                case .failed, .cancelled:
-                    self.resolvers.removeValue(forKey: name)
-                default:
-                    break
-                }
-            }
-            conn.start(queue: browserQueue)
+            activeEndpoints[name] = result
+            startResolveIfNeeded(name: name, result: result)
         }
 
-        let stale = resolvedHosts.keys.filter { !activeKeys.contains($0) }
+        let stale = Set(resolvedHosts.keys).union(activeEndpoints.keys).filter { !activeKeys.contains($0) }
+        var changed = false
         for key in stale {
-            resolvedHosts.removeValue(forKey: key)
+            if resolvedHosts.removeValue(forKey: key) != nil {
+                changed = true
+            }
+            activeEndpoints.removeValue(forKey: key)
+            retriedResolvers.remove(key)
             resolvers.removeValue(forKey: key)?.cancel()
         }
-        if !stale.isEmpty {
+        if changed {
             emitDiscovered()
         }
+    }
+
+    private func startResolveIfNeeded(name: String, result: NWBrowser.Result) {
+        if resolvers[name] != nil || resolvedHosts[name] != nil {
+            return
+        }
+        var hostId: String?
+        var hostName: String?
+        if case let .bonjour(txt) = result.metadata {
+            hostId = txt.dictionary["id"]
+            hostName = txt.dictionary["name"] ?? name
+        } else {
+            hostName = name
+        }
+
+        let conn = NWConnection(to: result.endpoint, using: .tcp)
+        resolvers[name] = conn
+        conn.stateUpdateHandler = { [weak self, weak conn] state in
+            guard let self, let conn else { return }
+            switch state {
+            case .ready:
+                if case let .hostPort(host, port) = conn.currentPath?.remoteEndpoint,
+                   let url = Self.httpURL(host: host, port: port.rawValue) {
+                    self.resolvedHosts[name] = DiscoveredHostPayload(
+                        name: name,
+                        hostId: hostId,
+                        hostName: hostName,
+                        urls: [url]
+                    )
+                    self.retriedResolvers.remove(name)
+                    self.emitDiscovered()
+                }
+                conn.cancel()
+                self.resolvers.removeValue(forKey: name)
+            case .failed:
+                self.resolvers.removeValue(forKey: name)
+                if self.resolvedHosts[name] == nil,
+                   self.activeEndpoints[name] != nil,
+                   !self.retriedResolvers.contains(name) {
+                    self.retriedResolvers.insert(name)
+                    self.browserQueue.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+                        guard let self,
+                              let latest = self.activeEndpoints[name],
+                              self.resolvedHosts[name] == nil
+                        else { return }
+                        self.startResolveIfNeeded(name: name, result: latest)
+                    }
+                }
+            case .cancelled:
+                self.resolvers.removeValue(forKey: name)
+            default:
+                break
+            }
+        }
+        conn.start(queue: browserQueue)
     }
 
     private func emitDiscovered() {

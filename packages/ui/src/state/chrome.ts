@@ -39,6 +39,9 @@ export function controlsWidth(insetStart: number): number {
   return Math.max(SIDE_PAD, insetStart) + CLUSTER_WIDTH + CLUSTER_GAP;
 }
 
+/** Compact corner inset on iOS/iPadOS: single 28px sidebar toggle at x=10..38 (40px touch-hit 4..44) plus 4px clearance before the first tab. */
+export const IOS_CONTROLS_WIDTH = 48;
+
 export const NO_CHROME: WindowChrome = { overlay: false, insetStart: 0, insetEnd: 0 };
 
 const ChromeContext = createContext<WindowChrome>(NO_CHROME);

@@ -1,9 +1,9 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
-import { subscribeLanDiscovery } from "./hosts/discovery";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { refreshLanDiscovery, subscribeLanDiscovery } from "./hosts/discovery";
 import { HostPickerScreen } from "./hosts/HostPickerScreen";
 import { hostStore } from "./hosts/hostStore";
 import type { DiscoveredHost, HostProfile } from "./hosts/types";
-import { subscribeDeepLinks, takePendingDeepLink } from "./native/lifecycle";
+import { subscribeAppLifecycle, subscribeDeepLinks, takePendingDeepLink } from "./native/lifecycle";
 import type { LocalItemsState } from "./storage/localItems";
 import type { CacheStats } from "./storage/offlineCache";
 import { ConnectionError, resolveEndpoint } from "./transport/connection";
@@ -52,58 +52,66 @@ export default function App() {
 
   const discoveredLanUrls = useMemo(() => discovered.flatMap((d) => d.urls), [discovered]);
 
-  const connectToHost = useCallback(
-    async (host: HostProfile, tokenOverride?: string): Promise<ConnectOutcome> => {
-      setConnectingHostId(host.hostId);
-      setConnectionError(null);
-      try {
-        const token = tokenOverride ?? (await hostStore.getToken(host.hostId));
-        if (!token) {
-          setConnectionError(`Saved token for ${host.name} is missing. Remove and pair this laptop again.`);
-          return "auth_error";
-        }
-        const fetchFn = createNativeFetch();
-        const matchingLan = discovered.filter((d) => d.hostId === host.hostId).flatMap((d) => d.urls);
-        const resolved = await resolveEndpoint({
-          host,
-          discoveredLanUrls: matchingLan,
-          token,
-          fetchFn,
-        });
-        const updatedHost: HostProfile = {
-          ...host,
-          name: resolved.me.host_name ?? host.name,
-          lastSeen: new Date().toISOString(),
-          lastTransport: resolved.transport,
-          readOnly: resolved.me.read_only,
-          fullWorkspace: Boolean(resolved.me.full_workspace),
-          permissions: resolved.me.permissions,
-        };
-        const nextState = await hostStore.saveHost(updatedHost);
-        setHosts(nextState.hosts);
-        setTarget({
-          host: updatedHost,
-          baseUrl: resolved.baseUrl,
-          transport: resolved.transport,
-          token,
-          offlineOnly: false,
-        });
-        setIncomingPairingUri(undefined);
-        setDemoMode(false);
-        return "connected";
-      } catch (err) {
-        if (err instanceof ConnectionError) {
-          setConnectionError(err.message);
-          return err.reason === "auth_expired" ? "auth_error" : "unreachable";
-        }
-        setConnectionError(err instanceof Error ? err.message : "Could not reach laptop.");
-        return "unreachable";
-      } finally {
-        setConnectingHostId(null);
+  const discoveredRef = useRef(discovered);
+  useEffect(() => {
+    discoveredRef.current = discovered;
+  }, [discovered]);
+
+  const connectToHost = useCallback(async (host: HostProfile, tokenOverride?: string): Promise<ConnectOutcome> => {
+    setConnectingHostId(host.hostId);
+    setConnectionError(null);
+    try {
+      const token = tokenOverride ?? (await hostStore.getToken(host.hostId));
+      if (!token) {
+        setConnectionError(`Saved token for ${host.name} is missing. Remove and pair this laptop again.`);
+        return "auth_error";
       }
-    },
-    [discovered],
-  );
+      const fetchFn = createNativeFetch();
+      const matchingLan = discoveredRef.current.filter((d) => d.hostId === host.hostId).flatMap((d) => d.urls);
+      const resolved = await resolveEndpoint({
+        host,
+        discoveredLanUrls: matchingLan,
+        token,
+        fetchFn,
+      });
+      const mergedLanUrls = Array.from(
+        new Set([...(resolved.transport === "lan" ? [resolved.baseUrl] : []), ...(resolved.me.lan_urls ?? []), ...host.lanUrls]),
+      ).slice(0, 8);
+      const mergedTunnelUrl = resolved.me.tunnel_url ?? (resolved.transport === "tunnel" ? resolved.baseUrl : host.tunnelUrl);
+      const updatedHost: HostProfile = {
+        ...host,
+        name: resolved.me.host_name ?? host.name,
+        lanUrls: mergedLanUrls,
+        ...(mergedTunnelUrl !== undefined ? { tunnelUrl: mergedTunnelUrl } : {}),
+        lastSeen: new Date().toISOString(),
+        lastTransport: resolved.transport,
+        readOnly: resolved.me.read_only,
+        fullWorkspace: Boolean(resolved.me.full_workspace),
+        permissions: resolved.me.permissions,
+      };
+      const nextState = await hostStore.saveHost(updatedHost);
+      setHosts(nextState.hosts);
+      setTarget({
+        host: updatedHost,
+        baseUrl: resolved.baseUrl,
+        transport: resolved.transport,
+        token,
+        offlineOnly: false,
+      });
+      setIncomingPairingUri(undefined);
+      setDemoMode(false);
+      return "connected";
+    } catch (err) {
+      if (err instanceof ConnectionError) {
+        setConnectionError(err.message);
+        return err.reason === "auth_expired" ? "auth_error" : "unreachable";
+      }
+      setConnectionError(err instanceof Error ? err.message : "Could not reach laptop.");
+      return "unreachable";
+    } finally {
+      setConnectingHostId(null);
+    }
+  }, []);
 
   useEffect(() => {
     return subscribeDeepLinks((url) => {
@@ -187,6 +195,16 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    if (demoMode || target) return undefined;
+    return subscribeAppLifecycle({
+      onResume: () => {
+        void refreshLanDiscovery();
+      },
+      onSuspend: () => {},
+    });
+  }, [demoMode, target]);
+
+  useEffect(() => {
     if (!localDrawerOpen || demoMode || target) return undefined;
     let alive = true;
     void loadOfflineCache()
@@ -261,6 +279,16 @@ export default function App() {
         }}
         onForgetHost={(hostId) => {
           void hostStore.removeHost(hostId).then((next) => setHosts(next.hosts));
+        }}
+        onUpdateTunnelUrl={(hostId, tunnelUrl) => {
+          void hostStore.updateHostMetadata(hostId, { tunnelUrl }).then((next) => {
+            setHosts(next.hosts);
+            const updated = next.hosts.find((h) => h.hostId === hostId);
+            if (updated) void connectToHost(updated);
+          });
+        }}
+        onRefreshDiscovery={() => {
+          void refreshLanDiscovery();
         }}
         onPaired={(profile, token) => {
           void hostStore.saveHost(profile, token).then((next) => {

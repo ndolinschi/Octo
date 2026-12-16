@@ -434,7 +434,7 @@ function Shell() {
         <div data-app-root data-offline={health === "offline" || undefined} className="relative flex h-full flex-col overflow-clip bg-window text-fg">
           {/* Decision 67: the top row is the window's, 40px across it: the controls float over its left corner and, with a project
             open, the tab strips of the dock groups are the row. Home and Settings have the bare row (and Settings its title). */}
-          <TitleBar {...(settings !== null ? { title: "Settings" } : {})} />
+          <TitleBar {...(settings !== null ? { title: "Settings", onBack: () => (window.location.hash = beforeSettings.current) } : {})} />
           {settings !== null && (
             <div className="min-h-0 flex-1 pt-bar">
               <Suspense fallback={<div className="h-full bg-window" />}>
@@ -450,7 +450,7 @@ function Shell() {
           )}
           <div className="flex min-h-0 flex-1" hidden={settings !== null}>
             {!drawerMode && inlineOpen && (
-              <div className="flex h-full shrink-0 pt-bar">
+              <div data-sidebar-pane className="flex h-full shrink-0 pt-bar">
                 <Sidebar {...sidebarProps} bots={<div ref={setBotsInlineSlot} className="contents" />} />
               </div>
             )}

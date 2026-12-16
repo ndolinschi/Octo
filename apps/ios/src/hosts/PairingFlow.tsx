@@ -17,12 +17,14 @@ export function PairingFlow({
   discoveredHosts,
   onPaired,
   onCancel,
+  onRefreshDiscovery,
 }: {
   initialRawInput?: string | undefined;
   initialBaseUrl?: string | undefined;
   discoveredHosts: DiscoveredHost[];
   onPaired(profile: HostProfile, token: string): void;
   onCancel?: (() => void) | undefined;
+  onRefreshDiscovery?: (() => void) | undefined;
 }) {
   const initialParsed = initialRawInput ? parsePairingInput(initialRawInput) : null;
   const [qrInput, setQrInput] = useState(initialRawInput ?? "");
@@ -43,6 +45,7 @@ export function PairingFlow({
   } | null>(null);
   const pollStop = useRef(false);
   const effectiveBaseUrl = baseUrlTouched ? baseUrl : baseUrl || (discoveredHosts[0]?.urls[0] ?? "");
+  const showWifiDiscovery = isTauri() || discoveredHosts.length > 0;
 
   const applyParsedInput = (raw: string) => {
     setQrInput(raw);
@@ -62,11 +65,13 @@ export function PairingFlow({
 
     const finishWithMe = (me: PairingClaimMe) => {
       const hostId = me.host_id ?? pendingState.hostId ?? `host_${pendingState.deviceId}`;
+      const lanUrls = [...new Set([...pendingState.lanUrls, ...(me.lan_urls ?? [])])];
+      const tunnelUrl = me.tunnel_url ?? pendingState.tunnelUrl;
       const profile: HostProfile = {
         hostId,
         name: me.host_name ?? pendingState.hostName ?? new URL(pendingState.baseUrl).hostname,
-        lanUrls: pendingState.lanUrls,
-        ...(pendingState.tunnelUrl !== undefined ? { tunnelUrl: pendingState.tunnelUrl } : {}),
+        lanUrls,
+        ...(tunnelUrl !== undefined ? { tunnelUrl } : {}),
         deviceId: me.device_id,
         deviceName: me.name,
         pairedAt: new Date().toISOString(),
@@ -176,12 +181,14 @@ export function PairingFlow({
         });
         const me = meRes.ok ? ((await meRes.json()) as PairingClaimMe) : null;
         const hostId = me?.host_id ?? parsed?.hostId ?? `host_${claimed.device_id}`;
+        const mergedLanUrls = [...new Set([...lanUrls, ...(me?.lan_urls ?? [])])];
+        const mergedTunnelUrl = me?.tunnel_url ?? tunnelUrl;
         onPaired(
           {
             hostId,
             name: me?.host_name ?? parsed?.hostName ?? new URL(candidateUrl).hostname,
-            lanUrls,
-            ...(tunnelUrl !== undefined ? { tunnelUrl } : {}),
+            lanUrls: mergedLanUrls,
+            ...(mergedTunnelUrl !== undefined ? { tunnelUrl: mergedTunnelUrl } : {}),
             deviceId: claimed.device_id,
             deviceName: claimed.name,
             pairedAt: new Date().toISOString(),
@@ -256,32 +263,50 @@ export function PairingFlow({
         Scan QR code with Camera
       </button>
 
-      {discoveredHosts.length > 0 && (
+      {showWifiDiscovery && (
         <div className="flex flex-col gap-1.5">
-          <p className="text-xs text-fg-3">Nearby on Wi-Fi</p>
-          <div className="flex flex-col gap-1.5">
-            {discoveredHosts.map((d) => {
-              const url = d.urls[0];
-              const selected = Boolean(url && effectiveBaseUrl === url);
-              return (
-                <button
-                  key={`${d.hostId ?? d.name}-${url ?? ""}`}
-                  type="button"
-                  onClick={() => {
-                    if (!url) return;
-                    setBaseUrlTouched(true);
-                    setBaseUrl(url);
-                  }}
-                  className={`flex items-center justify-between gap-2 rounded-md border px-3 py-2 text-left touch:min-h-[44px] ${
-                    selected ? "border-primary bg-primary/10 text-fg" : "border-line bg-raised text-fg hover:bg-hover"
-                  }`}
-                >
-                  <span className="truncate text-xs font-medium">{d.hostName ?? d.name}</span>
-                  <span className="truncate font-mono text-[11px] text-fg-3">{url ?? "Resolving…"}</span>
-                </button>
-              );
-            })}
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs text-fg-3">Nearby on Wi-Fi</p>
+            {onRefreshDiscovery && (
+              <button
+                type="button"
+                onClick={onRefreshDiscovery}
+                className="rounded px-1.5 py-0.5 text-[11px] text-fg-3 hover:bg-hover hover:text-fg touch:min-h-[32px]"
+              >
+                Refresh
+              </button>
+            )}
           </div>
+          {discoveredHosts.length === 0 ? (
+            <p className="rounded-md border border-dashed border-line px-3 py-2 text-xs text-fg-3">Searching Wi-Fi for your laptop…</p>
+          ) : (
+            <div className="flex flex-col gap-1.5">
+              {discoveredHosts.map((d) => {
+                const url = d.urls[0];
+                const selected = Boolean(url && effectiveBaseUrl === url);
+                return (
+                  <button
+                    key={`${d.hostId ?? d.name}-${url ?? ""}`}
+                    type="button"
+                    onClick={() => {
+                      if (!url) return;
+                      setBaseUrlTouched(true);
+                      setBaseUrl(url);
+                    }}
+                    className={`flex items-center justify-between gap-2 rounded-md border px-3 py-2 text-left touch:min-h-[44px] ${
+                      selected ? "border-primary bg-primary/10 text-fg" : "border-line bg-raised text-fg hover:bg-hover"
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate text-xs font-medium">{d.hostName ?? d.name}</p>
+                      <p className="truncate font-mono text-[11px] text-fg-3">{url ?? "Resolving…"}</p>
+                    </div>
+                    {selected && <span className="shrink-0 rounded-full bg-primary/15 px-2 py-0.5 text-[10px] font-medium text-primary">Selected</span>}
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 

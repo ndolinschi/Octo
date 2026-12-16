@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { controlsPadding, controlsWidth, ROW_HEIGHT } from "./chrome";
+import { controlsPadding, controlsWidth, IOS_CONTROLS_WIDTH, ROW_HEIGHT } from "./chrome";
 
 test("no centre line, or the row's own, adds no padding", () => {
   assert.deepEqual(controlsPadding(undefined), { top: 0, bottom: 0 });
@@ -21,4 +21,8 @@ test("the shift stays inside the row", () => {
 test("the first strip starts after the inset (at least the panel inset) and the three window buttons", () => {
   assert.equal(controlsWidth(0), 8 + 92 + 8);
   assert.equal(controlsWidth(78), 78 + 92 + 8);
+});
+
+test("iOS reserves a compact single-button inset for the sidebar toggle", () => {
+  assert.equal(IOS_CONTROLS_WIDTH, 48);
 });

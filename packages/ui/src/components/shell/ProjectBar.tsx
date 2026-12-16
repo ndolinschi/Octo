@@ -65,7 +65,7 @@ export function ProjectActions() {
         )}
       </Presence>
       {failure && (
-        <div className="fixed top-bar right-3 z-50 mt-2 w-96 max-w-[calc(100vw-24px)] overflow-hidden rounded-xl bg-overlay shadow-pop [&>div]:bg-transparent">
+        <div className="fixed top-[calc(var(--spacing-bar)+var(--octo-safe-top,0px))] right-3 z-50 mt-2 w-96 max-w-[calc(100vw-24px)] overflow-hidden rounded-xl bg-overlay shadow-pop [&>div]:bg-transparent">
           <Suspense fallback={null}>
             <ErrorNotice
               fields={failure}

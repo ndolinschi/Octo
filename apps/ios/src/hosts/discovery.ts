@@ -13,6 +13,15 @@ function parseDiscovered(payload: unknown, onHosts: (hosts: DiscoveredHost[]) =>
   }
 }
 
+export async function refreshLanDiscovery(): Promise<void> {
+  if (!isTauri()) return;
+  try {
+    await invokeVoid("octo_start_discovery");
+  } catch {
+    // Non-iOS desktop preview build or Local Network permission declined.
+  }
+}
+
 export async function subscribeLanDiscovery(onHosts: (hosts: DiscoveredHost[]) => void): Promise<() => void> {
   if (!isTauri()) {
     onHosts([]);
@@ -23,11 +32,7 @@ export async function subscribeLanDiscovery(onHosts: (hosts: DiscoveredHost[]) =
     parseDiscovered(payload, onHosts);
   });
 
-  try {
-    await invokeVoid("octo_start_discovery");
-  } catch {
-    // Non-iOS desktop preview build or Local Network permission declined.
-  }
+  await refreshLanDiscovery();
 
   return () => {
     unlisten();
