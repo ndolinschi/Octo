@@ -102,3 +102,39 @@ test("resolveEndpoint throws typed ConnectionError on 401 and pending", async ()
   }
   assert.equal(pendingReason, "pending");
 });
+
+test("resolveEndpoint tries discoveredLanUrls first and surfaces /pair/me tunnel_url & lan_urls", async () => {
+  const attempted: string[] = [];
+  const res = await resolveEndpoint({
+    host: { ...HOST, lanUrls: ["http://192.168.1.99:8799"] },
+    discoveredLanUrls: ["http://192.168.1.42:8801"],
+    token: "octo_dev_1",
+    lanTimeoutMs: 50,
+    fetchFn: async (input) => {
+      const u = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      attempted.push(u);
+      if (u.startsWith("http://192.168.1.42:8801")) {
+        return new Response(
+          JSON.stringify({
+            device_id: "dev_1",
+            name: "iPad",
+            status: "active",
+            read_only: false,
+            full_workspace: true,
+            permissions: ["read", "send", "answer", "stop", "workspace"],
+            host_id: "host_abc",
+            transport: "lan",
+            tunnel_url: "https://fresh-remote.trycloudflare.com",
+            lan_urls: ["http://192.168.1.42:8801"],
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response("unreachable", { status: 503 });
+    },
+  });
+  assert.equal(res.baseUrl, "http://192.168.1.42:8801");
+  assert.equal(res.me.tunnel_url, "https://fresh-remote.trycloudflare.com");
+  assert.deepEqual(res.me.lan_urls, ["http://192.168.1.42:8801"]);
+  assert.equal(attempted.includes("https://tunnel.trycloudflare.com/pair/me"), false);
+});

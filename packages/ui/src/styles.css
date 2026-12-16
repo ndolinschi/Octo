@@ -2519,17 +2519,52 @@ svg.lucide :where(path, circle, rect, line, polyline, polygon, ellipse) {
 :is(:root[data-ios], :root[data-touch])[data-keyboard] {
   --octo-safe-bottom: 0px;
 }
+:is(:root[data-ios], :root[data-touch]):not([data-phone]) {
+  --octo-status-h: var(--spacing-ctl-md);
+}
+@media (max-height: 599px) {
+  :is(:root[data-ios], :root[data-touch]):not([data-phone]) {
+    --octo-status-h: 0px;
+  }
+}
+:is(:root[data-ios], :root[data-touch]):not([data-phone])[data-keyboard] {
+  --octo-status-h: 0px;
+}
 :is(:root[data-ios], :root[data-touch]):not([data-phone]) [data-app-root] {
   padding-top: var(--octo-safe-top);
   padding-right: var(--octo-safe-right);
   padding-bottom: var(--octo-safe-bottom);
   padding-left: var(--octo-safe-left);
 }
+:is(:root[data-ios], :root[data-touch]):not([data-phone]) :is([data-title-bar], header[aria-label="Window"]) {
+  top: var(--octo-safe-top);
+  left: var(--octo-safe-left);
+  right: var(--octo-safe-right);
+}
+:is(:root[data-ios], :root[data-touch]):not([data-phone]) [data-sidebar-drawer] {
+  top: calc(var(--spacing-bar) + var(--octo-safe-top));
+  bottom: calc(var(--octo-status-h) + var(--octo-safe-bottom));
+  left: var(--octo-safe-left);
+  right: var(--octo-safe-right);
+}
+:is(:root[data-ios], :root[data-touch]):not([data-phone]) [data-palette-backdrop] {
+  padding-top: max(12px, var(--octo-safe-top));
+  padding-bottom: calc(12px + var(--octo-kb, 0px) + var(--octo-safe-bottom));
+}
+@media (max-height: 559px), (max-width: 599px) {
+  :is(:root[data-ios], :root[data-touch]) [data-dialog-panel] {
+    padding-top: var(--octo-safe-top);
+    padding-bottom: calc(var(--octo-kb, 0px) + var(--octo-safe-bottom));
+  }
+}
 :is(:root[data-ios], :root[data-touch]):not([data-phone])[data-keyboard] [data-app-root] {
   position: fixed;
   inset-inline: 0;
   top: var(--octo-vv-top, 0px);
   height: var(--octo-vvh, var(--octo-frame, 100dvh));
+}
+:root[data-ios]:not([data-phone])[data-keyboard] [data-status-bar] {
+  display: none;
 }
 :root[data-ios] [data-tab-wrapper] [data-tab-close] {
   pointer-events: auto;

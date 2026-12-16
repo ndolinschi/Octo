@@ -43,3 +43,25 @@ test("styles.css disables text selection on [data-drag-region]", () => {
   const css = read("../styles.css");
   assert.match(css, /\[data-drag-region\]\s*\{[^}]*user-select:\s*none;/);
 });
+
+test("styles.css anchors TitleBar and SidebarDrawer to --octo-safe-top on non-phone iOS/touch", () => {
+  const css = read("../styles.css");
+  assert.match(
+    css,
+    /:is\(:root\[data-ios\],\s*:root\[data-touch\]\):not\(\[data-phone\]\)\s+:is\(\[data-title-bar\],\s*header\[aria-label="Window"\]\)\s*\{[^}]*top:\s*var\(--octo-safe-top\);/,
+  );
+  assert.match(
+    css,
+    /:is\(:root\[data-ios\],\s*:root\[data-touch\]\):not\(\[data-phone\]\)\s+\[data-sidebar-drawer\]\s*\{[^}]*top:\s*calc\(var\(--spacing-bar\)\s*\+\s*var\(--octo-safe-top\)\);/,
+  );
+});
+
+test("iOS uses compact TitleBar, IOS_CONTROLS_WIDTH in Dock, and omits desktop SidebarEdge and Cmd+K hint", () => {
+  const titleBar = read("../components/shell/TitleBar.tsx");
+  const dock = read("../components/dock/Dock.tsx");
+  const sidebar = read("../components/shell/Sidebar.tsx");
+  assert.match(titleBar, /shell === "ios"/);
+  assert.match(dock, /IOS_CONTROLS_WIDTH/);
+  assert.match(sidebar, /!phone && !ios/);
+  assert.match(sidebar, /phone \|\| ios/);
+});

@@ -1,5 +1,6 @@
 import { ArrowLeft, ArrowRight, PanelLeft } from "lucide-react";
 import { useHistoryAvailability } from "../../lib/history";
+import { useApp } from "../../state/app";
 import { controlsPadding, SIDE_PAD, useChrome } from "../../state/chrome";
 import { useShell } from "../../state/shell";
 import { IconButton } from "../primitives/IconButton";
@@ -18,7 +19,9 @@ const GLYPH_COLUMN = 24;
  * (Settings) names itself right after the controls. Empty areas carry `data-drag-region`, which the host maps to window dragging
  * (this package imports no platform API); controls are not drag regions.
  */
-export function TitleBar(props: { title?: string }) {
+export function TitleBar(props: { title?: string; onBack?: () => void }) {
+  const { shell } = useApp();
+  const ios = shell === "ios";
   const { sidebarOpen, toggleSidebar } = useShell();
   const { insetStart, insetEnd, controlsCenterY } = useChrome();
   const pad = controlsPadding(controlsCenterY);
@@ -29,7 +32,7 @@ export function TitleBar(props: { title?: string }) {
   const drawer = useMediaQuery(DRAWER_QUERY);
   const aligned = insetStart <= SIDE_PAD && !drawer;
   // 16 + the cluster's 2px margin (both on the spacing scale) = 18: the toggle's 16px icon starts at 24.
-  const padStart = aligned ? GLYPH_COLUMN - 8 : Math.max(SIDE_PAD, insetStart);
+  const padStart = aligned ? GLYPH_COLUMN - 8 : ios ? 16 : Math.max(SIDE_PAD, insetStart);
   const padEnd = Math.max(SIDE_PAD, insetEnd);
   return (
     <>
@@ -41,16 +44,30 @@ export function TitleBar(props: { title?: string }) {
         style={{ paddingInlineStart: padStart, paddingInlineEnd: padEnd, paddingTop: pad.top, paddingBottom: pad.bottom }}
       >
         <div className={cn("pointer-events-auto flex shrink-0 items-center", aligned ? "ml-0.5 gap-0.5" : "gap-1")}>
-          {/* Settings replaces the sidebar with its own navigation: the toggle would act on a sidebar nobody sees. Hidden, not removed, so Back keeps its place. */}
-          <IconButton
-            icon={PanelLeft}
-            label={sidebarOpen ? "Hide sidebar" : "Show sidebar"}
-            aria-expanded={sidebarOpen}
-            onClick={toggleSidebar}
-            {...(props.title !== undefined ? { className: "invisible", tabIndex: -1 } : {})}
-          />
-          <IconButton icon={ArrowLeft} label="Previous page" onClick={() => window.history.back()} disabled={!history.back} />
-          <IconButton icon={ArrowRight} label="Next page" onClick={() => window.history.forward()} disabled={!history.forward} />
+          {ios ? (
+            props.title !== undefined ? (
+              <IconButton
+                icon={ArrowLeft}
+                label="Back"
+                onClick={() => (props.onBack ? props.onBack() : history.back ? window.history.back() : (window.location.hash = "#/"))}
+              />
+            ) : (
+              <IconButton icon={PanelLeft} label={sidebarOpen ? "Hide sidebar" : "Show sidebar"} aria-expanded={sidebarOpen} onClick={toggleSidebar} />
+            )
+          ) : (
+            <>
+              {/* Settings replaces the sidebar with its own navigation: the toggle would act on a sidebar nobody sees. Hidden, not removed, so Back keeps its place. */}
+              <IconButton
+                icon={PanelLeft}
+                label={sidebarOpen ? "Hide sidebar" : "Show sidebar"}
+                aria-expanded={sidebarOpen}
+                onClick={toggleSidebar}
+                {...(props.title !== undefined ? { className: "invisible", tabIndex: -1 } : {})}
+              />
+              <IconButton icon={ArrowLeft} label="Previous page" onClick={() => window.history.back()} disabled={!history.back} />
+              <IconButton icon={ArrowRight} label="Next page" onClick={() => window.history.forward()} disabled={!history.forward} />
+            </>
+          )}
         </div>
         {props.title && <span className="pointer-events-none ml-2 min-w-0 flex-1 truncate font-medium">{props.title}</span>}
       </header>

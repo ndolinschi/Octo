@@ -1,9 +1,9 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
-import { subscribeLanDiscovery } from "./hosts/discovery";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { refreshLanDiscovery, subscribeLanDiscovery } from "./hosts/discovery";
 import { HostPickerScreen } from "./hosts/HostPickerScreen";
 import { hostStore } from "./hosts/hostStore";
 import type { DiscoveredHost, HostProfile } from "./hosts/types";
-import { subscribeDeepLinks, takePendingDeepLink } from "./native/lifecycle";
+import { subscribeAppLifecycle, subscribeDeepLinks, takePendingDeepLink } from "./native/lifecycle";
 import type { LocalItemsState } from "./storage/localItems";
 import type { CacheStats } from "./storage/offlineCache";
 import { ConnectionError, resolveEndpoint } from "./transport/connection";
@@ -20,12 +20,19 @@ function queryFlag(name: string): string | null {
   return new URLSearchParams(window.location.search).get(name);
 }
 
+function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
+  return Promise.race([promise.catch(() => fallback), new Promise<T>((resolve) => setTimeout(() => resolve(fallback), ms))]);
+}
+
+const BOOT_IO_TIMEOUT_MS = 4000;
+
 type ConnectOutcome = "connected" | "auth_error" | "unreachable";
 
 export default function App() {
   const initialDemo = useMemo(() => queryFlag("demo") === "1", []);
   const [demoMode, setDemoMode] = useState(initialDemo);
   const [loading, setLoading] = useState(!initialDemo);
+  const [bootStatus, setBootStatus] = useState("Loading Octo…");
   const [hosts, setHosts] = useState<HostProfile[]>([]);
   const [discovered, setDiscovered] = useState<DiscoveredHost[]>([]);
   const [connectingHostId, setConnectingHostId] = useState<string | null>(null);
@@ -43,60 +50,71 @@ export default function App() {
   }, []);
   const [incomingPairingUri, setIncomingPairingUri] = useState<string | undefined>(initialPairingUri);
 
-  const discoveredLanUrls = useMemo(() => discovered.flatMap((d) => d.urls), [discovered]);
-
-  const connectToHost = useCallback(
-    async (host: HostProfile, tokenOverride?: string): Promise<ConnectOutcome> => {
-      setConnectingHostId(host.hostId);
-      setConnectionError(null);
-      try {
-        const token = tokenOverride ?? (await hostStore.getToken(host.hostId));
-        if (!token) {
-          setConnectionError(`Saved token for ${host.name} is missing. Remove and pair this laptop again.`);
-          return "auth_error";
-        }
-        const fetchFn = createNativeFetch();
-        const matchingLan = discovered.filter((d) => d.hostId === host.hostId).flatMap((d) => d.urls);
-        const resolved = await resolveEndpoint({
-          host,
-          discoveredLanUrls: matchingLan,
-          token,
-          fetchFn,
-        });
-        const updatedHost: HostProfile = {
-          ...host,
-          name: resolved.me.host_name ?? host.name,
-          lastSeen: new Date().toISOString(),
-          lastTransport: resolved.transport,
-          readOnly: resolved.me.read_only,
-          fullWorkspace: Boolean(resolved.me.full_workspace),
-          permissions: resolved.me.permissions,
-        };
-        const nextState = await hostStore.saveHost(updatedHost);
-        setHosts(nextState.hosts);
-        setTarget({
-          host: updatedHost,
-          baseUrl: resolved.baseUrl,
-          transport: resolved.transport,
-          token,
-          offlineOnly: false,
-        });
-        setIncomingPairingUri(undefined);
-        setDemoMode(false);
-        return "connected";
-      } catch (err) {
-        if (err instanceof ConnectionError) {
-          setConnectionError(err.message);
-          return err.reason === "auth_expired" ? "auth_error" : "unreachable";
-        }
-        setConnectionError(err instanceof Error ? err.message : "Could not reach laptop.");
-        return "unreachable";
-      } finally {
-        setConnectingHostId(null);
-      }
-    },
-    [discovered],
+  const discoveredLanUrls = useMemo(
+    () => discovered.filter((d) => !d.hostId || !target || d.hostId === target.host.hostId).flatMap((d) => d.urls),
+    [discovered, target],
   );
+
+  const discoveredRef = useRef(discovered);
+  useEffect(() => {
+    discoveredRef.current = discovered;
+  }, [discovered]);
+
+  const connectToHost = useCallback(async (host: HostProfile, tokenOverride?: string): Promise<ConnectOutcome> => {
+    setConnectingHostId(host.hostId);
+    setConnectionError(null);
+    try {
+      const token = tokenOverride ?? (await hostStore.getToken(host.hostId));
+      if (!token) {
+        setConnectionError(`Saved token for ${host.name} is missing. Remove and pair this laptop again.`);
+        return "auth_error";
+      }
+      const fetchFn = createNativeFetch();
+      const matchingLan = discoveredRef.current.filter((d) => !d.hostId || d.hostId === host.hostId).flatMap((d) => d.urls);
+      const resolved = await resolveEndpoint({
+        host,
+        discoveredLanUrls: matchingLan,
+        token,
+        fetchFn,
+      });
+      const mergedLanUrls = Array.from(
+        new Set([...(resolved.transport === "lan" ? [resolved.baseUrl] : []), ...(resolved.me.lan_urls ?? []), ...host.lanUrls]),
+      ).slice(0, 8);
+      const mergedTunnelUrl = resolved.me.tunnel_url ?? (resolved.transport === "tunnel" ? resolved.baseUrl : host.tunnelUrl);
+      const updatedHost: HostProfile = {
+        ...host,
+        name: resolved.me.host_name ?? host.name,
+        lanUrls: mergedLanUrls,
+        ...(mergedTunnelUrl !== undefined ? { tunnelUrl: mergedTunnelUrl } : {}),
+        lastSeen: new Date().toISOString(),
+        lastTransport: resolved.transport,
+        readOnly: resolved.me.read_only,
+        fullWorkspace: Boolean(resolved.me.full_workspace),
+        permissions: resolved.me.permissions,
+      };
+      const nextState = await hostStore.saveHost(updatedHost);
+      setHosts(nextState.hosts);
+      setTarget({
+        host: updatedHost,
+        baseUrl: resolved.baseUrl,
+        transport: resolved.transport,
+        token,
+        offlineOnly: false,
+      });
+      setIncomingPairingUri(undefined);
+      setDemoMode(false);
+      return "connected";
+    } catch (err) {
+      if (err instanceof ConnectionError) {
+        setConnectionError(err.message);
+        return err.reason === "auth_expired" ? "auth_error" : "unreachable";
+      }
+      setConnectionError(err instanceof Error ? err.message : "Could not reach laptop.");
+      return "unreachable";
+    } finally {
+      setConnectingHostId(null);
+    }
+  }, []);
 
   useEffect(() => {
     return subscribeDeepLinks((url) => {
@@ -114,9 +132,13 @@ export default function App() {
     const init = async () => {
       try {
         const [hostState, items, coldDeepLink] = await Promise.all([
-          hostStore.load(),
-          loadLocalItemsStore().then((s) => s.load()),
-          initialPairingUri ? Promise.resolve(null) : takePendingDeepLink(),
+          withTimeout(hostStore.load(), BOOT_IO_TIMEOUT_MS, { activeHostId: null, hosts: [] }),
+          withTimeout(
+            loadLocalItemsStore().then((s) => s.load()),
+            BOOT_IO_TIMEOUT_MS,
+            { notes: [], queue: [] },
+          ),
+          initialPairingUri ? Promise.resolve(null) : withTimeout(takePendingDeepLink(), BOOT_IO_TIMEOUT_MS, null),
         ]);
         if (!isAlive()) return;
         setHosts(hostState.hosts);
@@ -130,13 +152,14 @@ export default function App() {
         if (!initialDemo && !initialPairingUri && queryFlag("picker") !== "1" && hostState.activeHostId) {
           const active = hostState.hosts.find((h) => h.hostId === hostState.activeHostId);
           if (active) {
+            setBootStatus(`Connecting to ${active.name}…`);
             const outcome = await connectToHost(active);
             if (!isAlive()) return;
             if (outcome === "unreachable") {
               const cache = await loadOfflineCache();
-              const cachedProjects = await cache.getJson(active.hostId, "projects");
+              const cachedProjects = await withTimeout(cache.getJson(active.hostId, "projects"), BOOT_IO_TIMEOUT_MS, null);
               if (isAlive() && cachedProjects) {
-                const token = (await hostStore.getToken(active.hostId)) ?? "";
+                const token = (await withTimeout(hostStore.getToken(active.hostId), BOOT_IO_TIMEOUT_MS, null)) ?? "";
                 if (!isAlive()) return;
                 setConnectionError(null);
                 setTarget({
@@ -159,10 +182,12 @@ export default function App() {
     let unsubDiscovery: (() => void) | null = null;
     void subscribeLanDiscovery((list) => {
       if (alive.current) setDiscovered(list);
-    }).then((u) => {
-      if (alive.current) unsubDiscovery = u;
-      else u();
-    });
+    })
+      .then((u) => {
+        if (alive.current) unsubDiscovery = u;
+        else u();
+      })
+      .catch(() => {});
 
     return () => {
       alive.current = false;
@@ -171,6 +196,16 @@ export default function App() {
     // Run startup boot once on mount; manual selections re-invoke connectToHost.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    if (demoMode) return undefined;
+    return subscribeAppLifecycle({
+      onResume: () => {
+        void refreshLanDiscovery();
+      },
+      onSuspend: () => {},
+    });
+  }, [demoMode]);
 
   useEffect(() => {
     if (!localDrawerOpen || demoMode || target) return undefined;
@@ -217,7 +252,7 @@ export default function App() {
   if (loading) {
     return (
       <div className="grid min-h-dvh place-items-center bg-window text-sm text-fg-2">
-        <p>Connecting to laptop…</p>
+        <p>{bootStatus}</p>
       </div>
     );
   }
@@ -247,6 +282,16 @@ export default function App() {
         }}
         onForgetHost={(hostId) => {
           void hostStore.removeHost(hostId).then((next) => setHosts(next.hosts));
+        }}
+        onUpdateTunnelUrl={(hostId, tunnelUrl) => {
+          void hostStore.updateHostMetadata(hostId, { tunnelUrl }).then((next) => {
+            setHosts(next.hosts);
+            const updated = next.hosts.find((h) => h.hostId === hostId);
+            if (updated) void connectToHost(updated);
+          });
+        }}
+        onRefreshDiscovery={() => {
+          void refreshLanDiscovery();
         }}
         onPaired={(profile, token) => {
           void hostStore.saveHost(profile, token).then((next) => {

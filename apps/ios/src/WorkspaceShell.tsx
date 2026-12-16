@@ -181,9 +181,15 @@ export default function WorkspaceShell({
         token: liveTarget.token,
         fetchFn: rawFetch,
       });
+      const mergedLanUrls = [
+        ...new Set([...(resolved.transport === "lan" ? [resolved.baseUrl] : []), ...(resolved.me.lan_urls ?? []), ...liveTarget.host.lanUrls]),
+      ].slice(0, 8);
+      const mergedTunnelUrl = resolved.me.tunnel_url ?? (resolved.transport === "tunnel" ? resolved.baseUrl : liveTarget.host.tunnelUrl);
       const nextHost: HostProfile = {
         ...liveTarget.host,
         name: resolved.me.host_name ?? liveTarget.host.name,
+        lanUrls: mergedLanUrls,
+        ...(mergedTunnelUrl !== undefined ? { tunnelUrl: mergedTunnelUrl } : {}),
         lastSeen: new Date().toISOString(),
         lastTransport: resolved.transport,
         readOnly: resolved.me.read_only,
@@ -211,6 +217,15 @@ export default function WorkspaceShell({
   useEffect(() => {
     tryReconnectRef.current = tryReconnect;
   }, [tryReconnect]);
+
+  const autoTriedLanKeyRef = useRef("");
+  useEffect(() => {
+    if (!liveTarget || (!liveTarget.offlineOnly && liveTarget.transport !== "tunnel") || demo || discoveredLanUrls.length === 0) return;
+    const key = `${liveTarget.host.hostId}:${liveTarget.transport}:${liveTarget.offlineOnly ? 1 : 0}:${discoveredLanUrls.join("|")}`;
+    if (autoTriedLanKeyRef.current === key) return;
+    autoTriedLanKeyRef.current = key;
+    void tryReconnectRef.current();
+  }, [liveTarget, demo, discoveredLanUrls]);
 
   const liveBridge = useMemo<Bridge | null>(() => {
     if (demo || !liveTarget) return null;

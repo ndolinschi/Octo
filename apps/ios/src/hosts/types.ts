@@ -32,4 +32,6 @@ export type PairingClaimMe = {
   host_id?: string;
   host_name?: string;
   transport?: TransportKind;
+  tunnel_url?: string;
+  lan_urls?: string[];
 };

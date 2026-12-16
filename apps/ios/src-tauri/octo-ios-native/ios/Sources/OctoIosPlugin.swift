@@ -15,6 +15,10 @@ private struct BadgeArgs: Decodable {
     let count: Int
 }
 
+private struct BgGraceResponse: Encodable {
+    let started: Bool
+}
+
 private struct DiscoveredHostPayload: Encodable {
     let name: String
     let hostId: String?
@@ -22,47 +26,50 @@ private struct DiscoveredHostPayload: Encodable {
     let urls: [String]
 }
 
-final class OctoIosPlugin: Plugin {
+public final class OctoIosPlugin: Plugin {
     private let browserQueue = DispatchQueue(label: "com.ndolinschi.octo.ios.bonjour")
     private var browser: NWBrowser?
     private var resolvedHosts: [String: DiscoveredHostPayload] = [:]
     private var resolvers: [String: NWConnection] = [:]
+    private var activeEndpoints: [String: NWBrowser.Result] = [:]
+    private var retriedResolvers: Set<String> = []
     private var bgTaskId: UIBackgroundTaskIdentifier = .invalid
 
-    @objc func startDiscovery(_ invoke: Invoke) {
+    @objc public func startDiscovery(_ invoke: Invoke) {
         browserQueue.async { [weak self] in
             guard let self else { return }
             self.stopBrowserLocked()
 
-            let params = NWParameters()
+            let params = NWParameters.tcp
             params.includePeerToPeer = true
             let browser = NWBrowser(for: .bonjourWithTXTRecord(type: "_octo._tcp", domain: "local."), using: params)
-            browser.browseResultsChangedHandler = { [weak self] results, _ in
-                self?.handleBrowseResults(results)
+            browser.browseResultsChangedHandler = { [weak self, weak browser] results, _ in
+                guard let self, let browser, self.browser === browser else { return }
+                self.handleBrowseResults(results)
             }
-            browser.stateUpdateHandler = { [weak self] state in
-                if case .failed = state {
-                    self?.stopBrowserLocked()
+            browser.stateUpdateHandler = { [weak self, weak browser] state in
+                guard let self, let browser, self.browser === browser else { return }
+                switch state {
+                case .failed, .cancelled:
+                    self.stopBrowserLocked()
+                default:
+                    break
                 }
             }
             self.browser = browser
             browser.start(queue: self.browserQueue)
-            DispatchQueue.main.async {
-                invoke.resolve()
-            }
+            invoke.resolve()
         }
     }
 
-    @objc func stopDiscovery(_ invoke: Invoke) {
+    @objc public func stopDiscovery(_ invoke: Invoke) {
         browserQueue.async { [weak self] in
             self?.stopBrowserLocked()
-            DispatchQueue.main.async {
-                invoke.resolve()
-            }
+            invoke.resolve()
         }
     }
 
-    @objc func shareFile(_ invoke: Invoke) {
+    @objc public func shareFile(_ invoke: Invoke) {
         do {
             let args = try invoke.parseArgs(ShareFileArgs.self)
             guard let data = Data(base64Encoded: args.contentBase64) else {
@@ -102,7 +109,7 @@ final class OctoIosPlugin: Plugin {
         }
     }
 
-    @objc func setBadgeCount(_ invoke: Invoke) {
+    @objc public func setBadgeCount(_ invoke: Invoke) {
         do {
             let args = try invoke.parseArgs(BadgeArgs.self)
             let count = max(0, args.count)
@@ -118,10 +125,10 @@ final class OctoIosPlugin: Plugin {
         }
     }
 
-    @objc func beginBackgroundGrace(_ invoke: Invoke) {
+    @objc public func beginBackgroundGrace(_ invoke: Invoke) {
         DispatchQueue.main.async { [weak self] in
             guard let self else {
-                invoke.resolve(["started": false])
+                invoke.resolve(BgGraceResponse(started: false))
                 return
             }
             if self.bgTaskId != .invalid {
@@ -133,11 +140,11 @@ final class OctoIosPlugin: Plugin {
                 UIApplication.shared.endBackgroundTask(self.bgTaskId)
                 self.bgTaskId = .invalid
             }
-            invoke.resolve(["started": self.bgTaskId != .invalid])
+            invoke.resolve(BgGraceResponse(started: self.bgTaskId != .invalid))
         }
     }
 
-    @objc func endBackgroundGrace(_ invoke: Invoke) {
+    @objc public func endBackgroundGrace(_ invoke: Invoke) {
         DispatchQueue.main.async { [weak self] in
             guard let self else {
                 invoke.resolve()
@@ -152,12 +159,18 @@ final class OctoIosPlugin: Plugin {
     }
 
     private func stopBrowserLocked() {
-        browser?.cancel()
+        let oldBrowser = browser
         browser = nil
+        oldBrowser?.browseResultsChangedHandler = nil
+        oldBrowser?.stateUpdateHandler = nil
+        oldBrowser?.cancel()
         for (_, conn) in resolvers {
+            conn.stateUpdateHandler = nil
             conn.cancel()
         }
         resolvers.removeAll()
+        activeEndpoints.removeAll()
+        retriedResolvers.removeAll()
         resolvedHosts.removeAll()
     }
 
@@ -166,54 +179,82 @@ final class OctoIosPlugin: Plugin {
         for result in results {
             guard case let .service(name, _, _, _) = result.endpoint else { continue }
             activeKeys.insert(name)
-
-            var hostId: String?
-            var hostName: String?
-            if case let .bonjour(txt) = result.metadata {
-                hostId = txt.dictionary["id"]
-                hostName = txt.dictionary["name"] ?? name
-            } else {
-                hostName = name
-            }
-
-            if resolvers[name] != nil {
-                continue
-            }
-            let conn = NWConnection(to: result.endpoint, using: .tcp)
-            resolvers[name] = conn
-            conn.stateUpdateHandler = { [weak self, weak conn] state in
-                guard let self, let conn else { return }
-                switch state {
-                case .ready:
-                    if case let .hostPort(host, port) = conn.currentPath?.remoteEndpoint,
-                       let url = Self.httpURL(host: host, port: port.rawValue) {
-                        self.resolvedHosts[name] = DiscoveredHostPayload(
-                            name: name,
-                            hostId: hostId,
-                            hostName: hostName,
-                            urls: [url]
-                        )
-                        self.emitDiscovered()
-                    }
-                    conn.cancel()
-                    self.resolvers.removeValue(forKey: name)
-                case .failed, .cancelled:
-                    self.resolvers.removeValue(forKey: name)
-                default:
-                    break
-                }
-            }
-            conn.start(queue: browserQueue)
+            activeEndpoints[name] = result
+            startResolveIfNeeded(name: name, result: result)
         }
 
-        let stale = resolvedHosts.keys.filter { !activeKeys.contains($0) }
+        let stale = Set(resolvedHosts.keys).union(activeEndpoints.keys).filter { !activeKeys.contains($0) }
+        var changed = false
         for key in stale {
-            resolvedHosts.removeValue(forKey: key)
+            if resolvedHosts.removeValue(forKey: key) != nil {
+                changed = true
+            }
+            activeEndpoints.removeValue(forKey: key)
+            retriedResolvers.remove(key)
             resolvers.removeValue(forKey: key)?.cancel()
         }
-        if !stale.isEmpty {
+        if changed {
             emitDiscovered()
         }
+    }
+
+    private func startResolveIfNeeded(name: String, result: NWBrowser.Result) {
+        if resolvers[name] != nil || resolvedHosts[name] != nil {
+            return
+        }
+        var hostId: String?
+        var hostName: String?
+        if case let .bonjour(txt) = result.metadata {
+            hostId = txt.dictionary["id"]
+            hostName = txt.dictionary["name"] ?? name
+        } else {
+            hostName = name
+        }
+
+        let conn = NWConnection(to: result.endpoint, using: .tcp)
+        resolvers[name] = conn
+        conn.stateUpdateHandler = { [weak self, weak conn] state in
+            guard let self, let conn, self.resolvers[name] === conn else { return }
+            switch state {
+            case .ready:
+                if case let .hostPort(host, port) = conn.currentPath?.remoteEndpoint,
+                   let url = Self.httpURL(host: host, port: port.rawValue) {
+                    self.resolvedHosts[name] = DiscoveredHostPayload(
+                        name: name,
+                        hostId: hostId,
+                        hostName: hostName,
+                        urls: [url]
+                    )
+                    self.retriedResolvers.remove(name)
+                    self.emitDiscovered()
+                }
+                self.resolvers.removeValue(forKey: name)
+                conn.stateUpdateHandler = nil
+                conn.cancel()
+            case .failed:
+                self.resolvers.removeValue(forKey: name)
+                conn.stateUpdateHandler = nil
+                conn.cancel()
+                if self.resolvedHosts[name] == nil,
+                   self.activeEndpoints[name] != nil,
+                   !self.retriedResolvers.contains(name) {
+                    self.retriedResolvers.insert(name)
+                    self.browserQueue.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+                        guard let self,
+                              let latest = self.activeEndpoints[name],
+                              self.resolvedHosts[name] == nil
+                        else { return }
+                        self.startResolveIfNeeded(name: name, result: latest)
+                    }
+                }
+            case .cancelled:
+                self.resolvers.removeValue(forKey: name)
+                conn.stateUpdateHandler = nil
+            default:
+                break
+            }
+        }
+        conn.start(queue: browserQueue)
     }
 
     private func emitDiscovered() {
@@ -221,7 +262,10 @@ final class OctoIosPlugin: Plugin {
         guard let data = try? JSONEncoder().encode(list),
               let json = String(data: data, encoding: .utf8)
         else { return }
-        trigger("octo-lan-hosts", data: ["hostsJson": json])
+        let payload: JSObject = ["hostsJson": json]
+        DispatchQueue.main.async { [weak self] in
+            self?.trigger("octo-lan-hosts", data: payload)
+        }
     }
 
     private static func httpURL(host: NWEndpoint.Host, port: UInt16) -> String? {

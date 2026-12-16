@@ -62,7 +62,7 @@ Beside the optional Cloudflare tunnel, Settings offers an independent **Local Wi
   - `uri`: `octo://pair?code=<code>&id=<host_id>&name=<host_name>&lan=<lan_url>&tunnel=<tunnel_url>` for native iPad/iPhone QR scan.
 - Claims are counted per source: Cloudflare's edge `Cf-Connecting-Ip` on `TransportTunnel`, and `r.RemoteAddr` on `TransportLAN` (never trusting `Cf-Connecting-Ip` headers over LAN). Wrong codes rate-limit and lock identically across both transports.
 - A claimed device is **pending** (`403 device_pending`) until confirmed (`POST /v1/remote/devices/{id}/confirm`).
-- `GET /pair/me` returns `{device_id, name, status, read_only, full_workspace, permissions, host_id, host_name, transport}` where `"workspace"` is included in `permissions` only when serving on `TransportLAN` from a private/LAN peer with `full_workspace && !read_only`.
+- `GET /pair/me` returns `{device_id, name, status, read_only, full_workspace, permissions, host_id, host_name, transport, tunnel_url?, lan_urls?}` where `"workspace"` is included in `permissions` only when serving on `TransportLAN` from a private/LAN peer with `full_workspace && !read_only`.
 
 ## Control routes (main bridge, local token)
 

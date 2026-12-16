@@ -16,7 +16,7 @@ import { domId } from "../../state/workspace/ids";
 import { TabStrip } from "./TabStrip";
 import { TabView } from "./TabView";
 import { useShell } from "../../state/shell";
-import { controlsWidth, useChrome } from "../../state/chrome";
+import { controlsWidth, IOS_CONTROLS_WIDTH, useChrome } from "../../state/chrome";
 import { DRAWER_QUERY } from "../../lib/constants";
 import { useMediaQuery } from "../../lib/hooks";
 
@@ -314,7 +314,7 @@ const GroupView = memo(function GroupView(props: {
   const hidden = (narrow && !focused) || stepAside;
   const showStrip = !narrow || activeNarrowGroup;
   const strip = narrow ? { tabs: allTabs(ws.layout), active: focusedGroup(ws.layout).active } : { tabs: group.tabs, active: group.active };
-  const { theme, backdrop: appBackdrop } = useApp();
+  const { theme, backdrop: appBackdrop, shell } = useApp();
 
   return (
     <section
@@ -336,7 +336,7 @@ const GroupView = memo(function GroupView(props: {
           focused={focused}
           last={narrow || last}
           maximised={maximised}
-          startInset={first && (drawer || !sidebarOpen) ? controlsWidth(insetStart) : 0}
+          startInset={first && (drawer || !sidebarOpen) ? (shell === "ios" ? IOS_CONTROLS_WIDTH : controlsWidth(insetStart)) : 0}
         />
       )}
       <div className={cn(panelClass, "relative flex-1")}>
