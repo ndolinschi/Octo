@@ -220,12 +220,12 @@ export default function WorkspaceShell({
 
   const autoTriedLanKeyRef = useRef("");
   useEffect(() => {
-    if (!liveTarget?.offlineOnly || demo || discoveredLanUrls.length === 0) return;
-    const key = discoveredLanUrls.join("|");
+    if (!liveTarget || (!liveTarget.offlineOnly && liveTarget.transport !== "tunnel") || demo || discoveredLanUrls.length === 0) return;
+    const key = `${liveTarget.host.hostId}:${liveTarget.transport}:${liveTarget.offlineOnly ? 1 : 0}:${discoveredLanUrls.join("|")}`;
     if (autoTriedLanKeyRef.current === key) return;
     autoTriedLanKeyRef.current = key;
     void tryReconnectRef.current();
-  }, [liveTarget?.offlineOnly, demo, discoveredLanUrls]);
+  }, [liveTarget, demo, discoveredLanUrls]);
 
   const liveBridge = useMemo<Bridge | null>(() => {
     if (demo || !liveTarget) return null;

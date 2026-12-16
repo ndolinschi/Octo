@@ -114,3 +114,11 @@ test("apps/ios/index.html declares data-ios on root html element for boot safe-a
   const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
   assert.match(html, /<html\b[^>]*\bdata-ios\b/);
 });
+
+test("OctoIosPlugin guards stale Bonjour callbacks and triggers events on main thread", () => {
+  const swiftSrc = readFileSync(new URL("../src-tauri/octo-ios-native/ios/Sources/OctoIosPlugin.swift", import.meta.url), "utf8");
+  assert.match(swiftSrc, /self\.browser === browser/);
+  assert.match(swiftSrc, /self\.resolvers\[name\] === conn/);
+  assert.match(swiftSrc, /oldBrowser\?\.stateUpdateHandler = nil/);
+  assert.match(swiftSrc, /DispatchQueue\.main\.async[\s\S]*?self\?\.trigger\("octo-lan-hosts"/);
+});

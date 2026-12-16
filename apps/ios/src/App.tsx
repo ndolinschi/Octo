@@ -50,7 +50,10 @@ export default function App() {
   }, []);
   const [incomingPairingUri, setIncomingPairingUri] = useState<string | undefined>(initialPairingUri);
 
-  const discoveredLanUrls = useMemo(() => discovered.flatMap((d) => d.urls), [discovered]);
+  const discoveredLanUrls = useMemo(
+    () => discovered.filter((d) => !d.hostId || !target || d.hostId === target.host.hostId).flatMap((d) => d.urls),
+    [discovered, target],
+  );
 
   const discoveredRef = useRef(discovered);
   useEffect(() => {
@@ -67,7 +70,7 @@ export default function App() {
         return "auth_error";
       }
       const fetchFn = createNativeFetch();
-      const matchingLan = discoveredRef.current.filter((d) => d.hostId === host.hostId).flatMap((d) => d.urls);
+      const matchingLan = discoveredRef.current.filter((d) => !d.hostId || d.hostId === host.hostId).flatMap((d) => d.urls);
       const resolved = await resolveEndpoint({
         host,
         discoveredLanUrls: matchingLan,
@@ -195,14 +198,14 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (demoMode || target) return undefined;
+    if (demoMode) return undefined;
     return subscribeAppLifecycle({
       onResume: () => {
         void refreshLanDiscovery();
       },
       onSuspend: () => {},
     });
-  }, [demoMode, target]);
+  }, [demoMode]);
 
   useEffect(() => {
     if (!localDrawerOpen || demoMode || target) return undefined;

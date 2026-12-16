@@ -43,13 +43,15 @@ public final class OctoIosPlugin: Plugin {
             let params = NWParameters.tcp
             params.includePeerToPeer = true
             let browser = NWBrowser(for: .bonjourWithTXTRecord(type: "_octo._tcp", domain: "local."), using: params)
-            browser.browseResultsChangedHandler = { [weak self] results, _ in
-                self?.handleBrowseResults(results)
+            browser.browseResultsChangedHandler = { [weak self, weak browser] results, _ in
+                guard let self, let browser, self.browser === browser else { return }
+                self.handleBrowseResults(results)
             }
-            browser.stateUpdateHandler = { [weak self] state in
+            browser.stateUpdateHandler = { [weak self, weak browser] state in
+                guard let self, let browser, self.browser === browser else { return }
                 switch state {
                 case .failed, .cancelled:
-                    self?.stopBrowserLocked()
+                    self.stopBrowserLocked()
                 default:
                     break
                 }
@@ -157,9 +159,13 @@ public final class OctoIosPlugin: Plugin {
     }
 
     private func stopBrowserLocked() {
-        browser?.cancel()
+        let oldBrowser = browser
         browser = nil
+        oldBrowser?.browseResultsChangedHandler = nil
+        oldBrowser?.stateUpdateHandler = nil
+        oldBrowser?.cancel()
         for (_, conn) in resolvers {
+            conn.stateUpdateHandler = nil
             conn.cancel()
         }
         resolvers.removeAll()
@@ -208,7 +214,7 @@ public final class OctoIosPlugin: Plugin {
         let conn = NWConnection(to: result.endpoint, using: .tcp)
         resolvers[name] = conn
         conn.stateUpdateHandler = { [weak self, weak conn] state in
-            guard let self, let conn else { return }
+            guard let self, let conn, self.resolvers[name] === conn else { return }
             switch state {
             case .ready:
                 if case let .hostPort(host, port) = conn.currentPath?.remoteEndpoint,
@@ -222,10 +228,13 @@ public final class OctoIosPlugin: Plugin {
                     self.retriedResolvers.remove(name)
                     self.emitDiscovered()
                 }
-                conn.cancel()
                 self.resolvers.removeValue(forKey: name)
+                conn.stateUpdateHandler = nil
+                conn.cancel()
             case .failed:
                 self.resolvers.removeValue(forKey: name)
+                conn.stateUpdateHandler = nil
+                conn.cancel()
                 if self.resolvedHosts[name] == nil,
                    self.activeEndpoints[name] != nil,
                    !self.retriedResolvers.contains(name) {
@@ -240,6 +249,7 @@ public final class OctoIosPlugin: Plugin {
                 }
             case .cancelled:
                 self.resolvers.removeValue(forKey: name)
+                conn.stateUpdateHandler = nil
             default:
                 break
             }
@@ -253,7 +263,9 @@ public final class OctoIosPlugin: Plugin {
               let json = String(data: data, encoding: .utf8)
         else { return }
         let payload: JSObject = ["hostsJson": json]
-        trigger("octo-lan-hosts", data: payload)
+        DispatchQueue.main.async { [weak self] in
+            self?.trigger("octo-lan-hosts", data: payload)
+        }
     }
 
     private static func httpURL(host: NWEndpoint.Host, port: UInt16) -> String? {
