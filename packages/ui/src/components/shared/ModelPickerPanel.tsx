@@ -324,7 +324,7 @@ export function ModelPickerPanel(props: ModelPickerProps & { anchor: RefObject<H
                   e.stopPropagation();
                   if (inside) removeModel(inside, r.value.slice(`acp:${inside}/`.length));
                 }}
-                className="pointer-events-none -mr-1 opacity-0 transition-opacity duration-fast group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100"
+                className="pointer-events-none -mr-1 opacity-0 transition-opacity duration-fast group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100 touch:pointer-events-auto touch:opacity-100"
               />
             ),
           }

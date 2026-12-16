@@ -22,7 +22,7 @@ export type ErrorFields = {
 /** A failure or notice in structured form (`Provider.problem`, `TurnFinishedEvent.notice`). */
 export type ErrorInfo = ErrorFields & { message: string };
 
-export type ShellKind = "desktop" | "web" | "vscode";
+export type ShellKind = "desktop" | "web" | "ios" | "vscode";
 
 export type AgentBridgeConfig = {
   baseUrl: string;

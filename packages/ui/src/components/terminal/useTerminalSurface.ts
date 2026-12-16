@@ -29,9 +29,15 @@ export function useTerminalSurface(opts: {
   bridge: Bridge;
   enabled: boolean;
   defaultFolder: string;
+  ctrlRef?: RefObject<boolean>;
+  onCtrlConsume?: () => void;
 }): TerminalSurfaceHandle {
-  const { hostRef, entry, bridge, enabled, defaultFolder } = opts;
+  const { hostRef, entry, bridge, enabled, defaultFolder, ctrlRef, onCtrlConsume } = opts;
   const termRef = useRef<Terminal | null>(null);
+  const onCtrlConsumeRef = useRef(onCtrlConsume);
+  useEffect(() => {
+    onCtrlConsumeRef.current = onCtrlConsume;
+  }, [onCtrlConsume]);
 
   useEffect(() => {
     if (!enabled) return;
@@ -91,6 +97,12 @@ export function useTerminalSurface(opts: {
           entry.start(bridge, term.cols || 80, term.rows || 24, cur.folder || defaultFolder, cur.workspaceId ?? null);
           return;
         }
+        if (ctrlRef?.current && data.length === 1) {
+          const mapped = /^[a-zA-Z[\\\]^_]$/.test(data) ? String.fromCharCode(data.toUpperCase().charCodeAt(0) & 0x1f) : data;
+          onCtrlConsumeRef.current?.();
+          entry.write(mapped);
+          return;
+        }
         entry.write(data);
       });
 
@@ -138,7 +150,7 @@ export function useTerminalSurface(opts: {
       window.clearTimeout(timer);
       dispose?.();
     };
-  }, [bridge, defaultFolder, enabled, entry, hostRef]);
+  }, [bridge, ctrlRef, defaultFolder, enabled, entry, hostRef]);
 
   const focus = useCallback(() => {
     termRef.current?.focus();

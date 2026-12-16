@@ -97,7 +97,7 @@ export function ResizeHandle(props: {
       onPointerDown={onPointerDown}
       onKeyDown={onKeyDown}
       onDoubleClick={props.onReset}
-      className={props.className}
+      className={cn("touch-none", props.className)}
     >
       {props.children}
     </div>

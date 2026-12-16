@@ -173,6 +173,7 @@ const TreeNodeRow = memo(
         aria-selected={selected}
         aria-description={row.kind === "file" ? commentsDescription(comments) : undefined}
         data-path={row.title}
+        data-touch-menu=""
         data-root={isRoot || undefined}
         data-compact={chain || undefined}
         onPointerEnter={(e) => updateRowTip(e.currentTarget)}

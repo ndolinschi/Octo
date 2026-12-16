@@ -33,7 +33,7 @@ export function SidebarDrawer(props: { onClose(): void; opener: RefObject<HTMLEl
       data-sheet={phone ? "full" : undefined}
       inert={state === "closed"}
     >
-      <div className="octo-scrim absolute inset-0 bg-scrim" data-state={state} onMouseDown={onClose} aria-hidden />
+      <div className="octo-scrim absolute inset-0 bg-scrim" data-state={state} onClick={onClose} aria-hidden />
       <div
         ref={panel}
         role="dialog"

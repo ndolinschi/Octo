@@ -93,6 +93,7 @@ const BotRouteWorkspace = lazy(() => botsHostChunk.then((m) => m ?? loadBotsHost
 const ProjectPreload = lazy(() => import("../state/projectPreload"));
 /** Direction 7: the phone layout's frame (the top bar off a project, keyboard and touch helpers); its own chunk, only in that mode. */
 const PhoneChrome = lazy(() => import("./phone/PhoneChrome"));
+const TouchViewport = lazy(() => import("./phone/TouchViewport").then((m) => ({ default: m.TouchViewport })));
 /** Runtime .zip plugin host and corner toast stack (loaded lazily outside initial bundle). */
 const PluginRuntimeHost = lazy(() => import("../components/plugins/PluginRuntimeHost").then((m) => ({ default: m.PluginRuntimeHost })));
 const ToastLayer = lazy(() => import("../components/shared/ToastLayer").then((m) => ({ default: m.ToastLayer })));
@@ -108,7 +109,7 @@ export function AppShell() {
 }
 
 function Shell() {
-  const { health, projects, bridge, refreshProjects, demo, theme } = useApp();
+  const { health, projects, bridge, refreshProjects, demo, theme, shell } = useApp();
   const host = useHost();
   const nav = useNav();
   const tabFlags = useTabFlags();
@@ -117,6 +118,7 @@ function Shell() {
     (next, current) => current.projectId !== null && next.projectId !== current.projectId && nav.unsavedCount() > 0,
   );
   const phone = usePhone();
+  const coarse = useMediaQuery("(pointer: coarse)");
   const drawerMode = useMediaQuery(DRAWER_QUERY);
 
   const [inlineOpen, setInlineOpen] = useState(true);
@@ -517,6 +519,11 @@ function Shell() {
           {phone && (
             <Suspense fallback={null}>
               <PhoneChrome projectShown={(workspace && shown.projectId !== null) || botShown} />
+            </Suspense>
+          )}
+          {!phone && (shell === "ios" || coarse) && (
+            <Suspense fallback={null}>
+              <TouchViewport />
             </Suspense>
           )}
           <Presence show={drawerShown}>

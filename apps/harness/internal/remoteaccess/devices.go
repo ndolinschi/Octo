@@ -26,19 +26,21 @@ const (
 // TokenPrefix starts every device token, so one is recognisable in a leak scan.
 const TokenPrefix = "octo_dev_"
 
-// Device is one paired phone or browser. Only the SHA-256 of its token is kept.
+// Device is one paired phone, tablet or browser. Only the SHA-256 of its token is kept.
 type Device struct {
-	ID       string     `json:"id"`
-	Name     string     `json:"name"`
-	Hash     string     `json:"token_sha256"`
-	Status   string     `json:"status"`
-	ReadOnly bool       `json:"read_only"`
-	PairedAt time.Time  `json:"paired_at"`
-	LastSeen *time.Time `json:"last_seen,omitempty"`
+	ID            string     `json:"id"`
+	Name          string     `json:"name"`
+	Hash          string     `json:"token_sha256"`
+	Status        string     `json:"status"`
+	ReadOnly      bool       `json:"read_only"`
+	FullWorkspace bool       `json:"full_workspace,omitempty"`
+	PairedAt      time.Time  `json:"paired_at"`
+	LastSeen      *time.Time `json:"last_seen,omitempty"`
 }
 
 type storeFile struct {
 	Version      int      `json:"version"`
+	HostID       string   `json:"host_id,omitempty"`
 	Acknowledged bool     `json:"acknowledged"`
 	Devices      []Device `json:"devices"`
 }
@@ -60,19 +62,32 @@ type Store struct {
 // StorePath is the devices file under a data directory.
 func StorePath(dataDir string) string { return filepath.Join(dataDir, "remote", "devices.json") }
 
+func newHostID() string {
+	b := make([]byte, 8)
+	_, _ = rand.Read(b)
+	return "host_" + hex.EncodeToString(b)
+}
+
 // OpenStore reads the devices file (a missing file is an empty store).
 func OpenStore(dataDir string, idle, pendingTTL time.Duration, now func() time.Time) (*Store, error) {
 	s := &Store{path: StorePath(dataDir), idle: idle, pendTTL: pendingTTL, now: now, seen: map[string]time.Time{}, saved: map[string]time.Time{}}
 	b, err := os.ReadFile(s.path)
+	existed := false
 	switch {
 	case errors.Is(err, os.ErrNotExist):
 		s.f.Version = 1
 	case err != nil:
 		return nil, err
 	default:
+		existed = true
 		if err := json.Unmarshal(b, &s.f); err != nil {
 			return nil, fmt.Errorf("%s: %w", s.path, err)
 		}
+	}
+	needsSave := false
+	if s.f.HostID == "" {
+		s.f.HostID = newHostID()
+		needsSave = existed
 	}
 	// A pending device never outlives a restart: nobody can still be looking at its prompt.
 	kept := s.f.Devices[:0]
@@ -82,6 +97,9 @@ func OpenStore(dataDir string, idle, pendingTTL time.Duration, now func() time.T
 		}
 	}
 	s.f.Devices = kept
+	if needsSave {
+		_ = s.saveLocked()
+	}
 	return s, nil
 }
 
@@ -295,15 +313,23 @@ func (s *Store) Online(window time.Duration) int {
 	return n
 }
 
+// HostID returns the stable identifier of this harness host.
+func (s *Store) HostID() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.f.HostID
+}
+
 // DeviceView is a device as the computer's Settings shows it.
 type DeviceView struct {
-	ID       string     `json:"id"`
-	Name     string     `json:"name"`
-	Status   string     `json:"status"`
-	ReadOnly bool       `json:"read_only"`
-	PairedAt time.Time  `json:"paired_at"`
-	LastSeen *time.Time `json:"last_seen,omitempty"`
-	Online   bool       `json:"online"`
+	ID            string     `json:"id"`
+	Name          string     `json:"name"`
+	Status        string     `json:"status"`
+	ReadOnly      bool       `json:"read_only"`
+	FullWorkspace bool       `json:"full_workspace,omitempty"`
+	PairedAt      time.Time  `json:"paired_at"`
+	LastSeen      *time.Time `json:"last_seen,omitempty"`
+	Online        bool       `json:"online"`
 }
 
 // List returns the devices, pending first, then by pairing time.
@@ -313,7 +339,15 @@ func (s *Store) List(window time.Duration) []DeviceView {
 	s.sweepLocked()
 	out := make([]DeviceView, 0, len(s.f.Devices))
 	for _, d := range s.f.Devices {
-		v := DeviceView{ID: d.ID, Name: d.Name, Status: d.Status, ReadOnly: d.ReadOnly, PairedAt: d.PairedAt, LastSeen: d.LastSeen}
+		v := DeviceView{
+			ID:            d.ID,
+			Name:          d.Name,
+			Status:        d.Status,
+			ReadOnly:      d.ReadOnly,
+			FullWorkspace: d.FullWorkspace,
+			PairedAt:      d.PairedAt,
+			LastSeen:      d.LastSeen,
+		}
 		if t, ok := s.seen[d.ID]; ok {
 			tt := t
 			v.LastSeen = &tt
@@ -353,6 +387,11 @@ func (s *Store) Confirm(id string) error {
 // SetReadOnly switches a device's read-only mode.
 func (s *Store) SetReadOnly(id string, ro bool) error {
 	return s.update(id, func(d *Device) { d.ReadOnly = ro })
+}
+
+// SetFullWorkspace enables or disables full workspace capabilities on LAN for a device.
+func (s *Store) SetFullWorkspace(id string, full bool) error {
+	return s.update(id, func(d *Device) { d.FullWorkspace = full })
 }
 
 // Revoke removes a device (pending or active).

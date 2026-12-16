@@ -38,6 +38,7 @@ import { sessionWorkspaceLabel } from "../../lib/sessions/current";
 import { useApp } from "../../state/app";
 import { useCode, type OpenFile } from "../../state/code";
 import { useFileFilter, useFileView } from "../../state/fileView";
+import { useHost } from "../../state/host";
 import { useProject, useProjectEnv, useProjectMetaSelector } from "../../state/project";
 import { fileTab, type TabId } from "../../state/workspace/layout";
 import { focusSoon } from "../../lib/focus";
@@ -428,6 +429,7 @@ export function FileView({ tab, fileKey, floatingComposer }: { tab: TabId; fileK
               folder={folder}
               path={path}
               autoSave={autoSave === "on"}
+              shareContent={file?.status === "ready" ? file.content : undefined}
               onToggleAutoSave={() => setAutoSave((cur) => (cur === "on" ? "off" : "on"))}
               onReveal={() => revealInTree(folder, path)}
             />
@@ -686,6 +688,7 @@ function MoreMenu({
   folder,
   path,
   autoSave,
+  shareContent,
   onToggleAutoSave,
   onReveal,
 }: {
@@ -693,11 +696,13 @@ function MoreMenu({
   folder: string;
   path: string;
   autoSave: boolean;
+  shareContent?: string | undefined;
   onToggleAutoSave(): void;
   onReveal(): void;
 }) {
   const ws = useWorkspace();
   const code = useCode();
+  const host = useHost();
   const [, copy] = useCopy();
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -766,6 +771,19 @@ function MoreMenu({
               },
               { id: "rel", label: "Copy relative path", title: `${folder}/${path}`, run: () => copy(`${folder}/${path}`) },
               { id: "filename", label: "Copy filename", title: filename, run: () => copy(filename) },
+              ...(host.shareFile
+                ? [
+                    {
+                      id: "share",
+                      label: "Share file…",
+                      disabled: shareContent === undefined,
+                      run: () => {
+                        const content = code.buffers.value(fileKeyOf(folder, path)) ?? shareContent;
+                        if (content !== undefined) void host.shareFile?.({ name: filename, content, mimeType: "text/plain" });
+                      },
+                    },
+                  ]
+                : []),
               { id: "reveal", label: "Reveal in tree", run: onReveal },
               { id: "sep", separator: true },
               { id: "move", label: "Move to the other side", disabled: !ws.canMoveToOtherSide(tab), run: () => ws.moveToOtherSide(tab) },

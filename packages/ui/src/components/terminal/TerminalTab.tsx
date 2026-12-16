@@ -1,7 +1,7 @@
 import "@xterm/xterm/css/xterm.css";
 import type { ProjectSession } from "@octo/agent-client";
 import { Eraser, GitBranch, Plus, RotateCw } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { mayChangeProject, ON_YOUR_COMPUTER } from "../../lib/remoteDevice";
 import { sessionWorkspaceLabel } from "../../lib/sessions/current";
 import { useApp } from "../../state/app";
@@ -33,7 +33,8 @@ function workspaceLabel(sessions: readonly ProjectSession[], workspaceId: string
 
 export default function TerminalTab(props: { tab: TabId; terminalId: string }) {
   const { bridge } = useApp();
-  const { remoteDevice } = useHost();
+  const host = useHost();
+  const { remoteDevice } = host;
   const { project, projectId, state: projectState, synced } = useProject();
   const code = useOptionalCode();
   const ws = useOptionalWorkspace();
@@ -60,8 +61,54 @@ export default function TerminalTab(props: { tab: TabId; terminalId: string }) {
   const snap = useSyncExternalStore(entry.subscribe, entry.snapshot);
 
   const hostRef = useRef<HTMLDivElement>(null);
+  const [ctrlArmed, setCtrlArmed] = useState(false);
+  const ctrlRef = useRef(false);
+  const clearCtrl = useCallback(() => {
+    ctrlRef.current = false;
+    setCtrlArmed(false);
+  }, []);
+  const toggleCtrl = useCallback(() => {
+    setCtrlArmed((prev) => {
+      const next = !prev;
+      ctrlRef.current = next;
+      return next;
+    });
+    host.haptic?.("selection");
+  }, [host]);
   const ready = canRunLocal && !!bridge.openTerminal && folders.length > 0 && !waitingPinned;
-  const surface = useTerminalSurface({ hostRef, entry, bridge, enabled: ready, defaultFolder });
+  const surface = useTerminalSurface({
+    hostRef,
+    entry,
+    bridge,
+    enabled: ready,
+    defaultFolder,
+    ctrlRef,
+    onCtrlConsume: clearCtrl,
+  });
+  const sendKey = useCallback(
+    (seq: string) => {
+      if (ctrlRef.current) clearCtrl();
+      entry.write(seq);
+      host.haptic?.("selection");
+      surface.focus();
+    },
+    [clearCtrl, entry, host, surface],
+  );
+  const pasteClipboard = useCallback(() => {
+    const clip = typeof navigator !== "undefined" ? (navigator as Navigator & { clipboard?: Clipboard }).clipboard : undefined;
+    if (!clip) return;
+    void clip
+      .readText()
+      .then((text) => {
+        if (text) {
+          if (ctrlRef.current) clearCtrl();
+          entry.write(text);
+          host.haptic?.("selection");
+          surface.focus();
+        }
+      })
+      .catch(() => {});
+  }, [clearCtrl, entry, host, surface]);
   const visible = ws ? ws.isVisible(props.tab) : true;
 
   // Run commands queued from Markdown shell code blocks once this visible terminal's shell is running.
@@ -264,8 +311,65 @@ export default function TerminalTab(props: { tab: TabId; terminalId: string }) {
             Add a folder to this project to open an interactive shell in it.
           </PanelEmpty>
         ) : (
-          <div data-terminal-screen onClick={() => surface.focus()} className="h-full min-h-0 overflow-hidden p-2">
-            <div ref={hostRef} data-audit-ignore className="h-full w-full" />
+          <div className="flex h-full min-h-0 flex-col">
+            <div data-terminal-screen onClick={() => surface.focus()} className="min-h-0 flex-1 overflow-hidden p-2">
+              <div ref={hostRef} data-audit-ignore className="h-full w-full" />
+            </div>
+            <div
+              data-terminal-touchbar
+              role="toolbar"
+              aria-label="Terminal keys"
+              className="hidden shrink-0 items-center gap-1 overflow-x-auto border-t border-line bg-panel px-2 py-1.5 touch:flex"
+            >
+              <Button size="xs" variant="secondary" onPointerDown={(e) => e.preventDefault()} onClick={() => sendKey("\x1b")}>
+                Esc
+              </Button>
+              <Button size="xs" variant="secondary" onPointerDown={(e) => e.preventDefault()} onClick={() => sendKey("\t")}>
+                Tab
+              </Button>
+              <Button
+                size="xs"
+                variant={ctrlArmed ? "primary" : "secondary"}
+                aria-pressed={ctrlArmed}
+                onPointerDown={(e) => e.preventDefault()}
+                onClick={toggleCtrl}
+              >
+                Ctrl
+              </Button>
+              <Button size="xs" variant="secondary" onPointerDown={(e) => e.preventDefault()} onClick={() => sendKey("\x03")}>
+                ^C
+              </Button>
+              <Button size="xs" variant="secondary" onPointerDown={(e) => e.preventDefault()} onClick={() => sendKey("\x04")}>
+                ^D
+              </Button>
+              <Button size="xs" variant="secondary" onPointerDown={(e) => e.preventDefault()} onClick={() => sendKey("\x0c")}>
+                ^L
+              </Button>
+              <Button size="xs" variant="secondary" aria-label="Up arrow" onPointerDown={(e) => e.preventDefault()} onClick={() => sendKey("\x1b[A")}>
+                ↑
+              </Button>
+              <Button size="xs" variant="secondary" aria-label="Down arrow" onPointerDown={(e) => e.preventDefault()} onClick={() => sendKey("\x1b[B")}>
+                ↓
+              </Button>
+              <Button size="xs" variant="secondary" aria-label="Left arrow" onPointerDown={(e) => e.preventDefault()} onClick={() => sendKey("\x1b[D")}>
+                ←
+              </Button>
+              <Button size="xs" variant="secondary" aria-label="Right arrow" onPointerDown={(e) => e.preventDefault()} onClick={() => sendKey("\x1b[C")}>
+                →
+              </Button>
+              <Button size="xs" variant="secondary" onPointerDown={(e) => e.preventDefault()} onClick={() => sendKey("|")}>
+                |
+              </Button>
+              <Button size="xs" variant="secondary" onPointerDown={(e) => e.preventDefault()} onClick={() => sendKey("/")}>
+                /
+              </Button>
+              <Button size="xs" variant="secondary" onPointerDown={(e) => e.preventDefault()} onClick={() => sendKey("~")}>
+                ~
+              </Button>
+              <Button size="xs" variant="secondary" onPointerDown={(e) => e.preventDefault()} onClick={pasteClipboard}>
+                Paste
+              </Button>
+            </div>
           </div>
         )}
       </Panel>

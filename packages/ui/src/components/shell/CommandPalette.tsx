@@ -631,7 +631,7 @@ export function CommandPalette(props: {
   const highlightQuery = (filesOnly || effectiveCategory === "files") && query.trim().startsWith(":") ? query.trim().slice(1).trim() : query;
   return createPortal(
     <div className="fixed inset-0 z-50 flex flex-col items-center p-3" inert={state === "closed"}>
-      <div className="octo-scrim fixed inset-0 bg-scrim" data-state={state} onMouseDown={onClose} aria-hidden />
+      <div className="octo-scrim fixed inset-0 bg-scrim" data-state={state} onClick={onClose} aria-hidden />
       <div aria-hidden className="h-[8vh] shrink-0 sm:h-[12vh]" />
       <div
         ref={panel}

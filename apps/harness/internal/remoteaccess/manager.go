@@ -1,8 +1,9 @@
-// Package remoteaccess is the harness's remote door for a paired phone
-// (see apps/harness/docs/remote-access.md): it runs Cloudflare's `cloudflared` quick
-// tunnel to a second, loopback-only listener, serves the mobile web app and pairing there, and lets requests that
-// carry an active device token through to the bridge API by an allow-list. The computer controls it through the
-// local routes of ControlHandler. Off after every start.
+// Package remoteaccess is the harness's remote door for a paired phone or tablet
+// (see apps/harness/docs/remote-access.md): it supports both Cloudflare's `cloudflared` quick
+// tunnel (loopback-only listener) and an opt-in LAN/Wi-Fi listener with Bonjour/mDNS advertisement,
+// serves the mobile web app and pairing there, and lets requests that carry an active device token
+// through to the bridge API by an allow-list. The computer controls it through the local routes of ControlHandler.
+// Off after every start.
 package remoteaccess
 
 import (
@@ -41,6 +42,12 @@ type Options struct {
 	Cloudflared string
 	// Addr is the tunnel listener's address (HARNESS_REMOTE_ADDR) ["127.0.0.1:0"].
 	Addr string
+	// LANAddr is the opt-in LAN listener's address (HARNESS_REMOTE_LAN_ADDR) [":0"].
+	LANAddr string
+	// DisableMDNS turns off Bonjour/mDNS advertisement for the LAN listener (HARNESS_REMOTE_MDNS=0).
+	DisableMDNS bool
+	// HostName is the human-readable host name announced over Bonjour and pairing [os.Hostname].
+	HostName string
 	// WebDir holds the built mobile web app (HARNESS_REMOTE_WEB_DIR); WebProxy a dev server to proxy to instead.
 	WebDir, WebProxy string
 	// Allow is the permissions every device has beyond reading (HARNESS_REMOTE_ALLOW) [send, answer, stop].
@@ -56,7 +63,7 @@ type Options struct {
 	Subscribe func(ctx context.Context, pid string) (<-chan events.Event, func(), error)
 	// Publish delivers an event on every project stream (events.Hub.PublishAll).
 	Publish func(typ string, fields map[string]any)
-	// OnListen is told the tunnel listener's port each time it opens (the Browser tab's proxy blocks it).
+	// OnListen is told the listener's port each time a remote listener opens (the Browser tab's proxy blocks it).
 	OnListen func(port int)
 	Version  string
 
@@ -72,9 +79,10 @@ type Options struct {
 	PollWait     time.Duration                     // [25 s] cap of a long poll
 	Tick         time.Duration                     // [30 s] sweep and idle check
 	Find         func(context.Context) Cloudflared // [FindCloudflared(Cloudflared)]
+	Advertise    Advertiser                        // [defaultAdvertise]
 }
 
-// Manager is remote access: the state machine, the tunnel, the listener, the devices and pairing.
+// Manager is remote access: the state machine, the tunnel, the LAN listener, the devices and pairing.
 type Manager struct {
 	o       Options
 	devices *Store
@@ -92,10 +100,21 @@ type Manager struct {
 	srv       *http.Server
 	cancel    context.CancelFunc
 	done      chan struct{}
-	activity  time.Time
+
+	lanState    string
+	lanURLs     []string
+	lanPort     int
+	lanMDNS     bool
+	lanProblem  *usererr.Error
+	lanLn       net.Listener
+	lanSrv      *http.Server
+	lanCancel   context.CancelFunc
+	lanStopMDNS func()
+
+	activity time.Time
 }
 
-// New opens the devices store and finds cloudflared. Remote access starts off.
+// New opens the devices store and finds cloudflared. Remote access (both tunnel and LAN) starts off.
 func New(o Options) (*Manager, error) {
 	if o.Now == nil {
 		o.Now = time.Now
@@ -105,6 +124,15 @@ func New(o Options) (*Manager, error) {
 	}
 	if err := CheckAddr(o.Addr); err != nil {
 		return nil, err
+	}
+	if o.LANAddr == "" {
+		o.LANAddr = ":0"
+	}
+	if err := CheckLANAddr(o.LANAddr); err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(o.HostName) == "" {
+		o.HostName = defaultHostName()
 	}
 	if o.Allow == nil {
 		o.Allow = DefaultPerms()
@@ -137,6 +165,9 @@ func New(o Options) (*Manager, error) {
 		bin := o.Cloudflared
 		o.Find = func(ctx context.Context) Cloudflared { return FindCloudflared(ctx, bin) }
 	}
+	if o.Advertise == nil {
+		o.Advertise = defaultAdvertise
+	}
 	if o.Publish == nil {
 		o.Publish = func(string, map[string]any) {}
 	}
@@ -144,7 +175,14 @@ func New(o Options) (*Manager, error) {
 	if err != nil {
 		return nil, err
 	}
-	m := &Manager{o: o, devices: st, pair: newPairing(o.CodeTTL, o.ClaimSpacing, o.Now), track: newTracker(), state: StateOff}
+	m := &Manager{
+		o:        o,
+		devices:  st,
+		pair:     newPairing(o.CodeTTL, o.ClaimSpacing, o.Now),
+		track:    newTracker(),
+		state:    StateOff,
+		lanState: StateOff,
+	}
 	m.polls = newPolls(o.Subscribe, o.Now)
 	m.cf = o.Find(context.Background())
 	return m, nil
@@ -157,31 +195,40 @@ func (m *Manager) Run(ctx context.Context) {
 	for {
 		select {
 		case <-ctx.Done():
-			m.Disable()
+			m.Close()
 			return
 		case <-t.C:
 			m.devices.Sweep()
 			m.polls.reap(2 * m.o.PollWait)
 			m.mu.Lock()
-			idle := m.state != StateOff && m.o.IdleOff > 0 && m.o.Now().Sub(m.activity) > m.o.IdleOff
+			active := m.state != StateOff || m.lanState != StateOff
+			idle := active && m.o.IdleOff > 0 && m.o.Now().Sub(m.activity) > m.o.IdleOff
 			m.mu.Unlock()
 			if idle {
 				slog.Info("remote access turned off: no device used it", "idle", m.o.IdleOff)
 				m.Disable()
+				m.DisableLAN()
 			}
 		}
 	}
 }
 
-// Enable opens the listener and starts the tunnel. The first time ever it needs ack (the owner read the warning).
-func (m *Manager) Enable(ack bool) (Status, error) {
+func (m *Manager) ensureAck(ack bool) error {
 	if !m.devices.Acknowledged() {
 		if !ack {
-			return m.Status(), usererr.Remote("remote_ack_required")
+			return usererr.Remote("remote_ack_required")
 		}
 		if err := m.devices.Acknowledge(); err != nil {
-			return m.Status(), err
+			return err
 		}
+	}
+	return nil
+}
+
+// Enable opens the loopback listener and starts the Cloudflare tunnel. The first time ever it needs ack (the owner read the warning).
+func (m *Manager) Enable(ack bool) (Status, error) {
+	if err := m.ensureAck(ack); err != nil {
+		return m.Status(), err
 	}
 	m.mu.Lock()
 	if m.state == StateStarting || m.state == StateOn {
@@ -211,7 +258,7 @@ func (m *Manager) Enable(ack bool) (Status, error) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	m.ln, m.cancel, m.done = ln, cancel, make(chan struct{})
-	m.srv = &http.Server{Handler: m.remoteHandler(), ReadHeaderTimeout: 10 * time.Second, BaseContext: func(net.Listener) context.Context { return ctx }}
+	m.srv = &http.Server{Handler: m.remoteHandler(TransportTunnel), ReadHeaderTimeout: 10 * time.Second, BaseContext: func(net.Listener) context.Context { return ctx }}
 	m.state, m.url, m.connected, m.problem, m.activity = StateStarting, "", false, nil, m.o.Now()
 	srv, done := m.srv, m.done
 	m.mu.Unlock()
@@ -234,6 +281,96 @@ func (m *Manager) Enable(ack bool) (Status, error) {
 	slog.Info("remote access starting", "listen", ln.Addr().String(), "cloudflared", cf.Path)
 	m.changed()
 	return m.Status(), nil
+}
+
+// EnableLAN opens the local-network listener and advertises it via Bonjour/mDNS without needing cloudflared.
+func (m *Manager) EnableLAN(ack bool) (Status, error) {
+	if err := m.ensureAck(ack); err != nil {
+		return m.Status(), err
+	}
+	m.mu.Lock()
+	if m.lanState == StateOn {
+		m.mu.Unlock()
+		return m.Status(), nil
+	}
+	m.mu.Unlock()
+	m.DisableLAN()
+
+	ln, err := net.Listen("tcp", m.o.LANAddr)
+	if err != nil {
+		m.mu.Lock()
+		m.lanState, m.lanProblem = StateError, usererr.LANFailed(err.Error())
+		m.mu.Unlock()
+		m.changed()
+		return m.Status(), nil
+	}
+	port := 0
+	if t, ok := ln.Addr().(*net.TCPAddr); ok {
+		port = t.Port
+		if m.o.OnListen != nil {
+			m.o.OnListen(port)
+		}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	srv := &http.Server{Handler: m.remoteHandler(TransportLAN), ReadHeaderTimeout: 10 * time.Second, BaseContext: func(net.Listener) context.Context { return ctx }}
+	var stopMDNS func()
+	mdnsOK := false
+	if !m.o.DisableMDNS && port > 0 && m.o.Advertise != nil {
+		stopMDNS, mdnsOK = m.o.Advertise(ctx, m.o.HostName, port, m.devices.HostID())
+	}
+	mdnsLabel := ""
+	if mdnsOK {
+		mdnsLabel = mdnsHostLabel(m.o.HostName)
+	}
+	urls := DiscoverLANURLs(ln.Addr(), mdnsLabel)
+
+	m.mu.Lock()
+	m.lanLn, m.lanSrv, m.lanCancel, m.lanStopMDNS = ln, srv, cancel, stopMDNS
+	m.lanState, m.lanPort, m.lanURLs, m.lanMDNS, m.lanProblem = StateOn, port, urls, mdnsOK, nil
+	m.activity = m.o.Now()
+	m.mu.Unlock()
+
+	go func() {
+		if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			slog.Error("remote lan listener", "err", err)
+		}
+	}()
+	slog.Info("remote lan access on", "listen", ln.Addr().String(), "urls", urls, "mdns", mdnsOK)
+	m.changed()
+	return m.Status(), nil
+}
+
+// DisableLAN stops the LAN listener and mDNS advertisement. If the tunnel is also off, it drops pending pairing state.
+func (m *Manager) DisableLAN() Status {
+	m.mu.Lock()
+	cancel, srv, stopMDNS := m.lanCancel, m.lanSrv, m.lanStopMDNS
+	wasOff := m.lanState == StateOff
+	m.lanCancel, m.lanSrv, m.lanLn, m.lanStopMDNS = nil, nil, nil, nil
+	m.lanState, m.lanURLs, m.lanPort, m.lanMDNS, m.lanProblem = StateOff, nil, 0, false, nil
+	bothOff := m.state == StateOff
+	m.mu.Unlock()
+	if stopMDNS != nil {
+		stopMDNS()
+	}
+	if cancel != nil {
+		cancel()
+	}
+	if srv != nil {
+		ctx, c := context.WithTimeout(context.Background(), 2*time.Second)
+		_ = srv.Shutdown(ctx)
+		c()
+		_ = srv.Close()
+	}
+	if bothOff {
+		m.polls.closeAll()
+		m.pair.Cancel()
+		m.devices.DropPending()
+	}
+	if !wasOff {
+		slog.Info("remote lan access off")
+		m.changed()
+	}
+	return m.Status()
 }
 
 func (m *Manager) set(f func()) {
@@ -265,13 +402,15 @@ func (m *Manager) tunnelFailed(tail string) {
 	m.changed()
 }
 
-// Disable stops the tunnel (its whole process group) and the listener, and withdraws the code and pending devices.
+// Disable stops the tunnel (its whole process group) and the tunnel listener.
+// If the LAN listener is also off, it withdraws the code and pending devices.
 func (m *Manager) Disable() Status {
 	m.mu.Lock()
 	cancel, done, srv := m.cancel, m.done, m.srv
 	wasOff := m.state == StateOff
 	m.cancel, m.done, m.srv, m.ln = nil, nil, nil, nil
 	m.state, m.url, m.connected, m.problem = StateOff, "", false, nil
+	bothOff := m.lanState == StateOff
 	m.mu.Unlock()
 	if cancel != nil {
 		cancel()
@@ -283,9 +422,11 @@ func (m *Manager) Disable() Status {
 		c()
 		_ = srv.Close()
 	}
-	m.polls.closeAll()
-	m.pair.Cancel()
-	m.devices.DropPending()
+	if bothOff {
+		m.polls.closeAll()
+		m.pair.Cancel()
+		m.devices.DropPending()
+	}
 	if !wasOff {
 		slog.Info("remote access off")
 		m.changed()
@@ -305,10 +446,10 @@ func (m *Manager) Check() Status {
 	return m.Status()
 }
 
-// IssueCode opens a new pairing code (remote access must be on).
+// IssueCode opens a new pairing code (tunnel or LAN must be on).
 func (m *Manager) IssueCode() (Status, error) {
 	m.mu.Lock()
-	on := m.state == StateOn
+	on := m.state == StateOn || m.lanState == StateOn
 	m.mu.Unlock()
 	if !on {
 		return m.Status(), usererr.Remote("remote_off")
@@ -341,6 +482,15 @@ func (m *Manager) SetReadOnly(id string, ro bool) error {
 	return err
 }
 
+// SetFullWorkspace enables or disables full workspace capabilities on LAN for a device.
+func (m *Manager) SetFullWorkspace(id string, full bool) error {
+	err := m.devices.SetFullWorkspace(id, full)
+	if err == nil {
+		m.changed()
+	}
+	return err
+}
+
 // Revoke removes a device and ends what it has open.
 func (m *Manager) Revoke(id string) error {
 	if err := m.devices.Revoke(id); err != nil {
@@ -352,26 +502,35 @@ func (m *Manager) Revoke(id string) error {
 	return nil
 }
 
-// RevokeAllAndOff removes every device and turns remote access off.
+// RevokeAllAndOff removes every device and turns both tunnel and LAN off.
 func (m *Manager) RevokeAllAndOff() (Status, error) {
 	ids, err := m.devices.RevokeAll()
 	for _, id := range ids {
 		m.track.cancel(id)
 		m.polls.closeDevice(id)
 	}
-	st := m.Disable()
+	m.Disable()
+	st := m.DisableLAN()
 	m.changed()
 	return st, err
 }
 
-// Close turns remote access off (harness shutdown).
-func (m *Manager) Close() { m.Disable() }
+// Close turns all remote access (tunnel and LAN) off (harness shutdown).
+func (m *Manager) Close() {
+	m.Disable()
+	m.DisableLAN()
+}
 
 func (m *Manager) changed() {
 	m.mu.Lock()
-	state := m.state
+	state, lanState := m.state, m.lanState
 	m.mu.Unlock()
-	m.o.Publish(EventChanged, map[string]any{"state": state, "online": m.devices.Online(OnlineWindow), "pending": m.devices.Pending()})
+	m.o.Publish(EventChanged, map[string]any{
+		"state":     state,
+		"lan_state": lanState,
+		"online":    m.devices.Online(OnlineWindow),
+		"pending":   m.devices.Pending(),
+	})
 }
 
 // Perms is the set of permissions beyond reading.

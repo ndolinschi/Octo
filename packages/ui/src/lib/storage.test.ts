@@ -8,6 +8,10 @@ import { seenCodec } from "./seen";
 function fakeStorage(initial: Record<string, string> = {}, broken = false) {
   const data = new Map(Object.entries(initial));
   const storage = {
+    get length() {
+      return data.size;
+    },
+    key: (i: number) => [...data.keys()][i] ?? null,
     getItem: (k: string) => {
       if (broken) throw new Error("blocked");
       return data.get(k) ?? null;
@@ -28,16 +32,18 @@ test("every key is declared once: unique, prefixed by its kind, none a prefix of
     PREFS.layout("p1"),
     PREFS.fileTree("p1"),
     PREFS.comments("p1"),
+    PREFS.drafts("p1"),
     PREFS.layout("p2"),
     PREFS.fileTree("p2"),
     PREFS.comments("p2"),
+    PREFS.drafts("p2"),
   ];
   assert.equal(new Set(sample).size, sample.length, "distinct names per kind and per project");
-  const kinds = [PREFS.theme, PREFS.seen, PREFS.layout(""), PREFS.fileTree(""), PREFS.comments("")];
+  const kinds = [PREFS.theme, PREFS.seen, PREFS.layout(""), PREFS.fileTree(""), PREFS.comments(""), PREFS.drafts("")];
   for (const a of kinds) for (const b of kinds) if (a !== b) assert.ok(!a.startsWith(b), `${a} must not start with ${b}`);
   assert.deepEqual(
-    [PREFS.theme, PREFS.seen, PREFS.layout("p"), PREFS.fileTree("p"), PREFS.comments("p")],
-    ["theme", "seen", "layout.p", "fileTree.p", "comments.p"],
+    [PREFS.theme, PREFS.seen, PREFS.layout("p"), PREFS.fileTree("p"), PREFS.comments("p"), PREFS.drafts("p")],
+    ["theme", "seen", "layout.p", "fileTree.p", "comments.p", "drafts.p"],
     "the names stored since v6",
   );
 });
@@ -57,6 +63,25 @@ test("unavailable storage reads null and swallows writes", () => {
   assert.equal(writePref(PREFS.theme, "dark"), false);
   Object.defineProperty(globalThis, "window", { value: undefined, configurable: true, writable: true });
   assert.equal(readPref(PREFS.theme), null);
+});
+
+test("hydratePrefs, onPrefWrite, and snapshotPrefs mirror octo.* preferences cleanly", async () => {
+  const { hydratePrefs, onPrefWrite, snapshotPrefs } = await import("./storage");
+  const data = fakeStorage({ "octo.theme": "light", foreign: "ignored" });
+  hydratePrefs({ "octo.theme": "dark", "octo.backdrop": "mono", notOcto: "nope" });
+  assert.equal(data.get("octo.theme"), "light", "existing key preserved unless overwrite=true");
+  assert.equal(data.get("octo.backdrop"), "mono");
+  assert.equal(data.has("notOcto"), false);
+  hydratePrefs({ "octo.theme": "dark" }, { overwrite: true });
+  assert.equal(data.get("octo.theme"), "dark");
+
+  const mirrored: [string, string][] = [];
+  const off = onPrefWrite((k, v) => mirrored.push([k, v]));
+  writePref(PREFS.motion, "reduced");
+  off();
+  writePref(PREFS.motion, "system");
+  assert.deepEqual(mirrored, [["octo.motion", "reduced"]]);
+  assert.deepEqual(snapshotPrefs(), { "octo.theme": "dark", "octo.backdrop": "mono", "octo.motion": "system" });
 });
 
 test("jsonCodec: valid text is validated, malformed or missing text gives the default", () => {

@@ -522,7 +522,7 @@ const TreeSessionRow = memo(function TreeSessionRow({
     .filter(Boolean)
     .join(" · ");
   return (
-    <li role="none" data-tree-row data-tree-level={inTree ? 2 : 1} className="group/r relative" onContextMenu={(e) => onOpenMenu(s, e)}>
+    <li role="none" data-tree-row data-touch-menu="" data-tree-level={inTree ? 2 : 1} className="group/r relative" onContextMenu={(e) => onOpenMenu(s, e)}>
       {renaming ? (
         <RenameRow
           initial={sessionTitle(s)}
@@ -647,7 +647,14 @@ const ProjectRow = memo(function ProjectRow(props: {
   const meta = running > 1 ? `${running} running` : running === 1 ? null : latestAt ? formatRelative(latestAt, props.now) : lines.meta;
   const glyph = projectGlyph(summaryGlyph, props.state, props.unseen);
   return (
-    <div data-tree-row data-tree-project="" role="none" className="group/r relative" onContextMenu={(e) => props.onMenu(props.project, props.open, e)}>
+    <div
+      data-tree-row
+      data-touch-menu=""
+      data-tree-project=""
+      role="none"
+      className="group/r relative"
+      onContextMenu={(e) => props.onMenu(props.project, props.open, e)}
+    >
       <ListRow
         role="treeitem"
         aria-haspopup="menu"

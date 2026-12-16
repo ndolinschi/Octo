@@ -8,7 +8,7 @@ import { Notice } from "../primitives/Notice";
 import { Presence } from "../primitives/Presence";
 import { SkeletonList } from "../primitives/Skeleton";
 import { Switch } from "../primitives/Switch";
-import { RISK_TEXT, stateLine } from "../shared/remoteText";
+import { lanStateLine, RISK_TEXT, stateLine } from "../shared/remoteText";
 import { useRemoteAccess } from "../shared/useRemoteAccess";
 import { LoadErrorRow, SettingsGroup, SettingsRow } from "./parts";
 import { DeviceRow, PairingPanel, PendingRow, useNow } from "./RemoteParts";
@@ -16,14 +16,13 @@ import { DeviceRow, PairingPanel, PendingRow, useNow } from "./RemoteParts";
 const POLL_MS = 2000;
 
 /**
- * Settings → Remote access (spec 2026-11-14-remote-access-mobile-design.md, section 7): the switch (off by default; the
- * first time it explains the risk and asks once), the tunnel's address with copy, "Add a device" (QR code, code and
- * countdown), the yes/no for a device that just paired, the devices with read-only and remove, "Remove all and turn off",
- * and the install line when Cloudflare's program is missing.
+ * Settings → Remote access (spec 2026-11-14-remote-access-mobile-design.md, section 7): the tunnel switch, Local network
+ * (Wi-Fi) listener without Cloudflare, "Add a device" (QR code with `octo://pair` + code), pending approvals, paired
+ * devices with Read-only and LAN Full workspace switches, and removal controls.
  */
 export function RemoteAccessSection() {
   const { load, busy, actionError, run, retry } = useRemoteAccess(POLL_MS);
-  const [confirming, setConfirming] = useState(false);
+  const [confirming, setConfirming] = useState<"tunnel" | "lan" | null>(null);
   const now = useNow(30_000);
   if (load.status === "unavailable")
     return (
@@ -45,10 +44,17 @@ export function RemoteAccessSection() {
     );
   const s = load.s;
   const on = s.state === "on" || s.state === "starting";
+  const lanOn = s.lan?.state === "on" || s.lan?.state === "starting";
+  const canPair = s.state === "on" || s.lan?.state === "on";
   const toggle = (next: boolean) => {
     if (!next) void run((a) => a.disable());
-    else if (!s.acknowledged) setConfirming(true);
+    else if (!s.acknowledged) setConfirming("tunnel");
     else void run((a) => a.enable());
+  };
+  const toggleLan = (next: boolean) => {
+    if (!next) void run((a) => (a.disableLan ? a.disableLan() : a.status()));
+    else if (!s.acknowledged) setConfirming("lan");
+    else void run((a) => (a.enableLan ? a.enableLan() : a.status()));
   };
   const pending = s.devices.filter((d) => d.status === "pending");
   const active = s.devices.filter((d) => d.status === "active");
@@ -74,7 +80,38 @@ export function RemoteAccessSection() {
         )}
       </SettingsGroup>
 
-      {s.state === "on" && (
+      <SettingsGroup
+        label="Local network (Wi-Fi)"
+        footer="Works directly on the same Wi-Fi or Tailscale without Cloudflare. Only trusted devices toggled to Full workspace can edit files or open a terminal on LAN."
+      >
+        <SettingsRow
+          rowId="remote-lan"
+          title="Local Wi-Fi access"
+          description={lanStateLine(s)}
+          control={<Switch checked={lanOn} onChange={toggleLan} label="Local Wi-Fi access" disabled={busy || s.lan?.state === "starting"} />}
+        />
+        {s.lan?.state === "error" && s.lan.error && (
+          <div className="px-settings-inset py-3">
+            <Notice form="block" tone="error" title={s.lan.error.message}>
+              {s.lan.error.hint}
+              {s.lan.error.details && <pre className="mt-2 max-h-32 overflow-auto font-mono text-xs whitespace-pre-wrap text-fg-3">{s.lan.error.details}</pre>}
+            </Notice>
+          </div>
+        )}
+        {s.lan?.state === "on" &&
+          s.lan.urls.map((u, i) => (
+            <AddressRow key={u} rowId={`remote-lan-url-${String(i)}`} title={i === 0 ? "Wi-Fi address" : `Wi-Fi address ${String(i + 1)}`} url={u} />
+          ))}
+        {s.lan?.state === "on" && s.host_name && (
+          <SettingsRow
+            rowId="remote-lan-host"
+            title="Bonjour name"
+            description={<span className="font-mono text-fg-2">{s.host_id ? `${s.host_name} · ${s.host_id}` : s.host_name}</span>}
+          />
+        )}
+      </SettingsGroup>
+
+      {canPair && (
         <SettingsGroup label="Add a device">
           {pending.map((d) => (
             <PendingRow
@@ -95,7 +132,7 @@ export function RemoteAccessSection() {
               description={
                 s.web_app
                   ? "Shows a QR code and a code that work once, for five minutes."
-                  : "The phone's web app is not installed with this Octo, so a phone sees only a short notice."
+                  : "Shows a QR code and pairing code for the Octo app (the web app is not installed with this Octo)."
               }
               control={
                 <Button size="sm" onClick={() => void run((a) => a.issueCode())} disabled={busy}>
@@ -123,29 +160,32 @@ export function RemoteAccessSection() {
               now={now}
               busy={busy}
               onReadOnly={(v) => void run((a) => a.setReadOnly(d.id, v))}
+              onFullWorkspace={(v) => void run((a) => (a.setFullWorkspace ? a.setFullWorkspace(d.id, v) : a.status()))}
               onRevoke={() => void run((a) => a.revokeDevice(d.id))}
             />
           ))}
         </SettingsGroup>
       )}
 
-      <Presence show={confirming}>
-        {confirming && (
+      <Presence show={confirming !== null}>
+        {confirming !== null && (
           <Dialog
             title="Turn on remote access?"
             description={RISK_TEXT}
             width="sm"
-            onClose={() => setConfirming(false)}
+            onClose={() => setConfirming(null)}
             footer={
               <>
-                <Button variant="quiet" onClick={() => setConfirming(false)}>
+                <Button variant="quiet" onClick={() => setConfirming(null)}>
                   Cancel
                 </Button>
                 <Button
                   variant="primary"
                   onClick={() => {
-                    setConfirming(false);
-                    void run((a) => a.enable(true));
+                    const target = confirming;
+                    setConfirming(null);
+                    if (target === "lan") void run((a) => (a.enableLan ? a.enableLan(true) : a.status()));
+                    else void run((a) => a.enable(true));
                   }}
                 >
                   Turn on
@@ -161,12 +201,12 @@ export function RemoteAccessSection() {
   );
 }
 
-function AddressRow({ url }: { url: string }) {
+function AddressRow({ url, title = "Address", rowId = "remote-url" }: { url: string; title?: string; rowId?: string }) {
   const [copied, copy] = useCopy();
   return (
     <SettingsRow
-      rowId="remote-url"
-      title="Address"
+      rowId={rowId}
+      title={title}
       description={<span className="font-mono break-all text-fg-2">{url}</span>}
       control={
         <Button size="sm" icon={copied ? Check : Copy} onClick={() => copy(url)}>

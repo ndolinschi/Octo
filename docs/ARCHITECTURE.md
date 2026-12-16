@@ -67,8 +67,8 @@ flowchart LR
 | Router (`octo`, Rust), optional | the shell when `OCTO_ROUTER_ENABLED=1` and an upstream key are set; `pnpm dev:all -- --router`; or by hand | `127.0.0.1:<free port>` in the app, `127.0.0.1:8080` by default (`[server] bind_addr`) | upstream providers (HTTPS, the caller's key forwarded) | `history.sqlite` (+ `.key`), config fragments |
 | ACP agent CLIs | the harness, lazily, per session | nothing (stdio) | the harness (ACP over stdio, MCP back over HTTP or `harness mcp-relay`), their vendor (their own traffic) | their own (not Octo's) |
 | Language servers, terminal shells, Processes runs | the harness | nothing (stdio, PTY) | the harness | none; pids in `children.json` |
-| Remote listener + `cloudflared` | the harness, after you turn Remote access on in Settings | `127.0.0.1:<free port>` (`HARNESS_REMOTE_ADDR`) behind a `*.trycloudflare.com` URL | the phone (HTTPS through Cloudflare), the harness's API through an allow-list | `{data-dir}/remote/devices.json` |
-| Phone client (`apps/web`) | the phone's browser, from the tunnel URL | nothing | the remote listener (HTTP, long poll instead of SSE) | `localStorage` key `octo.remote.device` |
+| Remote listener + `cloudflared` + LAN Wi-Fi listener | the harness, after you turn Remote access or Local Wi-Fi access on in Settings | `127.0.0.1:<free port>` (`HARNESS_REMOTE_ADDR`) behind a `*.trycloudflare.com` URL and/or LAN `HARNESS_REMOTE_LAN_ADDR` (default `:0`, Bonjour `_octo._tcp`) | the phone/iPad (HTTPS via Cloudflare or direct LAN HTTP with SSE streaming), the harness's API through an allow-list (`ClassWorkspace` unlocked on LAN only) | `{data-dir}/remote/devices.json` (`host_id`, device hashes, `read_only`, `full_workspace`) |
+| Phone / iPad clients (`apps/web`, `apps/ios`) | the phone's browser or native Tauri iOS app | nothing | the remote listener (`apps/web` polls; `apps/ios` uses Rust `octo-ios-core` proxy, streaming SSE on LAN, long poll on tunnel) | `apps/web`: `localStorage` key `octo.remote.device`; `apps/ios`: `$APP_DATA/{hosts.json,prefs.json,local-items.json,cache.sqlite}` + iOS Keychain |
 | Browser-tab proxy | the harness, on demand | `127.0.0.1:0` | the site the person opens | none |
 
 Where the desktop app keeps its data (Tauri's app data directory plus the identifier `com.ndolinschi.octo.desktop`; the path
@@ -93,11 +93,12 @@ Without the desktop app the harness uses `--data-dir` / `HARNESS_DATA_DIR`, defa
 | **ui** (`@octo/ui`) | `packages/ui/` | React 19, Tailwind 4, Monaco, xterm | Everything on screen: sidebar, tab workspace, Bots workspace, conversation, tool tabs, editor with comments and LSP, settings. Talks only through `Bridge`. Has an in-memory demo bridge (`@octo/ui/demo`) |
 | **desktop** (`@octo/desktop`) | `apps/desktop/` | Vite + React host, Tauri 2 shell, crate `octo-sidecar` | Hosts the UI in a window. The shell starts, watches and stops the harness and the router as sidecars. `octo-sidecar` has no Tauri dependency, so it is tested anywhere |
 | **web** (`@octo/web`) | `apps/web/` | Vite + React | The same UI for a paired phone: a pairing screen, then `OctoApp` against the tunnel; events by long poll |
+| **ios** (`@octo/ios`) | `apps/ios/` | Vite + React host, Tauri 2 iOS shell, crate `octo-ios-core`, `OctoIosPlugin` Swift Package | Native iPadOS / iOS wrapper: Bonjour `_octo._tcp` discovery + Cloudflare fallback, streaming LAN SSE & tunnel poll via `octo-ios-core` proxy, Keychain device tokens, durable prefs/scratchpad/queue, SQLite WAL offline cache |
 
 Also present: `scripts/` (dev stack, installer, sidecar build, repository checks), `.github/workflows/` (three CI files plus `release.yml`),
 `.cursor/rules/` and `.claude/rules/` (coding rules), `docs/` (this file, the user guide, specs, research, plans).
 
-Dependency direction: `desktop`/`web` → `ui` → `agent-client` → (HTTP) → `harness` → (HTTP, optional) → `router` → upstream.
+Dependency direction: `desktop`/`web`/`ios` → `ui` → `agent-client` → (HTTP) → `harness` → (HTTP, optional) → `router` → upstream.
 `packages/ui` never imports Tauri. Harness, router and desktop shell share no SQLite file and no config file.
 
 ## Data locations
@@ -229,17 +230,10 @@ Each flow names the modules that do the work. Statements about real vendor CLIs 
 
 ### 6. Remote access pairing
 
-1. The owner turns Remote access on (Settings, `POST /v1/remote/enable`). `internal/remoteaccess` opens a second loopback
-   listener and runs `cloudflared tunnel --url http://127.0.0.1:<port>` (a quick tunnel; the URL changes every start). Off
-   after every start.
-2. `POST /v1/remote/pairing` issues an 8-character code (5 min, single use) and a QR link `<url>/#pair=<code>`.
-3. The phone opens the link; `apps/web` (`src/pairing.ts`) takes the code from the fragment and calls `POST /pair/claim`.
-   Claims are rate-limited per source and back off after wrong codes. The device is **pending** until the computer allows it
-   (`POST /v1/remote/devices/{id}/confirm`, within 5 min).
-4. The device then calls the allow-listed part of `/v1` (`internal/remoteaccess/rules.go`) with its own token
-   (`octo_dev_...`, only its SHA-256 is stored); events arrive by long poll (`GET .../events/poll`,
-   `apps/web/src/pollingEventSource.ts`) because quick tunnels do not carry SSE. The local API token never works on the
-   tunnel. Detail: [`apps/harness/docs/remote-access.md`](../apps/harness/docs/remote-access.md).
+1. The owner turns **Remote access** (Cloudflare quick tunnel, `POST /v1/remote/enable`) and/or **Local Wi-Fi access** (`POST /v1/remote/lan/enable`, no `cloudflared` needed; optional Bonjour `_octo._tcp`) on in Settings. Both are off after every start.
+2. `POST /v1/remote/pairing` issues an 8-character code (5 min, single use) and returns `<url>/#pair=<code>` plus `octo://pair?code=...&id=...&name=...&lan=...&tunnel=...`.
+3. A mobile browser opens the tunnel link (`apps/web`, polling `GET .../events/poll`), or the native iPadOS/iOS app (`apps/ios`) scans the QR code or connects via Bonjour, claims the code (`POST /pair/claim`, rate-limited per source), and waits until the computer confirms (`POST /v1/remote/devices/{id}/confirm`).
+4. Paired devices call `/v1` (`internal/remoteaccess/rules.go`) with their token (`octo_dev_...`; SHA-256 stored with `host_id` in `devices.json`). On public tunnels only `read|send|answer|stop` (and single-request approvals) are allowed; when a device is toggled to **Full workspace (LAN)** and connects on private/LAN IP over `TransportLAN`, interactive workspace routes and saved approval rules unlock. Detail: [`apps/harness/docs/remote-access.md`](../apps/harness/docs/remote-access.md).
 
 ### 7. Budget
 
@@ -594,7 +588,7 @@ beats the file; flags beat both. Test-only variables (`OCTO_FAKEACP_*`, `OCTO_FA
 | `HARNESS_MODEL_DISCOVERY` | on | `cmd/harness/serve.go`, `internal/bridge/providers.go` | `0` turns off the discovery of agents' models (`apps/harness/docs/providers.md`) |
 | `HARNESS_CHILD_ENV_ALLOW` (setting, at once) | empty | `internal/childenv` | Extra names or `PREFIX_*` passed to every child process. Without it children get only the allow-list of `internal/childenv`; names containing KEY, TOKEN, SECRET, PASSWORD, CREDENTIAL and `*_BASE_URL` are dropped unless named here or passed by a manifest's `env` |
 | `HARNESS_IMPORT_HOME` | the user's home directory | `internal/sessionimport` | Where "Import sessions" looks for other tools' session stores (`~/.claude/projects`, `~/.codex/sessions`, ...); for tests and unusual homes |
-| `HARNESS_REMOTE_CLOUDFLARED`, `HARNESS_REMOTE_ADDR`, `HARNESS_REMOTE_WEB_DIR` (flag `--remote-web-dir`), `HARNESS_REMOTE_WEB_PROXY`, `HARNESS_REMOTE_ALLOW`, `HARNESS_REMOTE_DEVICE_IDLE_DAYS`, `HARNESS_REMOTE_IDLE_OFF_HOURS` | `cloudflared` on PATH, `127.0.0.1:0`, none, none, `send,answer,stop`, `30`, `8` | `internal/remoteaccess` | Remote access. Not settings; see `apps/harness/docs/remote-access.md` |
+| `HARNESS_REMOTE_CLOUDFLARED`, `HARNESS_REMOTE_ADDR`, `HARNESS_REMOTE_LAN_ADDR`, `HARNESS_REMOTE_MDNS`, `HARNESS_REMOTE_WEB_DIR` (flag `--remote-web-dir`), `HARNESS_REMOTE_WEB_PROXY`, `HARNESS_REMOTE_ALLOW`, `HARNESS_REMOTE_DEVICE_IDLE_DAYS`, `HARNESS_REMOTE_IDLE_OFF_HOURS` | `cloudflared` on PATH, `127.0.0.1:0`, `:0`, `1`, none, none, `send,answer,stop`, `30`, `8` | `internal/remoteaccess` | Remote access. Not settings; see `apps/harness/docs/remote-access.md` |
 | `OCTO_CODEX_HOME`, `OCTO_OMP_DIR` | none | `plugins-examples/subscription-agents/plugin.json`, `internal/orchestrator/skills.go` | Become `CODEX_HOME` and `PI_CODING_AGENT_DIR` for those agents. Since 2026-11-26 `OCTO_CODEX_HOME` steers the default Codex account only |
 | `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `GEMINI_CLI_HOME`, `GEMINI_FORCE_FILE_STORAGE`, `XDG_DATA_HOME` (account isolation) | none | `plugins-examples/subscription-agents/plugin.json` (`accounts.env`, `accounts.extraEnv`), `internal/plugins/accounts.go` | **Set by the harness for the child process of an extra account of an agent**, to that account's folder (`XDG_DATA_HOME` for Devin; `GEMINI_FORCE_FILE_STORAGE=true` through `extraEnv`); never read from the harness's own environment. The one exception is the existing `OCTO_CODEX_HOME` above. `CODEX_HOME` and `XDG_*` stay in the child allow-list as before; `GEMINI_*` is dropped from a child by the filter, but a manifest's `env` is applied after it, so the account's value reaches that child only |
 | `OCTO_ROUTER_ENABLED`, `OCTO_ROUTER_UPSTREAM_KEY`, `OCTO_ROUTER_BASE_URL` | off, empty, empty | stored by the harness (settings, restart); **read by the desktop shell** | Never passed to child processes |
@@ -632,7 +626,7 @@ The helper scripts in `apps/router/scripts/` (`claude-code-env.sh`, `claude-code
 | `VITE_HARNESS_API_TOKEN` | none | same | The token a browser dev UI sends (`scripts/dev.sh` sets it); do not set it for a production build, Vite would bake it in |
 | `OCTO_DEV_UI_PORT` | `1420` | `apps/desktop/vite.config.ts`, `scripts/dev.sh` | Dev server port. `tauri dev` always uses 1420 |
 | `OCTO_WEB_PORT` | `1430` | `apps/web/vite.config.ts` | Dev server port of the web client |
-| `TAURI_DEV_HOST` | unset | `apps/desktop/vite.config.ts` | Tauri mobile dev |
+| `TAURI_DEV_HOST` | unset | `apps/desktop/vite.config.ts`, `apps/ios/vite.config.ts` | Tauri mobile dev host (port `1440` / HMR `1441` on `apps/ios`) |
 | `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH`, `NODE_PATH` | unset | `packages/ui/scripts/browser.mjs` | The browser scripts: which Chromium to launch; where to find Playwright |
 
 ### Scripts

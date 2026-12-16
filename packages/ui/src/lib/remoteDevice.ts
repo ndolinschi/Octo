@@ -7,7 +7,7 @@
 export type RemoteDevice = {
   /** The device may only read (a per-device switch on the computer). */
   readOnly: boolean;
-  /** What every device may do beyond reading (`HARNESS_REMOTE_ALLOW`): "send", "answer", "stop". */
+  /** What every device may do beyond reading (`HARNESS_REMOTE_ALLOW`, plus `"workspace"` on trusted LAN): "send", "answer", "stop", "workspace". */
   permissions: readonly string[];
 };
 
@@ -32,8 +32,16 @@ export function deviceMay(device: RemoteDevice | undefined, what: "send" | "answ
 }
 
 /**
+ * Whether this device has full interactive workspace capabilities (file edits, terminal, processes, LSP, notes, reviews)
+ * over trusted LAN (`"workspace"` permission; never granted over a public Cloudflare tunnel).
+ */
+export function deviceMayWorkspace(device: RemoteDevice | undefined): boolean {
+  return device === undefined || (!device.readOnly && device.permissions.includes("workspace"));
+}
+
+/**
  * Whether this device may change the project or run its commands (create, edit or remove projects, project settings,
- * commands, secrets): never through the tunnel.
+ * commands, secrets): never for remote devices.
  */
 export function mayChangeProject(device: RemoteDevice | undefined): boolean {
   return device === undefined;
@@ -41,24 +49,26 @@ export function mayChangeProject(device: RemoteDevice | undefined): boolean {
 
 /**
  * Whether this device may answer an approval beyond the one request: "Always allow" (a saved rule), "Allow … for this
- * request", "Allow all for this request", or an ACP agent's own "always" option. A paired device may not (the harness
- * refuses it, `403 remote_decision_forbidden`): it allows or denies once. No device: always.
+ * request", "Allow all for this request", or an ACP agent's own "always" option. Allowed locally and on LAN full-workspace
+ * devices; refused (`403 remote_decision_forbidden`) over tunnels or standard devices.
  */
 export function mayGrantBeyondOnce(device: RemoteDevice | undefined): boolean {
-  return device === undefined;
+  return device === undefined || deviceMayWorkspace(device);
 }
 
 /**
- * Tools whose feature APIs are ClassDeny for every method in the remote-access allow-list
- * (`apps/harness/internal/remoteaccess/rules.go`: `/browser`, `/terminals`, `/processes`).
- * Files, changes, review, memory and the rest stay available: the device may still read them
- * (GET of project paths is ClassRead). The harness remains the authority.
+ * Tools whose feature APIs are ClassDeny (`browser`) or ClassWorkspace (`terminal`, `processes`) in
+ * `apps/harness/internal/remoteaccess/rules.go`.
  */
-const DEVICE_DENIED_TOOLS: ReadonlySet<string> = new Set(["browser", "terminal", "processes"]);
+const DEVICE_ALWAYS_DENIED_TOOLS: ReadonlySet<string> = new Set(["browser"]);
+const DEVICE_WORKSPACE_TOOLS: ReadonlySet<string> = new Set(["terminal", "processes"]);
 
 /** Whether this device may open a dock tool (no device: always). */
 export function deviceMayOpenTool(device: RemoteDevice | undefined, tool: string): boolean {
-  return device === undefined || !DEVICE_DENIED_TOOLS.has(tool);
+  if (device === undefined) return true;
+  if (DEVICE_ALWAYS_DENIED_TOOLS.has(tool)) return false;
+  if (DEVICE_WORKSPACE_TOOLS.has(tool)) return deviceMayWorkspace(device);
+  return true;
 }
 
 /** Settings sections a paired device may still use (must stay in sync with {@link DEVICE_SECTIONS}). */

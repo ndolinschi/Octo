@@ -1,12 +1,54 @@
 import { slot, type TabMemory } from "../../state/workspace/tabMemory";
 import type { TabId } from "../../state/workspace/layout";
 import { appendMention } from "../../lib/chatMention";
+import { jsonCodec, loadPref, PREFS, writePref } from "../../lib/storage";
 import { DraftBus } from "./draftBus";
 
 /* The composers' shared drafts, apart from `useOrchestratorComposer` so the agent header and the delegation cards can fill
  * one without importing the composer hook (an import cycle through `Composer`). */
 
 const DRAFT = slot("draft", (v): v is DraftBus => v instanceof DraftBus);
+const MAX_PROJECT_DRAFTS_JSON = 32 * 1024;
+
+const draftsCodec = jsonCodec<Record<string, string>>((parsed) => {
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return {};
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(parsed)) {
+    if (k && typeof v === "string" && v !== "") out[k] = v;
+  }
+  return out;
+});
+
+/** Reads a previously persisted composer draft for `(projectId, tabKey)` from `PREFS.drafts`, if any. */
+export function loadPersistedDraft(projectId: string, tabKey: string): string | null {
+  if (!projectId || !tabKey) return null;
+  const map = loadPref(PREFS.drafts(projectId), draftsCodec);
+  return map[tabKey] ?? null;
+}
+
+/** Persists (or removes when empty) a composer draft for `(projectId, tabKey)` under `PREFS.drafts`. */
+export function persistProjectDraft(projectId: string, tabKey: string, text: string): void {
+  if (!projectId || !tabKey) return;
+  const map = loadPref(PREFS.drafts(projectId), draftsCodec);
+  if (text === "") {
+    if (!(tabKey in map)) return;
+    delete map[tabKey];
+  } else {
+    if (map[tabKey] === text) return;
+    map[tabKey] = text;
+  }
+  let serialized = draftsCodec.stringify(map);
+  if (serialized.length > MAX_PROJECT_DRAFTS_JSON) {
+    // Drop oldest entries other than the active tabKey to stay bounded.
+    for (const k of Object.keys(map)) {
+      if (k === tabKey) continue;
+      delete map[k];
+      serialized = draftsCodec.stringify(map);
+      if (serialized.length <= MAX_PROJECT_DRAFTS_JSON) break;
+    }
+  }
+  writePref(PREFS.drafts(projectId), serialized);
+}
 
 /** One bus per tab key, created on first use and kept in the tab memory (so it survives the tab remounting). */
 export function draftOf(memory: TabMemory, tab: TabId): DraftBus {

@@ -12,21 +12,28 @@ export function createDemoRemote(mode: string | null = searchMode()): RemoteAcce
   let acknowledged = mode === "on";
   let state: RemoteStatus["state"] = "off";
   let url: string | undefined;
+  let lanState: RemoteStatus["state"] = "off";
+  let lanUrls: string[] = [];
   let found = mode !== "missing";
   let pairing: RemoteStatus["pairing"];
   let claimTimer: ReturnType<typeof setTimeout> | undefined;
+  const hostId = "host_demo0123456789ab";
+  const hostName = "MacBook Pro";
   const devices: RemoteDevice[] = [
     {
       id: "dev_ipad",
       name: "iPad",
       status: "active",
       read_only: true,
+      full_workspace: false,
       paired_at: iso(now() - 3 * 86_400_000),
       last_seen: iso(now() - 2 * 3_600_000),
       online: false,
     },
   ];
   const view = (): RemoteStatus => ({
+    host_id: hostId,
+    host_name: hostName,
     state,
     ...(url ? { url } : {}),
     connected: state === "on",
@@ -41,6 +48,12 @@ export function createDemoRemote(mode: string | null = searchMode()): RemoteAcce
         }
       : {}),
     ...(state !== "off" && state !== "error" ? { listen: "127.0.0.1:52811" } : {}),
+    lan: {
+      state: lanState,
+      urls: lanUrls,
+      ...(lanState === "on" ? { port: 8799 } : {}),
+      mdns: true,
+    },
     cloudflared: found
       ? { found: true, path: "/opt/homebrew/bin/cloudflared", version: "2025.1.0", install: "brew install cloudflared" }
       : { found: false, install: "brew install cloudflared" },
@@ -56,11 +69,31 @@ export function createDemoRemote(mode: string | null = searchMode()): RemoteAcce
   const settle = () => new Promise((r) => setTimeout(r, 120)).then(view);
   const issue = () => {
     const code = "K7QM-4ZP2";
-    pairing = { code, expires_at: iso(now() + 5 * 60_000), link: `${url ?? ""}/#pair=${code.replace("-", "")}` };
+    const compact = code.replace("-", "");
+    const primary = url ?? lanUrls[0] ?? "";
+    const lanLink = lanUrls[0] ? `${lanUrls[0]}/#pair=${compact}` : undefined;
+    const params = new URLSearchParams({ code: compact, id: hostId, name: hostName });
+    if (lanUrls[0]) params.set("lan", lanUrls[0]);
+    if (url) params.set("tunnel", url);
+    pairing = {
+      code,
+      expires_at: iso(now() + 5 * 60_000),
+      link: `${primary}/#pair=${compact}`,
+      ...(lanLink ? { lan_link: lanLink } : {}),
+      uri: `octo://pair?${params.toString().replace(/\+/g, "%20")}`,
+    };
     if (claimTimer) clearTimeout(claimTimer);
     claimTimer = setTimeout(() => {
       pairing = undefined;
-      devices.unshift({ id: `dev_${String(now())}`, name: "iPhone", status: "pending", read_only: false, paired_at: iso(now()), online: false });
+      devices.unshift({
+        id: `dev_${String(now())}`,
+        name: "iPhone",
+        status: "pending",
+        read_only: false,
+        full_workspace: false,
+        paired_at: iso(now()),
+        online: false,
+      });
     }, 6000);
   };
   const turnOn = () => {
@@ -74,12 +107,15 @@ export function createDemoRemote(mode: string | null = searchMode()): RemoteAcce
   if (mode === "on") {
     state = "on";
     url = "https://brave-otter-lantern-quiz.trycloudflare.com";
+    lanState = "on";
+    lanUrls = ["http://192.168.1.42:8799"];
     issue();
     devices.push({
       id: "dev_pixel",
       name: "Pixel 9",
       status: "active",
       read_only: false,
+      full_workspace: true,
       paired_at: iso(now() - 40 * 60_000),
       last_seen: iso(now()),
       online: true,
@@ -97,8 +133,21 @@ export function createDemoRemote(mode: string | null = searchMode()): RemoteAcce
     disable: () => {
       state = "off";
       url = undefined;
-      pairing = undefined;
+      if (lanState !== "on") pairing = undefined;
       for (let i = devices.length - 1; i >= 0; i--) if (devices[i]?.status === "pending") devices.splice(i, 1);
+      return settle();
+    },
+    enableLan: (ack) => {
+      if (!acknowledged && !ack) return Promise.reject(new Error("Remote access has to be confirmed the first time."));
+      acknowledged = true;
+      lanState = "on";
+      lanUrls = ["http://192.168.1.42:8799"];
+      return settle();
+    },
+    disableLan: () => {
+      lanState = "off";
+      lanUrls = [];
+      if (state !== "on") pairing = undefined;
       return settle();
     },
     check: () => {
@@ -125,6 +174,11 @@ export function createDemoRemote(mode: string | null = searchMode()): RemoteAcce
       if (d) d.read_only = readOnly;
       return settle();
     },
+    setFullWorkspace: (id, fullWorkspace) => {
+      const d = devices.find((x) => x.id === id);
+      if (d) d.full_workspace = fullWorkspace;
+      return settle();
+    },
     revokeDevice: (id) => {
       const i = devices.findIndex((x) => x.id === id);
       if (i >= 0) devices.splice(i, 1);
@@ -134,6 +188,8 @@ export function createDemoRemote(mode: string | null = searchMode()): RemoteAcce
       devices.splice(0);
       state = "off";
       url = undefined;
+      lanState = "off";
+      lanUrls = [];
       pairing = undefined;
       return settle();
     },

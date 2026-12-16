@@ -31,6 +31,22 @@ func (m *Manager) ControlHandler() http.Handler {
 		ok(w, s)
 	})
 	mux.HandleFunc("POST /v1/remote/disable", func(w http.ResponseWriter, _ *http.Request) { ok(w, m.Disable()) })
+	mux.HandleFunc("POST /v1/remote/lan/enable", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Acknowledge bool `json:"acknowledge"`
+		}
+		if err := decodeOptional(r, &body); err != nil {
+			writeProblem(w, http.StatusBadRequest, usererr.Generic("invalid_request", err.Error()))
+			return
+		}
+		s, err := m.EnableLAN(body.Acknowledge)
+		if err != nil {
+			refuse(w, err)
+			return
+		}
+		ok(w, s)
+	})
+	mux.HandleFunc("POST /v1/remote/lan/disable", func(w http.ResponseWriter, _ *http.Request) { ok(w, m.DisableLAN()) })
 	mux.HandleFunc("POST /v1/remote/check", func(w http.ResponseWriter, _ *http.Request) { ok(w, m.Check()) })
 	mux.HandleFunc("POST /v1/remote/pairing", func(w http.ResponseWriter, _ *http.Request) {
 		s, err := m.IssueCode()
@@ -50,15 +66,25 @@ func (m *Manager) ControlHandler() http.Handler {
 	})
 	mux.HandleFunc("PATCH /v1/remote/devices/{id}", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
-			ReadOnly *bool `json:"read_only"`
+			ReadOnly      *bool `json:"read_only"`
+			FullWorkspace *bool `json:"full_workspace"`
 		}
-		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body); err != nil || body.ReadOnly == nil {
-			writeProblem(w, http.StatusBadRequest, usererr.Generic("invalid_request", "body must be {read_only: bool}"))
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body); err != nil || (body.ReadOnly == nil && body.FullWorkspace == nil) {
+			writeProblem(w, http.StatusBadRequest, usererr.Generic("invalid_request", "body must set read_only and/or full_workspace"))
 			return
 		}
-		if err := m.SetReadOnly(r.PathValue("id"), *body.ReadOnly); err != nil {
-			refuse(w, err)
-			return
+		id := r.PathValue("id")
+		if body.ReadOnly != nil {
+			if err := m.SetReadOnly(id, *body.ReadOnly); err != nil {
+				refuse(w, err)
+				return
+			}
+		}
+		if body.FullWorkspace != nil {
+			if err := m.SetFullWorkspace(id, *body.FullWorkspace); err != nil {
+				refuse(w, err)
+				return
+			}
 		}
 		ok(w, m.Status())
 	})
