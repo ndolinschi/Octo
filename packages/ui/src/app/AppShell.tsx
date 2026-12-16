@@ -450,7 +450,7 @@ function Shell() {
           )}
           <div className="flex min-h-0 flex-1" hidden={settings !== null}>
             {!drawerMode && inlineOpen && (
-              <div data-sidebar-pane className="flex h-full shrink-0 pt-bar">
+              <div className="flex h-full shrink-0 pt-bar">
                 <Sidebar {...sidebarProps} bots={<div ref={setBotsInlineSlot} className="contents" />} />
               </div>
             )}

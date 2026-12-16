@@ -30,9 +30,9 @@ export function TitleBar(props: { title?: string; onBack?: () => void }) {
   // (gutter 8 + pane 8 + row inset 8 = 24; the 28px button's 16px icon is 6px in), and the cluster stays inside `controlsWidth` (108).
   // Beside the macOS traffic lights nothing moves. In drawer mode there is no sidebar column to align with: nothing moves there.
   const drawer = useMediaQuery(DRAWER_QUERY);
-  const aligned = !ios && insetStart <= SIDE_PAD && !drawer;
+  const aligned = insetStart <= SIDE_PAD && !drawer;
   // 16 + the cluster's 2px margin (both on the spacing scale) = 18: the toggle's 16px icon starts at 24.
-  const padStart = ios ? 10 : aligned ? GLYPH_COLUMN - 8 : Math.max(SIDE_PAD, insetStart);
+  const padStart = aligned ? GLYPH_COLUMN - 8 : ios ? 16 : Math.max(SIDE_PAD, insetStart);
   const padEnd = Math.max(SIDE_PAD, insetEnd);
   return (
     <>

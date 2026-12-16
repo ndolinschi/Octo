@@ -339,7 +339,7 @@ const GroupView = memo(function GroupView(props: {
           startInset={first && (drawer || !sidebarOpen) ? (shell === "ios" ? IOS_CONTROLS_WIDTH : controlsWidth(insetStart)) : 0}
         />
       )}
-      <div data-dock-frame className={cn(panelClass, "relative flex-1")}>
+      <div className={cn(panelClass, "relative flex-1")}>
         {hasBackdrop && appBackdrop !== "off" && <StreakLayer preset={STREAK_EMPTY} theme={theme} mono={appBackdrop === "mono"} />}
         <div data-dock-body className="relative min-h-0 flex-1" />
       </div>

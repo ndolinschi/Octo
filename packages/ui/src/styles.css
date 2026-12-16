@@ -2563,39 +2563,6 @@ svg.lucide :where(path, circle, rect, line, polyline, polygon, ellipse) {
   top: var(--octo-vv-top, 0px);
   height: var(--octo-vvh, var(--octo-frame, 100dvh));
 }
-/* Native iPadOS edge-to-edge chrome (no macOS outer gutters, rounded floating window cards, or idle bottom bar over keyboard). */
-:root[data-ios]:not([data-phone]) [data-app-root] > div > main {
-  padding-inline: 0;
-}
-:root[data-ios]:not([data-phone]) [data-sidebar-pane] {
-  border-right: 1px solid var(--octo-line);
-}
-:root[data-ios]:not([data-phone]) [data-app-root] nav[aria-label="Projects"],
-:root[data-ios]:not([data-phone]) [data-settings] > nav[aria-label="Settings"] {
-  padding-left: 0;
-}
-:root[data-ios]:not([data-phone]) [data-settings] > nav[aria-label="Settings"] {
-  border-right: 1px solid var(--octo-line);
-}
-:root[data-ios]:not([data-phone]) [data-app-root] nav[aria-label="Projects"] > div {
-  padding-top: 4px;
-}
-:root[data-ios]:not([data-phone]) :is([data-dock-frame], [data-panel]) {
-  border-radius: 0;
-  border-width: 1px 0 0 0;
-  border-color: var(--octo-line);
-  box-shadow: none;
-}
-:root[data-ios]:not([data-phone]) [data-panel-group] {
-  border-radius: 0;
-}
-:root[data-ios]:not([data-phone]) [role="separator"][aria-label="Resize panels"] > span {
-  background-color: var(--octo-line);
-}
-:root[data-ios]:not([data-phone]) [data-status-bar] {
-  padding-inline: 8px;
-  border-top: 1px solid var(--octo-line);
-}
 :root[data-ios]:not([data-phone])[data-keyboard] [data-status-bar] {
   display: none;
 }
