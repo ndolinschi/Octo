@@ -99,3 +99,13 @@ test("Tauri npm packages and Cargo.lock crates share matching major.minor versio
   }
   assert.ok(checked.length >= 6, `Expected >=6 Tauri pairs, checked: ${checked.length}`);
 });
+
+test("iOS native plugin avoids blocking main-thread run_mobile_plugin calls", () => {
+  const nativeRust = readFileSync(new URL("../src-tauri/octo-ios-native/src/lib.rs", import.meta.url), "utf8");
+  const appRust = readFileSync(new URL("../src-tauri/src/lib.rs", import.meta.url), "utf8");
+
+  assert.match(nativeRust, /run_mobile_plugin_async/);
+  assert.equal(/run_mobile_plugin\s*[:< (]/.test(nativeRust), false, "Blocking run_mobile_plugin can deadlock the iOS main thread");
+  assert.match(appRust, /async fn octo_start_discovery\(/);
+  assert.match(appRust, /async fn octo_take_pending_deep_link\(/);
+});

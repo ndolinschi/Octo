@@ -1,10 +1,17 @@
+#[cfg(target_os = "ios")]
+use std::sync::atomic::{AtomicBool, Ordering};
+
 #[cfg(not(target_os = "ios"))]
 use std::marker::PhantomData;
 
 #[cfg(any(target_os = "ios", test))]
 use serde::{Deserialize, Serialize};
 #[cfg(target_os = "ios")]
-use tauri::plugin::PluginHandle;
+use tauri::{
+    ipc::{Channel as IpcChannel, InvokeResponseBody},
+    plugin::PluginHandle,
+    AppHandle, Emitter,
+};
 use tauri::{
     plugin::{Builder, TauriPlugin},
     Manager, Runtime,
@@ -37,7 +44,11 @@ struct BgGraceResult {
 
 pub struct OctoIosNative<R: Runtime> {
     #[cfg(target_os = "ios")]
+    app: AppHandle<R>,
+    #[cfg(target_os = "ios")]
     handle: PluginHandle<R>,
+    #[cfg(target_os = "ios")]
+    discovery_listener_registered: AtomicBool,
     #[cfg(not(target_os = "ios"))]
     _marker: PhantomData<fn() -> R>,
 }
@@ -53,11 +64,46 @@ impl<R: Runtime, T: Manager<R>> OctoIosNativeExt<R> for T {
 }
 
 impl<R: Runtime> OctoIosNative<R> {
-    pub fn start_discovery(&self) -> Result<(), String> {
+    pub async fn start_discovery(&self) -> Result<(), String> {
         #[cfg(target_os = "ios")]
         {
+            if !self
+                .discovery_listener_registered
+                .swap(true, Ordering::SeqCst)
+            {
+                #[derive(Serialize)]
+                struct RegisterListener {
+                    event: &'static str,
+                    handler: IpcChannel,
+                }
+                let app_for_channel = self.app.clone();
+                let channel = IpcChannel::new(move |body| {
+                    if let InvokeResponseBody::Json(raw) = body {
+                        if let Ok(payload) = serde_json::from_str::<serde_json::Value>(&raw) {
+                            let _ = app_for_channel.emit("octo-lan-hosts", payload);
+                        }
+                    }
+                    Ok(())
+                });
+                if let Err(err) = self
+                    .handle
+                    .run_mobile_plugin_async::<()>(
+                        "registerListener",
+                        RegisterListener {
+                            event: "octo-lan-hosts",
+                            handler: channel,
+                        },
+                    )
+                    .await
+                {
+                    self.discovery_listener_registered
+                        .store(false, Ordering::SeqCst);
+                    return Err(err.to_string());
+                }
+            }
             self.handle
-                .run_mobile_plugin::<()>("startDiscovery", ())
+                .run_mobile_plugin_async::<()>("startDiscovery", ())
+                .await
                 .map_err(|e| e.to_string())
         }
         #[cfg(not(target_os = "ios"))]
@@ -66,11 +112,12 @@ impl<R: Runtime> OctoIosNative<R> {
         }
     }
 
-    pub fn stop_discovery(&self) -> Result<(), String> {
+    pub async fn stop_discovery(&self) -> Result<(), String> {
         #[cfg(target_os = "ios")]
         {
             self.handle
-                .run_mobile_plugin::<()>("stopDiscovery", ())
+                .run_mobile_plugin_async::<()>("stopDiscovery", ())
+                .await
                 .map_err(|e| e.to_string())
         }
         #[cfg(not(target_os = "ios"))]
@@ -79,7 +126,7 @@ impl<R: Runtime> OctoIosNative<R> {
         }
     }
 
-    pub fn share_file(
+    pub async fn share_file(
         &self,
         name: &str,
         content_base64: &str,
@@ -88,7 +135,7 @@ impl<R: Runtime> OctoIosNative<R> {
         #[cfg(target_os = "ios")]
         {
             self.handle
-                .run_mobile_plugin::<()>(
+                .run_mobile_plugin_async::<()>(
                     "shareFile",
                     ShareArgs {
                         name,
@@ -96,6 +143,7 @@ impl<R: Runtime> OctoIosNative<R> {
                         mime_type,
                     },
                 )
+                .await
                 .map_err(|e| e.to_string())
         }
         #[cfg(not(target_os = "ios"))]
@@ -105,11 +153,12 @@ impl<R: Runtime> OctoIosNative<R> {
         }
     }
 
-    pub fn set_badge_count(&self, count: i64) -> Result<(), String> {
+    pub async fn set_badge_count(&self, count: i64) -> Result<(), String> {
         #[cfg(target_os = "ios")]
         {
             self.handle
-                .run_mobile_plugin::<()>("setBadgeCount", BadgeArgs { count })
+                .run_mobile_plugin_async::<()>("setBadgeCount", BadgeArgs { count })
+                .await
                 .map_err(|e| e.to_string())
         }
         #[cfg(not(target_os = "ios"))]
@@ -119,11 +168,12 @@ impl<R: Runtime> OctoIosNative<R> {
         }
     }
 
-    pub fn begin_background_grace(&self) -> Result<bool, String> {
+    pub async fn begin_background_grace(&self) -> Result<bool, String> {
         #[cfg(target_os = "ios")]
         {
             self.handle
-                .run_mobile_plugin::<BgGraceResult>("beginBackgroundGrace", ())
+                .run_mobile_plugin_async::<BgGraceResult>("beginBackgroundGrace", ())
+                .await
                 .map(|r| r.started)
                 .map_err(|e| e.to_string())
         }
@@ -133,11 +183,12 @@ impl<R: Runtime> OctoIosNative<R> {
         }
     }
 
-    pub fn end_background_grace(&self) -> Result<(), String> {
+    pub async fn end_background_grace(&self) -> Result<(), String> {
         #[cfg(target_os = "ios")]
         {
             self.handle
-                .run_mobile_plugin::<()>("endBackgroundGrace", ())
+                .run_mobile_plugin_async::<()>("endBackgroundGrace", ())
+                .await
                 .map_err(|e| e.to_string())
         }
         #[cfg(not(target_os = "ios"))]
@@ -152,7 +203,9 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
         .setup(|app, api| {
             #[cfg(target_os = "ios")]
             let native = OctoIosNative {
+                app: app.clone(),
                 handle: api.register_ios_plugin(init_plugin_octo_ios)?,
+                discovery_listener_registered: AtomicBool::new(false),
             };
             #[cfg(not(target_os = "ios"))]
             let native = {

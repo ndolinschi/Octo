@@ -35,12 +35,14 @@ struct CacheEntryDto {
 }
 
 #[tauri::command]
-fn octo_take_pending_deep_link(state: tauri::State<'_, AppState>) -> Option<String> {
-    state
+async fn octo_take_pending_deep_link(
+    state: tauri::State<'_, AppState>,
+) -> Result<Option<String>, String> {
+    Ok(state
         .pending_deep_link
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .take()
+        .take())
 }
 
 #[tauri::command]
@@ -114,7 +116,7 @@ async fn octo_sse_close(state: tauri::State<'_, AppState>, id: String) -> Result
 }
 
 #[tauri::command]
-fn octo_storage_read_json(
+async fn octo_storage_read_json(
     state: tauri::State<'_, AppState>,
     name: String,
 ) -> Result<Option<String>, String> {
@@ -122,7 +124,7 @@ fn octo_storage_read_json(
 }
 
 #[tauri::command]
-fn octo_storage_write_json(
+async fn octo_storage_write_json(
     state: tauri::State<'_, AppState>,
     name: String,
     content: String,
@@ -134,7 +136,7 @@ fn octo_storage_write_json(
 }
 
 #[tauri::command]
-fn octo_prefs_patch(
+async fn octo_prefs_patch(
     state: tauri::State<'_, AppState>,
     patch: Map<String, Value>,
 ) -> Result<(), String> {
@@ -142,7 +144,7 @@ fn octo_prefs_patch(
 }
 
 #[tauri::command]
-fn octo_cache_put(
+async fn octo_cache_put(
     state: tauri::State<'_, AppState>,
     host_id: String,
     cache_key: String,
@@ -157,7 +159,7 @@ fn octo_cache_put(
 }
 
 #[tauri::command]
-fn octo_cache_get(
+async fn octo_cache_get(
     state: tauri::State<'_, AppState>,
     host_id: String,
     cache_key: String,
@@ -175,7 +177,7 @@ fn octo_cache_get(
 }
 
 #[tauri::command]
-fn octo_cache_purge_host(
+async fn octo_cache_purge_host(
     state: tauri::State<'_, AppState>,
     host_id: String,
 ) -> Result<usize, String> {
@@ -183,12 +185,12 @@ fn octo_cache_purge_host(
 }
 
 #[tauri::command]
-fn octo_cache_stats(state: tauri::State<'_, AppState>) -> Result<CacheStats, String> {
+async fn octo_cache_stats(state: tauri::State<'_, AppState>) -> Result<CacheStats, String> {
     state.cache.stats().map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-fn octo_token_set(
+async fn octo_token_set(
     state: tauri::State<'_, AppState>,
     host_id: String,
     token: String,
@@ -200,7 +202,7 @@ fn octo_token_set(
 }
 
 #[tauri::command]
-fn octo_token_get(
+async fn octo_token_get(
     state: tauri::State<'_, AppState>,
     host_id: String,
 ) -> Result<Option<String>, String> {
@@ -208,7 +210,10 @@ fn octo_token_get(
 }
 
 #[tauri::command]
-fn octo_token_delete(state: tauri::State<'_, AppState>, host_id: String) -> Result<(), String> {
+async fn octo_token_delete(
+    state: tauri::State<'_, AppState>,
+    host_id: String,
+) -> Result<(), String> {
     state
         .tokens
         .delete_token(&host_id)
@@ -216,17 +221,17 @@ fn octo_token_delete(state: tauri::State<'_, AppState>, host_id: String) -> Resu
 }
 
 #[tauri::command]
-fn octo_start_discovery(app: AppHandle) -> Result<(), String> {
-    app.octo_ios_native().start_discovery()
+async fn octo_start_discovery(app: AppHandle) -> Result<(), String> {
+    app.octo_ios_native().start_discovery().await
 }
 
 #[tauri::command]
-fn octo_stop_discovery(app: AppHandle) -> Result<(), String> {
-    app.octo_ios_native().stop_discovery()
+async fn octo_stop_discovery(app: AppHandle) -> Result<(), String> {
+    app.octo_ios_native().stop_discovery().await
 }
 
 #[tauri::command]
-fn octo_share_file(
+async fn octo_share_file(
     app: AppHandle,
     name: String,
     content_base64: String,
@@ -234,21 +239,22 @@ fn octo_share_file(
 ) -> Result<(), String> {
     app.octo_ios_native()
         .share_file(&name, &content_base64, &mime_type)
+        .await
 }
 
 #[tauri::command]
-fn octo_set_badge_count(app: AppHandle, count: i64) -> Result<(), String> {
-    app.octo_ios_native().set_badge_count(count)
+async fn octo_set_badge_count(app: AppHandle, count: i64) -> Result<(), String> {
+    app.octo_ios_native().set_badge_count(count).await
 }
 
 #[tauri::command]
-fn octo_begin_background_grace(app: AppHandle) -> Result<bool, String> {
-    app.octo_ios_native().begin_background_grace()
+async fn octo_begin_background_grace(app: AppHandle) -> Result<bool, String> {
+    app.octo_ios_native().begin_background_grace().await
 }
 
 #[tauri::command]
-fn octo_end_background_grace(app: AppHandle) -> Result<(), String> {
-    app.octo_ios_native().end_background_grace()
+async fn octo_end_background_grace(app: AppHandle) -> Result<(), String> {
+    app.octo_ios_native().end_background_grace().await
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]

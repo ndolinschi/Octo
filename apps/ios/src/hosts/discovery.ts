@@ -19,21 +19,9 @@ export async function subscribeLanDiscovery(onHosts: (hosts: DiscoveredHost[]) =
     return () => {};
   }
 
-  let unlistenPlugin: () => void;
-  try {
-    const { addPluginListener } = await import("@tauri-apps/api/core");
-    const listener = await addPluginListener("octo-ios-native", "octo-lan-hosts", (payload) => {
-      parseDiscovered(payload, onHosts);
-    });
-    unlistenPlugin = () => {
-      void listener.unregister().catch(() => {});
-    };
-  } catch {
-    // Fallback to global event listener if mobile plugin listener API is absent.
-    unlistenPlugin = await listenNative("octo-lan-hosts", (payload) => {
-      parseDiscovered(payload, onHosts);
-    });
-  }
+  const unlisten = await listenNative("octo-lan-hosts", (payload) => {
+    parseDiscovered(payload, onHosts);
+  });
 
   try {
     await invokeVoid("octo_start_discovery");
@@ -42,7 +30,7 @@ export async function subscribeLanDiscovery(onHosts: (hosts: DiscoveredHost[]) =
   }
 
   return () => {
-    unlistenPlugin();
+    unlisten();
     void invokeVoid("octo_stop_discovery").catch(() => {});
   };
 }

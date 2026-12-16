@@ -20,12 +20,19 @@ function queryFlag(name: string): string | null {
   return new URLSearchParams(window.location.search).get(name);
 }
 
+function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
+  return Promise.race([promise.catch(() => fallback), new Promise<T>((resolve) => setTimeout(() => resolve(fallback), ms))]);
+}
+
+const BOOT_IO_TIMEOUT_MS = 4000;
+
 type ConnectOutcome = "connected" | "auth_error" | "unreachable";
 
 export default function App() {
   const initialDemo = useMemo(() => queryFlag("demo") === "1", []);
   const [demoMode, setDemoMode] = useState(initialDemo);
   const [loading, setLoading] = useState(!initialDemo);
+  const [bootStatus, setBootStatus] = useState("Loading Octo…");
   const [hosts, setHosts] = useState<HostProfile[]>([]);
   const [discovered, setDiscovered] = useState<DiscoveredHost[]>([]);
   const [connectingHostId, setConnectingHostId] = useState<string | null>(null);
@@ -114,9 +121,13 @@ export default function App() {
     const init = async () => {
       try {
         const [hostState, items, coldDeepLink] = await Promise.all([
-          hostStore.load(),
-          loadLocalItemsStore().then((s) => s.load()),
-          initialPairingUri ? Promise.resolve(null) : takePendingDeepLink(),
+          withTimeout(hostStore.load(), BOOT_IO_TIMEOUT_MS, { activeHostId: null, hosts: [] }),
+          withTimeout(
+            loadLocalItemsStore().then((s) => s.load()),
+            BOOT_IO_TIMEOUT_MS,
+            { notes: [], queue: [] },
+          ),
+          initialPairingUri ? Promise.resolve(null) : withTimeout(takePendingDeepLink(), BOOT_IO_TIMEOUT_MS, null),
         ]);
         if (!isAlive()) return;
         setHosts(hostState.hosts);
@@ -130,13 +141,14 @@ export default function App() {
         if (!initialDemo && !initialPairingUri && queryFlag("picker") !== "1" && hostState.activeHostId) {
           const active = hostState.hosts.find((h) => h.hostId === hostState.activeHostId);
           if (active) {
+            setBootStatus(`Connecting to ${active.name}…`);
             const outcome = await connectToHost(active);
             if (!isAlive()) return;
             if (outcome === "unreachable") {
               const cache = await loadOfflineCache();
-              const cachedProjects = await cache.getJson(active.hostId, "projects");
+              const cachedProjects = await withTimeout(cache.getJson(active.hostId, "projects"), BOOT_IO_TIMEOUT_MS, null);
               if (isAlive() && cachedProjects) {
-                const token = (await hostStore.getToken(active.hostId)) ?? "";
+                const token = (await withTimeout(hostStore.getToken(active.hostId), BOOT_IO_TIMEOUT_MS, null)) ?? "";
                 if (!isAlive()) return;
                 setConnectionError(null);
                 setTarget({
@@ -159,10 +171,12 @@ export default function App() {
     let unsubDiscovery: (() => void) | null = null;
     void subscribeLanDiscovery((list) => {
       if (alive.current) setDiscovered(list);
-    }).then((u) => {
-      if (alive.current) unsubDiscovery = u;
-      else u();
-    });
+    })
+      .then((u) => {
+        if (alive.current) unsubDiscovery = u;
+        else u();
+      })
+      .catch(() => {});
 
     return () => {
       alive.current = false;
@@ -217,7 +231,7 @@ export default function App() {
   if (loading) {
     return (
       <div className="grid min-h-dvh place-items-center bg-window text-sm text-fg-2">
-        <p>Connecting to laptop…</p>
+        <p>{bootStatus}</p>
       </div>
     );
   }

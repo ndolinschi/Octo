@@ -27,6 +27,7 @@ export function PairingFlow({
   const initialParsed = initialRawInput ? parsePairingInput(initialRawInput) : null;
   const [qrInput, setQrInput] = useState(initialRawInput ?? "");
   const [baseUrl, setBaseUrl] = useState(initialParsed?.preferredBaseUrl ?? initialBaseUrl ?? discoveredHosts[0]?.urls[0] ?? "");
+  const [baseUrlTouched, setBaseUrlTouched] = useState(Boolean(initialParsed?.preferredBaseUrl ?? initialBaseUrl));
   const [code, setCode] = useState(initialParsed?.code ?? "");
   const [deviceName, setDeviceName] = useState(defaultDeviceName);
   const [busy, setBusy] = useState(false);
@@ -41,13 +42,17 @@ export function PairingFlow({
     hostName?: string;
   } | null>(null);
   const pollStop = useRef(false);
+  const effectiveBaseUrl = baseUrlTouched ? baseUrl : baseUrl || (discoveredHosts[0]?.urls[0] ?? "");
 
   const applyParsedInput = (raw: string) => {
     setQrInput(raw);
     const parsed = parsePairingInput(raw);
     if (!parsed) return;
     setCode(parsed.code);
-    if (parsed.preferredBaseUrl) setBaseUrl(parsed.preferredBaseUrl);
+    if (parsed.preferredBaseUrl) {
+      setBaseUrlTouched(true);
+      setBaseUrl(parsed.preferredBaseUrl);
+    }
   };
 
   useEffect(() => {
@@ -131,7 +136,7 @@ export function PairingFlow({
   const submitClaim = async () => {
     setError(null);
     const parsed = parsePairingInput(qrInput);
-    const candidateUrl = normalizeBaseUrl(baseUrl) ?? parsed?.preferredBaseUrl ?? null;
+    const candidateUrl = normalizeBaseUrl(effectiveBaseUrl) ?? parsed?.preferredBaseUrl ?? null;
     const formattedCode = formatPairingCode(code || parsed?.code || "");
     if (!candidateUrl) {
       setError("Enter your laptop's Wi-Fi address or Cloudflare URL.");
@@ -251,6 +256,35 @@ export function PairingFlow({
         Scan QR code with Camera
       </button>
 
+      {discoveredHosts.length > 0 && (
+        <div className="flex flex-col gap-1.5">
+          <p className="text-xs text-fg-3">Nearby on Wi-Fi</p>
+          <div className="flex flex-col gap-1.5">
+            {discoveredHosts.map((d) => {
+              const url = d.urls[0];
+              const selected = Boolean(url && effectiveBaseUrl === url);
+              return (
+                <button
+                  key={`${d.hostId ?? d.name}-${url ?? ""}`}
+                  type="button"
+                  onClick={() => {
+                    if (!url) return;
+                    setBaseUrlTouched(true);
+                    setBaseUrl(url);
+                  }}
+                  className={`flex items-center justify-between gap-2 rounded-md border px-3 py-2 text-left touch:min-h-[44px] ${
+                    selected ? "border-primary bg-primary/10 text-fg" : "border-line bg-raised text-fg hover:bg-hover"
+                  }`}
+                >
+                  <span className="truncate text-xs font-medium">{d.hostName ?? d.name}</span>
+                  <span className="truncate font-mono text-[11px] text-fg-3">{url ?? "Resolving…"}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       <div className="flex flex-col gap-1.5">
         <label htmlFor="octo-qr-paste" className="text-xs text-fg-3">
           Or paste QR link / pairing URI
@@ -272,8 +306,11 @@ export function PairingFlow({
         <input
           id="octo-host-url"
           type="url"
-          value={baseUrl}
-          onChange={(e) => setBaseUrl(e.target.value)}
+          value={effectiveBaseUrl}
+          onChange={(e) => {
+            setBaseUrlTouched(true);
+            setBaseUrl(e.target.value);
+          }}
           placeholder="http://192.168.1.42:8799 or https://…trycloudflare.com"
           className="rounded-md border border-line bg-raised px-3 py-2 font-mono text-xs text-fg placeholder:text-fg-3 touch:min-h-[44px] touch:text-input-touch"
         />

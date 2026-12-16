@@ -10,6 +10,7 @@ name = "octo_ios_native"
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 tauri = { version = "~2.12.5", default-features = false }
 
 [target.'cfg(target_os = "ios")'.dependencies]
@@ -17,6 +18,3 @@ tauri = { version = "~2.12.5", default-features = false, features = ["wry"] }
 
 [build-dependencies]
 tauri-plugin = { version = "~2.7.2", features = ["build"] }
-
-[dev-dependencies]
-serde_json = "1"

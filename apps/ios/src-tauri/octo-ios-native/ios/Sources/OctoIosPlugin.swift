@@ -51,18 +51,14 @@ public final class OctoIosPlugin: Plugin {
             }
             self.browser = browser
             browser.start(queue: self.browserQueue)
-            DispatchQueue.main.async {
-                invoke.resolve()
-            }
+            invoke.resolve()
         }
     }
 
     @objc public func stopDiscovery(_ invoke: Invoke) {
         browserQueue.async { [weak self] in
             self?.stopBrowserLocked()
-            DispatchQueue.main.async {
-                invoke.resolve()
-            }
+            invoke.resolve()
         }
     }
 
