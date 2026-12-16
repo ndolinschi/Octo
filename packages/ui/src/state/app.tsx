@@ -164,19 +164,21 @@ export function AppProvider(props: { bridge: Bridge; bridgeUrl: string; shell: S
     const check = async () => {
       window.clearTimeout(timer);
       checking = true;
+      // Every read has a deadline: one that is never answered must not hold the first load ("Connecting…") for good.
+      // Coming online (or cold-starting from offline cache), the project list and config are asked for alongside health.
+      const coldStart = healthRef.current !== "online";
+      const listP = coldStart ? withDeadline(bridge.listProjects()) : null;
+      const cfgP = coldStart ? withDeadline(bridge.getConfig()) : null;
+      listP?.catch(() => undefined);
+      cfgP?.catch(() => undefined);
       try {
-        // Every read has a deadline: one that is never answered must not hold the first load ("Connecting…") for good.
-        // Coming online, the project list and the config are asked for with the health check, not after it: the shell
-        // settles one round trip sooner. Their failure counts only when the service answered (else health's does).
-        const first = healthRef.current !== "online" ? withDeadline(Promise.all([bridge.listProjects(), bridge.getConfig()])) : null;
-        first?.catch(() => undefined);
         const h = await withDeadline(bridge.health());
         if (cancelled) return;
         setClockOffset(bridge.clockOffset?.() ?? 0);
         setVersion(h.commit ? `${h.version} (${h.commit})` : h.version);
         setRouterVersion(h.router_version ?? null);
-        if (first) {
-          const [list, cfg] = await first;
+        if (listP && cfgP) {
+          const [list, cfg] = await Promise.all([listP, cfgP]);
           if (cancelled) return;
           applyProjects(list);
           setConfig(cfg);
@@ -187,8 +189,15 @@ export function AppProvider(props: { bridge: Bridge; bridgeUrl: string; shell: S
         setHealth("online");
       } catch (e) {
         if (cancelled) return;
+        const why = causeOf(e);
+        if (why !== "refused" && listP && cfgP) {
+          const [listRes, cfgRes] = await Promise.allSettled([listP, cfgP]);
+          if (cancelled) return;
+          if (listRes.status === "fulfilled") applyProjects(listRes.value);
+          if (cfgRes.status === "fulfilled") setConfig(cfgRes.value);
+        }
         failures.current += 1;
-        setCause(causeOf(e));
+        setCause(why);
         healthRef.current = "offline";
         setHealth("offline");
       }

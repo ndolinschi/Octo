@@ -51,7 +51,7 @@ export function DialogFrame(
 
   return (
     <div className={cn("fixed inset-0 z-50 flex flex-col items-center justify-center p-3", SHEET_OUTER)} inert={state === "closed"}>
-      <div className="octo-scrim fixed inset-0 bg-scrim" data-state={state} onMouseDown={onClose} aria-hidden />
+      <div className="octo-scrim fixed inset-0 bg-scrim" data-state={state} onClick={onClose} aria-hidden />
       <div
         ref={panel}
         role="dialog"

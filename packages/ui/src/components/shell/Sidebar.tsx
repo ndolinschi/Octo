@@ -1,4 +1,4 @@
-import { House, Plus, Search, Settings, type LucideIcon } from "lucide-react";
+import { House, Laptop, Plus, Search, Settings, StickyNote, type LucideIcon } from "lucide-react";
 import { navigate } from "../../lib/route";
 import { Glyph } from "../primitives/Glyph";
 import { lazy, Suspense, useRef, type ReactNode } from "react";
@@ -66,7 +66,8 @@ export function Sidebar(props: {
   const canCreate = health === "online";
   const phone = usePhone();
   // Remote access: a device never creates a project (local only, and it needs the computer's folder dialog).
-  const device = useHost().remoteDevice !== undefined;
+  const host = useHost();
+  const device = host.remoteDevice !== undefined;
   const nav = useRef<HTMLElement>(null);
 
   return (
@@ -117,6 +118,26 @@ export function Sidebar(props: {
         </div>
 
         <div className="relative mt-2 shrink-0 border-t border-line pt-2">
+          {phone && host.openLocalDrawer && (
+            <NavRow
+              icon={StickyNote}
+              label="On this device"
+              onClick={() => {
+                props.onPick();
+                host.openLocalDrawer?.();
+              }}
+            />
+          )}
+          {phone && host.openHostSwitcher && (
+            <NavRow
+              icon={Laptop}
+              label="Laptops"
+              onClick={() => {
+                props.onPick();
+                host.openHostSwitcher?.();
+              }}
+            />
+          )}
           <NavRow icon={Settings} label="Settings" warm="settings" onClick={props.onSettings} />
         </div>
       </div>

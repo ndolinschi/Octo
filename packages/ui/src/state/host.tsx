@@ -1,7 +1,7 @@
 import { createContext, useContext } from "react";
 import type { RemoteDevice } from "../lib/remoteDevice";
 
-/** What an embedding shell (e.g. an editor) can offer the UI. Every member is optional. */
+/** What an embedding shell (e.g. an editor or iOS wrapper) can offer the UI. Every member is optional. */
 export type HostCapabilities = {
   openFile?(path: string, folderLabel?: string): void;
   openProjectInEditor?(projectId: string): void;
@@ -16,10 +16,24 @@ export type HostCapabilities = {
   /** Direction 7: force the phone layout (the mobile web client) or keep the desktop one; omitted: `PHONE_QUERY` decides. */
   layout?: "phone" | "desktop";
   /**
-   * Remote access: the UI runs on a paired device (the mobile web client). What the harness refuses to a device (project
-   * changes, commands, local-only settings; sends when it is read-only) is hidden or disabled (`lib/remoteDevice`).
+   * Remote access: the UI runs on a paired device (mobile web or native iPad/iOS client). What the harness refuses to a
+   * device is hidden or disabled (`lib/remoteDevice`).
    */
   remoteDevice?: RemoteDevice;
+  /** Native notification delivery when `window.Notification` is unavailable (iOS WKWebView). */
+  notify?(event: { id: string; title: string; body: string; onClick?: () => void }): void;
+  /** Native app icon badge count sync. */
+  setBadgeCount?(count: number): void;
+  /** Native haptic feedback for key mobile interactions. */
+  haptic?(kind: "selection" | "impact" | "success" | "error"): void;
+  /** Native file share sheet (iOS UIActivityViewController). */
+  shareFile?(file: { name: string; content: string | Uint8Array; mimeType: string }): Promise<void>;
+  /** Opens the native laptop host picker / pairing switcher. */
+  openHostSwitcher?(): void;
+  /** Opens the native iPad local scratchpad notes and offline prompt queue drawer. */
+  openLocalDrawer?(): void;
+  /** Metadata about the active offline snapshot when browsing a cached laptop offline. */
+  offlineSnapshot?: { cachedAt: string; hostName: string } | null;
 };
 
 const HostContext = createContext<HostCapabilities>({});
@@ -29,3 +43,5 @@ export const HostProvider = HostContext.Provider;
 export function useHost(): HostCapabilities {
   return useContext(HostContext);
 }
+
+export { hydratePrefs, onPrefWrite, snapshotPrefs } from "../lib/storage";

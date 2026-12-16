@@ -11,7 +11,7 @@ import { useOptionalComments } from "../../state/comments";
 import { useProject } from "../../state/project";
 import { useOptionalWorkspace } from "../../state/workspace/WorkspaceProvider";
 import type { ComposerProps } from "./Composer";
-import { appendToDraft, applyCrossProjectDraft, draftOf } from "./composerDraft";
+import { appendToDraft, applyCrossProjectDraft, draftOf, loadPersistedDraft, persistProjectDraft } from "./composerDraft";
 import { registerChatInsert, registerChatSubmit } from "../../state/chatInsert";
 import { useLatest } from "../../lib/hooks";
 import type { QueuedMessage } from "./ComposerPills";
@@ -84,7 +84,8 @@ function useQueue(memory: TabMemory | undefined, tab: TabId) {
  */
 export function useOrchestratorComposer(tab: TabId): Omit<ComposerProps, "comments"> & { commentCount: number; designNoteCount: number } {
   const { health, config, bridge } = useApp();
-  const device = useHost().remoteDevice;
+  const host = useHost();
+  const device = host.remoteDevice;
   const { projectId, project, state, running, send, cancel, live, update, loadFailures, applySession } = useProject();
   const isBotsHost = projectId === "__bots__";
   const ws = useOptionalWorkspace();
@@ -109,7 +110,33 @@ export function useOrchestratorComposer(tab: TabId): Omit<ComposerProps, "commen
   const current = pending ?? (botEntry?.model || project?.models.orchestrator) ?? null;
   const queue = useQueue(memory, key);
   const draft = useMemo(() => (memory ? draftOf(memory, key) : undefined), [memory, key]);
-  useEffect(() => applyCrossProjectDraft(draft, projectId, activeSessionId), [draft, projectId, activeSessionId]);
+  useEffect(() => {
+    if (!draft) return;
+    applyCrossProjectDraft(draft, projectId, activeSessionId);
+    if (!draft.value) {
+      const saved = loadPersistedDraft(projectId, key);
+      if (saved) {
+        const seed = draft.join(() => undefined);
+        seed.save(saved);
+        seed.leave();
+      }
+    }
+    let timer = 0;
+    let dirty = false;
+    const member = draft.join((text) => {
+      dirty = true;
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        dirty = false;
+        persistProjectDraft(projectId, key, text);
+      }, 400);
+    });
+    return () => {
+      window.clearTimeout(timer);
+      member.leave();
+      if (dirty) persistProjectDraft(projectId, key, draft.value);
+    };
+  }, [draft, projectId, activeSessionId, key]);
   // G4: "Add to chat" (editor, file tree) appends a file mention to this draft and brings the composer up.
   const focusChat = ws?.focusChat;
   const embeddedBot = isBotsHost && tab.startsWith("bot:");
@@ -146,7 +173,13 @@ export function useOrchestratorComposer(tab: TabId): Omit<ComposerProps, "commen
       const attachments = [...(extra?.attachments ?? []), ...(preparedDesign?.attachments ?? [])];
       const mode = sessionBacked ? null : modeToSend(override, project?.mode);
       const opts = { ...(mode ? { mode } : {}), ...(attachments.length ? { attachments } : {}) };
-      await send(body, Object.keys(opts).length ? opts : undefined);
+      try {
+        await send(body, Object.keys(opts).length ? opts : undefined);
+        host.haptic?.("success");
+      } catch (err) {
+        host.haptic?.("error");
+        throw err;
+      }
       prepared?.commit();
       if (preparedDesign) {
         setStagedDesignNotes(
@@ -156,7 +189,7 @@ export function useOrchestratorComposer(tab: TabId): Omit<ComposerProps, "commen
       }
       if (!sessionBacked) setOverride(null);
     },
-    [comments, bridge.uploadAttachment, projectId, send, override, setOverride, project?.mode, sessionBacked],
+    [comments, bridge.uploadAttachment, host, projectId, send, override, setOverride, project?.mode, sessionBacked],
   );
   // The next queued message goes out once per completed turn (not after a failure or a stop); a send that fails puts it
   // back, where its pill shows it is still waiting.

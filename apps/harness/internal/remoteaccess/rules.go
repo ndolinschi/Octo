@@ -15,6 +15,9 @@ const (
 	ClassSend   Class = "send"
 	ClassAnswer Class = "answer"
 	ClassStop   Class = "stop"
+	// ClassWorkspace is allowed only on the local network listener (TransportLAN) from a private/LAN peer
+	// for an active, non-read-only device with FullWorkspace enabled. Never allowed over a public tunnel.
+	ClassWorkspace Class = "workspace"
 )
 
 type rule struct {
@@ -23,11 +26,11 @@ type rule struct {
 	class   Class
 }
 
-// rules is the allow-list of the tunnel listener, first match wins. Anything that matches no rule is denied, so a
-// route added to the bridge later is closed through the tunnel until it is classified here
+// rules is the allow-list of the remote listener, first match wins. Anything that matches no rule is denied, so a
+// route added to the bridge later is closed through remote access until it is classified here
 // (TestEveryBridgeRouteIsClassified reads the bridge's route table and fails for an unclassified one).
 var rules = []rule{
-	// Local only, whatever the method.
+	// Local only, whatever the method or transport.
 	{"*", "/v1/settings", ClassDeny},
 	{"*", "/v1/diagnostics", ClassDeny},
 	{"*", "/v1/fs/**", ClassDeny},
@@ -45,50 +48,13 @@ var rules = []rule{
 	{"DELETE", "/v1/projects/*", ClassDeny},
 	{"*", "/v1/projects/*/secrets", ClassDeny},
 	{"*", "/v1/projects/*/secrets/**", ClassDeny},
-	{"*", "/v1/projects/*/lsp", ClassDeny},
-	{"*", "/v1/projects/*/lsp/**", ClassDeny},
 	{"*", "/v1/projects/*/browser", ClassDeny},
 	{"*", "/v1/projects/*/browser/**", ClassDeny},
-	{"*", "/v1/projects/*/commands/**", ClassDeny},
-	{"POST", "/v1/projects/*/runs", ClassDeny},
-	{"POST", "/v1/projects/*/runs/**", ClassDeny},
-	{"*", "/v1/projects/*/processes", ClassDeny},
-	{"*", "/v1/projects/*/processes/**", ClassDeny},
-	{"*", "/v1/projects/*/terminals", ClassDeny},
-	{"*", "/v1/projects/*/terminals/**", ClassDeny},
-	{"POST", "/v1/projects/*/complete", ClassDeny},
-	{"PUT", "/v1/projects/*/files/content", ClassDeny},
-	{"POST", "/v1/projects/*/files/mkdir", ClassDeny},
-	{"POST", "/v1/projects/*/files/rename", ClassDeny},
-	{"DELETE", "/v1/projects/*/files/entry", ClassDeny},
-	{"POST", "/v1/projects/*/changes/*/revert", ClassDeny},
-	{"POST", "/v1/projects/*/rewind", ClassDeny},
-	{"POST", "/v1/projects/*/compact", ClassDeny},
-	{"POST", "/v1/projects/*/clear", ClassDeny},
-	{"POST", "/v1/projects/*/sessions/*/rewind", ClassDeny},
-	{"POST", "/v1/projects/*/sessions/*/compact", ClassDeny},
-	{"POST", "/v1/projects/*/sessions/*/clear", ClassDeny},
-	{"*", "/v1/projects/*/facts", ClassDeny},
-	{"*", "/v1/projects/*/facts/**", ClassDeny},
-	{"PUT", "/v1/projects/*/memory/**", ClassDeny},
-	{"DELETE", "/v1/projects/*/memory/**", ClassDeny},
-	{"POST", "/v1/projects/*/notes", ClassDeny},
-	{"PATCH", "/v1/projects/*/notes/*", ClassDeny},
-	{"DELETE", "/v1/projects/*/notes/*", ClassDeny},
-	{"DELETE", "/v1/projects/*/approval-rules/*", ClassDeny},
-	{"PATCH", "/v1/projects/*/sessions/*", ClassDeny},
-	{"DELETE", "/v1/projects/*/sessions/*", ClassDeny},
-	{"POST", "/v1/projects/*/reviews", ClassDeny},
-	{"POST", "/v1/projects/*/reviews/**", ClassDeny},
-	{"PATCH", "/v1/projects/*/reviews/**", ClassDeny},
-	{"DELETE", "/v1/projects/*/reviews/**", ClassDeny},
-	{"DELETE", "/v1/projects/*/review-workspace", ClassDeny},
 	{"DELETE", "/v1/projects/*/sessions", ClassDeny},
 	{"POST", "/v1/projects/*/sessions/import", ClassDeny},
-	{"POST", "/v1/projects/*/sessions/*/worktree", ClassDeny},
-	{"POST", "/v1/projects/*/branches/switch", ClassDeny},
 	{"DELETE", "/v1/sessions", ClassDeny},
 	{"GET", "/v1/sessions/importable", ClassDeny},
+	{"DELETE", "/v1/projects/*/approval-rules/*", ClassDeny},
 	// Bots: creating/deleting bots, editing settings/schedules/skills, rotating webhooks, computer mutations, and inbound webhooks are local only.
 	{"POST", "/v1/bots", ClassDeny},
 	{"POST", "/v1/bots/bootstrap", ClassDeny},
@@ -106,6 +72,45 @@ var rules = []rule{
 	{"PATCH", "/v1/bot-skills/*", ClassDeny},
 	{"DELETE", "/v1/bot-skills/*", ClassDeny},
 	{"*", "/v1/webhooks/**", ClassDeny},
+
+	// Workspace: full interactive workspace on trusted LAN only (opt-in per device).
+	{"*", "/v1/projects/*/lsp", ClassWorkspace},
+	{"*", "/v1/projects/*/lsp/**", ClassWorkspace},
+	{"*", "/v1/projects/*/commands/**", ClassWorkspace},
+	{"POST", "/v1/projects/*/runs", ClassWorkspace},
+	{"POST", "/v1/projects/*/runs/**", ClassWorkspace},
+	{"*", "/v1/projects/*/processes", ClassWorkspace},
+	{"*", "/v1/projects/*/processes/**", ClassWorkspace},
+	{"*", "/v1/projects/*/terminals", ClassWorkspace},
+	{"*", "/v1/projects/*/terminals/**", ClassWorkspace},
+	{"POST", "/v1/projects/*/complete", ClassWorkspace},
+	{"PUT", "/v1/projects/*/files/content", ClassWorkspace},
+	{"POST", "/v1/projects/*/files/mkdir", ClassWorkspace},
+	{"POST", "/v1/projects/*/files/rename", ClassWorkspace},
+	{"DELETE", "/v1/projects/*/files/entry", ClassWorkspace},
+	{"POST", "/v1/projects/*/changes/*/revert", ClassWorkspace},
+	{"POST", "/v1/projects/*/rewind", ClassWorkspace},
+	{"POST", "/v1/projects/*/compact", ClassWorkspace},
+	{"POST", "/v1/projects/*/clear", ClassWorkspace},
+	{"POST", "/v1/projects/*/sessions/*/rewind", ClassWorkspace},
+	{"POST", "/v1/projects/*/sessions/*/compact", ClassWorkspace},
+	{"POST", "/v1/projects/*/sessions/*/clear", ClassWorkspace},
+	{"*", "/v1/projects/*/facts", ClassWorkspace},
+	{"*", "/v1/projects/*/facts/**", ClassWorkspace},
+	{"PUT", "/v1/projects/*/memory/**", ClassWorkspace},
+	{"DELETE", "/v1/projects/*/memory/**", ClassWorkspace},
+	{"POST", "/v1/projects/*/notes", ClassWorkspace},
+	{"PATCH", "/v1/projects/*/notes/*", ClassWorkspace},
+	{"DELETE", "/v1/projects/*/notes/*", ClassWorkspace},
+	{"PATCH", "/v1/projects/*/sessions/*", ClassWorkspace},
+	{"DELETE", "/v1/projects/*/sessions/*", ClassWorkspace},
+	{"POST", "/v1/projects/*/reviews", ClassWorkspace},
+	{"POST", "/v1/projects/*/reviews/**", ClassWorkspace},
+	{"PATCH", "/v1/projects/*/reviews/**", ClassWorkspace},
+	{"DELETE", "/v1/projects/*/reviews/**", ClassWorkspace},
+	{"DELETE", "/v1/projects/*/review-workspace", ClassWorkspace},
+	{"POST", "/v1/projects/*/sessions/*/worktree", ClassWorkspace},
+	{"POST", "/v1/projects/*/branches/switch", ClassWorkspace},
 
 	// Send: messages and what shapes them.
 	{"POST", "/v1/projects/*/messages", ClassSend},

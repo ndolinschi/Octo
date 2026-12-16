@@ -4,6 +4,7 @@ import { answerFor, keyAction, optionAnswer, type ApprovalAction, type Resolutio
 import { describeRule, ruleError } from "../../lib/v7/rules";
 import { errorMessage } from "../../lib/format";
 import { FOCUSED_ONCE, quietFocus } from "../../lib/quietFocus";
+import { useHost } from "../../state/host";
 
 /** Which control is waiting for the bridge (its button shows the pressed state; the others are disabled). */
 export type Busy = ApprovalAction | `option:${string}` | null;
@@ -28,6 +29,7 @@ export function useApprovalCard(props: {
   onResolved(resolution: Resolution): void;
 }) {
   const { approval, card, onResolve, onResolved } = props;
+  const host = useHost();
   const [busy, setBusy] = useState<Busy>(null);
   const [error, setError] = useState<string | null>(null);
   const [noteOpen, setNoteOpen] = useState(false);
@@ -44,17 +46,21 @@ export function useApprovalCard(props: {
       setError(null);
       try {
         await onResolve(approval.id, answer);
+        host.haptic?.("success");
         onResolved(resolution);
       } catch (e) {
         // 404: someone else (another window, the timer, a cancel) answered first; the card closes as resolved elsewhere.
         if (codeOf(e) === "not_found") onResolved({ decision: "deny", by: "elsewhere" });
-        else setError(ruleError(codeOf(e)) ?? `Your answer did not reach Octo's local service: ${errorMessage(e)}. Try again.`);
+        else {
+          host.haptic?.("error");
+          setError(ruleError(codeOf(e)) ?? `Your answer did not reach Octo's local service: ${errorMessage(e)}. Try again.`);
+        }
       } finally {
         inFlight.current = false;
         setBusy(null);
       }
     },
-    [approval.id, onResolve, onResolved],
+    [approval.id, host, onResolve, onResolved],
   );
 
   const act = useCallback(

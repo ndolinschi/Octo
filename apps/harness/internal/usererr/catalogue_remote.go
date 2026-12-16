@@ -22,6 +22,14 @@ func TunnelFailed(details string) *Error {
 	}
 }
 
+// LANFailed: the LAN listener failed to bind or start; details is the OS listen error.
+func LANFailed(details string) *Error {
+	return &Error{
+		Code: "lan_failed", Message: "Local network access could not be started.",
+		Hint: "Check your firewall or local port setting, then try again.", Action: ActionRetry, Details: clip(details),
+	}
+}
+
 // Remote is every other remote-access refusal, by its code. An unknown code is a plain refusal.
 func Remote(code string) *Error {
 	e := &Error{Code: code}

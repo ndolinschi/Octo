@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { connectionText, projectCounts, waitingText, workingText } from "../../lib/statusBar";
 import { useApp } from "../../state/app";
+import { useHost } from "../../state/host";
 import { navigate } from "../../lib/route";
 import { Spinner } from "../primitives/Status";
 import { StateGlyph } from "../primitives/StateGlyph";
@@ -15,6 +16,7 @@ import { StatusButton } from "./StatusButton";
  */
 export function StatusBar(props: { home: boolean; startRef(el: HTMLElement | null): void; endRef(el: HTMLElement | null): void }) {
   const { projects, health, retry, cause } = useApp();
+  const host = useHost();
   // UX-03: a project waiting for the person is counted as waiting, not working (waiting wins).
   const counts = useMemo(() => projectCounts(projects), [projects]);
   // Home lists the projects at work itself (its tiles): the item would only repeat it.
@@ -27,7 +29,7 @@ export function StatusBar(props: { home: boolean; startRef(el: HTMLElement | nul
       data-status-bar
       // Polish step 2 (F4): the first item's glyph starts on the sidebar's glyph column (24 = 16 here + the button's 8), the last
       // item's text ends on the panel's right edge (the button's 8px inset is the gutter); one size (12px), one colour.
-      className="flex h-ctl-sm shrink-0 items-center gap-4 overflow-hidden pr-2 pl-4 text-xs text-fg-2 [@media(max-height:599px)]:hidden"
+      className="flex h-ctl-sm shrink-0 items-center gap-4 overflow-hidden pr-2 pl-4 text-xs text-fg-2 touch:h-ctl-md [@media(max-height:599px)]:hidden"
     >
       <div
         ref={props.startRef}
@@ -48,6 +50,16 @@ export function StatusBar(props: { home: boolean; startRef(el: HTMLElement | nul
         )}
         <div ref={props.endRef} className="flex shrink-0 items-center gap-1 empty:hidden" />
         <RemoteIndicator />
+        {host.openLocalDrawer && (
+          <StatusButton className="touch-hit shrink-0" title="Local scratchpad and offline prompt queue (⌘⇧L)" onClick={host.openLocalDrawer}>
+            Local
+          </StatusButton>
+        )}
+        {host.openHostSwitcher && (
+          <StatusButton className="touch-hit shrink-0" title="Switch or pair laptop" onClick={host.openHostSwitcher}>
+            Laptops
+          </StatusButton>
+        )}
         {connection && (
           <StatusButton className="shrink-0" title={connection.hint} onClick={retry} disabled={health === "checking"}>
             {health === "checking" ? <Spinner size="xs" /> : <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-err" />}

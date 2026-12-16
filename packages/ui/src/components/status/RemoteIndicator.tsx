@@ -9,7 +9,7 @@ const View = lazy(() => import("./RemoteIndicatorView").then((m) => ({ default: 
  */
 export function RemoteIndicator() {
   const { shell, bridge } = useApp();
-  if (shell === "web" || !bridge.remoteAccess) return null;
+  if (shell === "web" || shell === "ios" || !bridge.remoteAccess) return null;
   return (
     <Suspense fallback={null}>
       <View />

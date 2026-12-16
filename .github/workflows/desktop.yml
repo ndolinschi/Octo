@@ -32,12 +32,14 @@ jobs:
       - run: pnpm --filter @octo/agent-client test
       - run: pnpm --filter @octo/ui test
       - run: pnpm --filter @octo/desktop test
-      # The mobile web client (the root `test` and `build` scripts do not include it)
+      # The mobile web client and iOS wrapper (tested & built alongside desktop)
       - run: pnpm --filter @octo/web test
+      - run: pnpm --filter @octo/ios test
       # layer-imports ESLint rule (import cycles are checked by `pnpm lint`)
       - run: pnpm test:scripts
       - run: pnpm --filter @octo/desktop build
       - run: pnpm --filter @octo/web build
+      - run: pnpm --filter @octo/ios build
       # Initial JS (gzip) must stay within the budget recorded in the script.
       - run: node scripts/check-bundle-size.mjs
 
@@ -84,6 +86,12 @@ jobs:
       # two-sidecar start order with fake binaries (router off / on / failing, shutdown order, restart) - no WebKit needed.
       - working-directory: apps/desktop/src-tauri
         run: cargo test -p octo-sidecar
+      - working-directory: apps/ios/src-tauri
+        run: cargo fmt --check
+      - working-directory: apps/ios/src-tauri
+        run: cargo clippy -p octo-ios-core --all-targets -- -D warnings
+      - working-directory: apps/ios/src-tauri
+        run: cargo test -p octo-ios-core
 
   # The desktop app ships for macOS, but every other job runs on Linux. This one builds the frontend (case-sensitive
   # imports and file names), runs the harness unit tests and checks the Tauri shell where it really runs. The repository

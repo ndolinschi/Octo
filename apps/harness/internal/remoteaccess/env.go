@@ -13,6 +13,8 @@ import (
 // Settings (environment, or harness.env). None of them can be changed through the API.
 const (
 	EnvAddr       = "HARNESS_REMOTE_ADDR"
+	EnvLANAddr    = "HARNESS_REMOTE_LAN_ADDR"
+	EnvMDNS       = "HARNESS_REMOTE_MDNS"
 	EnvWebDir     = "HARNESS_REMOTE_WEB_DIR"
 	EnvWebProxy   = "HARNESS_REMOTE_WEB_PROXY"
 	EnvAllow      = "HARNESS_REMOTE_ALLOW"
@@ -30,6 +32,22 @@ func OptionsFromEnv(o *Options, getenv func(string) string) error {
 	if o.Addr != "" {
 		if err := CheckAddr(o.Addr); err != nil {
 			return err
+		}
+	}
+	o.LANAddr = strings.TrimSpace(getenv(EnvLANAddr))
+	if o.LANAddr != "" {
+		if err := CheckLANAddr(o.LANAddr); err != nil {
+			return err
+		}
+	}
+	if v := strings.TrimSpace(getenv(EnvMDNS)); v != "" {
+		switch strings.ToLower(v) {
+		case "0", "false":
+			o.DisableMDNS = true
+		case "1", "true":
+			o.DisableMDNS = false
+		default:
+			return fmt.Errorf("%s must be 1/true or 0/false (got %q)", EnvMDNS, v)
 		}
 	}
 	o.WebDir = strings.TrimSpace(getenv(EnvWebDir))

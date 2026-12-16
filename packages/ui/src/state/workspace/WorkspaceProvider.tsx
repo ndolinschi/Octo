@@ -5,8 +5,10 @@ import { botHref, hrefFor } from "../../lib/route";
 import { jsonCodec, loadPref, newTabTargetCodec, numberCodec, PREFS, readPref, usePersistentState, writePref } from "../../lib/storage";
 import { lastSessionCodec } from "../projectCache";
 import { changedFileCount } from "../../lib/statusBar";
+import { deviceMayOpenTool, type RemoteDevice } from "../../lib/remoteDevice";
 import { isTabEnabled, type TabFeatureFlags } from "../../lib/tabFlags";
 import { useApp } from "../app";
+import { useHost } from "../host";
 import { useNav, type WorkspaceApi } from "../nav";
 import { useProject } from "../project";
 import { useTabFlags } from "../tabFlags";
@@ -212,10 +214,11 @@ const CHAT_SPLIT_CODEC = numberCodec(CHAT_MIN_WIDTH, 4000, CHAT_SPLIT_DEFAULT);
 
 const BOTS_HOST_TOOLS = new Set<ToolTab>(["files", "browser", "terminal", "side"]);
 
-function tabAllowed(ref: L.TabRef | null, tabFlags: TabFeatureFlags, memoryBlocked: boolean, botsHost: boolean): boolean {
-  if (ref?.kind === "browser") return tabFlags.browser;
-  if (ref?.kind === "terminal") return tabFlags.terminal;
-  if (ref?.kind === "tool") return isTabEnabled(tabFlags, ref.tool, { memoryBlocked }) && (!botsHost || BOTS_HOST_TOOLS.has(ref.tool));
+function tabAllowed(ref: L.TabRef | null, tabFlags: TabFeatureFlags, memoryBlocked: boolean, botsHost: boolean, remoteDevice?: RemoteDevice): boolean {
+  if (ref?.kind === "browser") return tabFlags.browser && deviceMayOpenTool(remoteDevice, "browser");
+  if (ref?.kind === "terminal") return tabFlags.terminal && deviceMayOpenTool(remoteDevice, "terminal");
+  if (ref?.kind === "tool")
+    return isTabEnabled(tabFlags, ref.tool, { memoryBlocked }) && (!botsHost || BOTS_HOST_TOOLS.has(ref.tool)) && deviceMayOpenTool(remoteDevice, ref.tool);
   if (ref?.kind === "bot") return !hasBotTabs() || Boolean(getBotTabState(ref.botId)?.visible);
   if (ref?.kind === "plugin") return isPluginPanelAllowed(ref.pluginId, ref.viewId);
   return true;
@@ -307,6 +310,7 @@ export function WorkspaceProvider({
 }) {
   const nav = useNav();
   const tabFlags = useTabFlags();
+  const remoteDevice = useHost().remoteDevice;
   const { projectId, project, state, clearSide, synced, parallel, onEvent } = useProject();
   const botsHost = projectId === "__bots__";
   const botTabsRev = useBotTabsStructureRevision();
@@ -641,7 +645,8 @@ export function WorkspaceProvider({
 
   const value = useMemo<WorkspaceValue>(() => {
     const memoryBlocked = project?.memory?.auto_memory === "blocked";
-    const toolEnabled = (tool: ToolTab) => isTabEnabled(tabFlags, tool, { memoryBlocked }) && (!botsHost || BOTS_HOST_TOOLS.has(tool));
+    const toolEnabled = (tool: ToolTab) =>
+      isTabEnabled(tabFlags, tool, { memoryBlocked }) && (!botsHost || BOTS_HOST_TOOLS.has(tool)) && deviceMayOpenTool(remoteDevice, tool);
     const ensureRoomy = (tab: TabId) => {
       const g = L.groupOf(layoutRef.current, tab);
       if (g && !g.tabs.includes(L.CHAT) && g.size < FILE_GROUP_MIN_FRACTION)
@@ -657,7 +662,7 @@ export function WorkspaceProvider({
       getId: (r: L.TabRef | null) => string | undefined,
       onMeta?: (id: string, tab: TabId) => void,
     ): TabId => {
-      if (!tabFlags[tool]) return L.CHAT;
+      if (!toolEnabled(tool)) return L.CHAT;
       const cur = layoutRef.current;
       const found =
         !id && !newTab
@@ -1051,14 +1056,16 @@ export function WorkspaceProvider({
         const g = L.groupOf(layoutRef.current, tab);
         if (g) requestClose(g.tabs.slice(g.tabs.indexOf(tab) + 1));
       },
-      canReopen: closedTabs.some((c) => !isChatDup(c.tab, effectiveChatId, botsHost) && tabAllowed(L.parseTab(c.tab), tabFlags, memoryBlocked, botsHost)),
+      canReopen: closedTabs.some(
+        (c) => !isChatDup(c.tab, effectiveChatId, botsHost) && tabAllowed(L.parseTab(c.tab), tabFlags, memoryBlocked, botsHost, remoteDevice),
+      ),
       reopenClosed: () => {
         const { entry, rest } = takeClosed(
           closedTabs,
           (t) =>
             isChatDup(t, effectiveChatRef.current, botsHost) ||
             !!L.groupOf(layoutRef.current, t) ||
-            !tabAllowed(L.parseTab(t), tabFlags, memoryBlocked, botsHost),
+            !tabAllowed(L.parseTab(t), tabFlags, memoryBlocked, botsHost, remoteDevice),
         );
         setClosedTabs(rest);
         if (!entry) return;
@@ -1082,7 +1089,7 @@ export function WorkspaceProvider({
       },
       reopenTab: (tab) => {
         const ref = L.parseTab(tab);
-        if (!tabAllowed(ref, tabFlags, memoryBlocked, botsHost)) return;
+        if (!tabAllowed(ref, tabFlags, memoryBlocked, botsHost, remoteDevice)) return;
         const current = layoutRef.current;
         if (isChatDup(tab, effectiveChatRef.current, botsHost)) {
           commit(L.activate(current, L.CHAT));
@@ -1115,6 +1122,7 @@ export function WorkspaceProvider({
     pluginTabsRev,
     project,
     tabFlags,
+    remoteDevice,
     chatRoot,
     chatSession,
     chatSessionRef,
@@ -1255,18 +1263,18 @@ export function WorkspaceProvider({
     const pluginReq = nav.takePendingPluginPanel();
     if (pluginReq) valueRef.current.openPlugin(pluginReq.pluginId, pluginReq.viewId);
     const asked = nav.takePendingTool(projectId);
-    if (!asked || !isTabEnabled(tabFlags, asked.tool)) return;
+    if (!asked || !isTabEnabled(tabFlags, asked.tool) || !deviceMayOpenTool(remoteDevice, asked.tool)) return;
     memory.set(L.toolTab(asked.tool), USAGE_VIEW, { ...DEFAULT_USAGE_VIEW, scope: asked.scope });
     valueRef.current.openTool(asked.tool);
-  }, [nav, projectId, botsHost, tabFlags, memory, valueRef]);
+  }, [nav, projectId, botsHost, tabFlags, remoteDevice, memory, valueRef]);
 
   /* ---------- disabled & stale tabs ---------- */
 
   useEffect(() => {
     const memoryBlocked = project?.memory?.auto_memory === "blocked";
-    const next = L.prune(layoutRef.current, (tab) => tabAllowed(L.parseTab(tab), tabFlags, memoryBlocked, botsHost));
+    const next = L.prune(layoutRef.current, (tab) => tabAllowed(L.parseTab(tab), tabFlags, memoryBlocked, botsHost, remoteDevice));
     if (next !== layoutRef.current) commit(next, { route: false });
-  }, [tabFlags, project?.memory?.auto_memory, botsHost, botTabsRev, pluginTabsRev, commit]);
+  }, [tabFlags, project?.memory?.auto_memory, botsHost, remoteDevice, botTabsRev, pluginTabsRev, commit]);
 
   useEffect(() => {
     if (!agentsLoaded || !project) return;
@@ -1288,10 +1296,10 @@ export function WorkspaceProvider({
       if (ref?.kind === "file") return folders.has(keyFolder(ref.key));
       // A run tab of a command that was removed or renamed has nothing to show (its runs keep the old name).
       if (ref?.kind === "run") return commands.has(ref.name.toLowerCase());
-      return tabAllowed(ref, tabFlags, memoryBlocked, botsHost);
+      return tabAllowed(ref, tabFlags, memoryBlocked, botsHost, remoteDevice);
     });
     if (next !== layoutRef.current) commit(next, { route: false });
-  }, [agentsLoaded, project, tabFlags, state.agents, state.sessions.list, synced, botsHost, botTabsRev, pluginTabsRev, commit]);
+  }, [agentsLoaded, project, tabFlags, remoteDevice, state.agents, state.sessions.list, synced, botsHost, botTabsRev, pluginTabsRev, commit]);
 
   useEffect(() => {
     const onReset = (event: Event) => {
@@ -1345,8 +1353,8 @@ export function WorkspaceProvider({
 
   const memoryBlocked = project?.memory?.auto_memory === "blocked";
   const toolEnabledAction = useCallback(
-    (tool: ToolTab) => isTabEnabled(tabFlags, tool, { memoryBlocked }) && (!botsHost || BOTS_HOST_TOOLS.has(tool)),
-    [tabFlags, memoryBlocked, botsHost],
+    (tool: ToolTab) => isTabEnabled(tabFlags, tool, { memoryBlocked }) && (!botsHost || BOTS_HOST_TOOLS.has(tool)) && deviceMayOpenTool(remoteDevice, tool),
+    [tabFlags, memoryBlocked, botsHost, remoteDevice],
   );
   const actionsValue = useMemo<WorkspaceActions>(
     () => ({

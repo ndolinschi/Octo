@@ -29,7 +29,7 @@ import {
   type ProcessItem,
 } from "../../lib/processes/model";
 import { useQuietOpen } from "../../lib/quietFocus";
-import { mayChangeProject } from "../../lib/remoteDevice";
+import { deviceMayWorkspace } from "../../lib/remoteDevice";
 import { sessionWorkspaceLabel } from "../../lib/sessions/current";
 import { useApp } from "../../state/app";
 import { useOptionalCode } from "../../state/code";
@@ -64,7 +64,7 @@ export default function ProcessesTab() {
   const code = useOptionalCode();
   const activeWorkspaceId = code?.workspaceId;
   const defaultCwd = code?.folders[0]?.path ?? project?.folders[0]?.path ?? "";
-  const canManage = mayChangeProject(useHost().remoteDevice);
+  const canManage = deviceMayWorkspace(useHost().remoteDevice);
   const runsState = useProjectRunsMetaState();
   const store = useRunsStore();
 

@@ -51,7 +51,7 @@ export default function Divider({ index, value, preview }: { index: number; valu
       }}
       onKey={(dx) => ws.resize(index, dx)}
       onReset={() => ws.equalize()}
-      className="group/divider relative mt-bar w-gutter shrink-0 cursor-col-resize outline-none before:absolute before:-inset-x-1 before:inset-y-0 before:content-[''] focus-visible:shadow-none"
+      className="group/divider relative mt-bar w-gutter shrink-0 cursor-col-resize outline-none before:absolute before:-inset-x-1 before:inset-y-0 before:content-[''] focus-visible:shadow-none touch:before:-inset-x-3"
     >
       <span
         aria-hidden

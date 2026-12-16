@@ -18,25 +18,32 @@ import (
 )
 
 const (
-	maxBody     = 1 << 20
-	uploadSlack = 1 << 20
+	maxBody      = 1 << 20
+	maxFileWrite = 3 << 20
+	uploadSlack  = 1 << 20
 )
 
-// remoteHandler is everything the tunnel listener serves (spec section 3). Nothing here trusts the peer address:
-// every request arrives from cloudflared on 127.0.0.1.
-func (m *Manager) remoteHandler() http.Handler {
+// remoteHandler serves either the tunnel listener (TransportTunnel) or the opt-in LAN listener (TransportLAN).
+// Nothing trusts the Host header, and TransportTunnel never trusts peer IP (every request arrives via cloudflared).
+func (m *Manager) remoteHandler(tr Transport) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
 		noStore(w)
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "version": m.o.Version})
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":        true,
+			"version":   m.o.Version,
+			"host_id":   m.devices.HostID(),
+			"host_name": m.o.HostName,
+			"transport": string(tr),
+		})
 	})
-	mux.HandleFunc("POST /pair/claim", m.claim)
-	mux.HandleFunc("GET /pair/me", m.me)
+	mux.HandleFunc("POST /pair/claim", m.claimHandler(tr))
+	mux.HandleFunc("GET /pair/me", m.meHandler(tr))
 	mux.HandleFunc("/pair/", func(w http.ResponseWriter, _ *http.Request) {
 		noStore(w)
 		writeProblem(w, http.StatusNotFound, usererr.Generic("not_found", "no such route"))
 	})
-	mux.Handle("/v1/", m.apiGate())
+	mux.Handle("/v1/", m.apiGate(tr))
 	mux.Handle("/mcp/", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		noStore(w)
 		writeProblem(w, http.StatusForbidden, usererr.Remote("remote_forbidden"))
@@ -45,7 +52,7 @@ func (m *Manager) remoteHandler() http.Handler {
 	return securityHeaders(mux)
 }
 
-// securityHeaders: no CORS header is ever set (the web app is same-origin), plus the headers every answer carries.
+// securityHeaders: no CORS header is ever set (the web app is same-origin and native iOS uses Rust HTTP), plus the headers every answer carries.
 func securityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
@@ -97,8 +104,9 @@ func (m *Manager) authenticate(w http.ResponseWriter, r *http.Request) (Device, 
 	return d, true
 }
 
-// apiGate lets a request through to the bridge only with an active device token and a route the device may use.
-func (m *Manager) apiGate() http.Handler {
+// apiGate lets a request through to the bridge only with an active device token and a route the device may use
+// on this transport.
+func (m *Manager) apiGate(tr Transport) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		noStore(w)
 		p := r.URL.Path
@@ -116,6 +124,7 @@ func (m *Manager) apiGate() http.Handler {
 			writeProblem(w, http.StatusForbidden, usererr.Remote("device_pending"))
 			return
 		}
+		fullLAN := tr == TransportLAN && isPrivateOrLocalPeer(r.RemoteAddr) && d.FullWorkspace
 		class, _ := Classify(r.Method, p)
 		switch {
 		case class == ClassDeny:
@@ -124,6 +133,11 @@ func (m *Manager) apiGate() http.Handler {
 		case class != ClassRead && d.ReadOnly:
 			writeProblem(w, http.StatusForbidden, usererr.Remote("remote_read_only"))
 			return
+		case class == ClassWorkspace:
+			if !fullLAN {
+				writeProblem(w, http.StatusForbidden, usererr.Remote("remote_forbidden"))
+				return
+			}
 		case class != ClassRead && !m.o.Allow[class]:
 			writeProblem(w, http.StatusForbidden, usererr.Remote("remote_forbidden"))
 			return
@@ -132,7 +146,7 @@ func (m *Manager) apiGate() http.Handler {
 			writeProblem(w, http.StatusForbidden, usererr.Remote("remote_forbidden"))
 			return
 		}
-		if class == ClassAnswer && isApprovalAnswer(r) && !onceOnly(w, r) {
+		if class == ClassAnswer && isApprovalAnswer(r) && !fullLAN && !onceOnly(w, r) {
 			return
 		}
 		m.devices.Touch(d.ID)
@@ -147,6 +161,8 @@ func (m *Manager) apiGate() http.Handler {
 		limit := int64(maxBody)
 		if isAttachmentUpload(r) {
 			limit = attachments.MaxBytes + uploadSlack
+		} else if isFileWrite(r) {
+			limit = maxFileWrite + uploadSlack
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, limit)
 		if isPoll(r) {
@@ -160,6 +176,11 @@ func (m *Manager) apiGate() http.Handler {
 func isAttachmentUpload(r *http.Request) bool {
 	segs := split(r.URL.Path)
 	return r.Method == http.MethodPost && len(segs) == 4 && segs[0] == "v1" && segs[1] == "projects" && segs[3] == "attachments"
+}
+
+func isFileWrite(r *http.Request) bool {
+	segs := split(r.URL.Path)
+	return r.Method == http.MethodPut && len(segs) == 5 && segs[0] == "v1" && segs[1] == "projects" && segs[3] == "files" && segs[4] == "content"
 }
 
 func isApprovalAnswer(r *http.Request) bool {

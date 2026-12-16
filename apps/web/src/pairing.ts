@@ -15,7 +15,15 @@ export type FetchFn = (
 ) => Promise<FetchResponse>;
 
 export type DeviceStatus = "pending" | "active";
-export type Me = { device_id: string; name: string; status: DeviceStatus; read_only: boolean; permissions: string[] };
+export type Me = {
+  device_id: string;
+  name: string;
+  status: DeviceStatus;
+  read_only: boolean;
+  permissions: string[];
+  host_id?: string;
+  host_name?: string;
+};
 export type Claimed = { device_id: string; name: string; token: string; status: DeviceStatus };
 
 /** A refusal in the harness's error shape, with the person's words. */

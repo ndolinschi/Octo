@@ -77,6 +77,7 @@ export const Tab = memo(
     return (
       <div
         data-tab-wrapper
+        data-touch-menu=""
         role="none"
         data-no-drag
         data-pinned={canClose ? undefined : ""}
@@ -100,7 +101,7 @@ export const Tab = memo(
         }}
         style={style}
         className={cn(
-          "group/tab relative flex h-ctl-sm w-max shrink items-center rounded-sm press-row",
+          "group/tab relative flex h-ctl-sm w-max shrink items-center rounded-sm press-row touch:h-ctl-md",
           selected
             ? props.focusedGroup
               ? "bg-tab-active text-fg shadow-tab"
@@ -118,6 +119,7 @@ export const Tab = memo(
           id={`${domId(tab)}-tab`}
           data-tab-id={tab}
           data-label={name}
+          data-tab-fade-close={!slot && canClose ? "" : undefined}
           aria-selected={selected}
           aria-controls={`${domId(tab)}-panel`}
           // 11a: the close button is out of the tablist's a11y (aria-hidden): the keyboard's way is Ctrl/Cmd+W on the tab.
@@ -130,7 +132,7 @@ export const Tab = memo(
           className={cn(
             "flex h-full min-w-0 flex-1 items-center gap-1.5 rounded-sm px-1.5 text-sm focus-visible:shadow-none focus-visible:outline-none",
             hasTrailing && slot && "pr-1",
-            !slot && canClose && "group-focus-within/tab:tab-close-fade group-hover/tab:tab-close-fade",
+            !slot && canClose && "group-focus-within/tab:tab-close-fade group-hover/tab:tab-close-fade touch:tab-close-fade",
           )}
         >
           <span aria-hidden className="grid size-4 shrink-0 place-items-center">
@@ -172,6 +174,7 @@ export const Tab = memo(
                 size="xs"
                 tabIndex={-1}
                 aria-hidden="true"
+                data-tab-close=""
                 label={`Close ${name}`}
                 data-shortcut={`${MOD}W`}
                 onPointerDown={(e) => e.stopPropagation()}
@@ -183,7 +186,7 @@ export const Tab = memo(
                   slot ? "absolute -inset-1" : "absolute top-1/2 right-0.5 -translate-y-1/2",
                   selected && info.status !== "modified"
                     ? ""
-                    : "pointer-events-none opacity-0 transition-opacity duration-fast group-focus-within/tab:pointer-events-auto group-focus-within/tab:opacity-100 group-hover/tab:pointer-events-auto group-hover/tab:opacity-100",
+                    : "pointer-events-none opacity-0 transition-opacity duration-fast group-focus-within/tab:pointer-events-auto group-focus-within/tab:opacity-100 group-hover/tab:pointer-events-auto group-hover/tab:opacity-100 touch:pointer-events-auto touch:opacity-100",
                 )}
               />
             )}

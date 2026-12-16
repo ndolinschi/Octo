@@ -31,11 +31,18 @@ export function OctoApp({ bridge, bridgeUrl, shell, demo = false, host, chrome =
   useInputModality();
   // Direction 7: the one phone switch; `data-phone` drives the `phone:` CSS variant.
   const query = useMediaQuery(PHONE_QUERY);
+  const coarse = useMediaQuery("(pointer: coarse)");
   const phone = host?.layout ? host.layout === "phone" : query;
   const tabFlags = useMemo(() => resolveTabFlags(tabs, window.location.search), [tabs]);
   useLayoutEffect(() => {
     document.documentElement.toggleAttribute("data-phone", phone);
   }, [phone]);
+  useLayoutEffect(() => {
+    document.documentElement.toggleAttribute("data-ios", shell === "ios");
+  }, [shell]);
+  useLayoutEffect(() => {
+    document.documentElement.toggleAttribute("data-touch", shell === "ios" || coarse);
+  }, [shell, coarse]);
   const demoV7 = demo && window.location.hash === "#/__v7";
   const demoGallery = demo && !demoV7 && new URLSearchParams(window.location.search).has("gallery");
   return (
