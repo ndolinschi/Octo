@@ -15,6 +15,10 @@ private struct BadgeArgs: Decodable {
     let count: Int
 }
 
+private struct BgGraceResponse: Encodable {
+    let started: Bool
+}
+
 private struct DiscoveredHostPayload: Encodable {
     let name: String
     let hostId: String?
@@ -22,14 +26,14 @@ private struct DiscoveredHostPayload: Encodable {
     let urls: [String]
 }
 
-final class OctoIosPlugin: Plugin {
+public final class OctoIosPlugin: Plugin {
     private let browserQueue = DispatchQueue(label: "com.ndolinschi.octo.ios.bonjour")
     private var browser: NWBrowser?
     private var resolvedHosts: [String: DiscoveredHostPayload] = [:]
     private var resolvers: [String: NWConnection] = [:]
     private var bgTaskId: UIBackgroundTaskIdentifier = .invalid
 
-    @objc func startDiscovery(_ invoke: Invoke) {
+    @objc public func startDiscovery(_ invoke: Invoke) {
         browserQueue.async { [weak self] in
             guard let self else { return }
             self.stopBrowserLocked()
@@ -53,7 +57,7 @@ final class OctoIosPlugin: Plugin {
         }
     }
 
-    @objc func stopDiscovery(_ invoke: Invoke) {
+    @objc public func stopDiscovery(_ invoke: Invoke) {
         browserQueue.async { [weak self] in
             self?.stopBrowserLocked()
             DispatchQueue.main.async {
@@ -62,7 +66,7 @@ final class OctoIosPlugin: Plugin {
         }
     }
 
-    @objc func shareFile(_ invoke: Invoke) {
+    @objc public func shareFile(_ invoke: Invoke) {
         do {
             let args = try invoke.parseArgs(ShareFileArgs.self)
             guard let data = Data(base64Encoded: args.contentBase64) else {
@@ -102,7 +106,7 @@ final class OctoIosPlugin: Plugin {
         }
     }
 
-    @objc func setBadgeCount(_ invoke: Invoke) {
+    @objc public func setBadgeCount(_ invoke: Invoke) {
         do {
             let args = try invoke.parseArgs(BadgeArgs.self)
             let count = max(0, args.count)
@@ -118,10 +122,10 @@ final class OctoIosPlugin: Plugin {
         }
     }
 
-    @objc func beginBackgroundGrace(_ invoke: Invoke) {
+    @objc public func beginBackgroundGrace(_ invoke: Invoke) {
         DispatchQueue.main.async { [weak self] in
             guard let self else {
-                invoke.resolve(["started": false])
+                invoke.resolve(BgGraceResponse(started: false))
                 return
             }
             if self.bgTaskId != .invalid {
@@ -133,11 +137,11 @@ final class OctoIosPlugin: Plugin {
                 UIApplication.shared.endBackgroundTask(self.bgTaskId)
                 self.bgTaskId = .invalid
             }
-            invoke.resolve(["started": self.bgTaskId != .invalid])
+            invoke.resolve(BgGraceResponse(started: self.bgTaskId != .invalid))
         }
     }
 
-    @objc func endBackgroundGrace(_ invoke: Invoke) {
+    @objc public func endBackgroundGrace(_ invoke: Invoke) {
         DispatchQueue.main.async { [weak self] in
             guard let self else {
                 invoke.resolve()
@@ -221,7 +225,8 @@ final class OctoIosPlugin: Plugin {
         guard let data = try? JSONEncoder().encode(list),
               let json = String(data: data, encoding: .utf8)
         else { return }
-        trigger("octo-lan-hosts", data: ["hostsJson": json])
+        let payload: JSObject = ["hostsJson": json]
+        trigger("octo-lan-hosts", data: payload)
     }
 
     private static func httpURL(host: NWEndpoint.Host, port: UInt16) -> String? {

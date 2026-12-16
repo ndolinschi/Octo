@@ -15,7 +15,7 @@ name = "octo_ios_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
-tauri-build = { version = "2", features = [] }
+tauri-build = { version = "~2.7.4", features = [] }
 
 [dependencies]
 base64 = "0.22"
@@ -23,15 +23,15 @@ octo-ios-core = { path = "core" }
 octo-ios-native = { path = "octo-ios-native" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tauri = { version = "2", features = [] }
-tauri-plugin-dialog = "2.8.4"
-tauri-plugin-notification = "2"
-tauri-plugin-opener = "2"
+tauri = { version = "~2.12.5", features = [] }
+tauri-plugin-dialog = "~2.8.4"
+tauri-plugin-notification = "~2.8.1"
+tauri-plugin-opener = "~2.7.3"
 tokio = { version = "1", features = ["sync"] }
 
 [target.'cfg(any(target_os = "android", target_os = "ios"))'.dependencies]
-tauri-plugin-barcode-scanner = "2"
-tauri-plugin-haptics = "2"
+tauri-plugin-barcode-scanner = "~2.5.3"
+tauri-plugin-haptics = "~2.4.2"
 
 [profile.release]
 codegen-units = 1
