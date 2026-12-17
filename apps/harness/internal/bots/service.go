@@ -192,10 +192,8 @@ func (s *Service) Start(ctx context.Context) error {
 	return nil
 }
 
-// Stop stops the routine scheduler, host event watcher, active computer marks, and event hub.
+// Stop stops the host event watcher, routine scheduler, active computer marks, and event hub.
 func (s *Service) Stop() {
-	s.scheduler.Stop()
-
 	s.watchMu.Lock()
 	s.watchStopped = true
 	cancel := s.watchCancel
@@ -205,6 +203,8 @@ func (s *Service) Stop() {
 		cancel()
 	}
 	s.watchWG.Wait()
+
+	s.scheduler.Stop()
 
 	s.releaseAllActive()
 	s.events.Close()

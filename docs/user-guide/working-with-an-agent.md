@@ -22,7 +22,8 @@ Each entry in the mode picker indicates whether it is **Native** (synced directl
 ## Permission levels: Ask first, Accept edits, Allow all
 
 The level belongs to the project (Project settings, or the chip) and applies from the next request, also inside a turn that is
-running. **New projects start at Ask first.**
+running. **New projects start at Ask first.** When the project is **Allow all** and the session has no mode of its own, the mode
+chip shows **Bypass permissions** (the project default), not Ask before edits.
 
 | Level | Edits and writes | Commands and other actions |
 | --- | --- | --- |

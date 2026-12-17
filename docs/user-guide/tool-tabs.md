@@ -34,7 +34,7 @@ installed, errors and completions.
 Every file change an agent makes in your folders is recorded per request: the file, who changed it, `+added −removed`, and a
 diff. Changes made by shell commands and by an external agent's own tools are recorded too (by comparing before and after).
 
-- **Revert** undoes one file or a whole request ("Revert turn"), after a confirmation. A reverted file shows "Reverted".
+- **Keep** marks the current file as reviewed and moves to the next changed file. **Revert** undoes one file or a whole request ("Revert turn"), after a confirmation. A reverted file shows "Reverted".
 - A revert is **refused** if the file is no longer what the agent left ("file changed since") or if the original was not kept
   (too large, or older than 30 days). Nothing is half done.
 - To undo a request **and its conversation**, use [Rewind](working-with-an-agent.md#rewind).

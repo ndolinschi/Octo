@@ -72,7 +72,7 @@ func (e *QuickJSEngine) Run(ctx context.Context, req ExecRequest) (ExecResult, e
 		return ExecResult{}, fmt.Errorf("%w: register log bridge: %v", ErrRuntime, err)
 	}
 	if _, err := vm.Eval(plan.bootstrap, quickjs.EvalGlobal); err != nil {
-		return ExecResult{}, fmt.Errorf("%w: bootstrap sandbox: %v", ErrRuntime, err)
+		return ExecResult{}, st.classifyErr(err, ctx, execCtx, timeout)
 	}
 
 	rem := time.Until(deadline)
