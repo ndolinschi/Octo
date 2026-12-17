@@ -2520,7 +2520,13 @@ svg.lucide :where(path, circle, rect, line, polyline, polygon, ellipse) {
   --octo-safe-bottom: 0px;
 }
 :is(:root[data-ios], :root[data-touch]):not([data-phone]) {
+  --octo-frame: 100vh;
   --octo-status-h: var(--spacing-ctl-md);
+}
+@supports (height: 100dvh) {
+  :is(:root[data-ios], :root[data-touch]):not([data-phone]) {
+    --octo-frame: 100dvh;
+  }
 }
 @media (max-height: 599px) {
   :is(:root[data-ios], :root[data-touch]):not([data-phone]) {
@@ -2530,7 +2536,18 @@ svg.lucide :where(path, circle, rect, line, polyline, polygon, ellipse) {
 :is(:root[data-ios], :root[data-touch]):not([data-phone])[data-keyboard] {
   --octo-status-h: 0px;
 }
+/* The shell must fill the visual viewport exactly: sidebar/session content scrolls inside panes, never by growing the page. */
+:is(:root[data-ios], :root[data-touch]):not([data-phone]) html,
+:is(:root[data-ios], :root[data-touch]):not([data-phone]) body {
+  overflow: hidden;
+}
 :is(:root[data-ios], :root[data-touch]):not([data-phone]) [data-app-root] {
+  position: fixed;
+  inset-inline: 0;
+  top: var(--octo-vv-top, 0px);
+  box-sizing: border-box;
+  height: var(--octo-vvh, var(--octo-frame));
+  width: 100%;
   padding-top: var(--octo-safe-top);
   padding-right: var(--octo-safe-right);
   padding-bottom: var(--octo-safe-bottom);
@@ -2556,12 +2573,6 @@ svg.lucide :where(path, circle, rect, line, polyline, polygon, ellipse) {
     padding-top: var(--octo-safe-top);
     padding-bottom: calc(var(--octo-kb, 0px) + var(--octo-safe-bottom));
   }
-}
-:is(:root[data-ios], :root[data-touch]):not([data-phone])[data-keyboard] [data-app-root] {
-  position: fixed;
-  inset-inline: 0;
-  top: var(--octo-vv-top, 0px);
-  height: var(--octo-vvh, var(--octo-frame, 100dvh));
 }
 :root[data-ios]:not([data-phone])[data-keyboard] [data-status-bar] {
   display: none;

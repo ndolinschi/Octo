@@ -56,6 +56,18 @@ test("styles.css anchors TitleBar and SidebarDrawer to --octo-safe-top on non-ph
   );
 });
 
+test("non-phone iOS/touch pins [data-app-root] to the visual viewport (100dvh frame)", () => {
+  const css = read("../styles.css");
+  assert.match(
+    css,
+    /:is\(:root\[data-ios\],\s*:root\[data-touch\]\):not\(\[data-phone\]\)\s+\[data-app-root\]\s*\{[^}]*position:\s*fixed;[^}]*height:\s*var\(--octo-vvh,\s*var\(--octo-frame\)\);/,
+  );
+  assert.match(
+    css,
+    /@supports\s*\(height:\s*100dvh\)\s*\{\s*:is\(:root\[data-ios\],\s*:root\[data-touch\]\):not\(\[data-phone\]\)\s*\{[^}]*--octo-frame:\s*100dvh;/,
+  );
+});
+
 test("iOS uses compact TitleBar, IOS_CONTROLS_WIDTH in Dock, and omits desktop SidebarEdge and Cmd+K hint", () => {
   const titleBar = read("../components/shell/TitleBar.tsx");
   const dock = read("../components/dock/Dock.tsx");
