@@ -182,6 +182,8 @@ export function OfflineBanner() {
   const { cause, retry, health, shell } = useApp();
   const host = useHost();
   const remoteClient = shell === "ios" || host.openHostSwitcher !== undefined;
+  const offlineComputer =
+    host.offlineSnapshot && host.computers ? host.computers.find((c) => c.name === host.offlineSnapshot?.hostName || c.status === "offline") : undefined;
   const text = host.offlineSnapshot
     ? `Offline — showing cached state from ${host.offlineSnapshot.hostName} (synced ${timeAgo(host.offlineSnapshot.cachedAt, clockNow())}).`
     : cause === "refused"
@@ -206,7 +208,7 @@ export function OfflineBanner() {
           )}
           {host.openHostSwitcher && (
             <Button size="sm" variant="secondary" onClick={host.openHostSwitcher}>
-              Switch laptop
+              {host.computers ? "Computers" : "Switch laptop"}
             </Button>
           )}
           {host.restart && (
@@ -214,7 +216,15 @@ export function OfflineBanner() {
               Restart Octo
             </Button>
           )}
-          <Button size="sm" variant="quiet" onClick={retry} disabled={health === "checking"}>
+          <Button
+            size="sm"
+            variant="quiet"
+            onClick={() => {
+              if (offlineComputer && host.reconnectComputer) host.reconnectComputer(offlineComputer.id);
+              retry();
+            }}
+            disabled={health === "checking"}
+          >
             {health === "checking" ? "Checking…" : "Retry"}
           </Button>
         </span>

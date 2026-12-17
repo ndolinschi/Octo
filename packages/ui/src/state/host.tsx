@@ -1,6 +1,16 @@
 import { createContext, useContext } from "react";
 import type { RemoteDevice } from "../lib/remoteDevice";
 
+export type ConnectedComputer = {
+  id: string;
+  name: string;
+  status: "online" | "offline" | "reconnecting" | "auth_error";
+  transport?: "lan" | "tunnel";
+  remoteDevice?: RemoteDevice;
+  offlineSnapshot?: { cachedAt: string; hostName: string } | null;
+  error?: string;
+};
+
 /** What an embedding shell (e.g. an editor or iOS wrapper) can offer the UI. Every member is optional. */
 export type HostCapabilities = {
   openFile?(path: string, folderLabel?: string): void;
@@ -34,6 +44,16 @@ export type HostCapabilities = {
   openLocalDrawer?(): void;
   /** Metadata about the active offline snapshot when browsing a cached laptop offline. */
   offlineSnapshot?: { cachedAt: string; hostName: string } | null;
+  /** Connected computers in parallel-computers mode (iPad). Omitted on single-host shells (desktop, web). */
+  computers?: readonly ConnectedComputer[];
+  /** Returns the owning computer id for a scoped projectId, or null when unscoped. */
+  computerOfProject?(projectId: string): string | null;
+  /** Notifies the host shell when the active route project changes so per-computer capabilities stay in sync. */
+  onActiveProjectChange?(projectId: string | null): void;
+  /** Reconnects a single computer by id. */
+  reconnectComputer?(computerId: string): void;
+  /** Disconnects a single computer from the parallel workspace. */
+  disconnectComputer?(computerId: string): void;
 };
 
 const HostContext = createContext<HostCapabilities>({});

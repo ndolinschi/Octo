@@ -1,6 +1,7 @@
 import type { Agent, Bridge, Message, Plugin, ProjectSession, ProjectSummary } from "@octo/agent-client";
-import { useEffect, useMemo, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from "react";
 import { useApp } from "./app";
+import { useHost } from "./host";
 import { createRequiredContext } from "../lib/context";
 
 /** At most this many bridge reads in flight for the overview data (Details files, Home). */
@@ -185,6 +186,11 @@ export class ActivityStore {
     return this.pluginList;
   }
 
+  /** Clears cached plugin manifests (e.g. when a new computer joins parallel mode). */
+  resetPlugins(): void {
+    this.pluginList = null;
+  }
+
   /** Runs any other bridge read under the same limit. */
   limit<T>(task: () => Promise<T>): Promise<T> {
     return this.limiter.run(task);
@@ -195,7 +201,17 @@ export const { Provider: ActivityContextProvider, useRequired: useActivity } = c
 
 export function ActivityProvider({ children }: { children: ReactNode }) {
   const { bridge } = useApp();
+  const host = useHost();
   const store = useMemo(() => new ActivityStore(bridge), [bridge]);
+  const computersKey = host.computers?.map((c) => `${c.id}:${c.status}`).join("|") ?? "";
+  const prevKeyRef = useRef(computersKey);
+  useEffect(() => {
+    if (prevKeyRef.current === computersKey) return;
+    prevKeyRef.current = computersKey;
+    if (!computersKey) return;
+    store.resetPlugins();
+    store.refreshSessions();
+  }, [computersKey, store]);
   return <ActivityContextProvider value={store}>{children}</ActivityContextProvider>;
 }
 

@@ -1,5 +1,5 @@
 import type { GlobalSession, ProjectSummary } from "@octo/agent-client";
-import { ChevronRight, Ellipsis, GitBranch, Plus } from "lucide-react";
+import { ChevronRight, Ellipsis, GitBranch, Plus, RefreshCw } from "lucide-react";
 import { lazy, memo, Suspense, useCallback, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { cn } from "../../lib/cn";
 import { usePhone } from "../../lib/phone";
@@ -12,6 +12,7 @@ import type { OrchestratorState } from "../../lib/orchestrator";
 import { projectRowLines } from "../../lib/orchestratorMore";
 import { hrefFor, navigate } from "../../lib/route";
 import { useRovingRows } from "../../lib/rovingRows";
+import { computerSectionLabel, groupByComputer, parseClosedComputers, sessionItemKey } from "../../lib/sessions/computers";
 import { createAndOpenSession } from "../../lib/sessions/createSession";
 import { archiveSessionCleanly, canArchiveSession, deleteSessionCleanly } from "../../lib/sessions/deleteSession";
 import { canMoveToWorktree, deleteCopy, failureText, sessionWorkspaceLabel } from "../../lib/sessions/model";
@@ -23,7 +24,7 @@ import { jsonCodec, PREFS, usePersistentState } from "../../lib/storage";
 import { togglePinnedProject, usePinnedProjects } from "../../lib/pinnedProjectsPref";
 import { useActivity } from "../../state/activity";
 import { useApp } from "../../state/app";
-import { useHost } from "../../state/host";
+import { useHost, type ConnectedComputer } from "../../state/host";
 import { useAcpNames } from "../../state/models";
 import { useNav } from "../../state/nav";
 import { useOrchestrators } from "../../state/orchestrators";
@@ -49,6 +50,7 @@ const MoveToWorktreeDialog = lazy(() => import("../shared/MoveToWorktreeDialog")
 const DeleteProjectDialog = lazy(() => import("../shared/DeleteProjectDialog").then((m) => ({ default: m.DeleteProjectDialog })));
 
 const openCodec = jsonCodec(parseOpen);
+const closedComputersCodec = jsonCodec(parseClosedComputers);
 
 export type SessionTreeProps = {
   /** `tree`: projects with their sessions; `sessions`: one flat list across projects (decision 96). */
@@ -64,7 +66,11 @@ export type SessionTreeProps = {
   onPick(): void;
 };
 
-type MenuAt = ({ session: GlobalSession } | { project: ProjectSummary; open: boolean; anchor: HTMLElement | null }) & {
+type MenuAt = (
+  | { session: GlobalSession }
+  | { project: ProjectSummary; open: boolean; anchor: HTMLElement | null }
+  | { computer: ConnectedComputer; projects: readonly ProjectSummary[]; collapsed: boolean }
+) & {
   x: number;
   y: number;
 };
@@ -72,13 +78,15 @@ type MenuAt = ({ session: GlobalSession } | { project: ProjectSummary; open: boo
 /**
  * The sidebar's main navigation (UI decision 96): "Projects and sessions" — a `role="tree"` of project rows (32px, the
  * decision-29 glyph summing up their sessions) and, under an open project, its sessions one step in — or "Sessions", a flat
- * list across projects, newest activity first. One Tab stop (roving), ↑/↓/←/→/Home/End/Enter and a letter to jump; a row's
- * "⋯" (and its context menu) renames, opens in a new tab, stops, archives and deletes; "+" creates a new
- * session directly without a modal. Open projects are remembered (`PREFS.sidebarOpen`).
+ * list across projects, newest activity first. When multiple computers are connected in parallel (iPad), renders one
+ * grouped section per computer (e.g. `Sessions · Mac`, `Sessions · Mac 2` or `Projects · Mac`, `Projects · Mac 2`).
  */
 export function SessionTree(props: SessionTreeProps) {
   const { projects, health, bridge } = useApp();
-  const device = useHost().remoteDevice !== undefined;
+  const host = useHost();
+  const device = host.remoteDevice !== undefined;
+  const computers = host.computers;
+  const hasComputers = computers !== undefined && computers.length > 0;
   const activity = useActivity();
   const nav = useNav();
   const now = useNow(true, CLOCK_SIDEBAR_MS);
@@ -88,6 +96,7 @@ export function SessionTree(props: SessionTreeProps) {
   const pinnedProjectIds = usePinnedProjects();
   const pinnedProjects = useMemo(() => new Set(pinnedProjectIds), [pinnedProjectIds]);
   const [stored, setStored] = usePersistentState(PREFS.sidebarOpen, openCodec);
+  const [closedComputers, setClosedComputers] = usePersistentState(PREFS.sidebarComputersClosed, closedComputersCodec);
   const [showAll, setShowAll] = useState<ReadonlySet<string>>(new Set());
   const [menu, setMenu] = useState<MenuAt | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
@@ -145,7 +154,7 @@ export function SessionTree(props: SessionTreeProps) {
   const menuItems = (s: GlobalSession): MenuItem[] => {
     const project = props.mode === "sessions" && !device ? ordered?.find((p) => p.id === s.project_id) : undefined;
     const projectSessions = index.byProject.get(s.project_id) ?? [];
-    const items: MenuItem[] = [{ id: "rename", label: "Rename", run: () => setRenaming(s.id) }];
+    const items: MenuItem[] = [{ id: "rename", label: "Rename", run: () => setRenaming(sessionItemKey(s.project_id, s.id)) }];
     if (s.project_id === props.activeProjectId) items.push({ id: "tab", label: "Open in new tab", run: () => nav.workspace()?.openSession(s.id) });
     if (bridge.moveSessionToWorktree && canMoveToWorktree(s)) {
       items.push({ id: "worktree", label: "Move to worktree…", run: () => setMoving(s) });
@@ -220,12 +229,34 @@ export function SessionTree(props: SessionTreeProps) {
         ]
       : []),
   ];
+  const computerMenuItems = (m: { computer: ConnectedComputer; projects: readonly ProjectSummary[]; collapsed: boolean }): MenuItem[] => {
+    const canNew = m.computer.status === "online" && !m.computer.remoteDevice?.readOnly && m.projects.length > 0;
+    const defaultPid = props.activeProjectId && m.projects.some((p) => p.id === props.activeProjectId) ? props.activeProjectId : m.projects[0]?.id;
+    return [
+      {
+        id: "toggle",
+        label: m.collapsed ? "Show" : "Hide",
+        run: () => setClosedComputers((c) => ({ ...c, [m.computer.id]: !m.collapsed })),
+      },
+      ...(canNew && defaultPid ? [{ id: "new", label: "New session", run: () => createSession(defaultPid) }] : []),
+      ...(host.reconnectComputer ? [{ id: "reconnect", label: "Reconnect", run: () => host.reconnectComputer?.(m.computer.id) }] : []),
+      ...(host.openHostSwitcher ? [{ id: "manage", label: "Manage computers…", run: () => host.openHostSwitcher?.() }] : []),
+      ...(host.disconnectComputer
+        ? [
+            { id: "sep-disc", separator: true as const },
+            {
+              id: "disconnect",
+              label: `Disconnect ${m.computer.name}`,
+              run: () => host.disconnectComputer?.(m.computer.id),
+            },
+          ]
+        : []),
+    ];
+  };
 
   const tabFlags = useTabFlags();
-  // The rows in screen order, for the keyboard (each row's main element has `id` = its key).
-  const projectRows = useMemo(() => {
-    if (props.mode !== "tree") return [];
-    return (ordered ?? []).map((p) => {
+  const buildProjectRow = useCallback(
+    (p: ProjectSummary) => {
       const sessions = index.byProject.get(p.id) ?? [];
       const active = p.id === props.activeProjectId;
       const open = isOpen(
@@ -237,24 +268,68 @@ export function SessionTree(props: SessionTreeProps) {
       const { shown, hidden } = treeSessions(sessions, showAll.has(p.id), active ? currentSession : null);
       const showMore = hidden > 0 && (!showAll.has(p.id) || shown.length < TREE_ALL || tabFlags.sessions);
       return { p, sessions, active, open, shown, hidden, showMore };
+    },
+    [index.byProject, props.activeProjectId, stored, showAll, currentSession, tabFlags.sessions],
+  );
+  // The rows in screen order, for the keyboard (each row's main element has `id` = its key).
+  const projectRows = useMemo(() => {
+    if (props.mode !== "tree" || hasComputers) return [];
+    return (ordered ?? []).map(buildProjectRow);
+  }, [props.mode, hasComputers, ordered, buildProjectRow]);
+
+  const computerSections = useMemo(() => {
+    if (!hasComputers) return [];
+    const projBuckets = groupByComputer(ordered ?? [], computers, (p) => p.id, host.computerOfProject);
+    const sesBuckets = groupByComputer(index.all, computers, (s) => s.project_id, host.computerOfProject);
+    return computers.map((comp) => {
+      const compProjects = projBuckets.get(comp.id) ?? [];
+      const compSessions = sesBuckets.get(comp.id) ?? [];
+      const compPinned = props.mode === "sessions" ? pinNeedsYou(flatSessions(compSessions)) : emptyPinned;
+      const compFlat = props.mode === "sessions" ? [...compPinned.needs, ...compPinned.rest] : [];
+      const compRows = props.mode === "tree" ? compProjects.map(buildProjectRow) : [];
+      return {
+        computer: comp,
+        collapsed: closedComputers[comp.id] === true,
+        projects: compProjects,
+        pinned: compPinned,
+        flat: compFlat,
+        rows: compRows,
+      };
     });
-  }, [props.mode, ordered, index.byProject, props.activeProjectId, stored, showAll, currentSession, tabFlags.sessions]);
+  }, [hasComputers, computers, ordered, index.all, host.computerOfProject, props.mode, emptyPinned, buildProjectRow, closedComputers]);
 
   const keyRows = useMemo<(KeyRow & { session?: GlobalSession })[]>(() => {
     const rows: (KeyRow & { session?: GlobalSession })[] = [];
+    if (hasComputers) {
+      for (const sec of computerSections) {
+        if (sec.collapsed) continue;
+        if (props.mode === "sessions") {
+          for (const s of sec.flat) rows.push({ id: rowId("s", sessionItemKey(s.project_id, s.id)), level: 2, title: sessionTitle(s), session: s });
+        } else {
+          for (const { p, open, shown, showMore } of sec.rows) {
+            rows.push({ id: rowId("p", p.id), level: 1, open, title: p.name });
+            if (open) {
+              for (const s of shown) rows.push({ id: rowId("s", sessionItemKey(s.project_id, s.id)), level: 2, title: sessionTitle(s), session: s });
+              if (showMore) rows.push({ id: rowId("m", p.id), level: 2, title: "Show all" });
+            }
+          }
+        }
+      }
+      return rows;
+    }
     if (props.mode === "sessions") {
-      for (const s of flat) rows.push({ id: rowId("s", s.id), level: 2, title: sessionTitle(s), session: s });
+      for (const s of flat) rows.push({ id: rowId("s", sessionItemKey(s.project_id, s.id)), level: 2, title: sessionTitle(s), session: s });
       return rows;
     }
     for (const { p, open, shown, showMore } of projectRows) {
       rows.push({ id: rowId("p", p.id), level: 1, open, title: p.name });
       if (open) {
-        for (const s of shown) rows.push({ id: rowId("s", s.id), level: 2, title: sessionTitle(s), session: s });
+        for (const s of shown) rows.push({ id: rowId("s", sessionItemKey(s.project_id, s.id)), level: 2, title: sessionTitle(s), session: s });
         if (showMore) rows.push({ id: rowId("m", p.id), level: 2, title: "Show all" });
       }
     }
     return rows;
-  }, [props.mode, flat, projectRows]);
+  }, [hasComputers, computerSections, props.mode, flat, projectRows]);
 
   const onKeyDown = (e: KeyboardEvent<HTMLUListElement>) => {
     if (e.target instanceof HTMLInputElement || e.altKey || e.ctrlKey || e.metaKey) return;
@@ -291,9 +366,123 @@ export function SessionTree(props: SessionTreeProps) {
     [toggle, onPickRef],
   );
 
+  const renderTreeRows = (rows: typeof projectRows, canCreateHere: boolean) =>
+    rows.map(({ p, sessions, active, open, shown, hidden, showMore }) => (
+      <li key={p.id} role="none" className="flex flex-col">
+        <ProjectRow
+          project={p}
+          sessions={sessions}
+          active={active && (!open || !shown.some((s) => s.id === currentSession))}
+          open={open}
+          unseen={props.unseen.has(p.id) && !active}
+          state={orchestrators.get(p.id) ?? { kind: "idle", at: p.updated_at }}
+          now={now}
+          canCreate={canCreateHere}
+          onToggle={toggle}
+          onOpen={onOpenProject}
+          onNew={createSession}
+          onMenu={openProjectMenu}
+        />
+        {open && (shown.length > 0 || showMore) && (
+          <ul role="group" className="flex flex-col">
+            {shown.map((s) => {
+              const sk = sessionItemKey(s.project_id, s.id);
+              return (
+                <TreeSessionRow
+                  key={sk}
+                  rowKey={sk}
+                  session={s}
+                  inTree
+                  selected={s.project_id === props.activeProjectId && s.id === currentSession}
+                  renaming={renaming === sk}
+                  now={now}
+                  acp={acp}
+                  phone={phone}
+                  onPick={props.onPick}
+                  onOpenMenu={openMenu}
+                  onRenameDone={onRenameDone}
+                />
+              );
+            })}
+            {showMore && (
+              <li role="none" data-tree-row data-tree-level={2}>
+                <ListRow
+                  role="treeitem"
+                  level={2}
+                  id={rowId("m", p.id)}
+                  size="sm"
+                  tone="quiet"
+                  leading={<span />}
+                  title={showAll.has(p.id) ? "Open Sessions" : `Show all (${shown.length + hidden})`}
+                  onClick={() => {
+                    if (!showAll.has(p.id) || shown.length < TREE_ALL) return setShowAll((all) => new Set(all).add(p.id));
+                    requestSession(p.id, "");
+                    const ws = nav.workspace();
+                    if (active && ws) ws.openTool("sessions");
+                    else window.location.hash = hrefFor(p.id);
+                    props.onPick();
+                  }}
+                />
+              </li>
+            )}
+          </ul>
+        )}
+      </li>
+    ));
+
+  const renderFlatSessions = (sectionPinned: { needs: GlobalSession[]; rest: GlobalSession[] }, sectionFlat: GlobalSession[]) => (
+    <>
+      {sectionPinned.needs.length > 0 && (
+        <>
+          {/* Decision F3: Home's "Needs you" pinned on top, captioned like the section; no caption when nothing needs you. */}
+          <GroupCaption first>Needs you</GroupCaption>
+          {sectionPinned.needs.map((s) => {
+            const sk = sessionItemKey(s.project_id, s.id);
+            return (
+              <TreeSessionRow
+                key={sk}
+                rowKey={sk}
+                session={s}
+                inTree={false}
+                selected={s.project_id === props.activeProjectId && s.id === currentSession}
+                renaming={renaming === sk}
+                now={now}
+                acp={acp}
+                phone={phone}
+                onPick={props.onPick}
+                onOpenMenu={openMenu}
+                onRenameDone={onRenameDone}
+              />
+            );
+          })}
+          {sectionPinned.rest.length > 0 && <GroupCaption>Other sessions</GroupCaption>}
+        </>
+      )}
+      {(sectionPinned.needs.length > 0 ? sectionPinned.rest : sectionFlat).map((s) => {
+        const sk = sessionItemKey(s.project_id, s.id);
+        return (
+          <TreeSessionRow
+            key={sk}
+            rowKey={sk}
+            session={s}
+            inTree={false}
+            selected={s.project_id === props.activeProjectId && s.id === currentSession}
+            renaming={renaming === sk}
+            now={now}
+            acp={acp}
+            phone={phone}
+            onPick={props.onPick}
+            onOpenMenu={openMenu}
+            onRenameDone={onRenameDone}
+          />
+        );
+      })}
+    </>
+  );
+
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {(projects ? projects.length > 0 : health !== "offline") && (
+      {!hasComputers && (projects ? projects.length > 0 : health !== "offline") && (
         <SectionHeader
           line="sidebar"
           className="mt-4 mb-1 shrink-0"
@@ -329,48 +518,131 @@ export function SessionTree(props: SessionTreeProps) {
         onKeyDown={onKeyDown}
         className="min-h-0 flex-1 overflow-y-auto overscroll-contain fade-y"
       >
-        {(loading || sessionsLoading) && <SkeletonList count={3} size={sessionsLoading ? "sm" : "md"} />}
-        {props.mode === "sessions" ? (
+        {!hasComputers && (loading || sessionsLoading) && <SkeletonList count={3} size={sessionsLoading ? "sm" : "md"} />}
+        {hasComputers ? (
+          computerSections.map((sec, idx) => {
+            const comp = sec.computer;
+            const canCreateHere = comp.status === "online" && !comp.remoteDevice?.readOnly && comp.offlineSnapshot == null;
+            const showDot = computers.length > 1 || comp.status !== "online" || comp.offlineSnapshot != null;
+            const statusTone =
+              comp.status === "auth_error" || comp.status === "offline"
+                ? "err"
+                : comp.status === "reconnecting" || comp.offlineSnapshot != null
+                  ? "warn"
+                  : "ok";
+            const statusWord =
+              comp.status === "auth_error"
+                ? "pairing expired"
+                : comp.status === "offline"
+                  ? "offline"
+                  : comp.status === "reconnecting"
+                    ? "reconnecting"
+                    : comp.offlineSnapshot != null
+                      ? "offline cache"
+                      : "online";
+            const defaultNewId =
+              props.activeProjectId && sec.projects.some((p) => p.id === props.activeProjectId) ? props.activeProjectId : sec.projects[0]?.id;
+            const sectionBusy = comp.status === "reconnecting" || ((loading || sessionsLoading) && comp.status === "online" && sec.projects.length === 0);
+            return (
+              <li key={`comp-${comp.id}`} role="none" data-computer-section={comp.id} className="flex flex-col">
+                <SectionHeader
+                  line="sidebar"
+                  className={idx === 0 ? "mt-4 mb-1 shrink-0" : "mt-3 mb-1 shrink-0"}
+                  aside={
+                    <span className="flex shrink-0 items-center">
+                      {(comp.status === "offline" || comp.status === "auth_error") && host.reconnectComputer && (
+                        <IconButton icon={RefreshCw} size="xs" label={`Reconnect ${comp.name}`} onClick={() => host.reconnectComputer?.(comp.id)} />
+                      )}
+                      {props.mode === "sessions" && canCreateHere && defaultNewId && (
+                        <IconButton icon={Plus} size="xs" label={`New session on ${comp.name}`} onClick={() => createSession(defaultNewId)} />
+                      )}
+                      <IconButton
+                        icon={Ellipsis}
+                        size="xs"
+                        label={`Actions for ${comp.name}`}
+                        aria-haspopup="menu"
+                        onClick={(e) =>
+                          setMenu({
+                            computer: comp,
+                            projects: sec.projects,
+                            collapsed: sec.collapsed,
+                            ...menuPoint(e, e.currentTarget),
+                          })
+                        }
+                      />
+                      <IconButton
+                        icon={ChevronRight}
+                        size="xs"
+                        aria-expanded={!sec.collapsed}
+                        label={sec.collapsed ? `Show ${comp.name}` : `Hide ${comp.name}`}
+                        className={cn(!sec.collapsed && "[&_svg]:rotate-90")}
+                        onClick={() => setClosedComputers((c) => ({ ...c, [comp.id]: !sec.collapsed }))}
+                      />
+                    </span>
+                  }
+                >
+                  <span className="inline-flex max-w-full min-w-0 items-center gap-1.5">
+                    {showDot && (
+                      <span
+                        aria-hidden
+                        className={cn("size-1.5 shrink-0 rounded-full", statusTone === "err" ? "bg-err" : statusTone === "warn" ? "bg-warn" : "bg-ok")}
+                      />
+                    )}
+                    <span className="min-w-0 truncate">{computerSectionLabel(props.mode, comp.name)}</span>
+                    <span className="sr-only">, {statusWord}</span>
+                  </span>
+                </SectionHeader>
+                {!sec.collapsed && (
+                  <>
+                    {sectionBusy && sec.projects.length === 0 ? (
+                      <SkeletonList count={2} size="sm" />
+                    ) : (
+                      <ul role="group" className="flex flex-col">
+                        {comp.status === "auth_error" && sec.projects.length === 0 ? (
+                          <li role="none">
+                            <ListRow
+                              size="sm"
+                              tone="quiet"
+                              title="Pairing expired · Re-pair"
+                              onClick={() => {
+                                props.onPick();
+                                host.openHostSwitcher?.();
+                              }}
+                            />
+                          </li>
+                        ) : comp.status === "offline" && sec.projects.length === 0 ? (
+                          <li role="none">
+                            <ListRow size="sm" tone="quiet" title="Offline · Tap to reconnect" onClick={() => host.reconnectComputer?.(comp.id)} />
+                          </li>
+                        ) : props.mode === "sessions" ? (
+                          <>
+                            {!sessionsLoading && renderFlatSessions(sec.pinned, sec.flat)}
+                            {!loading && !sessionsLoading && index.loaded && sec.flat.length === 0 && (
+                              <li role="none" data-sessions-empty className="flex h-ctl-sm items-center px-2 text-xs text-fg-3">
+                                {sec.projects.length === 0 ? "No projects yet" : "No sessions yet"}
+                              </li>
+                            )}
+                          </>
+                        ) : (
+                          <>
+                            {renderTreeRows(sec.rows, canCreateHere)}
+                            {!loading && sec.projects.length === 0 && (
+                              <li role="none" className="flex h-ctl-sm items-center px-2 text-xs text-fg-3">
+                                No projects yet
+                              </li>
+                            )}
+                          </>
+                        )}
+                      </ul>
+                    )}
+                  </>
+                )}
+              </li>
+            );
+          })
+        ) : props.mode === "sessions" ? (
           <>
-            {!sessionsLoading && pinned.needs.length > 0 && (
-              <>
-                {/* Decision F3: Home's "Needs you" pinned on top, captioned like the section; no caption when nothing needs you.
-                    The rows' glyphs say "Needs you" / "Failed" to a screen reader, so the captions are for the eye. */}
-                <GroupCaption first>Needs you</GroupCaption>
-                {pinned.needs.map((s) => (
-                  <TreeSessionRow
-                    key={s.id}
-                    session={s}
-                    inTree={false}
-                    selected={s.id === currentSession}
-                    renaming={renaming === s.id}
-                    now={now}
-                    acp={acp}
-                    phone={phone}
-                    onPick={props.onPick}
-                    onOpenMenu={openMenu}
-                    onRenameDone={onRenameDone}
-                  />
-                ))}
-                {pinned.rest.length > 0 && <GroupCaption>Other sessions</GroupCaption>}
-              </>
-            )}
-            {!sessionsLoading &&
-              (pinned.needs.length > 0 ? pinned.rest : flat).map((s) => (
-                <TreeSessionRow
-                  key={s.id}
-                  session={s}
-                  inTree={false}
-                  selected={s.id === currentSession}
-                  renaming={renaming === s.id}
-                  now={now}
-                  acp={acp}
-                  phone={phone}
-                  onPick={props.onPick}
-                  onOpenMenu={openMenu}
-                  onRenameDone={onRenameDone}
-                />
-              ))}
+            {!sessionsLoading && renderFlatSessions(pinned, flat)}
             {!loading && !sessionsLoading && index.loaded && (projects?.length ?? 0) > 0 && flat.length === 0 && (
               <li role="none" data-sessions-empty className="flex h-ctl-sm items-center px-2 text-xs text-fg-3">
                 No sessions yet
@@ -378,74 +650,17 @@ export function SessionTree(props: SessionTreeProps) {
             )}
           </>
         ) : (
-          projectRows.map(({ p, sessions, active, open, shown, hidden, showMore }) => (
-            <li key={p.id} role="none" className="flex flex-col">
-              <ProjectRow
-                project={p}
-                sessions={sessions}
-                active={active && (!open || !shown.some((s) => s.id === currentSession))}
-                open={open}
-                unseen={props.unseen.has(p.id) && !active}
-                state={orchestrators.get(p.id) ?? { kind: "idle", at: p.updated_at }}
-                now={now}
-                canCreate={props.canCreate}
-                onToggle={toggle}
-                onOpen={onOpenProject}
-                onNew={createSession}
-                onMenu={openProjectMenu}
-              />
-              {open && (shown.length > 0 || showMore) && (
-                <ul role="group" className="flex flex-col">
-                  {shown.map((s) => (
-                    <TreeSessionRow
-                      key={s.id}
-                      session={s}
-                      inTree
-                      selected={s.id === currentSession}
-                      renaming={renaming === s.id}
-                      now={now}
-                      acp={acp}
-                      phone={phone}
-                      onPick={props.onPick}
-                      onOpenMenu={openMenu}
-                      onRenameDone={onRenameDone}
-                    />
-                  ))}
-                  {showMore && (
-                    <li role="none" data-tree-row data-tree-level={2}>
-                      <ListRow
-                        role="treeitem"
-                        level={2}
-                        id={rowId("m", p.id)}
-                        size="sm"
-                        tone="quiet"
-                        leading={<span />}
-                        title={showAll.has(p.id) ? "Open Sessions" : `Show all (${shown.length + hidden})`}
-                        onClick={() => {
-                          if (!showAll.has(p.id) || shown.length < TREE_ALL) return setShowAll((all) => new Set(all).add(p.id));
-                          requestSession(p.id, "");
-                          const ws = nav.workspace();
-                          if (active && ws) ws.openTool("sessions");
-                          else window.location.hash = hrefFor(p.id);
-                          props.onPick();
-                        }}
-                      />
-                    </li>
-                  )}
-                </ul>
-              )}
-            </li>
-          ))
+          renderTreeRows(projectRows, props.canCreate)
         )}
       </ul>
       <Presence show={menu !== null}>
         {menu && (
           <Suspense fallback={null}>
             <Menu
-              label={"session" in menu ? "Session actions" : `${menu.project.name} actions`}
+              label={"session" in menu ? "Session actions" : "computer" in menu ? `${menu.computer.name} actions` : `${menu.project.name} actions`}
               x={menu.x}
               y={menu.y}
-              items={"session" in menu ? menuItems(menu.session) : projectMenuItems(menu)}
+              items={"session" in menu ? menuItems(menu.session) : "computer" in menu ? computerMenuItems(menu) : projectMenuItems(menu)}
               onClose={() => setMenu(null)}
             />
           </Suspense>
@@ -494,6 +709,7 @@ export function SessionTree(props: SessionTreeProps) {
 }
 
 const TreeSessionRow = memo(function TreeSessionRow({
+  rowKey,
   session: s,
   inTree,
   selected,
@@ -505,6 +721,7 @@ const TreeSessionRow = memo(function TreeSessionRow({
   onOpenMenu,
   onRenameDone,
 }: {
+  rowKey: string;
   session: GlobalSession;
   inTree: boolean;
   selected: boolean;
@@ -535,7 +752,7 @@ const TreeSessionRow = memo(function TreeSessionRow({
           role="treeitem"
           aria-haspopup="menu"
           level={inTree ? 2 : 1}
-          id={rowId("s", s.id)}
+          id={rowId("s", rowKey)}
           size="sm"
           tone={selected ? "default" : "quiet"}
           href={hrefFor(s.project_id, null, s.id)}

@@ -13,7 +13,9 @@ import { useMediaQuery, useScrollFade } from "../../lib/hooks";
 import { useHistoryLayer } from "../../lib/historyLayer";
 import { usePhone } from "../../lib/phone";
 import { palette as paletteGate } from "../../lib/typeahead";
+import { computerNameForProject } from "../../lib/sessions/computers";
 import { useApp } from "../../state/app";
+import { useHost } from "../../state/host";
 import { useNav } from "../../state/nav";
 import { workspaceActions, workspaceTabs } from "../../state/workspace/paletteCommands";
 import { sessionTab } from "../../state/workspace/layout";
@@ -129,6 +131,7 @@ export function CommandPalette(props: {
   onClose(): void;
 }) {
   const { projects, bridge, canChooseTheme, themePref, setThemePref, shell } = useApp();
+  const host = useHost();
   const narrow = useMediaQuery("(max-width: 600px)");
   const phone = usePhone();
   const nav = useNav();
@@ -367,16 +370,23 @@ export function CommandPalette(props: {
             : [];
         })
       : [];
-    const projectRows: Item[] = (projects ?? []).map((p) => ({
-      id: `p:${p.id}`,
-      label: p.name,
-      isProject: true as const,
-      detail: projectRowLines(orchestrators.get(p.id) ?? { kind: "idle", at: p.updated_at }, now, p.updated_at).meta ?? undefined,
-      ...(isPending(orchestrators.get(p.id) ?? { kind: "new" })
-        ? { pending: true as const }
-        : { glyph: orchestratorGlyph((orchestrators.get(p.id) ?? { kind: "idle" as const }).kind) }),
-      run: go(() => navigate(p.id)),
-    }));
+    const hostTag = (projectId: string) => computerNameForProject(host.computers, host.computerOfProject, projectId);
+    const projectRows: Item[] = (projects ?? []).map((p) => {
+      const comp = hostTag(p.id);
+      const rowMeta = projectRowLines(orchestrators.get(p.id) ?? { kind: "idle", at: p.updated_at }, now, p.updated_at).meta;
+      const detail = [comp, rowMeta].filter(Boolean).join(" · ") || undefined;
+      return {
+        id: `p:${p.id}`,
+        label: p.name,
+        isProject: true as const,
+        detail,
+        ...(comp ? { search: comp } : {}),
+        ...(isPending(orchestrators.get(p.id) ?? { kind: "new" })
+          ? { pending: true as const }
+          : { glyph: orchestratorGlyph((orchestrators.get(p.id) ?? { kind: "idle" as const }).kind) }),
+        run: go(() => navigate(p.id)),
+      };
+    });
     const agentRows: Item[] = pid
       ? (agents ?? []).map((a) => {
           const root = a.parent_id === null;
@@ -395,51 +405,66 @@ export function CommandPalette(props: {
       : [];
     const tabRows: Item[] = workspace ? workspace.tabs.map((t) => ({ ...t, run: go(t.run) })) : [];
     const allMains = mainSessions(sessionIndex.all);
-    const sessionRows: Item[] = sessionsBesideTabs(allMains, tabRows, (id) => `tab:${sessionTab(id)}`).map((s) => ({
-      id: `ses:${s.id}`,
-      label: sessionTitle(s),
-      detail: [s.project_name, sessionMeta(s, now)].filter(Boolean).join(" · "),
-      search: s.project_name,
-      glyph: sessionGlyph(s),
-      run: go(() => navigate(s.project_id, null, s.id)),
-    }));
+    const sessionRows: Item[] = sessionsBesideTabs(allMains, tabRows, (id) => `tab:${sessionTab(id)}`).map((s) => {
+      const comp = hostTag(s.project_id);
+      return {
+        id: `ses:${s.project_id}:${s.id}`,
+        label: sessionTitle(s),
+        detail: [comp, s.project_name, sessionMeta(s, now)].filter(Boolean).join(" · "),
+        search: [comp, s.project_name].filter(Boolean).join(" "),
+        glyph: sessionGlyph(s),
+        run: go(() => navigate(s.project_id, null, s.id)),
+      };
+    });
     const needsAttentionRows: Item[] = allMains
       .filter((s) => s.state === "waiting" || s.state === "failed")
       .slice(0, 4)
-      .map((s) => ({
-        id: `attn:${s.id}`,
-        label: sessionTitle(s),
-        detail: s.project_name,
-        glyph: sessionGlyph(s),
-        run: go(() => navigate(s.project_id, null, s.id)),
-      }));
+      .map((s) => {
+        const comp = hostTag(s.project_id);
+        return {
+          id: `attn:${s.project_id}:${s.id}`,
+          label: sessionTitle(s),
+          detail: [comp, s.project_name].filter(Boolean).join(" · "),
+          ...(comp ? { search: comp } : {}),
+          glyph: sessionGlyph(s),
+          run: go(() => navigate(s.project_id, null, s.id)),
+        };
+      });
     const recentSessionRows: Item[] = allMains
       .filter((s) => s.state !== "waiting" && s.state !== "failed")
       .slice(0, 4)
-      .map((s) => ({
-        id: `rec:${s.id}`,
-        label: sessionTitle(s),
-        detail: s.project_name,
-        glyph: sessionGlyph(s),
-        run: go(() => navigate(s.project_id, null, s.id)),
-      }));
+      .map((s) => {
+        const comp = hostTag(s.project_id);
+        return {
+          id: `rec:${s.project_id}:${s.id}`,
+          label: sessionTitle(s),
+          detail: [comp, s.project_name].filter(Boolean).join(" · "),
+          ...(comp ? { search: comp } : {}),
+          glyph: sessionGlyph(s),
+          run: go(() => navigate(s.project_id, null, s.id)),
+        };
+      });
     // The open project's row comes first: "New session" must not start one in whichever project is listed first.
     const newSessions: Item[] = [...(projects ?? [])]
       .sort((a, b) => Number(b.id === pid) - Number(a.id === pid))
-      .map((p) => ({
-        id: `n:${p.id}`,
-        label: `New session in ${p.name}`,
-        search: `new session start conversation ${p.name}`,
-        run: go(() => {
-          void bridge.createSession(p.id, {}).then(
-            ({ session }) => {
-              if (p.id === pid && workspace) workspace.api.openSession(session.id);
-              else navigate(p.id, null, session.id);
-            },
-            () => undefined,
-          );
-        }),
-      }));
+      .map((p) => {
+        const comp = hostTag(p.id);
+        return {
+          id: `n:${p.id}`,
+          label: `New session in ${p.name}`,
+          ...(comp ? { detail: comp } : {}),
+          search: `new session start conversation ${p.name} ${comp ?? ""}`,
+          run: go(() => {
+            void bridge.createSession(p.id, {}).then(
+              ({ session }) => {
+                if (p.id === pid && workspace) workspace.api.openSession(session.id);
+                else navigate(p.id, null, session.id);
+              },
+              () => undefined,
+            );
+          }),
+        };
+      });
     const lq = q.toLowerCase();
     const names = (name: string) =>
       name.toLowerCase().startsWith(lq) ||
@@ -547,6 +572,8 @@ export function CommandPalette(props: {
     sessionIndex.all,
     phone,
     now,
+    host.computers,
+    host.computerOfProject,
   ]);
 
   const { flat, groupOffsets } = useMemo(() => {

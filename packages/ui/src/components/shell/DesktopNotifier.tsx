@@ -37,7 +37,7 @@ export default function DesktopNotifier() {
     if (!index.loaded) return;
     const prev = prevRef.current;
     const next = new Map<string, SessionSnapshot>();
-    for (const s of index.all) next.set(s.id, s);
+    for (const s of index.all) next.set(`${s.project_id}:${s.id}`, s);
     prevRef.current = next;
     if (!prev) return;
     for (const ev of detectNotificationEvents(prev, index.all)) {

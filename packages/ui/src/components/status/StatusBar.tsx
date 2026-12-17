@@ -56,8 +56,12 @@ export function StatusBar(props: { home: boolean; startRef(el: HTMLElement | nul
           </StatusButton>
         )}
         {host.openHostSwitcher && (
-          <StatusButton className="touch-hit shrink-0" title="Switch or pair laptop" onClick={host.openHostSwitcher}>
-            Laptops
+          <StatusButton
+            className="touch-hit shrink-0"
+            title={host.computers ? "Manage connected computers" : "Switch or pair laptop"}
+            onClick={host.openHostSwitcher}
+          >
+            {host.computers ? (host.computers.length > 1 ? `${host.computers.length} computers` : (host.computers[0]?.name ?? "Computers")) : "Laptops"}
           </StatusButton>
         )}
         {connection && (
