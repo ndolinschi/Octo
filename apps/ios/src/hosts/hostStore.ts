@@ -3,6 +3,7 @@ import type { HostProfile } from "./types";
 
 export type HostsFileState = {
   activeHostId: string | null;
+  connectedHostIds: string[];
   hosts: HostProfile[];
 };
 
@@ -15,7 +16,7 @@ export type HostStorageAdapter = {
   purgeHostCache?(hostId: string): Promise<void>;
 };
 
-const EMPTY_STATE: HostsFileState = { activeHostId: null, hosts: [] };
+const EMPTY_STATE: HostsFileState = { activeHostId: null, connectedHostIds: [], hosts: [] };
 const BROWSER_HOSTS_KEY = "octo.ios.hosts.v1";
 const BROWSER_TOKEN_PREFIX = "octo.ios.token.";
 
@@ -78,16 +79,29 @@ export const defaultHostStorageAdapter: HostStorageAdapter = {
   },
 };
 
+function dedupeIds(ids: readonly unknown[], validHosts: ReadonlySet<string>): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const id of ids) {
+    if (typeof id === "string" && validHosts.has(id) && !seen.has(id)) {
+      seen.add(id);
+      out.push(id);
+    }
+  }
+  return out;
+}
+
 function parseState(raw: string | null): HostsFileState {
   if (!raw) return EMPTY_STATE;
   try {
-    const parsed = JSON.parse(raw) as { activeHostId?: unknown; hosts?: unknown };
+    const parsed = JSON.parse(raw) as { activeHostId?: unknown; connectedHostIds?: unknown; hosts?: unknown };
     const hosts = Array.isArray(parsed.hosts)
       ? parsed.hosts.filter((h): h is HostProfile => typeof h === "object" && h !== null && typeof (h as Record<string, unknown>).hostId === "string")
       : [];
-    const activeHostId =
-      typeof parsed.activeHostId === "string" && hosts.some((h) => h.hostId === parsed.activeHostId) ? parsed.activeHostId : (hosts[0]?.hostId ?? null);
-    return { activeHostId, hosts };
+    const valid = new Set(hosts.map((h) => h.hostId));
+    const activeHostId = typeof parsed.activeHostId === "string" && valid.has(parsed.activeHostId) ? parsed.activeHostId : (hosts[0]?.hostId ?? null);
+    const connectedHostIds = Array.isArray(parsed.connectedHostIds) ? dedupeIds(parsed.connectedHostIds, valid) : activeHostId ? [activeHostId] : [];
+    return { activeHostId, connectedHostIds, hosts };
   } catch {
     return EMPTY_STATE;
   }
@@ -112,21 +126,29 @@ export function createHostStore(adapter: HostStorageAdapter = defaultHostStorage
       return parseState(await adapter.readHostsJson());
     },
 
-    async saveHost(profile: HostProfile, token?: string): Promise<HostsFileState> {
+    async saveHost(profile: HostProfile, token?: string, opts?: { connect?: boolean }): Promise<HostsFileState> {
       const cur = await this.load();
       if (token) await adapter.setToken(profile.hostId, token);
       const existing = cur.hosts.find((h) => h.hostId === profile.hostId);
       const mergedTunnel = profile.tunnelUrl ?? existing?.tunnelUrl;
+      const mergedNickname = profile.nickname ?? existing?.nickname;
       const merged: HostProfile = existing
         ? {
             ...existing,
             ...profile,
             lanUrls: mergeUrls(existing.lanUrls, profile.lanUrls),
             ...(mergedTunnel !== undefined ? { tunnelUrl: mergedTunnel } : {}),
+            ...(mergedNickname !== undefined ? { nickname: mergedNickname } : {}),
           }
         : profile;
       const rest = cur.hosts.filter((h) => h.hostId !== profile.hostId);
-      return await writeState({ activeHostId: merged.hostId, hosts: [merged, ...rest] });
+      const shouldConnect = opts?.connect !== false;
+      const connectedHostIds = shouldConnect
+        ? cur.connectedHostIds.includes(merged.hostId)
+          ? cur.connectedHostIds
+          : [...cur.connectedHostIds, merged.hostId]
+        : cur.connectedHostIds;
+      return await writeState({ activeHostId: merged.hostId, connectedHostIds, hosts: [merged, ...rest] });
     },
 
     async updateHostMetadata(hostId: string, patch: Partial<HostProfile>): Promise<HostsFileState> {
@@ -141,15 +163,45 @@ export function createHostStore(adapter: HostStorageAdapter = defaultHostStorage
         hostId: prev.hostId,
         lanUrls: patch.lanUrls ? mergeUrls(prev.lanUrls, patch.lanUrls) : prev.lanUrls,
       };
+      if ("nickname" in patch && !patch.nickname) {
+        delete nextHost.nickname;
+      }
       const hosts = [...cur.hosts];
       hosts[idx] = nextHost;
-      return await writeState({ activeHostId: cur.activeHostId, hosts });
+      return await writeState({ activeHostId: cur.activeHostId, connectedHostIds: cur.connectedHostIds, hosts });
     },
 
     async setActiveHost(hostId: string | null): Promise<HostsFileState> {
       const cur = await this.load();
       const valid = hostId && cur.hosts.some((h) => h.hostId === hostId) ? hostId : null;
-      return await writeState({ activeHostId: valid, hosts: cur.hosts });
+      return await writeState({ activeHostId: valid, connectedHostIds: cur.connectedHostIds, hosts: cur.hosts });
+    },
+
+    async connectHost(hostId: string): Promise<HostsFileState> {
+      const cur = await this.load();
+      if (!cur.hosts.some((h) => h.hostId === hostId)) return cur;
+      const connectedHostIds = cur.connectedHostIds.includes(hostId) ? cur.connectedHostIds : [...cur.connectedHostIds, hostId];
+      return await writeState({ activeHostId: hostId, connectedHostIds, hosts: cur.hosts });
+    },
+
+    async disconnectHost(hostId: string): Promise<HostsFileState> {
+      const cur = await this.load();
+      const connectedHostIds = cur.connectedHostIds.filter((id) => id !== hostId);
+      const activeHostId = cur.activeHostId === hostId ? (connectedHostIds[0] ?? null) : cur.activeHostId;
+      return await writeState({ activeHostId, connectedHostIds, hosts: cur.hosts });
+    },
+
+    async setConnectedHosts(hostIds: readonly string[], activeHostId?: string | null): Promise<HostsFileState> {
+      const cur = await this.load();
+      const valid = new Set(cur.hosts.map((h) => h.hostId));
+      const connectedHostIds = dedupeIds(hostIds, valid);
+      const resolvedActive =
+        activeHostId && valid.has(activeHostId)
+          ? activeHostId
+          : cur.activeHostId && connectedHostIds.includes(cur.activeHostId)
+            ? cur.activeHostId
+            : (connectedHostIds[0] ?? null);
+      return await writeState({ activeHostId: resolvedActive, connectedHostIds, hosts: cur.hosts });
     },
 
     async getToken(hostId: string): Promise<string | null> {
@@ -161,8 +213,9 @@ export function createHostStore(adapter: HostStorageAdapter = defaultHostStorage
       await adapter.deleteToken(hostId);
       if (adapter.purgeHostCache) await adapter.purgeHostCache(hostId);
       const hosts = cur.hosts.filter((h) => h.hostId !== hostId);
-      const activeHostId = cur.activeHostId === hostId ? (hosts[0]?.hostId ?? null) : cur.activeHostId;
-      return await writeState({ activeHostId, hosts });
+      const connectedHostIds = cur.connectedHostIds.filter((id) => id !== hostId);
+      const activeHostId = cur.activeHostId === hostId ? (connectedHostIds[0] ?? hosts[0]?.hostId ?? null) : cur.activeHostId;
+      return await writeState({ activeHostId, connectedHostIds, hosts });
     },
   };
 }

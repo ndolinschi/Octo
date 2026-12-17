@@ -10,6 +10,7 @@ import type { OrchestratorState } from "../../lib/orchestrator";
 import { agentStack, projectWhen, stateLine } from "../../lib/orchestratorMore";
 import { sessionAgentName } from "../../lib/sessionAgent";
 import { navigate } from "../../lib/route";
+import { computerNameForProject, sessionItemKey } from "../../lib/sessions/computers";
 import { createAndOpenSession } from "../../lib/sessions/createSession";
 import { TRIAGE_LABEL, TRIAGE_ORDER, triageGroups, type Triage } from "../../lib/triage";
 import { useActivity } from "../../state/activity";
@@ -155,7 +156,7 @@ export function Projects({
                 {TRIAGE_LABEL[g.triage]}
               </SectionHeader>
               {g.sessions.map((s) => (
-                <SessionRow key={s.id} session={s} now={now} />
+                <SessionRow key={sessionItemKey(s.project_id, s.id)} session={s} now={now} />
               ))}
               {g.rows.map(({ p, s }) => (
                 <ProjectRow
@@ -215,6 +216,8 @@ export function Projects({
 
 /** Decision 96 (criterion 36): a session row of Home — its glyph, title, the project as meta and its state in words. */
 function SessionRow({ session, now }: { session: GlobalSession; now: number }) {
+  const host = useHost();
+  const computerName = computerNameForProject(host.computers, host.computerOfProject, session.project_id);
   const title = sessionTitle(session);
   const state = sessionStateWord(session);
   const when = sessionMeta(session, now);
@@ -224,14 +227,14 @@ function SessionRow({ session, now }: { session: GlobalSession; now: number }) {
     <ListRow
       size="lg"
       title={title}
-      description={[session.project_name, agent, state].filter(Boolean).join(" · ")}
+      description={[computerName, session.project_name, agent, state].filter(Boolean).join(" · ")}
       meta={when ?? undefined}
       leading={
         <span className={cn("flex -translate-y-2", session.state !== "working" && STILL)}>
           <StateGlyph state={sessionGlyph(session)} size={14} box={16} label />
         </span>
       }
-      tip={`${title} — ${session.project_name}: ${state}`}
+      tip={`${title} — ${[computerName, session.project_name].filter(Boolean).join(" · ")}: ${state}`}
       onClick={() => {
         navigate(session.project_id, null, session.id);
         focusSoon(visibleComposer, { timeout: 3000 });
@@ -255,6 +258,8 @@ function ProjectRow({
   now: number;
   onMenu(e: MouseEvent<HTMLElement>): void;
 }) {
+  const host = useHost();
+  const computerName = computerNameForProject(host.computers, host.computerOfProject, project.id);
   const line = stateLine(state, now, project.updated_at);
   const second = secondLine(state, reply, loaded);
   // Decision 91k: the glyph carries the state's tone; the words stay neutral.
@@ -265,7 +270,7 @@ function ProjectRow({
       <ListRow
         size="lg"
         title={project.name}
-        description={`${status}${second}`}
+        description={`${computerName ? `${computerName} · ` : ""}${status}${second}`}
         // B6: the sidebar's time, from the same function (since the last turn, else since the project changed).
         meta={projectWhen(state, now, project.updated_at) ?? undefined}
         // Decision 76: only a project that is working right now turns its arc; a needs-you row does not pulse. C2: the glyph sits
@@ -275,7 +280,7 @@ function ProjectRow({
             {isPending(state) ? <Skeleton shape="circle" className="size-3" /> : <OrchestratorGlyph state={state.kind} />}
           </span>
         }
-        tip={`${project.name} — ${line}${second ? `\n${second}` : ""}`}
+        tip={`${project.name}${computerName ? ` (${computerName})` : ""} — ${line}${second ? `\n${second}` : ""}`}
         onClick={() => {
           navigate(project.id);
           // Decision 35: the opened project's composer takes focus (the row that had it is gone with Home).

@@ -257,7 +257,7 @@ export function useOrchestratorComposer(tab: TabId): Omit<ComposerProps, "commen
         ? device?.readOnly
           ? "Read-only"
           : "Sending is off"
-        : health === "offline"
+        : health === "offline" || host.offlineSnapshot != null
           ? // B3: the banner says what is wrong and what to do; the field only says why it is off.
             "Offline"
           : loadFailed
@@ -356,6 +356,7 @@ export function useOrchestratorComposer(tab: TabId): Omit<ComposerProps, "commen
       device,
       draft,
       health,
+      host.offlineSnapshot,
       isBotsHost,
       live,
       loadFailed,

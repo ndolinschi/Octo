@@ -7,7 +7,7 @@ import { palette as paletteGate } from "../lib/typeahead";
 import { visibleComposer } from "../lib/focus";
 import { navigate, parseBotHash, parseHash, resolveProjectRoute, settingsHref, useBotRoute, useGuardedRoute, useSettingsSection } from "../lib/route";
 import { useRouteFocus } from "./routeFocus";
-import { useProviders } from "../lib/providers/useProviders";
+import { refreshProviders, useProviders } from "../lib/providers/useProviders";
 import { startupOpensLast, useStoredMotion } from "../components/settings/prefs";
 import { useUnseen } from "../lib/seen";
 import { useApp } from "../state/app";
@@ -109,7 +109,7 @@ export function AppShell() {
 }
 
 function Shell() {
-  const { health, projects, bridge, refreshProjects, demo, theme, shell } = useApp();
+  const { health, projects, bridge, refreshProjects, refreshConfig, demo, theme, shell } = useApp();
   const host = useHost();
   const nav = useNav();
   const tabFlags = useTabFlags();
@@ -117,6 +117,24 @@ function Shell() {
   const { route, pending, proceed, stay } = useGuardedRoute(
     (next, current) => current.projectId !== null && next.projectId !== current.projectId && nav.unsavedCount() > 0,
   );
+  const { onActiveProjectChange, computerOfProject, computers, openHostSwitcher, offlineSnapshot } = host;
+  useEffect(() => {
+    onActiveProjectChange?.(route.projectId);
+  }, [onActiveProjectChange, route.projectId]);
+  const activeComputerId = route.projectId && computerOfProject ? computerOfProject(route.projectId) : null;
+  const prevComputerIdRef = useRef<string | null>(activeComputerId);
+  useEffect(() => {
+    if (prevComputerIdRef.current === activeComputerId) return;
+    prevComputerIdRef.current = activeComputerId;
+    if (activeComputerId && health === "online") {
+      void refreshProviders(bridge);
+      void refreshConfig();
+    }
+  }, [activeComputerId, health, bridge, refreshConfig]);
+  const computerGone = Boolean(activeComputerId && computers && !computers.some((c) => c.id === activeComputerId));
+  useEffect(() => {
+    if (computerGone) navigate(null);
+  }, [computerGone]);
   const phone = usePhone();
   const coarse = useMediaQuery("(pointer: coarse)");
   const drawerMode = useMediaQuery(DRAWER_QUERY);
@@ -209,8 +227,10 @@ function Shell() {
         await bridge.getProject(id);
         await refreshProjects();
       } catch (e) {
+        // Ignore `host_disconnected` (404) so disconnecting one computer never marks its projects permanently missing on reconnect.
+        const isHostGone = typeof e === "object" && e !== null && "code" in e && e.code === "host_disconnected";
         // Not a 404 (offline, 5xx): health polling shows that; the next list change or reconnect looks again.
-        if (typeof e === "object" && e !== null && "status" in e && e.status === 404) {
+        if (!isHostGone && typeof e === "object" && e !== null && "status" in e && e.status === 404) {
           setMissing((m) => new Set(m).add(id));
           void refreshProjects();
         }
@@ -221,11 +241,11 @@ function Shell() {
     [bridge, refreshProjects],
   );
   useEffect(() => {
-    if (health !== "online" || routeState !== "check" || route.projectId === null) return;
+    if (computerGone || health !== "online" || routeState !== "check" || route.projectId === null) return;
     const id = route.projectId;
     const t = window.setTimeout(() => void lookUp(id), 0);
     return () => window.clearTimeout(t);
-  }, [health, routeState, route.projectId, lookUp]);
+  }, [computerGone, health, routeState, route.projectId, lookUp]);
   // The open project's stream or load failed: it may have been deleted elsewhere (its events answer 404).
   const onProjectLost = useCallback(() => {
     if (shown.projectId !== null) void lookUp(shown.projectId);
@@ -339,10 +359,12 @@ function Shell() {
     paletteGate.open();
   };
 
+  const shownComputerId = shown.projectId && computerOfProject ? computerOfProject(shown.projectId) : null;
+  const shownComputerGone = Boolean(shownComputerId && computers && !computers.some((c) => c.id === shownComputerId));
   // P2-3: unreachable before anything loaded takes the panel; after that a banner sits over the workspace, which stays.
   const offlineFull = health === "offline" && projects === null;
   // While a switch holds, `known` is the next project's (the hold needs it) and the previous one is shown.
-  const workspace = !offlineFull && !loading && known && shown.projectId !== null && botRoute === null;
+  const workspace = !offlineFull && !loading && known && !computerGone && !shownComputerGone && shown.projectId !== null && botRoute === null;
   let main: React.ReactNode = null;
   if (offlineFull)
     main = (
@@ -407,6 +429,18 @@ function Shell() {
     () => [
       { id: "home", label: "Go to Home", run: () => navigate(null) },
       { id: "new", label: "New project", run: newProject },
+      ...(openHostSwitcher
+        ? [
+            {
+              id: "computers",
+              label: "Manage computers…",
+              run: () => {
+                setDrawerOpen(false);
+                openHostSwitcher();
+              },
+            },
+          ]
+        : []),
       { id: "settings", label: "Open settings", run: () => openSettings() },
       { id: "integrations", label: "Open integrations", run: () => openSettings("integrations") },
       { id: "providers", label: "Connect a provider", run: () => openSettings("providers") },
@@ -414,7 +448,7 @@ function Shell() {
     ],
     // Stable handlers derived from setters/refs within Shell.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [drawerMode, drawerOpen],
+    [drawerMode, drawerOpen, openHostSwitcher],
   );
   const shellValue = useMemo(() => ({ sidebarOpen, toggleSidebar, openConnect }), [sidebarOpen, drawerMode, drawerOpen]);
   const statusSlotsValue = useMemo(() => ({ start: statusStart, end: statusEnd }), [statusStart, statusEnd]);
@@ -508,7 +542,7 @@ function Shell() {
                   <div className="min-h-0 flex-1">{main ?? (!offlineFull && <MainSkeleton />)}</div>
                 </Panel>
               )}
-              {health !== "online" && projects !== null && (
+              {(health !== "online" || offlineSnapshot != null) && projects !== null && (
                 <Suspense fallback={null}>
                   <OfflineBanner />
                 </Suspense>

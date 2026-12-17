@@ -82,6 +82,8 @@ export const PREFS = {
   tabSessions: (projectId: string) => key(`tabSessions.${projectId}`),
   /** Unsent composer drafts per project (`JSON Record<string, string>`), persisted so app switches on iPad never lose typed prompts. */
   drafts: (projectId: string) => key(`drafts.${projectId}`),
+  /** Collapsed computer sections in the sidebar when connected to multiple computers: `{ [computerId]: boolean }`. */
+  sidebarComputersClosed: key("sidebarComputersClosed"),
 } as const;
 
 /** How a value is stored. `parse` never throws: missing, malformed or foreign text becomes a valid (default) value. */

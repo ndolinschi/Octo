@@ -233,6 +233,24 @@ export function AppProvider(props: { bridge: Bridge; bridgeUrl: string; shell: S
     return () => window.clearInterval(id);
   }, [health, anyRunning, refreshProjects]);
 
+  const computersKey = host.computers?.map((c) => `${c.id}:${c.status}`).join("|") ?? "";
+  const prevComputersKeyRef = useRef(computersKey);
+  useEffect(() => {
+    if (prevComputersKeyRef.current === computersKey) return;
+    prevComputersKeyRef.current = computersKey;
+    if (!computersKey) return;
+    let alive = true;
+    void Promise.resolve().then(() => {
+      if (!alive) return;
+      void refreshProjects();
+      void refreshConfig();
+      if (healthRef.current === "offline") setAttempt((n) => n + 1);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [computersKey, refreshProjects, refreshConfig]);
+
   const value = useMemo<AppValue>(
     () => ({
       bridge,

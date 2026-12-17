@@ -24,6 +24,7 @@ function NavRow(props: {
   label: string;
   onClick(): void;
   disabled?: boolean;
+  meta?: string;
   shortcut?: { hint: string; keys: string };
   current?: boolean;
   warm?: string;
@@ -33,7 +34,7 @@ function NavRow(props: {
       size="md"
       leading={<Glyph icon={props.icon} size={16} className="text-fg-2" />}
       title={props.label}
-      meta={props.shortcut?.hint}
+      meta={props.meta ?? props.shortcut?.hint}
       selected={props.current === true}
       disabled={props.disabled === true}
       onClick={props.onClick}
@@ -129,10 +130,11 @@ export function Sidebar(props: {
               }}
             />
           )}
-          {phone && host.openHostSwitcher && (
+          {(phone || ios) && host.openHostSwitcher && (
             <NavRow
               icon={Laptop}
-              label="Laptops"
+              label={host.computers ? "Computers" : "Laptops"}
+              {...(host.computers && host.computers.length > 0 ? { meta: String(host.computers.length) } : {})}
               onClick={() => {
                 props.onPick();
                 host.openHostSwitcher?.();

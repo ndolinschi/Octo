@@ -1,10 +1,12 @@
 import { ArrowLeft, Ellipsis, Menu as MenuIcon } from "lucide-react";
 import { lazy, Suspense, useState } from "react";
 import { findBotTabBySession } from "../../../state/botTabs";
+import { useHost } from "../../../state/host";
 import { useProject } from "../../../state/project";
 import { useShell } from "../../../state/shell";
 import { allTabs, focusedGroup, parseTab } from "../../../state/workspace/layout";
 import { useWorkspace } from "../../../state/workspace/WorkspaceProvider";
+import { computerNameForProject } from "../../../lib/sessions/computers";
 import { sessionGlyph } from "../../../lib/sessions/tree";
 import { IconButton } from "../../primitives/IconButton";
 import { Presence } from "../../primitives/Presence";
@@ -29,6 +31,7 @@ export default function PhoneHeader() {
   // One strip for everything on the phone: the focused group's tab is the screen, every tab is in "⋯".
   const props = { active: focusedGroup(ws.layout).active, tabs: allTabs(ws.layout) };
   const { state, project, projectId } = useProject();
+  const host = useHost();
   const infoCtx = useTabInfoContext({ tabs: props.tabs });
   const { toggleSidebar, sidebarOpen } = useShell();
   const [more, setMore] = useState(false);
@@ -64,7 +67,8 @@ export default function PhoneHeader() {
         : session?.title.trim() || full
       : full;
   const ref = parseTab(props.active);
-  const meta = isBotsHost
+  const computerName = isBotsHost ? null : computerNameForProject(host.computers, host.computerOfProject, projectId);
+  const baseMeta = isBotsHost
     ? conversation
       ? "Bots"
       : null
@@ -75,6 +79,7 @@ export default function PhoneHeader() {
       : ref?.kind === "file"
         ? info.title
         : null;
+  const meta = computerName ? [computerName, baseMeta].filter(Boolean).join(" · ") || null : baseMeta;
   return (
     <header
       aria-label={conversation ? (isBotsHost ? "Bot" : "Session") : full}

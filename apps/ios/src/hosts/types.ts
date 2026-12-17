@@ -1,8 +1,10 @@
 export type TransportKind = "lan" | "tunnel";
+export type ComputerConnectionStatus = "online" | "offline" | "reconnecting" | "auth_error";
 
 export type HostProfile = {
   hostId: string;
   name: string;
+  nickname?: string;
   lanUrls: string[];
   tunnelUrl?: string;
   deviceId: string;

@@ -58,6 +58,11 @@ async function sendNativeNotification(ev: { id: string; title: string; body: str
 export function buildIosHostCapabilities(opts: {
   remoteDevice: HostCapabilities["remoteDevice"];
   offlineSnapshot: HostCapabilities["offlineSnapshot"];
+  computers?: HostCapabilities["computers"];
+  computerOfProject?: HostCapabilities["computerOfProject"];
+  onActiveProjectChange?: HostCapabilities["onActiveProjectChange"];
+  reconnectComputer?: HostCapabilities["reconnectComputer"];
+  disconnectComputer?: HostCapabilities["disconnectComputer"];
   openHostSwitcher(): void;
   openLocalDrawer(): void;
 }): HostCapabilities {
@@ -65,6 +70,11 @@ export function buildIosHostCapabilities(opts: {
     managesHarness: false,
     ...(opts.remoteDevice !== undefined ? { remoteDevice: opts.remoteDevice } : {}),
     ...(opts.offlineSnapshot !== undefined ? { offlineSnapshot: opts.offlineSnapshot } : {}),
+    ...(opts.computers !== undefined ? { computers: opts.computers } : {}),
+    ...(opts.computerOfProject !== undefined ? { computerOfProject: opts.computerOfProject } : {}),
+    ...(opts.onActiveProjectChange !== undefined ? { onActiveProjectChange: opts.onActiveProjectChange } : {}),
+    ...(opts.reconnectComputer !== undefined ? { reconnectComputer: opts.reconnectComputer } : {}),
+    ...(opts.disconnectComputer !== undefined ? { disconnectComputer: opts.disconnectComputer } : {}),
     openHostSwitcher: opts.openHostSwitcher,
     openLocalDrawer: opts.openLocalDrawer,
     pickImages: pickImagesWithFileInput,
