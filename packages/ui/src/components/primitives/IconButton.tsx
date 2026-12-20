@@ -8,7 +8,7 @@ type Variant = "quiet" | "primary" | "round";
 type Tone = "default" | "danger";
 
 const QUIET_TONE: Record<Tone, string> = {
-  default: "text-fg-3 hover:bg-hover hover:text-fg disabled:text-fg-3 disabled:opacity-100",
+  default: "text-fg-3 hover:bg-hover hover:text-fg disabled:cursor-not-allowed disabled:text-fg-disabled disabled:opacity-100",
   // Decision 81c: a destructive icon button is quiet with an error-coloured glyph; kept off `text-fg-3` so Tailwind v4 utility order cannot override `text-err`.
   danger: "text-err hover:bg-hover hover:text-err disabled:opacity-50",
 };
@@ -17,7 +17,7 @@ const VARIANT: Record<Exclude<Variant, "quiet">, string> = {
   primary: "bg-primary text-primary-fg shadow-btn-primary hover:opacity-90 disabled:bg-active disabled:text-fg-3 disabled:shadow-none disabled:opacity-100",
   // The floating circle (jump to latest): overlay surface, hairline via shadow-float; its focus ring composes with the shadow.
   round:
-    "rounded-full bg-overlay text-fg-2 shadow-float octo-ring-float hover:text-fg disabled:text-fg-3 disabled:opacity-100 forced-colors:border forced-colors:border-[CanvasText]",
+    "rounded-full bg-overlay text-fg-2 shadow-float octo-ring-float hover:text-fg disabled:cursor-not-allowed disabled:text-fg-disabled disabled:opacity-100 forced-colors:border forced-colors:border-[CanvasText]",
 };
 
 /**

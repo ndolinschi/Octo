@@ -64,7 +64,7 @@ export function Segmented<T extends string | number>(props: {
         "flex w-fit shrink-0 bg-seg-track p-0.5 phone:h-auto",
         TRACK_SIZE[size],
         !chosen && "gap-0.5",
-        disabled && "pointer-events-none text-fg-3 opacity-100",
+        disabled && "pointer-events-none opacity-100",
         props.className,
       )}
     >
@@ -83,10 +83,12 @@ export function Segmented<T extends string | number>(props: {
             className={cn(
               "touch-hit inline-flex shrink-0 flex-col items-center justify-center whitespace-nowrap press-row focus-inset after:invisible after:h-0 after:font-medium after:whitespace-nowrap after:content-[attr(data-label)] phone:h-ctl-lg phone:min-w-ctl-lg",
               ITEM_SIZE[size],
-              on
-                ? // 6d: forced colours flatten the tones; the chosen segment is the system's highlight there.
-                  "bg-seg-on font-medium text-fg shadow-seg forced-colors:bg-[Highlight] forced-colors:text-[HighlightText] forced-colors:forced-color-adjust-none"
-                : "text-fg-2 hover:text-fg",
+              disabled
+                ? "text-fg-3"
+                : on
+                  ? // 6d: forced colours flatten the tones; the chosen segment is the system's highlight there.
+                    "bg-seg-on font-medium text-fg shadow-seg forced-colors:bg-[Highlight] forced-colors:text-[HighlightText] forced-colors:forced-color-adjust-none"
+                  : "text-fg-2 hover:text-fg",
               !chosen && "shadow-[inset_0_0_0_1px_var(--octo-line-strong)]",
             )}
             data-label={o.label}
