@@ -114,10 +114,7 @@ describe("layer 3 context policy", () => {
       12_000,
     );
     assert.equal(result.action, "compact_summarize");
-    assert.ok(
-      result.cliff_guard_triggered || result.compaction_cost_usd > 0,
-      "expected cliff guard or compaction economics",
-    );
+    assert.ok(result.cliff_guard_triggered || result.compaction_cost_usd > 0, "expected cliff guard or compaction economics");
   });
 
   it("computes KV-cache aware turn costs", () => {
@@ -132,19 +129,16 @@ describe("unified composition engine", () => {
   it("runs L1→L3→L2 and tracks telemetry", () => {
     const engine = new OctoCompositionEngine();
     const session = engine.newSession("test-session", 10_000);
-    const decision = session.step(
-      "grep stack trace and fix flaky test",
-      {
-        step_idx: 0,
-        tokens_in: 2000,
-        tokens_out: 500,
-        files_touched_count: 2,
-        services_touched_count: 0,
-        consecutive_test_failures: 1,
-        tool_calls_without_progress: 0,
-        reasoning_tokens_by_rung: { [Rung.LOW_LOW]: 120 },
-      },
-    );
+    const decision = session.step("grep stack trace and fix flaky test", {
+      step_idx: 0,
+      tokens_in: 2000,
+      tokens_out: 500,
+      files_touched_count: 2,
+      services_touched_count: 0,
+      consecutive_test_failures: 1,
+      tool_calls_without_progress: 0,
+      reasoning_tokens_by_rung: { [Rung.LOW_LOW]: 120 },
+    });
     assert.ok(decision.total_decision_ms >= 0);
     const telem = session.telemetry();
     assert.equal(telem.session_id, "test-session");

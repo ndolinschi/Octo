@@ -7,9 +7,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { StandaloneBackend } from "../src/backend.js";
 import { createOctoMcpServer } from "../src/server.js";
 
-async function withClient(
-  fn: (client: Client) => Promise<void>,
-): Promise<void> {
+async function withClient(fn: (client: Client) => Promise<void>): Promise<void> {
   const server = createOctoMcpServer(new StandaloneBackend());
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: "test-client", version: "0.0.1" });
@@ -28,13 +26,7 @@ describe("MCP protocol e2e", () => {
     await withClient(async (client) => {
       const tools = await client.listTools();
       const names = tools.tools.map((t) => t.name).sort();
-      assert.deepEqual(names, [
-        "octo_compose_step",
-        "octo_escalate_step",
-        "octo_manage_context",
-        "octo_route_request",
-        "octo_session_telemetry",
-      ]);
+      assert.deepEqual(names, ["octo_compose_step", "octo_escalate_step", "octo_manage_context", "octo_route_request", "octo_session_telemetry"]);
     });
   });
 

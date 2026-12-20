@@ -69,42 +69,22 @@ export const PROFILES: Record<string, PricingProfile> = {
   },
 };
 
-export function effectiveRates(
-  totalInputTokens: number,
-  p: PricingProfile,
-): { rIn: number; rOut: number } {
+export function effectiveRates(totalInputTokens: number, p: PricingProfile): { rIn: number; rOut: number } {
   if (totalInputTokens > p.c_cliff) {
     return { rIn: p.p_in * p.cliff_in_mult, rOut: p.p_out * p.cliff_out_mult };
   }
   return { rIn: p.p_in, rOut: p.p_out };
 }
 
-export function turnCost(
-  cachedPrefixTokens: number,
-  newInputTokens: number,
-  outputTokens: number,
-  p: PricingProfile,
-  uncachedColdTokens = 0,
-): number {
-  const totalIn =
-    Math.max(0, cachedPrefixTokens) +
-    Math.max(0, newInputTokens) +
-    Math.max(0, uncachedColdTokens);
+export function turnCost(cachedPrefixTokens: number, newInputTokens: number, outputTokens: number, p: PricingProfile, uncachedColdTokens = 0): number {
+  const totalIn = Math.max(0, cachedPrefixTokens) + Math.max(0, newInputTokens) + Math.max(0, uncachedColdTokens);
   const { rIn, rOut } = effectiveRates(totalIn, p);
-  const inCost =
-    (rIn / 1e6) *
-    (p.alpha * Math.max(0, cachedPrefixTokens) +
-      p.beta * Math.max(0, newInputTokens) +
-      1.0 * Math.max(0, uncachedColdTokens));
+  const inCost = (rIn / 1e6) * (p.alpha * Math.max(0, cachedPrefixTokens) + p.beta * Math.max(0, newInputTokens) + 1.0 * Math.max(0, uncachedColdTokens));
   const outCost = (rOut / 1e6) * Math.max(0, outputTokens);
   return inCost + outCost;
 }
 
-export function contextRotRetention(
-  contextTokens: number,
-  staleRatio = 0,
-  toolNoiseRatio = 0,
-): number {
+export function contextRotRetention(contextTokens: number, staleRatio = 0, toolNoiseRatio = 0): number {
   const c = Math.max(0, contextTokens);
   let lengthFactor: number;
   if (c <= 24_000) {
@@ -129,33 +109,16 @@ export function compactionCallCost(
 ): [number, number] {
   const cNew = Math.min(
     contextTokens,
-    Math.max(
-      p.static_sys_tokens + summaryFloor,
-      Math.round(
-        p.static_sys_tokens + gamma * Math.max(0, contextTokens - p.static_sys_tokens),
-      ),
-    ),
+    Math.max(p.static_sys_tokens + summaryFloor, Math.round(p.static_sys_tokens + gamma * Math.max(0, contextTokens - p.static_sys_tokens))),
   );
   const summaryOutTokens = Math.max(1_000, cNew - p.static_sys_tokens);
   const cost = cacheSafeFork
     ? turnCost(contextTokens, compactPromptTokens, summaryOutTokens, p)
-    : turnCost(
-        0,
-        0,
-        summaryOutTokens,
-        p,
-        contextTokens + compactPromptTokens,
-      );
+    : turnCost(0, 0, summaryOutTokens, p, contextTokens + compactPromptTokens);
   return [cost, cNew];
 }
 
-export function futureCostKeep(
-  contextTokens: number,
-  remainingTurns: number,
-  avgNew: number,
-  avgOut: number,
-  p: PricingProfile,
-): number {
+export function futureCostKeep(contextTokens: number, remainingTurns: number, avgNew: number, avgOut: number, p: PricingProfile): number {
   let total = 0;
   let c = contextTokens;
   for (let i = 0; i < Math.max(0, remainingTurns); i += 1) {
@@ -199,10 +162,7 @@ export function futureCostMaskObservations(
   if (remainingTurns <= 0) {
     return 0;
   }
-  const cNew = Math.max(
-    p.static_sys_tokens + 2_000,
-    contextTokens - Math.max(0, maskableToolTokens),
-  );
+  const cNew = Math.max(p.static_sys_tokens + 2_000, contextTokens - Math.max(0, maskableToolTokens));
   const dynamicBody = Math.max(0, cNew - p.static_sys_tokens);
   let total = turnCost(p.static_sys_tokens, dynamicBody + avgNew, avgOut, p);
   let c = cNew + avgNew;
@@ -226,21 +186,9 @@ export function futureCostBranchSubagent(
     return 0;
   }
   const subIn = p.static_sys_tokens + noisyTurnInputTokens;
-  const subCost =
-    (p.subagent_p_in / 1e6) * subIn + (p.subagent_p_out / 1e6) * subagentSummaryTokens;
-  const mainTurn1 = turnCost(
-    contextTokens,
-    subagentSummaryTokens + 400,
-    avgOut,
-    p,
-  );
-  const rest = futureCostKeep(
-    contextTokens + subagentSummaryTokens + 400,
-    remainingTurns - 1,
-    avgNew,
-    avgOut,
-    p,
-  );
+  const subCost = (p.subagent_p_in / 1e6) * subIn + (p.subagent_p_out / 1e6) * subagentSummaryTokens;
+  const mainTurn1 = turnCost(contextTokens, subagentSummaryTokens + 400, avgOut, p);
+  const rest = futureCostKeep(contextTokens + subagentSummaryTokens + 400, remainingTurns - 1, avgNew, avgOut, p);
   return subCost + mainTurn1 + rest;
 }
 
@@ -265,9 +213,7 @@ export function computeCliffAwareCostUsd(
     inR *= cliffInMult;
     outR *= cliffOutMult;
   }
-  const cost =
-    ((cachedPrefixTokens * cacheReadMult + uncachedInputTokens) * inR) / 1e6 +
-    ((outputTokens + reasoningTokens) * outR) / 1e6;
+  const cost = ((cachedPrefixTokens * cacheReadMult + uncachedInputTokens) * inR) / 1e6 + ((outputTokens + reasoningTokens) * outR) / 1e6;
   return [cost, crossed];
 }
 

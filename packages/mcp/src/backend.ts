@@ -116,11 +116,7 @@ export class StandaloneBackend implements OctoBackend {
   }
 
   async manageContext(args: ManageContextArgs): Promise<Record<string, unknown>> {
-    const result = manageContext(
-      args.state,
-      args.pricing_profile ?? "frontier_200k_cliff",
-      args.next_step_tokens_in ?? 0,
-    );
+    const result = manageContext(args.state, args.pricing_profile ?? "frontier_200k_cliff", args.next_step_tokens_in ?? 0);
     return { ...result, backend: "standalone" };
   }
 
@@ -181,17 +177,14 @@ export class RouterBackedBackend implements OctoBackend {
 
   async routeRequest(args: RouteRequestArgs): Promise<Record<string, unknown>> {
     try {
-      const res = await this.client.postJson<Record<string, unknown>>(
-        "/autoroute/v1/route",
-        {
-          task: args.prompt,
-          messages: args.messages,
-          tools: args.tools,
-          preset: args.preset,
-          model_version: args.model_version,
-          cascade_mode: args.cascade_mode,
-        },
-      );
+      const res = await this.client.postJson<Record<string, unknown>>("/autoroute/v1/route", {
+        task: args.prompt,
+        messages: args.messages,
+        tools: args.tools,
+        preset: args.preset,
+        model_version: args.model_version,
+        cascade_mode: args.cascade_mode,
+      });
       return { ...res, backend: "router" };
     } catch (e) {
       if (e instanceof RouterHttpError && (e.isNotFound || e.status >= 500)) {

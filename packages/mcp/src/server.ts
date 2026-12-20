@@ -8,16 +8,8 @@ import { createMcpExpressApp } from "@modelcontextprotocol/sdk/server/express.js
 import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
 import * as z from "zod/v4";
 
-import {
-  createBackend,
-  type OctoBackend,
-} from "./backend.js";
-import {
-  cascadeModeSchema,
-  mlSignalSchema,
-  sessionStateSchema,
-  stepTelemetrySchema,
-} from "./schemas.js";
+import { createBackend, type OctoBackend } from "./backend.js";
+import { cascadeModeSchema, mlSignalSchema, sessionStateSchema, stepTelemetrySchema } from "./schemas.js";
 
 function jsonResult(data: unknown) {
   return {
@@ -28,16 +20,12 @@ function jsonResult(data: unknown) {
 
 export function createOctoMcpServer(backend?: OctoBackend): McpServer {
   const api = backend ?? createBackend();
-  const server = new McpServer(
-    { name: "octo-mcp", version: "0.1.0" },
-    { capabilities: { resources: {} } },
-  );
+  const server = new McpServer({ name: "octo-mcp", version: "0.1.0" }, { capabilities: { resources: {} } });
 
   server.registerTool(
     "octo_route_request",
     {
-      description:
-        "Layer 1 ML routing: tier, reasoning effort, execution mode, probabilities, and provider strategy.",
+      description: "Layer 1 ML routing: tier, reasoning effort, execution mode, probabilities, and provider strategy.",
       inputSchema: {
         prompt: z.string(),
         messages: z.array(z.record(z.string(), z.unknown())).optional(),
@@ -63,8 +51,7 @@ export function createOctoMcpServer(backend?: OctoBackend): McpServer {
   server.registerTool(
     "octo_escalate_step",
     {
-      description:
-        "Layer 2: 2D escalation ladder decision (sticky ratchet, circuit breakers, subagent/swarm).",
+      description: "Layer 2: 2D escalation ladder decision (sticky ratchet, circuit breakers, subagent/swarm).",
       inputSchema: {
         session_id: z.string(),
         telemetry: stepTelemetrySchema,
@@ -74,12 +61,7 @@ export function createOctoMcpServer(backend?: OctoBackend): McpServer {
     async (args) => {
       const tel = {
         ...args.telemetry,
-        reasoning_tokens_by_rung: Object.fromEntries(
-          Object.entries(args.telemetry.reasoning_tokens_by_rung).map(([k, v]) => [
-            Number(k),
-            v,
-          ]),
-        ),
+        reasoning_tokens_by_rung: Object.fromEntries(Object.entries(args.telemetry.reasoning_tokens_by_rung).map(([k, v]) => [Number(k), v])),
       };
       return jsonResult(
         await api.escalateStep({
@@ -94,8 +76,7 @@ export function createOctoMcpServer(backend?: OctoBackend): McpServer {
   server.registerTool(
     "octo_manage_context",
     {
-      description:
-        "Layer 3: hybrid context management (cliff guard, action, economics, compression plan).",
+      description: "Layer 3: hybrid context management (cliff guard, action, economics, compression plan).",
       inputSchema: {
         session_id: z.string().optional(),
         state: sessionStateSchema,
@@ -115,21 +96,13 @@ export function createOctoMcpServer(backend?: OctoBackend): McpServer {
             estimated_remaining_turns: args.state.estimated_remaining_turns,
             cache_hit_streak: args.state.cache_hit_streak,
             upcoming_tool_tokens: args.state.upcoming_tool_tokens,
-            ...(args.state.avg_new_tokens_per_turn !== undefined
-              ? { avg_new_tokens_per_turn: args.state.avg_new_tokens_per_turn }
-              : {}),
-            ...(args.state.avg_out_tokens_per_turn !== undefined
-              ? { avg_out_tokens_per_turn: args.state.avg_out_tokens_per_turn }
-              : {}),
-            ...(args.state.turns_since_last_action !== undefined
-              ? { turns_since_last_action: args.state.turns_since_last_action }
-              : {}),
+            ...(args.state.avg_new_tokens_per_turn !== undefined ? { avg_new_tokens_per_turn: args.state.avg_new_tokens_per_turn } : {}),
+            ...(args.state.avg_out_tokens_per_turn !== undefined ? { avg_out_tokens_per_turn: args.state.avg_out_tokens_per_turn } : {}),
+            ...(args.state.turns_since_last_action !== undefined ? { turns_since_last_action: args.state.turns_since_last_action } : {}),
           },
           ...(args.session_id !== undefined ? { session_id: args.session_id } : {}),
           ...(args.pricing_profile !== undefined ? { pricing_profile: args.pricing_profile } : {}),
-          ...(args.next_step_tokens_in !== undefined
-            ? { next_step_tokens_in: args.next_step_tokens_in }
-            : {}),
+          ...(args.next_step_tokens_in !== undefined ? { next_step_tokens_in: args.next_step_tokens_in } : {}),
         }),
       ),
   );
@@ -153,28 +126,17 @@ export function createOctoMcpServer(backend?: OctoBackend): McpServer {
     async (args) => {
       const tel = {
         ...args.telemetry,
-        reasoning_tokens_by_rung: Object.fromEntries(
-          Object.entries(args.telemetry.reasoning_tokens_by_rung).map(([k, v]) => [
-            Number(k),
-            v,
-          ]),
-        ),
+        reasoning_tokens_by_rung: Object.fromEntries(Object.entries(args.telemetry.reasoning_tokens_by_rung).map(([k, v]) => [Number(k), v])),
       };
       return jsonResult(
         await api.composeStep({
           prompt: args.prompt,
           telemetry: tel,
           ...(args.session_id !== undefined ? { session_id: args.session_id } : {}),
-          ...(args.remaining_turns_est !== undefined
-            ? { remaining_turns_est: args.remaining_turns_est }
-            : {}),
+          ...(args.remaining_turns_est !== undefined ? { remaining_turns_est: args.remaining_turns_est } : {}),
           ...(args.stale_turn_ratio !== undefined ? { stale_turn_ratio: args.stale_turn_ratio } : {}),
-          ...(args.topic_similarity_drop !== undefined
-            ? { topic_similarity_drop: args.topic_similarity_drop }
-            : {}),
-          ...(args.upcoming_tool_tokens !== undefined
-            ? { upcoming_tool_tokens: args.upcoming_tool_tokens }
-            : {}),
+          ...(args.topic_similarity_drop !== undefined ? { topic_similarity_drop: args.topic_similarity_drop } : {}),
+          ...(args.upcoming_tool_tokens !== undefined ? { upcoming_tool_tokens: args.upcoming_tool_tokens } : {}),
           ...(args.enable_layer2 !== undefined ? { enable_layer2: args.enable_layer2 } : {}),
           ...(args.enable_layer3 !== undefined ? { enable_layer3: args.enable_layer3 } : {}),
         }),
@@ -229,9 +191,7 @@ export function createOctoMcpServer(backend?: OctoBackend): McpServer {
     },
     async (uri, variables) => {
       const rawId = variables.sessionId;
-      const sessionId =
-        (Array.isArray(rawId) ? rawId[0] : rawId) ??
-        uri.href.replace(/^octo:\/\/sessions\//, "");
+      const sessionId = (Array.isArray(rawId) ? rawId[0] : rawId) ?? uri.href.replace(/^octo:\/\/sessions\//, "");
       const snap = api.sessionResource(sessionId);
       if (!snap) {
         return {
@@ -265,16 +225,9 @@ export async function runStdioServer(routerUrl?: string): Promise<void> {
   await server.connect(transport);
 }
 
-export async function runSseServer(
-  host: string,
-  port: number,
-  routerUrl?: string,
-): Promise<void> {
+export async function runSseServer(host: string, port: number, routerUrl?: string): Promise<void> {
   const app = createMcpExpressApp();
-  const sessions = new Map<
-    string,
-    { transport: StreamableHTTPServerTransport; open: number; lastActive: number }
-  >();
+  const sessions = new Map<string, { transport: StreamableHTTPServerTransport; open: number; lastActive: number }>();
 
   app.post("/mcp", async (req: Request, res: Response) => {
     try {

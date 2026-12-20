@@ -33,11 +33,7 @@ function str(v: unknown, fallback: string): string {
 
 function parsePresets(raw: RawConfig): Record<string, { tau_low: number; tau_mid: number }> {
   const out: Record<string, { tau_low: number; tau_mid: number }> = {};
-  const sources = [
-    raw.presets,
-    raw.presets_val_tuned,
-    raw.presets_val,
-  ] as const;
+  const sources = [raw.presets, raw.presets_val_tuned, raw.presets_val] as const;
   for (const src of sources) {
     if (!src || typeof src !== "object") {
       continue;
@@ -59,22 +55,18 @@ function parsePresets(raw: RawConfig): Record<string, { tau_low: number; tau_mid
 
 export function normalizeRouterConfig(raw: RawConfig): NormalizedRouterConfig {
   const versionRaw = str(raw.version, "v7");
-  const version = (
-    ["v7", "v8", "v9a", "v9b"].includes(versionRaw) ? versionRaw : "v7"
-  ) as RouterSchemaVersion;
+  const version = (["v7", "v8", "v9a", "v9b"].includes(versionRaw) ? versionRaw : "v7") as RouterSchemaVersion;
 
   const maxLen = num(raw.max_length, num(raw.max_len, 512));
   const headLen = num(raw.head_tokens, num(raw.head_len, 160));
   const tailLen = num(raw.tail_tokens, num(raw.tail_len, Math.max(0, maxLen - headLen)));
 
   const tempsRaw = raw.temperatures;
-  const temperatures: [number, number, number] = Array.isArray(tempsRaw) && tempsRaw.length >= 3
-    ? [num(tempsRaw[0], 1), num(tempsRaw[1], 1), num(tempsRaw[2], 1)]
-    : [1, 1, 1];
+  const temperatures: [number, number, number] =
+    Array.isArray(tempsRaw) && tempsRaw.length >= 3 ? [num(tempsRaw[0], 1), num(tempsRaw[1], 1), num(tempsRaw[2], 1)] : [1, 1, 1];
 
   const cascadeRaw = str(raw.cascade_mode, "");
-  const cascadeDefault =
-    cascadeRaw === "eval_lift" || version === "v7" ? "eval_lift" : "unified_strict";
+  const cascadeDefault = cascadeRaw === "eval_lift" || version === "v7" ? "eval_lift" : "unified_strict";
 
   return {
     version,
@@ -93,12 +85,7 @@ export function normalizeRouterConfig(raw: RawConfig): NormalizedRouterConfig {
 }
 
 export function loadBundledConfig(which: "v7" | "v8" | "v9a"): NormalizedRouterConfig {
-  const file =
-    which === "v7"
-      ? "production_config_v7.json"
-      : which === "v8"
-        ? "production_config_v8.json"
-        : "router_config_v9a.json";
+  const file = which === "v7" ? "production_config_v7.json" : which === "v8" ? "production_config_v8.json" : "router_config_v9a.json";
   const path = join(pkgDir, "..", "data", file);
   const raw = JSON.parse(readFileSync(path, "utf8")) as RawConfig;
   return normalizeRouterConfig(raw);
@@ -115,10 +102,7 @@ export function loadConfigFromDir(modelDir: string): NormalizedRouterConfig | nu
   return null;
 }
 
-export function presetThresholds(
-  cfg: NormalizedRouterConfig,
-  preset: string,
-): { tau_low: number; tau_mid: number } {
+export function presetThresholds(cfg: NormalizedRouterConfig, preset: string): { tau_low: number; tau_mid: number } {
   return cfg.presets[preset] ?? cfg.presets[cfg.defaultPreset] ?? { tau_low: 0.5, tau_mid: 0.5 };
 }
 
@@ -127,11 +111,6 @@ export function exportPresetResource(): Record<string, unknown> {
     v7: loadBundledConfig("v7").presets,
     v8: loadBundledConfig("v8").presets,
     v9a: loadBundledConfig("v9a").presets,
-    pricing_profiles: [
-      "frontier_200k_cliff",
-      "flat_1m_no_cliff",
-      "gpt6_272k_cliff",
-      "haiku_100k_cliff",
-    ],
+    pricing_profiles: ["frontier_200k_cliff", "flat_1m_no_cliff", "gpt6_272k_cliff", "haiku_100k_cliff"],
   };
 }

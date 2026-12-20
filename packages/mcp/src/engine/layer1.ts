@@ -1,21 +1,10 @@
 import { performance } from "node:perf_hooks";
 import { createHash } from "node:crypto";
 
-import {
-  loadBundledConfig,
-  loadConfigFromDir,
-  presetThresholds,
-  type NormalizedRouterConfig,
-  type RouterSchemaVersion,
-} from "./config.js";
+import { loadBundledConfig, loadConfigFromDir, presetThresholds, type NormalizedRouterConfig, type RouterSchemaVersion } from "./config.js";
 import { detectNonEnglish } from "./language.js";
 import { buildProviderStrategy, serializeAgentPayload } from "./provider.js";
-import type {
-  CascadeMode,
-  Layer1RouteResult,
-  MLRouterSignal,
-  RouteProbabilities,
-} from "./types.js";
+import type { CascadeMode, Layer1RouteResult, MLRouterSignal, RouteProbabilities } from "./types.js";
 import { EFFORTS, EXEC_MODES, TIERS } from "./types.js";
 
 function sigmoid(x: number): number {
@@ -25,20 +14,11 @@ function sigmoid(x: number): number {
 
 function blendProbs(tl: number[], dp: number[], temps: [number, number, number]): number[] {
   const pSig = tl.map((v, i) => sigmoid(v / temps[i]!));
-  const pFromD = [
-    pSig[0]!,
-    Math.min(1, Math.max(0, pSig[0]! + dp[0]!)),
-    Math.min(1, Math.max(0, pSig[0]! + dp[0]! + dp[1]!)),
-  ];
+  const pFromD = [pSig[0]!, Math.min(1, Math.max(0, pSig[0]! + dp[0]!)), Math.min(1, Math.max(0, pSig[0]! + dp[0]! + dp[1]!))];
   return [0.5 * pSig[0]! + 0.5 * pFromD[0]!, 0.5 * pSig[1]! + 0.5 * pFromD[1]!, 0.5 * pSig[2]! + 0.5 * pFromD[2]!];
 }
 
-function cascadeUnifiedStrict(
-  probs: number[],
-  effortIdx: number,
-  tauLow: number,
-  tauMid: number,
-): number {
+function cascadeUnifiedStrict(probs: number[], effortIdx: number, tauLow: number, tauMid: number): number {
   if (effortIdx === 2) {
     return 2;
   }
@@ -51,13 +31,7 @@ function cascadeUnifiedStrict(
   return 2;
 }
 
-function cascadeEvalLift(
-  probs: number[],
-  effortIdx: number,
-  tauLow: number,
-  tauMid: number,
-  version: RouterSchemaVersion,
-): number {
+function cascadeEvalLift(probs: number[], effortIdx: number, tauLow: number, tauMid: number, version: RouterSchemaVersion): number {
   if (version === "v7") {
     if (probs[0]! >= tauLow) {
       return effortIdx === 2 ? 1 : 0;
@@ -85,10 +59,7 @@ function deterministicFallbackLogits(text: string): {
   const h = createHash("sha256").update(text).digest();
   const pick = (i: number, scale: number) => ((h[i]! / 255) * 2 - 1) * scale;
   const len = text.length;
-  const complex =
-    (text.match(/\b(test|debug|refactor|migrate|architect)\b/gi)?.length ?? 0) +
-    (text.includes("```") ? 2 : 0) +
-    (len > 2000 ? 1 : 0);
+  const complex = (text.match(/\b(test|debug|refactor|migrate|architect)\b/gi)?.length ?? 0) + (text.includes("```") ? 2 : 0) + (len > 2000 ? 1 : 0);
   return {
     tl: [pick(0, 2) - (complex > 2 ? 0.5 : 0), pick(1, 1.5), pick(2, 1.2)],
     dp: [pick(3, 0.8) + complex * 0.15, pick(4, 0.7)],
@@ -117,15 +88,9 @@ export class Layer1Router {
   onnxV8: Awaited<ReturnType<typeof tryLoadOnnx>> | null = null;
 
   constructor(modelsDir?: string) {
-    this.v7 = modelsDir
-      ? (loadConfigFromDir(`${modelsDir}/v7`) ?? loadBundledConfig("v7"))
-      : loadBundledConfig("v7");
-    this.v8 = modelsDir
-      ? (loadConfigFromDir(`${modelsDir}/v8`) ?? loadBundledConfig("v8"))
-      : loadBundledConfig("v8");
-    this.v9a = modelsDir
-      ? (loadConfigFromDir(`${modelsDir}/v9a`) ?? loadBundledConfig("v9a"))
-      : loadBundledConfig("v9a");
+    this.v7 = modelsDir ? (loadConfigFromDir(`${modelsDir}/v7`) ?? loadBundledConfig("v7")) : loadBundledConfig("v7");
+    this.v8 = modelsDir ? (loadConfigFromDir(`${modelsDir}/v8`) ?? loadBundledConfig("v8")) : loadBundledConfig("v8");
+    this.v9a = modelsDir ? (loadConfigFromDir(`${modelsDir}/v9a`) ?? loadBundledConfig("v9a")) : loadBundledConfig("v9a");
     void this.initOnnx(modelsDir);
   }
 
@@ -140,7 +105,10 @@ export class Layer1Router {
     this.onnxV8 = await tryLoadOnnx(modelsDir, "v8", this.v8);
   }
 
-  pickConfig(modelVersion?: string, nonEnglish?: boolean): {
+  pickConfig(
+    modelVersion?: string,
+    nonEnglish?: boolean,
+  ): {
     cfg: NormalizedRouterConfig;
     modelUsed: string;
   } {
@@ -168,30 +136,19 @@ export class Layer1Router {
     } = {},
   ): Layer1RouteResult {
     const t0 = performance.now();
-    const text = serializeAgentPayload(
-      prompt,
-      options.messages,
-      options.tools,
-    );
+    const text = serializeAgentPayload(prompt, options.messages, options.tools);
     const { nonEnglish, hint } = detectNonEnglish(text);
     const { cfg, modelUsed } = this.pickConfig(options.model_version, nonEnglish);
     const preset = options.preset ?? cfg.defaultPreset;
     const { tau_low: tauLow, tau_mid: tauMid } = presetThresholds(cfg, preset);
-    const cascadeMode =
-      options.cascade_mode ??
-      (cfg.version === "v7" ? "eval_lift" : cfg.cascadeDefault);
+    const cascadeMode = options.cascade_mode ?? (cfg.version === "v7" ? "eval_lift" : cfg.cascadeDefault);
 
     let tl: number[];
     let dp: number[];
     let el: number[];
     let eml: number[];
 
-    const onnx =
-      nonEnglish && this.onnxV8
-        ? this.onnxV8
-        : !nonEnglish && this.onnxV7
-          ? this.onnxV7
-          : null;
+    const onnx = nonEnglish && this.onnxV8 ? this.onnxV8 : !nonEnglish && this.onnxV7 ? this.onnxV7 : null;
 
     if (onnx?.infer) {
       const out = onnx.infer(cfg.textPrefix + text);
@@ -247,11 +204,7 @@ export class Layer1Router {
       language: { non_english: nonEnglish, hint },
       model_version: cfg.version,
       preset,
-      recommended_provider_strategy: buildProviderStrategy(
-        tier,
-        reasoning_effort,
-        execution_mode,
-      ),
+      recommended_provider_strategy: buildProviderStrategy(tier, reasoning_effort, execution_mode),
       signal,
       model_used: modelUsed,
       l1_ms: l1Ms,
@@ -267,11 +220,7 @@ type OnnxBundle = {
   infer: (text: string) => { tl: number[]; dp: number[]; el: number[]; eml: number[] };
 };
 
-async function tryLoadOnnx(
-  modelsDir: string,
-  version: string,
-  cfg: NormalizedRouterConfig,
-): Promise<OnnxBundle | null> {
+async function tryLoadOnnx(modelsDir: string, version: string, cfg: NormalizedRouterConfig): Promise<OnnxBundle | null> {
   try {
     const ort = await import("onnxruntime-node");
     const { join } = await import("node:path");

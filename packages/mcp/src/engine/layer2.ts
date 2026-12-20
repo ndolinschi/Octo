@@ -71,19 +71,11 @@ export const RUNG_SPEC: Record<Rung, readonly [number, number, string]> = {
   [Rung.FRONTIER_HIGH]: [2, 2, "frontier+high"],
 };
 
-export function contextRotPenalty(
-  liveContextTokens: number,
-  sensitivity: number,
-  cfg: CompactionConfig,
-): number {
+export function contextRotPenalty(liveContextTokens: number, sensitivity: number, cfg: CompactionConfig): number {
   if (liveContextTokens <= cfg.context_rot_start_tokens || sensitivity <= 0) {
     return 0;
   }
-  const frac = Math.min(
-    1,
-    (liveContextTokens - cfg.context_rot_start_tokens) /
-      Math.max(1, cfg.context_rot_ceiling_tokens - cfg.context_rot_start_tokens),
-  );
+  const frac = Math.min(1, (liveContextTokens - cfg.context_rot_start_tokens) / Math.max(1, cfg.context_rot_ceiling_tokens - cfg.context_rot_start_tokens));
   return cfg.context_rot_max_penalty * sensitivity * frac;
 }
 
@@ -97,11 +89,7 @@ export class EscalationLadderStateMachine {
   failuresSinceStrong = 0;
   readonly history: StepDecision[] = [];
 
-  constructor(
-    cbCfg: CircuitBreakerConfig = DEFAULT_CIRCUIT_BREAKER,
-    compCfg: CompactionConfig = DEFAULT_COMPACTION,
-    initialContextTokens = 3500,
-  ) {
+  constructor(cbCfg: CircuitBreakerConfig = DEFAULT_CIRCUIT_BREAKER, compCfg: CompactionConfig = DEFAULT_COMPACTION, initialContextTokens = 3500) {
     this.cb = cbCfg;
     this.comp = compCfg;
     this.liveContextTokens = initialContextTokens;
@@ -130,11 +118,7 @@ export class EscalationLadderStateMachine {
       if (ml.effort >= 1 && proposed < Rung.LOW_MED) {
         proposed = Rung.LOW_MED;
         reasons.push("ml_mid_step_to_low_med");
-      } else if (
-        ml.effort >= 1 &&
-        tel.consecutive_test_failures >= 1 &&
-        proposed < Rung.LOW_HIGH
-      ) {
+      } else if (ml.effort >= 1 && tel.consecutive_test_failures >= 1 && proposed < Rung.LOW_HIGH) {
         proposed = Rung.LOW_HIGH;
         reasons.push("ml_mid_plus_single_fail_to_low_high");
       }
@@ -163,8 +147,7 @@ export class EscalationLadderStateMachine {
       if (
         this.currentRung <= Rung.LOW_HIGH &&
         this.weakReasoningBurnNoProgress >= this.cb.weak_reasoning_burn_tokens &&
-        (tel.consecutive_test_failures >= this.cb.weak_burn_min_failures ||
-          tel.tool_calls_without_progress >= this.cb.weak_burn_min_no_progress)
+        (tel.consecutive_test_failures >= this.cb.weak_burn_min_failures || tel.tool_calls_without_progress >= this.cb.weak_burn_min_no_progress)
       ) {
         if (proposed < Rung.STRONG_MED) {
           proposed = Rung.STRONG_MED;
@@ -256,12 +239,10 @@ export class EscalationLadderStateMachine {
     const prevRung = this.currentRung;
     const [newRung, reasons] = this.proposeRung(tel, ml);
     const escalatedFrom = newRung > prevRung ? prevRung : null;
-    const isWeakToStrong =
-      prevRung <= Rung.LOW_HIGH && newRung >= Rung.STRONG_MED;
+    const isWeakToStrong = prevRung <= Rung.LOW_HIGH && newRung >= Rung.STRONG_MED;
 
     const [newTier, newEff] = RUNG_SPEC[newRung];
-    const tierChanged =
-      this.activeMainTier !== null && newTier !== this.activeMainTier;
+    const tierChanged = this.activeMainTier !== null && newTier !== this.activeMainTier;
 
     let compactionTriggered = false;
     let compactedFrom = 0;
@@ -276,11 +257,7 @@ export class EscalationLadderStateMachine {
     let uncachedIn: number;
     let ctxAfter: number;
 
-    if (
-      tierChanged &&
-      this.cb.enable_compaction_handoff &&
-      ctxBefore > this.comp.handoff_threshold_tokens
-    ) {
+    if (tierChanged && this.cb.enable_compaction_handoff && ctxBefore > this.comp.handoff_threshold_tokens) {
       compactionTriggered = true;
       compactedFrom = ctxBefore;
       compactedTo = this.comp.handoff_brief_tokens;

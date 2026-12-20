@@ -1,21 +1,12 @@
 import type { EffortName, ExecModeName, ProviderStrategy, TierName } from "./types.js";
 
 const PROVIDER_POOLS: Record<TierName, string[]> = {
-  low: [
-    "google/gemini-2.5-flash",
-    "anthropic/claude-haiku-4.5",
-    "openai/gpt-4.1-mini",
-    "deepseek/deepseek-v3",
-  ],
+  low: ["google/gemini-2.5-flash", "anthropic/claude-haiku-4.5", "openai/gpt-4.1-mini", "deepseek/deepseek-v3"],
   mid: ["anthropic/claude-sonnet-4.5", "openai/gpt-4.1", "google/gemini-2.5-pro"],
   high: ["anthropic/claude-opus-4.5", "openai/o3", "google/gemini-2.5-pro"],
 };
 
-export function buildProviderStrategy(
-  tier: TierName,
-  effort: EffortName,
-  execMode: ExecModeName,
-): ProviderStrategy {
+export function buildProviderStrategy(tier: TierName, effort: EffortName, execMode: ExecModeName): ProviderStrategy {
   if (execMode === "subagent") {
     const subTier: TierName = tier !== "high" ? "low" : "mid";
     return {
@@ -55,11 +46,7 @@ export function buildProviderStrategy(
   };
 }
 
-export function serializeAgentPayload(
-  prompt = "",
-  messages?: Record<string, unknown>[],
-  tools?: Record<string, unknown>[],
-): string {
+export function serializeAgentPayload(prompt = "", messages?: Record<string, unknown>[], tools?: Record<string, unknown>[]): string {
   if (!messages?.length && !tools?.length) {
     return (prompt ?? "").trim();
   }
@@ -78,8 +65,7 @@ export function serializeAgentPayload(
   const p = (prompt ?? "").trim();
   if (p) {
     const last = msgs[msgs.length - 1];
-    const lastContent =
-      typeof last?.content === "string" ? last.content : "";
+    const lastContent = typeof last?.content === "string" ? last.content : "";
     if (last?.role !== "user" || lastContent.trim() !== p) {
       msgs.push({ role: "user", content: p });
     }

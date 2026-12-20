@@ -3,11 +3,7 @@ import { randomUUID } from "node:crypto";
 
 import { compactionCallCost, computeCliffAwareCostUsd, type PricingProfile } from "./economics.js";
 import { Layer1Router } from "./layer1.js";
-import {
-  DEFAULT_CIRCUIT_BREAKER,
-  DEFAULT_COMPACTION,
-  EscalationLadderStateMachine,
-} from "./layer2.js";
+import { DEFAULT_CIRCUIT_BREAKER, DEFAULT_COMPACTION, EscalationLadderStateMachine } from "./layer2.js";
 import { createDefaultContextPolicy } from "./layer3.js";
 import type { ContextAction, Layer1RouteResult } from "./types.js";
 import {
@@ -46,11 +42,7 @@ export class UnifiedOctoSession {
     readonly cliffTokens = 200_000,
     readonly compactSummaryTokens = 6000,
   ) {
-    this.sm = new EscalationLadderStateMachine(
-      DEFAULT_CIRCUIT_BREAKER,
-      DEFAULT_COMPACTION,
-      initialContextTokens,
-    );
+    this.sm = new EscalationLadderStateMachine(DEFAULT_CIRCUIT_BREAKER, DEFAULT_COMPACTION, initialContextTokens);
     this.toolOutputTokens = Math.floor(initialContextTokens * 0.35);
     this.maskableToolTokens = 0;
   }
@@ -66,8 +58,7 @@ export class UnifiedOctoSession {
       precomputed_l1?: Layer1RouteResult;
     } = {},
   ): UnifiedStepDecision {
-    const l1 =
-      options.precomputed_l1 ?? this.engine.layer1.route(prompt, {});
+    const l1 = options.precomputed_l1 ?? this.engine.layer1.route(prompt, {});
     const ml = l1.signal;
 
     const tL3 = performance.now();
@@ -79,10 +70,7 @@ export class UnifiedOctoSession {
 
     if (this.enableLayer3) {
       const avgDelta = this.recentTurnDeltas.length
-        ? Math.floor(
-            this.recentTurnDeltas.slice(-5).reduce((a, b) => a + b, 0) /
-              Math.min(5, this.recentTurnDeltas.length),
-          )
+        ? Math.floor(this.recentTurnDeltas.slice(-5).reduce((a, b) => a + b, 0) / Math.min(5, this.recentTurnDeltas.length))
         : Math.max(3500, tel.tokens_in + tel.tokens_out);
 
       const curTier = this.sm.activeMainTier ?? ml.tier;
@@ -105,11 +93,7 @@ export class UnifiedOctoSession {
       const [action] = this.engine.contextPolicy.decide({
         context_tokens: ctxBeforeL3,
         tool_output_tokens: Math.min(this.toolOutputTokens, ctxBeforeL3),
-        maskable_tool_tokens: Math.min(
-          this.maskableToolTokens,
-          this.toolOutputTokens,
-          ctxBeforeL3,
-        ),
+        maskable_tool_tokens: Math.min(this.maskableToolTokens, this.toolOutputTokens, ctxBeforeL3),
         stale_turn_ratio: options.stale_turn_ratio ?? 0.1,
         topic_similarity_drop: options.topic_similarity_drop ?? 0.1,
         estimated_remaining_turns: Math.max(1, options.remaining_turns_est ?? 12),
@@ -121,18 +105,12 @@ export class UnifiedOctoSession {
       });
       l3Action = action;
 
-      if (
-        l3Action === "keep" &&
-        ctxBeforeL3 + tel.tokens_in > Math.floor(0.95 * this.cliffTokens)
-      ) {
+      if (l3Action === "keep" && ctxBeforeL3 + tel.tokens_in > Math.floor(0.95 * this.cliffTokens)) {
         l3Action = "compact_summarize";
       }
 
       if (l3Action === "mask_old_tool_outputs" && this.maskableToolTokens > 0) {
-        const stripped = Math.min(
-          this.maskableToolTokens,
-          Math.max(0, ctxBeforeL3 - 8000),
-        );
+        const stripped = Math.min(this.maskableToolTokens, Math.max(0, ctxBeforeL3 - 8000));
         this.sm.liveContextTokens = Math.max(8000, ctxBeforeL3 - stripped);
         this.toolOutputTokens = Math.max(0, this.toolOutputTokens - stripped);
         this.maskableToolTokens = 0;
@@ -140,13 +118,7 @@ export class UnifiedOctoSession {
         this.turnsSinceL3Action = 0;
         this.cacheHitStreak = 0;
       } else if (l3Action === "compact_summarize") {
-        const [cost, cNew] = compactionCallCost(
-          ctxBeforeL3,
-          dynProfile,
-          0.15,
-          true,
-          this.compactSummaryTokens,
-        );
+        const [cost, cNew] = compactionCallCost(ctxBeforeL3, dynProfile, 0.15, true, this.compactSummaryTokens);
         l3CompUsd = cost;
         this.sm.liveContextTokens = cNew;
         this.toolOutputTokens = Math.floor(cNew * 0.15);
@@ -182,10 +154,7 @@ export class UnifiedOctoSession {
       mlForL2 = { ...ml, tier: 0, exec_mode: 1 };
     }
 
-  const dec =
-      !this.enableLayer2
-        ? this.sm.step(tel, { ...mlForL2, tier: 0, effort: 0, exec_mode: 0 })
-        : this.sm.step(tel, mlForL2);
+    const dec = !this.enableLayer2 ? this.sm.step(tel, { ...mlForL2, tier: 0, effort: 0, exec_mode: 0 }) : this.sm.step(tel, mlForL2);
     const l2Ms = performance.now() - tL2;
 
     let cachedPref = dec.cached_prefix_tokens;
@@ -242,14 +211,8 @@ export class UnifiedOctoSession {
     if (!dec.use_subagent) {
       const addedTool = Math.floor(tel.tokens_in * 0.78);
       this.maskableToolTokens += Math.floor(this.toolOutputTokens * 0.3);
-      this.toolOutputTokens = Math.min(
-        dec.live_context_after,
-        this.toolOutputTokens + addedTool,
-      );
-      this.maskableToolTokens = Math.min(
-        this.maskableToolTokens,
-        Math.floor(this.toolOutputTokens * 0.8),
-      );
+      this.toolOutputTokens = Math.min(dec.live_context_after, this.toolOutputTokens + addedTool);
+      this.maskableToolTokens = Math.min(this.maskableToolTokens, Math.floor(this.toolOutputTokens * 0.8));
       this.recentTurnDeltas.push(tel.tokens_in + tel.tokens_out);
       if (!cacheMiss) {
         this.cacheHitStreak += 1;
@@ -318,10 +281,7 @@ export class UnifiedOctoSession {
       step_count: this.stepCount,
       total_cost_usd: this.totalCostUsd,
       baseline_cost_usd: this.baselineCostUsd,
-      net_savings_pct:
-        this.baselineCostUsd > 0
-          ? ((this.baselineCostUsd - this.totalCostUsd) / this.baselineCostUsd) * 100
-          : 0,
+      net_savings_pct: this.baselineCostUsd > 0 ? ((this.baselineCostUsd - this.totalCostUsd) / this.baselineCostUsd) * 100 : 0,
       cache_hits: this.cacheHits,
       cache_misses: this.cacheMisses,
       cache_hit_rate: denom > 0 ? this.cacheHits / denom : 0,
@@ -344,19 +304,8 @@ export class OctoCompositionEngine {
     this.layer1 = new Layer1Router(modelsDir ?? process.env.OCTO_ML_MODELS_DIR);
   }
 
-  newSession(
-    sessionId: string = randomUUID(),
-    initialContextTokens = 3500,
-    enableLayer2 = true,
-    enableLayer3 = true,
-  ): UnifiedOctoSession {
-    const s = new UnifiedOctoSession(
-      this,
-      sessionId,
-      initialContextTokens,
-      enableLayer2,
-      enableLayer3,
-    );
+  newSession(sessionId: string = randomUUID(), initialContextTokens = 3500, enableLayer2 = true, enableLayer3 = true): UnifiedOctoSession {
+    const s = new UnifiedOctoSession(this, sessionId, initialContextTokens, enableLayer2, enableLayer3);
     this.sessions.set(sessionId, s);
     return s;
   }

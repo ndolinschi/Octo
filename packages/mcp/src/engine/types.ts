@@ -7,13 +7,7 @@ export type EffortName = (typeof EFFORTS)[number];
 export const EXEC_MODES = ["direct", "subagent", "swarm"] as const;
 export type ExecModeName = (typeof EXEC_MODES)[number];
 
-export const CONTEXT_ACTIONS = [
-  "keep",
-  "mask_old_tool_outputs",
-  "compact_summarize",
-  "branch_fresh_subagent",
-  "drop_stale_reset",
-] as const;
+export const CONTEXT_ACTIONS = ["keep", "mask_old_tool_outputs", "compact_summarize", "branch_fresh_subagent", "drop_stale_reset"] as const;
 export type ContextAction = (typeof CONTEXT_ACTIONS)[number];
 
 export type CascadeMode = "unified_strict" | "eval_lift";
