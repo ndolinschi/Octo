@@ -142,7 +142,10 @@ export default function App() {
     setCheckRun((n) => n + 1);
   }, []);
 
-  const shell = (body: ReactElement) => <div className="flex h-full flex-col bg-window text-fg">{body}</div>;
+  /** Pairing screens fill the viewport; the shared UI uses `h-full` under OctoApp's frame (decision: no min-h-dvh there). */
+  const shell = (body: ReactElement, frame: "viewport" | "app" = "viewport") => (
+    <div className={frame === "viewport" ? "flex min-h-dvh flex-col bg-window text-fg" : "flex h-full flex-col bg-window text-fg"}>{body}</div>
+  );
 
   if (fatal) return shell(<PairingScreen base={base} phase={{ kind: "pair", code: hashCode ?? "", notice: fatal }} onPaired={onPaired} onRetry={retry} />);
   if (phase.kind === "ready") {
@@ -162,6 +165,7 @@ export default function App() {
       >
         <Remote token={phase.token} base={base} me={phase.me} onGone={lost} />
       </Suspense>,
+      "app",
     );
   }
   return shell(
