@@ -9,7 +9,7 @@ import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
 import * as z from "zod/v4";
 
 import { createBackend, type OctoBackend } from "./backend.js";
-import { cacheTtlSchema, cascadeModeSchema, mlSignalSchema, sessionStateSchema, shortSessionFieldsSchema, stepTelemetrySchema } from "./schemas.js";
+import { cascadeModeSchema, mlSignalSchema, sessionStateSchema, shortSessionFieldsSchema, stepTelemetrySchema } from "./schemas.js";
 
 function jsonResult(data: unknown) {
   return {
