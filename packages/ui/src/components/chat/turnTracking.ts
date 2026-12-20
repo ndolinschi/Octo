@@ -212,6 +212,14 @@ export function useTurnRequests(opts: {
   const nav = useNav();
   const { root, projectId, enabled, loaded, release } = opts;
   const revealRef = useLatest(opts.reveal);
+  const flashTimer = useRef(0);
+
+  useEffect(
+    () => () => {
+      window.clearTimeout(flashTimer.current);
+    },
+    [],
+  );
 
   const scrollTo = useCallback(
     (messageId: number) => {
@@ -230,7 +238,8 @@ export function useTurnRequests(opts: {
       const far = Math.abs(top - el.scrollTop) > 2 * el.clientHeight;
       el.scrollTo({ top, behavior: reduced || far ? "auto" : "smooth" });
       prompt.setAttribute("data-flash", "");
-      window.setTimeout(() => prompt.removeAttribute("data-flash"), PROMPT_FLASH_MS);
+      window.clearTimeout(flashTimer.current);
+      flashTimer.current = window.setTimeout(() => prompt.removeAttribute("data-flash"), PROMPT_FLASH_MS);
     },
     [root, release],
   );

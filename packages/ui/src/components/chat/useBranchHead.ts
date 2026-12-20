@@ -6,6 +6,14 @@ import { useProject } from "../../state/project";
 
 /** The last answer per project and workspace, so a remounted chip shows its branch at once (decision 98). */
 const lastSeen = new Map<string, BranchesResult>();
+const MAX_BRANCH_HEAD_CACHE = 64;
+function rememberBranchHead(key: string, value: BranchesResult): void {
+  if (lastSeen.size >= MAX_BRANCH_HEAD_CACHE && !lastSeen.has(key)) {
+    const drop = lastSeen.keys().next().value;
+    if (drop !== undefined) lastSeen.delete(drop);
+  }
+  lastSeen.set(key, value);
+}
 
 /**
  * The composer's branch chip data (decision 98): the checked-out branch of each repository of `workspaceId`. Read on mount,
@@ -33,7 +41,7 @@ export function useBranchHead(projectId: string, workspaceId: string, enabled: b
       .call(bridge, projectId, { workspace: workspaceId, limit: 1 })
       .then((r) => {
         if (n !== seq.current) return;
-        lastSeen.set(key, r);
+        rememberBranchHead(key, r);
         setResult(r);
       })
       .catch(() => {
@@ -65,7 +73,7 @@ export function useBranchHead(projectId: string, workspaceId: string, enabled: b
 
   const set = useCallback(
     (r: BranchesResult) => {
-      lastSeen.set(key, r);
+      rememberBranchHead(key, r);
       setResult(r);
     },
     [key],

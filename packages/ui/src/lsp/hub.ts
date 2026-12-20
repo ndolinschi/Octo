@@ -84,6 +84,7 @@ export class EditorIntel {
     this.client?.dispose();
     this.client = null;
     this.noticeTimers.forEach((t) => window.clearTimeout(t));
+    this.noticeTimers.clear();
     this.files.clear();
     this.emit();
   }
