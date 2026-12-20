@@ -137,9 +137,7 @@ export default function App() {
     setCheckRun((n) => n + 1);
   }, []);
 
-  const shell = (body: ReactElement) => (
-    <div className="flex min-h-dvh flex-col bg-window text-fg">{body}</div>
-  );
+  const shell = (body: ReactElement) => <div className="flex min-h-dvh flex-col bg-window text-fg">{body}</div>;
 
   if (fatal) return shell(<PairingScreen base={base} phase={{ kind: "pair", code: hashCode ?? "", notice: fatal }} onPaired={onPaired} onRetry={retry} />);
   if (phase.kind === "ready") {
