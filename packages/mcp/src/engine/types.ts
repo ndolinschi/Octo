@@ -107,6 +107,11 @@ export interface SessionStateInput {
   avg_new_tokens_per_turn?: number;
   avg_out_tokens_per_turn?: number;
   turns_since_last_action?: number;
+  cache_ttl?: "5m" | "1h";
+  min_cache_prefix_tokens?: number;
+  declared_short_task?: boolean;
+  expected_turns_hint?: number;
+  turn_index?: number;
 }
 
 export interface ContextManageResult {
@@ -119,6 +124,12 @@ export interface ContextManageResult {
   compaction_cost_usd: number;
   kv_cache_cost_delta_usd: number;
   plan: Record<string, unknown>;
+  cache_write_enabled?: boolean;
+  cache_ttl?: "5m" | "1h";
+  min_cache_prefix_tokens?: number;
+  cache_write_multiplier?: number;
+  n_star_cache?: number;
+  short_session_rule?: string;
 }
 
 export interface UnifiedStepDecision {
@@ -155,6 +166,14 @@ export interface UnifiedStepDecision {
   l2_ms: number;
   l3_ms: number;
   total_decision_ms: number;
+  cache_write_enabled: boolean;
+  cache_ttl: "5m" | "1h";
+  min_cache_prefix_tokens: number;
+  cache_write_multiplier: number;
+  n_star_cache: number;
+  short_session_rule: string;
+  declared_short: boolean;
+  short_1h: boolean;
 }
 
 export interface SessionTelemetrySummary {
@@ -172,6 +191,12 @@ export interface SessionTelemetrySummary {
   live_context_tokens: number;
   enable_layer2: boolean;
   enable_layer3: boolean;
+  cache_write_enabled?: boolean;
+  cache_ttl?: "5m" | "1h";
+  min_cache_prefix_tokens?: number;
+  cache_write_multiplier?: number;
+  n_star_cache?: number;
+  short_session_rule?: string;
 }
 
 export const STANDARD_3TIER_RATES: Record<number, readonly [number, number]> = {

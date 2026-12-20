@@ -108,7 +108,7 @@ fn layer2_ratchet_and_subagent_offload() {
         tokens_out: 200,
         ..Default::default()
     };
-    let dec = sm.step(&tel, &ml);
+    let dec = sm.step(&tel, &ml, None);
     assert!(dec.use_subagent);
     assert_eq!(dec.uncached_input_tokens, 2_500);
 }
@@ -121,17 +121,9 @@ fn layer3_cliff_guard_and_cost_math() {
     );
     let (_, probs) = policy.decide(&SessionState::default());
     assert_eq!(probs.len(), 5);
-    let (cost, crossed) = compute_cliff_aware_cost_usd(&CliffCostInput {
-        tier: 2,
-        cached_prefix_tokens: 150_000,
-        uncached_input_tokens: 60_000,
-        output_tokens: 500,
-        reasoning_tokens: 0,
-        cliff_tokens: 200_000,
-        cache_read_mult: 0.10,
-        cliff_in_mult: 2.0,
-        cliff_out_mult: 1.5,
-    });
+    let (cost, crossed) = compute_cliff_aware_cost_usd(&CliffCostInput::legacy_tier2(
+        2, 150_000, 60_000, 500, 0, 200_000, 0.10, 2.0, 1.5,
+    ));
     assert!(crossed);
     assert!(cost > 0.0);
     let penalty = context_rot_penalty(120_000, 1.0, &CompactionConfig::default());

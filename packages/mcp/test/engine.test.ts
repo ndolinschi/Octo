@@ -9,6 +9,7 @@ import { Rung } from "../src/engine/types.js";
 import { manageContext } from "../src/engine/layer3.js";
 import { OctoCompositionEngine } from "../src/engine/session.js";
 import { PROFILES, turnCost } from "../src/engine/economics.js";
+import { CACHE_READ_MULTIPLIER, evaluateOctoShortSessionRuleV1, nStarCacheBreakEven } from "../src/engine/shortSession.js";
 
 describe("config normalization", () => {
   it("loads v7/v8/v9a bundled presets", () => {
@@ -122,6 +123,26 @@ describe("layer 3 context policy", () => {
     const cheap = turnCost(10_000, 500, 200, p);
     const cliff = turnCost(210_000, 500, 200, p);
     assert.ok(cliff > cheap);
+  });
+});
+
+describe("short session rule v1", () => {
+  it("applies Velessus TTL multipliers and min prefix", () => {
+    assert.equal(nStarCacheBreakEven(CACHE_READ_MULTIPLIER, 1.25) < nStarCacheBreakEven(CACHE_READ_MULTIPLIER, 2.0), true);
+    const below = evaluateOctoShortSessionRuleV1(1, 500, false, { min_cache_prefix_tokens: 1024 });
+    assert.equal(below.cache_write_enabled, false);
+    const short1h = evaluateOctoShortSessionRuleV1(2, 8000, true, {
+      cache_ttl: "1h",
+      declared_short_task: true,
+      expected_turns_hint: 4,
+    });
+    assert.equal(short1h.short_1h, true);
+    assert.equal(short1h.cache_write_enabled, false);
+    const turn6 = evaluateOctoShortSessionRuleV1(6, 8000, false, {
+      cache_ttl: "1h",
+      declared_short_task: true,
+    });
+    assert.equal(turn6.cache_write_enabled, true);
   });
 });
 

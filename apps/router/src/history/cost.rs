@@ -332,6 +332,56 @@ pub fn blended_cost_micros(price: &ModelPrice, input_tokens: u64, output_tokens:
         .saturating_add(token_micros(output_tokens, price.output))
 }
 
+#[derive(Clone, Copy, Debug)]
+pub struct CacheAwareSessionCostInput {
+    pub prefix_tokens: u64,
+    pub new_tokens_per_turn: u64,
+    pub output_tokens_per_turn: u64,
+    pub expected_turns: u32,
+    pub cache_write_enabled: bool,
+    pub cache_write_multiplier: f64,
+    pub cache_read_multiplier: f64,
+}
+
+pub fn cache_aware_session_cost_micros(
+    price: &ModelPrice,
+    session: &CacheAwareSessionCostInput,
+) -> u128 {
+    if session.expected_turns == 0 {
+        return 0;
+    }
+    let turns = session.expected_turns as u64;
+    let prefix = session.prefix_tokens;
+    let new_tok = session.new_tokens_per_turn;
+    let out_tok = session.output_tokens_per_turn;
+    if !session.cache_write_enabled {
+        let mut total = 0u128;
+        let mut ctx = prefix;
+        for _ in 0..turns {
+            total = total.saturating_add(token_micros(ctx + new_tok, price.input));
+            total = total.saturating_add(token_micros(out_tok, price.output));
+            ctx = ctx.saturating_add(new_tok);
+        }
+        return total;
+    }
+    let mut total = 0u128;
+    let write_rate = price.input * session.cache_write_multiplier;
+    let read_rate = price.input * session.cache_read_multiplier;
+    let plain_rate = price.input;
+    let mut ctx = prefix;
+    for turn in 0..turns {
+        if turn == 0 {
+            total = total.saturating_add(token_micros(ctx, write_rate));
+        } else {
+            total = total.saturating_add(token_micros(ctx, read_rate));
+        }
+        total = total.saturating_add(token_micros(new_tok, plain_rate));
+        total = total.saturating_add(token_micros(out_tok, price.output));
+        ctx = ctx.saturating_add(new_tok);
+    }
+    total
+}
+
 fn token_micros(tokens: u64, rate_usd_per_mtok: f64) -> u128 {
     if !rate_usd_per_mtok.is_finite() || rate_usd_per_mtok <= 0.0 || tokens == 0 {
         return 0;

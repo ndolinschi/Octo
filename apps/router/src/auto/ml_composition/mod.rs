@@ -5,6 +5,7 @@ mod layer2;
 mod layer3;
 mod routes;
 mod session;
+mod short_session;
 
 pub use config::{
     CascadeMode, MlCompositionSettings, ModelConfig, OodGateConfig, PresetThresholds,
@@ -27,6 +28,11 @@ pub use routes::{compose_context, compose_session, compose_step};
 pub use session::{
     new_session_id, ComposeStepRequest, ComposeStepResponse, CompositionSession,
     MlCompositionEngine, SessionEconomics, SessionRegistry,
+};
+pub use short_session::{
+    cache_aware_input_cost_usd, evaluate_octo_short_session_rule_v1, n_star_cache_break_even,
+    sticky_resolve_tier, CacheAwareTurnInput, CacheTtl, ShortSessionInputs, ShortSessionOutcome,
+    CACHE_READ_MULTIPLIER, DEFAULT_MIN_CACHE_PREFIX_TOKENS, RULE_VERSION,
 };
 
 use std::sync::Arc;

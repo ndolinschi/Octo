@@ -17,6 +17,7 @@ import {
   type StepTelemetry,
   type UnifiedStepDecision,
 } from "./types.js";
+import { evaluateOctoShortSessionRuleV1, type ShortSessionInputs } from "./shortSession.js";
 
 export class UnifiedOctoSession {
   readonly sm: EscalationLadderStateMachine;
@@ -32,6 +33,8 @@ export class UnifiedOctoSession {
   cliffCrossings = 0;
   totalCostUsd = 0;
   baselineCostUsd = 0;
+  shortInputs: ShortSessionInputs = {};
+  lastShortOutcome: ReturnType<typeof evaluateOctoShortSessionRuleV1> | null = null;
 
   constructor(
     private readonly engine: OctoCompositionEngine,
@@ -56,10 +59,34 @@ export class UnifiedOctoSession {
       topic_similarity_drop?: number;
       upcoming_tool_tokens?: number;
       precomputed_l1?: Layer1RouteResult;
+      cache_ttl?: "5m" | "1h";
+      min_cache_prefix_tokens?: number;
+      declared_short_task?: boolean;
+      expected_turns_hint?: number;
     } = {},
   ): UnifiedStepDecision {
+    if (options.cache_ttl !== undefined) {
+      this.shortInputs.cache_ttl = options.cache_ttl;
+    }
+    if (options.min_cache_prefix_tokens !== undefined) {
+      this.shortInputs.min_cache_prefix_tokens = options.min_cache_prefix_tokens;
+    }
+    if (options.declared_short_task !== undefined) {
+      this.shortInputs.declared_short_task = options.declared_short_task;
+    }
+    if (options.expected_turns_hint !== undefined) {
+      this.shortInputs.expected_turns_hint = options.expected_turns_hint;
+    }
+
     const l1 = options.precomputed_l1 ?? this.engine.layer1.route(prompt, {});
     const ml = l1.signal;
+
+    this.stepCount += 1;
+    const turnIndex = this.stepCount;
+    const promptPrefixTokens = this.sm.liveContextTokens + tel.tokens_in;
+    const warmCache = this.cacheHitStreak > 0 && this.sm.activeMainTier !== null && !(this.sm.history[this.sm.history.length - 1]?.cache_miss ?? true);
+    const shortOut = evaluateOctoShortSessionRuleV1(turnIndex, promptPrefixTokens, warmCache, this.shortInputs);
+    this.lastShortOutcome = shortOut;
 
     const tL3 = performance.now();
     const ctxBeforeL3 = this.sm.liveContextTokens;
@@ -154,7 +181,7 @@ export class UnifiedOctoSession {
       mlForL2 = { ...ml, tier: 0, exec_mode: 1 };
     }
 
-    const dec = !this.enableLayer2 ? this.sm.step(tel, { ...mlForL2, tier: 0, effort: 0, exec_mode: 0 }) : this.sm.step(tel, mlForL2);
+    const dec = !this.enableLayer2 ? this.sm.step(tel, { ...mlForL2, tier: 0, effort: 0, exec_mode: 0 }) : this.sm.step(tel, mlForL2, shortOut);
     const l2Ms = performance.now() - tL2;
 
     let cachedPref = dec.cached_prefix_tokens;
@@ -166,6 +193,12 @@ export class UnifiedOctoSession {
       cacheMiss = true;
     }
 
+    const warmForCost = !cacheMiss && cachedPref > 0;
+    const costCacheOpts = {
+      cache_write_enabled: shortOut.cache_write_enabled,
+      cache_write_multiplier: shortOut.cache_write_multiplier,
+      warm_cache: warmForCost,
+    };
     const [mainUsd, crossedCliff] = computeCliffAwareCostUsd(
       dec.tier,
       cachedPref,
@@ -175,6 +208,9 @@ export class UnifiedOctoSession {
       STANDARD_3TIER_RATES,
       0.1,
       this.cliffTokens,
+      2.0,
+      1.5,
+      costCacheOpts,
     );
 
     let l2CompUsd = 0;
@@ -223,7 +259,6 @@ export class UnifiedOctoSession {
       }
     }
 
-    this.stepCount += 1;
     this.totalCostUsd += totalStepUsd;
     this.baselineCostUsd += baselineUsd;
     if (crossedCliff) {
@@ -264,6 +299,14 @@ export class UnifiedOctoSession {
       l2_ms: l2Ms,
       l3_ms: l3Ms,
       total_decision_ms: l1.l1_ms + l2Ms + l3Ms,
+      cache_write_enabled: shortOut.cache_write_enabled,
+      cache_ttl: shortOut.cache_ttl,
+      min_cache_prefix_tokens: shortOut.min_cache_prefix_tokens,
+      cache_write_multiplier: shortOut.cache_write_multiplier,
+      n_star_cache: shortOut.n_star_cache,
+      short_session_rule: shortOut.rule_version,
+      declared_short: shortOut.declared_short,
+      short_1h: shortOut.short_1h,
     };
     this.steps.push(unified);
     return unified;
@@ -291,6 +334,12 @@ export class UnifiedOctoSession {
       live_context_tokens: this.sm.liveContextTokens,
       enable_layer2: this.enableLayer2,
       enable_layer3: this.enableLayer3,
+      cache_write_enabled: this.lastShortOutcome?.cache_write_enabled,
+      cache_ttl: this.lastShortOutcome?.cache_ttl,
+      min_cache_prefix_tokens: this.lastShortOutcome?.min_cache_prefix_tokens,
+      cache_write_multiplier: this.lastShortOutcome?.cache_write_multiplier,
+      n_star_cache: this.lastShortOutcome?.n_star_cache,
+      short_session_rule: this.lastShortOutcome?.rule_version,
     };
   }
 }

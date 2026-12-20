@@ -9,7 +9,7 @@ import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
 import * as z from "zod/v4";
 
 import { createBackend, type OctoBackend } from "./backend.js";
-import { cascadeModeSchema, mlSignalSchema, sessionStateSchema, stepTelemetrySchema } from "./schemas.js";
+import { cacheTtlSchema, cascadeModeSchema, mlSignalSchema, sessionStateSchema, shortSessionFieldsSchema, stepTelemetrySchema } from "./schemas.js";
 
 function jsonResult(data: unknown) {
   return {
@@ -56,6 +56,9 @@ export function createOctoMcpServer(backend?: OctoBackend): McpServer {
         session_id: z.string(),
         telemetry: stepTelemetrySchema,
         ml_signal: mlSignalSchema.optional(),
+        ...shortSessionFieldsSchema,
+        turn_index: z.number().int().positive().optional(),
+        warm_cache: z.boolean().optional(),
       },
     },
     async (args) => {
@@ -68,6 +71,12 @@ export function createOctoMcpServer(backend?: OctoBackend): McpServer {
           session_id: args.session_id,
           telemetry: tel,
           ...(args.ml_signal !== undefined ? { ml_signal: args.ml_signal } : {}),
+          ...(args.cache_ttl !== undefined ? { cache_ttl: args.cache_ttl } : {}),
+          ...(args.min_cache_prefix_tokens !== undefined ? { min_cache_prefix_tokens: args.min_cache_prefix_tokens } : {}),
+          ...(args.declared_short_task !== undefined ? { declared_short_task: args.declared_short_task } : {}),
+          ...(args.expected_turns_hint !== undefined ? { expected_turns_hint: args.expected_turns_hint } : {}),
+          ...(args.turn_index !== undefined ? { turn_index: args.turn_index } : {}),
+          ...(args.warm_cache !== undefined ? { warm_cache: args.warm_cache } : {}),
         }),
       );
     },
@@ -82,6 +91,9 @@ export function createOctoMcpServer(backend?: OctoBackend): McpServer {
         state: sessionStateSchema,
         pricing_profile: z.string().optional(),
         next_step_tokens_in: z.number().int().nonnegative().optional(),
+        ...shortSessionFieldsSchema,
+        turn_index: z.number().int().positive().optional(),
+        warm_cache: z.boolean().optional(),
       },
     },
     async (args) =>
@@ -103,6 +115,12 @@ export function createOctoMcpServer(backend?: OctoBackend): McpServer {
           ...(args.session_id !== undefined ? { session_id: args.session_id } : {}),
           ...(args.pricing_profile !== undefined ? { pricing_profile: args.pricing_profile } : {}),
           ...(args.next_step_tokens_in !== undefined ? { next_step_tokens_in: args.next_step_tokens_in } : {}),
+          ...(args.cache_ttl !== undefined ? { cache_ttl: args.cache_ttl } : {}),
+          ...(args.min_cache_prefix_tokens !== undefined ? { min_cache_prefix_tokens: args.min_cache_prefix_tokens } : {}),
+          ...(args.declared_short_task !== undefined ? { declared_short_task: args.declared_short_task } : {}),
+          ...(args.expected_turns_hint !== undefined ? { expected_turns_hint: args.expected_turns_hint } : {}),
+          ...(args.turn_index !== undefined ? { turn_index: args.turn_index } : {}),
+          ...(args.warm_cache !== undefined ? { warm_cache: args.warm_cache } : {}),
         }),
       ),
   );
@@ -121,6 +139,7 @@ export function createOctoMcpServer(backend?: OctoBackend): McpServer {
         upcoming_tool_tokens: z.number().int().nonnegative().optional(),
         enable_layer2: z.boolean().optional(),
         enable_layer3: z.boolean().optional(),
+        ...shortSessionFieldsSchema,
       },
     },
     async (args) => {
@@ -139,6 +158,10 @@ export function createOctoMcpServer(backend?: OctoBackend): McpServer {
           ...(args.upcoming_tool_tokens !== undefined ? { upcoming_tool_tokens: args.upcoming_tool_tokens } : {}),
           ...(args.enable_layer2 !== undefined ? { enable_layer2: args.enable_layer2 } : {}),
           ...(args.enable_layer3 !== undefined ? { enable_layer3: args.enable_layer3 } : {}),
+          ...(args.cache_ttl !== undefined ? { cache_ttl: args.cache_ttl } : {}),
+          ...(args.min_cache_prefix_tokens !== undefined ? { min_cache_prefix_tokens: args.min_cache_prefix_tokens } : {}),
+          ...(args.declared_short_task !== undefined ? { declared_short_task: args.declared_short_task } : {}),
+          ...(args.expected_turns_hint !== undefined ? { expected_turns_hint: args.expected_turns_hint } : {}),
         }),
       );
     },

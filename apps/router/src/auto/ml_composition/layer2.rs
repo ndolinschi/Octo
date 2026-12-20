@@ -293,7 +293,12 @@ impl EscalationLadderStateMachine {
         (proposed, reasons)
     }
 
-    pub fn step(&mut self, tel: &StepTelemetry, ml: &MlRouterSignal) -> EscalationDecision {
+    pub fn step(
+        &mut self,
+        tel: &StepTelemetry,
+        ml: &MlRouterSignal,
+        short: Option<&super::short_session::ShortSessionOutcome>,
+    ) -> EscalationDecision {
         let ctx_before = self.live_context_tokens;
         let recommend_swarm = ml.exec_mode == 2;
         if self.cb.enable_subagent_offload && ml.exec_mode == 1 && ml.tier == 0 {
@@ -330,10 +335,22 @@ impl EscalationLadderStateMachine {
             return dec;
         }
         let prev_rung = self.current_rung;
-        let (new_rung, reasons) = self.propose_rung(tel, ml);
+        let (mut new_rung, reasons) = self.propose_rung(tel, ml);
+        let (proposed_tier, new_eff, _) = new_rung.spec();
+        let new_tier = if let Some(out) = short {
+            let sticky = super::short_session::sticky_resolve_tier(
+                ml.tier,
+                self.active_main_tier,
+                proposed_tier,
+                out,
+            );
+            new_rung = super::short_session::adjust_rung_for_tier(sticky, new_rung);
+            sticky
+        } else {
+            proposed_tier
+        };
         let escalated_from = (new_rung > prev_rung).then_some(prev_rung);
         let is_weak_to_strong = prev_rung <= Rung::LowHigh && new_rung >= Rung::StrongMed;
-        let (new_tier, new_eff, _) = new_rung.spec();
         let tier_changed = self.active_main_tier.is_some_and(|t| t != new_tier);
         let mut compaction_triggered = false;
         let mut compacted_from = 0;

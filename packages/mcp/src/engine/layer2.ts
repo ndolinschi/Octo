@@ -1,5 +1,6 @@
 import type { MLRouterSignal, StepDecision, StepTelemetry } from "./types.js";
 import { Rung } from "./types.js";
+import { adjustRungForTier, stickyResolveTier, type ShortSessionOutcome } from "./shortSession.js";
 
 export interface CircuitBreakerConfig {
   consec_fail_to_strong: number;
@@ -198,7 +199,7 @@ export class EscalationLadderStateMachine {
     return [proposed, reasons];
   }
 
-  step(tel: StepTelemetry, ml: MLRouterSignal): StepDecision {
+  step(tel: StepTelemetry, ml: MLRouterSignal, short?: ShortSessionOutcome): StepDecision {
     const ctxBefore = this.liveContextTokens;
 
     if (this.cb.enable_subagent_offload && ml.exec_mode === 1 && ml.tier === 0) {
@@ -237,11 +238,18 @@ export class EscalationLadderStateMachine {
     }
 
     const prevRung = this.currentRung;
-    const [newRung, reasons] = this.proposeRung(tel, ml);
+    let [newRung, reasons] = this.proposeRung(tel, ml);
+    const [proposedTier, newEff] = RUNG_SPEC[newRung];
+    const newTier = short
+      ? (() => {
+          const sticky = stickyResolveTier(ml.tier, this.activeMainTier, proposedTier, short);
+          newRung = adjustRungForTier(sticky, newRung);
+          return sticky;
+        })()
+      : proposedTier;
     const escalatedFrom = newRung > prevRung ? prevRung : null;
     const isWeakToStrong = prevRung <= Rung.LOW_HIGH && newRung >= Rung.STRONG_MED;
 
-    const [newTier, newEff] = RUNG_SPEC[newRung];
     const tierChanged = this.activeMainTier !== null && newTier !== this.activeMainTier;
 
     let compactionTriggered = false;
