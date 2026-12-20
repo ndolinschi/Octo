@@ -58,12 +58,17 @@ export default function App() {
 
   useEffect(() => {
     let live = true;
-    startPhase(pageFetch, base, storage(), hashCode).then(
-      (p) => live && setPhase(p),
-      (e: unknown) => live && setFatal(e instanceof Error ? e.message : String(e)),
+    const controller = new AbortController();
+    startPhase(pageFetch, base, storage(), hashCode, controller.signal).then(
+      (p) => live && !controller.signal.aborted && setPhase(p),
+      (e: unknown) => {
+        if (!live || controller.signal.aborted) return;
+        setFatal(e instanceof Error ? e.message : String(e));
+      },
     );
     return () => {
       live = false;
+      controller.abort();
     };
   }, [base, hashCode, checkRun]);
 
@@ -137,14 +142,14 @@ export default function App() {
     setCheckRun((n) => n + 1);
   }, []);
 
-  const shell = (body: ReactElement) => <div className="flex min-h-dvh flex-col bg-window text-fg">{body}</div>;
+  const shell = (body: ReactElement) => <div className="flex h-full flex-col bg-window text-fg">{body}</div>;
 
   if (fatal) return shell(<PairingScreen base={base} phase={{ kind: "pair", code: hashCode ?? "", notice: fatal }} onPaired={onPaired} onRetry={retry} />);
   if (phase.kind === "ready") {
     return shell(
       <Suspense
         fallback={
-          <main className="flex min-h-dvh flex-1 flex-col items-center justify-center px-4 text-sm text-fg-2">
+          <main className="flex min-h-full flex-1 flex-col items-center justify-center px-4 text-sm text-fg-2">
             <section role="status" className="flex w-full max-w-sm flex-col gap-3 rounded-xl border border-panel-edge bg-panel p-card shadow-panel">
               <p className="text-heading text-fg">Loading Octo…</p>
               <div className="flex flex-col gap-2" aria-hidden>

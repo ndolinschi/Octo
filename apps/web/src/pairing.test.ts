@@ -10,6 +10,7 @@ import {
   formatCode,
   isDeviceGone,
   loadToken,
+  probeHarness,
   saveToken,
   startPhase,
   type FetchFn,
@@ -123,6 +124,27 @@ test("start: no token and harness down → pair with a reachability notice", asy
   const p = await startPhase(f, "https://x.trycloudflare.com", memoryStorage(), null);
   assert.equal(p.kind, "pair");
   if (p.kind === "pair") assert.ok(p.notice?.includes("Cannot reach Octo"));
+});
+
+test("probeHarness passes the abort signal to fetch", async () => {
+  const f: FetchFn = (_url, init) => {
+    assert.ok(init?.signal instanceof AbortSignal);
+    return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ ok: true }) });
+  };
+  assert.equal(await probeHarness(f, "https://x.test"), true);
+});
+
+test("probeHarness stops when the parent signal aborts", async () => {
+  const ctrl = new AbortController();
+  const f: FetchFn = (_url, init) =>
+    new Promise((resolve, reject) => {
+      const sig = init?.signal;
+      if (!sig) resolve({ ok: true, status: 200, json: () => Promise.resolve({}) });
+      else sig.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")), { once: true });
+    });
+  const pending = probeHarness(f, "https://x.test", ctrl.signal);
+  ctrl.abort();
+  assert.equal(await pending, false);
 });
 
 test("start: a pending device waits, an active one is ready, both send the token as a header", async () => {

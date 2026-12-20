@@ -45,6 +45,11 @@ import { StateGlyph } from "../primitives/StateGlyph";
 import { TextField } from "../primitives/TextField";
 import { ConfirmDelete } from "./parts";
 
+/** Plain left click on a row link: modified clicks keep the browser's new-tab behaviour. */
+function isPlainPrimaryClick(e: { button: number; metaKey: boolean; ctrlKey: boolean; shiftKey: boolean; altKey: boolean }): boolean {
+  return e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey;
+}
+
 const Menu = lazy(() => import("../primitives/Menu").then((m) => ({ default: m.Menu })));
 const MoveToWorktreeDialog = lazy(() => import("../shared/MoveToWorktreeDialog").then((m) => ({ default: m.MoveToWorktreeDialog })));
 const DeleteProjectDialog = lazy(() => import("../shared/DeleteProjectDialog").then((m) => ({ default: m.DeleteProjectDialog })));
@@ -757,6 +762,7 @@ const TreeSessionRow = memo(function TreeSessionRow({
           tone={selected ? "default" : "quiet"}
           href={hrefFor(s.project_id, null, s.id)}
           onClick={(e) => {
+            if (!isPlainPrimaryClick(e)) return;
             e.preventDefault();
             navigate(s.project_id, null, s.id);
             onPick();
@@ -766,7 +772,7 @@ const TreeSessionRow = memo(function TreeSessionRow({
           title={
             <>
               {sessionTitle(s)}
-              {((!inTree && s.project_name && !phone) || wsLabel || (s.default ?? s.current)) && (
+              {!phone && ((!inTree && s.project_name) || wsLabel || (s.default ?? s.current)) && (
                 <span className="sr-only">
                   {!inTree && s.project_name ? `, ${s.project_name}` : ""}
                   {wsLabel ? `, worktree ${wsLabel}` : ""}
@@ -786,7 +792,7 @@ const TreeSessionRow = memo(function TreeSessionRow({
             inTree || wsLabel || (s.project_name && !phone) ? (
               <span aria-hidden data-tree-meta className="flex min-w-0 items-center justify-end gap-1 tabular-nums">
                 {wsLabel && <Glyph icon={GitBranch} size={14} className="shrink-0 text-fg-3" />}
-                {inTree ? (
+                {inTree || phone ? (
                   <span className="min-w-0 truncate">{meta}</span>
                 ) : (
                   // A name of words reads from its start ("Billing w…"); one long identifier keeps its end ("pro…system").
@@ -891,6 +897,7 @@ const ProjectRow = memo(function ProjectRow(props: {
         size="md"
         href={hrefFor(props.project.id)}
         onClick={(e) => {
+          if (!isPlainPrimaryClick(e)) return;
           e.preventDefault();
           navigate(props.project.id);
           props.onOpen(props.project.id, props.open);
