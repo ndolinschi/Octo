@@ -756,13 +756,17 @@ const TreeSessionRow = memo(function TreeSessionRow({
           size="sm"
           tone={selected ? "default" : "quiet"}
           href={hrefFor(s.project_id, null, s.id)}
-          onClick={onPick}
+          onClick={(e) => {
+            e.preventDefault();
+            navigate(s.project_id, null, s.id);
+            onPick();
+          }}
           selected={selected}
           leading={<StateGlyph state={sessionGlyph(s)} size={12} box={16} label />}
           title={
             <>
               {sessionTitle(s)}
-              {((!inTree && s.project_name) || wsLabel || (s.default ?? s.current)) && (
+              {((!inTree && s.project_name && !phone) || wsLabel || (s.default ?? s.current)) && (
                 <span className="sr-only">
                   {!inTree && s.project_name ? `, ${s.project_name}` : ""}
                   {wsLabel ? `, worktree ${wsLabel}` : ""}
@@ -773,11 +777,17 @@ const TreeSessionRow = memo(function TreeSessionRow({
           }
           // 7b: the tooltip names the agent that runs the session (the flat list adds its project and age).
           tip={[sessionTitle(s), tipDetail].filter(Boolean).join(" — ")}
+          // Phone flat rows: project on a second line so the title is not crushed beside the meta (decision F3).
+          description={
+            phone && !inTree && s.project_name ? (
+              <span className="truncate text-fg-3">{s.project_name}</span>
+            ) : undefined
+          }
           // The flat list's meta is always the project's name so project context never disappears: it gives way before the
-          // title and keeps both ends of a long identifier.
-          metaYields={!inTree}
+          // title and keeps both ends of a long identifier (desktop/tablet only; phone uses `description`).
+          metaYields={!inTree && !phone}
           meta={
-            inTree || wsLabel || s.project_name ? (
+            inTree || wsLabel || (s.project_name && !phone) ? (
               <span aria-hidden data-tree-meta className="flex min-w-0 items-center justify-end gap-1 tabular-nums">
                 {wsLabel && <Glyph icon={GitBranch} size={14} className="shrink-0 text-fg-3" />}
                 {inTree ? (
@@ -786,6 +796,10 @@ const TreeSessionRow = memo(function TreeSessionRow({
                   // A name of words reads from its start ("Billing w…"); one long identifier keeps its end ("pro…system").
                   s.project_name && <MiddleText text={s.project_name} {...(/\s/.test(s.project_name) ? { split: null } : {})} />
                 )}
+              </span>
+            ) : phone && !inTree ? (
+              <span aria-hidden data-tree-meta className="tabular-nums text-fg-3">
+                {meta}
               </span>
             ) : undefined
           }
@@ -880,7 +894,11 @@ const ProjectRow = memo(function ProjectRow(props: {
         id={rowId("p", props.project.id)}
         size="md"
         href={hrefFor(props.project.id)}
-        onClick={() => props.onOpen(props.project.id, props.open)}
+        onClick={(e) => {
+          e.preventDefault();
+          navigate(props.project.id);
+          props.onOpen(props.project.id, props.open);
+        }}
         selected={props.active}
         tip={props.project.name}
         leading={<StateGlyph state={glyph} size={14} box={16} label />}

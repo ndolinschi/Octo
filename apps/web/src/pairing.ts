@@ -154,9 +154,29 @@ export const NOTICE_DENIED = "Your computer did not allow this phone. Ask it for
  * The first phase from what is stored and what the harness says about it. A stored token the harness does not know any
  * more (revoked, expired, or a new quick-tunnel URL that lost the storage) leads to the pairing screen with the notice.
  */
+/** True when the harness answers GET /health on the same origin (remote tunnel root). */
+export async function probeHarness(fetch: FetchFn, base: string): Promise<boolean> {
+  try {
+    const res = await fetch(`${base}/health`);
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
 export async function startPhase(fetch: FetchFn, base: string, storage: StorageLike | null, hashCode: string | null): Promise<Phase> {
   const token = loadToken(storage);
-  if (!token) return { kind: "pair", code: hashCode ?? "", notice: null };
+  if (!token) {
+    const up = await probeHarness(fetch, base);
+    if (!up) {
+      return {
+        kind: "pair",
+        code: hashCode ?? "",
+        notice: "Cannot reach Octo on this computer. Open Octo there, turn on Remote access (Settings), then try again.",
+      };
+    }
+    return { kind: "pair", code: hashCode ?? "", notice: null };
+  }
   try {
     const me = await whoAmI(fetch, base, token);
     return me.status === "active" ? { kind: "ready", token, me } : { kind: "waiting", token, name: me.name };

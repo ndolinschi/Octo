@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { cn } from "../lib/cn";
 const NOOP_LOST = () => undefined;
 import { loadPref, PREFS, sidebarViewCodec } from "../lib/storage";
@@ -268,6 +268,15 @@ function Shell() {
 
   // The drawer closes on navigation and whenever the window grows out of drawer mode.
   useEffect(() => setDrawerOpen(false), [route.projectId, route.agentId, route.sessionId, botRouteKey, drawerMode]);
+  // First paint: skip the 300ms skeleton delay so phone/tablet boot does not shift when projects arrive.
+  useLayoutEffect(() => {
+    if (projects === null) {
+      document.documentElement.setAttribute("data-app-boot", "");
+      return () => document.documentElement.removeAttribute("data-app-boot");
+    }
+    document.documentElement.removeAttribute("data-app-boot");
+    return undefined;
+  }, [projects === null]);
   useEscape(drawerMode && drawerOpen && !palette, () => setDrawerOpen(false));
 
   // Warming after the first paint (`app/warmApp`, its own chunk): the chunks the first minutes need (Markdown, the transcript,
@@ -465,7 +474,7 @@ function Shell() {
   return (
     <ShellContext.Provider value={shellValue}>
       <StatusSlotsContext.Provider value={statusSlotsValue}>
-        <div data-app-root data-offline={health === "offline" || undefined} className="relative flex h-full flex-col overflow-clip bg-window text-fg">
+        <div data-app-root data-offline={health === "offline" || undefined} className="relative flex h-full min-h-dvh flex-col overflow-clip bg-window text-fg">
           {/* Decision 67: the top row is the window's, 40px across it: the controls float over its left corner and, with a project
             open, the tab strips of the dock groups are the row. Home and Settings have the bare row (and Settings its title). */}
           <TitleBar {...(settings !== null ? { title: "Settings", onBack: () => (window.location.hash = beforeSettings.current) } : {})} />

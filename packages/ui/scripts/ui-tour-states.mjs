@@ -28,19 +28,25 @@ async function menuButton(page) {
 }
 
 /** Clicks a project in the sidebar (opening the drawer first on a narrow window). */
+async function awaitDrawerClosed(page) {
+  await page.getByRole("dialog", { name: "Sidebar" }).waitFor({ state: "hidden", timeout: 12_000 }).catch(() => undefined);
+}
+
 async function project(page, env, name) {
   const item = page.locator("a", { hasText: name }).first();
   if (!(await item.isVisible().catch(() => false))) await menuButton(page);
-  await item.click({ timeout: 8000 });
-  await page.waitForTimeout(1200);
+  await item.click({ timeout: 12_000 });
+  if (env.width <= 414) await awaitDrawerClosed(page);
+  await page.waitForTimeout(900);
 }
 
 /** Opens a session by the start of its title from the sidebar's tree (a project opens its most recent session, not a given one). */
 async function session(page, env, title) {
   const row = page.locator("a", { hasText: title }).first();
   if (!(await row.isVisible().catch(() => false))) await menuButton(page);
-  await row.click({ timeout: 8000 });
-  await page.waitForTimeout(1200);
+  await row.click({ timeout: 12_000 });
+  if (env.width <= 414) await awaitDrawerClosed(page);
+  await page.waitForTimeout(900);
 }
 
 async function home(page) {
