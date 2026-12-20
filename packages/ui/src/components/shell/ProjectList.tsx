@@ -2,7 +2,7 @@ import type { ProjectSummary } from "@octo/agent-client";
 import { ChevronRight, Ellipsis, RefreshCw } from "lucide-react";
 import { lazy, Suspense, useCallback, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { cn } from "../../lib/cn";
-import { CLOCK_MINUTE_MS, NOW_ACTIVE_MS } from "../../lib/constants";
+import { CLOCK_SIDEBAR_MS } from "../../lib/constants";
 import { useNow, useScrollFade } from "../../lib/hooks";
 import { useRowKeys } from "../../lib/hooksMore";
 import { navigate } from "../../lib/route";
@@ -44,8 +44,7 @@ export function ProjectList(props: { activeProjectId: string | null; unseen: Rea
   const hasComputers = computers !== undefined && computers.length > 0;
   const activity = useActivity();
   const nav = useNav();
-  const projectClockActive = useMemo(() => projects?.some((p) => p.status === "running") ?? false, [projects]);
-  const now = useNow(projectClockActive, projectClockActive ? NOW_ACTIVE_MS : CLOCK_MINUTE_MS);
+  const now = useNow(true, CLOCK_SIDEBAR_MS);
   const list = useRef<HTMLUListElement>(null);
   useScrollFade(list, "y");
   useRowKeys(list);

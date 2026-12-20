@@ -61,7 +61,9 @@ const { Provider: AppStateProvider, useRequired: useAppState } = createRequiredC
 
 /** @deprecated Prefer `useAppActions` / `useAppState` so polls do not re-render bridge-only consumers. */
 export function useApp(): AppValue {
-  return { ...useAppActions(), ...useAppState() };
+  const actions = useAppActions();
+  const state = useAppState();
+  return useMemo(() => ({ ...actions, ...state }), [actions, state]);
 }
 
 /** The harness bridge and stable callbacks (no subscription to project list or health). */

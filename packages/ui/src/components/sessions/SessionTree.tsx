@@ -3,7 +3,7 @@ import { ChevronRight, Ellipsis, GitBranch, Plus, RefreshCw } from "lucide-react
 import { lazy, memo, Suspense, useCallback, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { cn } from "../../lib/cn";
 import { usePhone } from "../../lib/phone";
-import { CLOCK_MINUTE_MS, NOW_ACTIVE_MS } from "../../lib/constants";
+import { CLOCK_SIDEBAR_MS } from "../../lib/constants";
 import { formatRelative } from "../../lib/format";
 import { useLatest, useNow, useScrollFade } from "../../lib/hooks";
 import type { AcpName } from "../../lib/models";
@@ -91,16 +91,7 @@ export function SessionTree(props: SessionTreeProps) {
   const activity = useActivity();
   const nav = useNav();
   const index = useSessionIndex(projects);
-  const sidebarClockActive = useMemo(() => {
-    if (projects?.some((p) => p.status === "running")) return true;
-    for (const sessions of index.byProject.values()) {
-      for (const s of sessions) {
-        if (s.state === "working" || s.state === "queued" || s.state === "waiting") return true;
-      }
-    }
-    return false;
-  }, [projects, index.byProject]);
-  const now = useNow(sidebarClockActive, sidebarClockActive ? NOW_ACTIVE_MS : CLOCK_MINUTE_MS);
+  const now = useNow(true, CLOCK_SIDEBAR_MS);
   const orchestrators = useOrchestrators(props.mode === "tree" ? projects : null);
   const acp = useAcpNames();
   const pinnedProjectIds = usePinnedProjects();

@@ -15,7 +15,12 @@ const opt = (n, d) => {
   return i >= 0 && argv[i + 1] && !argv[i + 1].startsWith("--") ? argv[i + 1] : d;
 };
 const BASE = opt("--url", "http://localhost:1420").replace(/\/$/, "");
-const RUNS = Math.max(1, Number(opt("--runs", "3")));
+const runsArg = Number(opt("--runs", "3"));
+if (!Number.isFinite(runsArg) || runsArg <= 0 || !Number.isInteger(runsArg)) {
+  console.error("render-perf: --runs must be a positive integer");
+  process.exit(2);
+}
+const RUNS = runsArg;
 const NO_PROFILER = argv.includes("--no-profiler");
 
 const fail = (why) => {
@@ -37,66 +42,6 @@ const SETUP_OBS = () => {
   }
 };
 
-const measureTyping = async () => {
-  const ta =
-    document.querySelector("textarea#octo-composer") ?? document.querySelector("textarea#octo-composer-float");
-  if (!ta) throw new Error("composer not found");
-  ta.focus();
-  window.__octoBench?.reset();
-  const before = window.__octoBench?.snapshot() ?? {};
-  window.__perf.longTasks = [];
-  const samples = [];
-  const text = "Render perf probe line.\n".repeat(8);
-  for (let i = 0; i < 40; i++) {
-    const chunk = text.slice(0, 4 + (i % 12));
-    const t0 = performance.now();
-    ta.value = chunk;
-    ta.dispatchEvent(new InputEvent("input", { bubbles: true, data: chunk, inputType: "insertText" }));
-    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-    samples.push(performance.now() - t0);
-  }
-  const after = window.__octoBench?.snapshot() ?? {};
-  const commits = {};
-  for (const k of new Set([...Object.keys(before), ...Object.keys(after)])) {
-    commits[k] = (after[k] ?? 0) - (before[k] ?? 0);
-  }
-  const sorted = [...samples].sort((a, b) => a - b);
-  const p50 = sorted[Math.floor(sorted.length / 2)] ?? 0;
-  return { typingLatencyP50Ms: p50, profilerCommits: commits, longTasks: [...window.__perf.longTasks] };
-};
-
-const switchTab = async (label) => {
-  const btn = [...document.querySelectorAll("[data-strip] button,[data-tab-list] button")].find(
-    (b) => b.textContent?.trim() === label,
-  );
-  if (!btn) throw new Error(`tab ${label} not found`);
-  window.__perf.longTasks = [];
-  const t0 = performance.now();
-  btn.click();
-  await new Promise((r) => {
-    const end = performance.now() + 800;
-    const tick = () => {
-      if (performance.now() >= end) return r();
-      requestAnimationFrame(tick);
-    };
-    requestAnimationFrame(tick);
-  });
-  return { ms: performance.now() - t0, longTasks: [...window.__perf.longTasks] };
-};
-
-const scrollUp = async (steps) => {
-  const s = [...document.querySelectorAll(".overflow-y-auto")].find((e) => e.querySelector("section[data-turn-key]"));
-  if (!s) throw new Error("transcript scroller not found");
-  window.__perf.longTasks = [];
-  const t0 = performance.now();
-  for (let i = 0; i < steps; i++) {
-    s.scrollTop = Math.max(0, s.scrollTop - 400);
-    await new Promise((r) => requestAnimationFrame(r));
-  }
-  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-  return { ms: performance.now() - t0, longTasks: [...window.__perf.longTasks] };
-};
-
 const tbt = (tasks) => tasks.reduce((a, d) => a + Math.max(0, d - 50), 0);
 
 const median = (arr) => {
@@ -107,13 +52,19 @@ const median = (arr) => {
 
 const browser = await launchBrowser().catch((e) => fail(`${BROWSER}: ${String(e).split("\n")[0]}`));
 const runResults = [];
+const allPageErrors = [];
 
 for (let run = 0; run < RUNS; run++) {
   const ctx = await newContext(browser, { viewport: { width: 1440, height: 900 } });
   await ctx.addInitScript(SETUP_OBS);
   const page = await ctx.newPage();
   const errors = [];
-  page.on("pageerror", (e) => !isAbortedImport(e.message) && errors.push(String(e.message).slice(0, 120)));
+  page.on("pageerror", (e) => {
+    if (isAbortedImport(e.message)) return;
+    const msg = String(e.message).slice(0, 120);
+    errors.push(msg);
+    allPageErrors.push(msg);
+  });
   const url = `${BASE}/?demo=1${NO_PROFILER ? "" : "&bench=renders"}#/p/prj_000t`;
   await page.goto(url).catch((e) => fail(String(e).split("\n")[0]));
   await page
@@ -213,5 +164,9 @@ const summary = {
   profilerCommits: runResults[runResults.length - 1]?.profilerCommits ?? {},
 };
 console.log(JSON.stringify(summary));
-console.log("render-perf: ok");
 await browser.close();
+if (allPageErrors.length) {
+  console.error(`render-perf: page errors (${allPageErrors.length}):`, [...new Set(allPageErrors)].join("; "));
+  process.exit(1);
+}
+console.log("render-perf: ok");
