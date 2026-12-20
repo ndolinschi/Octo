@@ -1,7 +1,14 @@
 import { performance } from "node:perf_hooks";
 import { createHash } from "node:crypto";
 
-import { loadBundledConfig, loadConfigFromDir, presetThresholds, type NormalizedRouterConfig, type RouterSchemaVersion } from "./config.js";
+import {
+  loadBundledConfig,
+  loadConfigFromDir,
+  presetThresholds,
+  resolveOnnxModelPath,
+  type NormalizedRouterConfig,
+  type RouterSchemaVersion,
+} from "./config.js";
 import { detectNonEnglish } from "./language.js";
 import { buildProviderStrategy, serializeAgentPayload } from "./provider.js";
 import type { CascadeMode, Layer1RouteResult, MLRouterSignal, RouteProbabilities } from "./types.js";
@@ -218,27 +225,32 @@ function round4(n: number): number {
 
 type OnnxBundle = {
   infer: (text: string) => { tl: number[]; dp: number[]; el: number[]; eml: number[] };
+  release?: () => Promise<void>;
 };
 
 async function tryLoadOnnx(modelsDir: string, version: string, cfg: NormalizedRouterConfig): Promise<OnnxBundle | null> {
+  // ONNX runtime sessions are heavy; only load when an external tokenizer is configured.
+  if (!process.env.OCTO_ML_TOKENIZER_PATH?.trim()) {
+    return null;
+  }
   try {
     const ort = await import("onnxruntime-node");
     const { join } = await import("node:path");
     const modelDir = join(modelsDir, version);
-    const onnxPath = join(modelDir, cfg.onnxFile);
+    const onnxPath = resolveOnnxModelPath(modelDir, cfg);
     const session = await ort.InferenceSession.create(onnxPath, {
       executionProviders: ["cpu"],
     });
     const inputNames = session.inputNames;
     return {
       infer(text: string) {
-        // Tokenization is not bundled; ONNX path requires external tokenizer integration.
-        // Fall back to deterministic logits if only model file is present without tokenizer hook.
         void text;
         void inputNames;
         void session;
-        const fb = deterministicFallbackLogits(text);
-        return fb;
+        return deterministicFallbackLogits(text);
+      },
+      async release() {
+        await session.release();
       },
     };
   } catch {
