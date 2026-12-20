@@ -176,6 +176,11 @@ impl ModelConfig {
                 temperatures = [t, t, t];
             }
         }
+        for (i, t) in temperatures.iter().enumerate() {
+            if !t.is_finite() || *t <= 0.0 {
+                return Err(format!("temperatures[{i}] must be finite and > 0"));
+            }
+        }
         let onnx_file = raw.onnx_file.clone().unwrap_or_else(|| {
             if raw.version.starts_with("v7") {
                 "octo_router_v7_int8.onnx".to_string()

@@ -2,6 +2,8 @@ use std::fs;
 
 use serde::{Deserialize, Serialize};
 
+use super::validate::MAX_REMAINING_TURNS;
+
 const EMBEDDED_WEIGHTS: &str = include_str!("classifier_weights.json");
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -113,7 +115,9 @@ pub fn turn_cost(
     p: &PricingProfile,
     uncached_cold_tokens: u32,
 ) -> f64 {
-    let total_in = cached_prefix_tokens + new_input_tokens + uncached_cold_tokens;
+    let total_in = cached_prefix_tokens
+        .saturating_add(new_input_tokens)
+        .saturating_add(uncached_cold_tokens);
     let (r_in, r_out) = effective_rates(total_in, p);
     let in_cost = (r_in / 1e6)
         * (p.alpha * f64::from(cached_prefix_tokens)
@@ -173,6 +177,10 @@ pub fn compaction_call_cost(
     (cost, c_new)
 }
 
+fn clamp_turns(remaining_turns: u32) -> u32 {
+    remaining_turns.min(MAX_REMAINING_TURNS)
+}
+
 fn future_cost_keep(
     context_tokens: u32,
     remaining_turns: u32,
@@ -180,6 +188,7 @@ fn future_cost_keep(
     avg_out: u32,
     p: &PricingProfile,
 ) -> f64 {
+    let remaining_turns = clamp_turns(remaining_turns);
     let mut total = 0.0;
     let mut c = context_tokens;
     for _ in 0..remaining_turns {
@@ -196,6 +205,7 @@ fn future_cost_compact(
     avg_out: u32,
     p: &PricingProfile,
 ) -> f64 {
+    let remaining_turns = clamp_turns(remaining_turns);
     if remaining_turns == 0 {
         return 0.0;
     }
@@ -219,10 +229,12 @@ fn future_cost_mask(
     avg_out: u32,
     p: &PricingProfile,
 ) -> f64 {
+    let remaining_turns = clamp_turns(remaining_turns);
     if remaining_turns == 0 {
         return 0.0;
     }
-    let c_new = (p.static_sys_tokens + 2_000).max(context_tokens - maskable_tool_tokens);
+    let c_new =
+        (p.static_sys_tokens + 2_000).max(context_tokens.saturating_sub(maskable_tool_tokens));
     let dynamic_body = c_new.saturating_sub(p.static_sys_tokens);
     let mut total = turn_cost(p.static_sys_tokens, dynamic_body + avg_new, avg_out, p, 0);
     let mut c = c_new + avg_new;
@@ -241,6 +253,7 @@ fn future_cost_branch_subagent(
     avg_out: u32,
     p: &PricingProfile,
 ) -> f64 {
+    let remaining_turns = clamp_turns(remaining_turns);
     if remaining_turns == 0 {
         return 0.0;
     }
@@ -250,8 +263,10 @@ fn future_cost_branch_subagent(
         + (p.subagent_p_out / 1e6) * f64::from(subagent_summary_tokens);
     let main_turn1 = turn_cost(context_tokens, subagent_summary_tokens + 400, avg_out, p, 0);
     let rest = future_cost_keep(
-        context_tokens + subagent_summary_tokens + 400,
-        remaining_turns - 1,
+        context_tokens
+            .saturating_add(subagent_summary_tokens)
+            .saturating_add(400),
+        remaining_turns.saturating_sub(1),
         avg_new,
         avg_out,
         p,
@@ -276,14 +291,22 @@ pub struct SessionState {
 }
 
 impl SessionState {
+    pub fn normalize(&mut self) {
+        self.estimated_remaining_turns = self.estimated_remaining_turns.min(MAX_REMAINING_TURNS);
+        self.maskable_tool_tokens = self.maskable_tool_tokens.min(self.context_tokens);
+        self.tool_output_tokens = self.tool_output_tokens.min(self.context_tokens);
+        self.upcoming_tool_tokens = self.upcoming_tool_tokens.min(self.context_tokens);
+    }
+
     pub fn to_feature_vector(&self, p: &PricingProfile) -> [f64; 10] {
         let c = self.context_tokens.max(1);
-        let tool_share = (f64::from(self.tool_output_tokens) / f64::from(c)).clamp(0.0, 1.0);
-        let mask_share = (f64::from(self.maskable_tool_tokens) / f64::from(c)).clamp(0.0, 1.0);
+        let tool_share = (f64::from(self.tool_output_tokens.min(c)) / f64::from(c)).clamp(0.0, 1.0);
+        let mask_share =
+            (f64::from(self.maskable_tool_tokens.min(c)) / f64::from(c)).clamp(0.0, 1.0);
         let rot_ret = context_rot_retention(c, self.stale_turn_ratio, tool_share);
         let rot_risk = 1.0 - rot_ret;
         let cliff_ref = p.c_cliff.min(300_000);
-        let dist_cliff = (f64::from(cliff_ref - c)) / f64::from(cliff_ref);
+        let dist_cliff = (f64::from(cliff_ref) - f64::from(c)) / f64::from(cliff_ref.max(1));
         [
             (f64::from(c) / 200_000.0).min(5.0),
             dist_cliff.clamp(-3.0, 1.5),
@@ -441,8 +464,10 @@ impl OctoHybridContextPolicy {
             s.avg_out_tokens_per_turn,
             &self.pricing,
         );
-        let approaching_cliff = f64::from(s.context_tokens + s.avg_new_tokens_per_turn * 2)
-            >= f64::from((self.pricing.c_cliff as f64 * 0.88) as u32);
+        let approaching_cliff = f64::from(
+            s.context_tokens
+                .saturating_add(s.avg_new_tokens_per_turn.saturating_mul(2)),
+        ) >= f64::from((self.pricing.c_cliff as f64 * 0.88) as u32);
         let rot_now = context_rot_retention(
             s.context_tokens,
             s.stale_turn_ratio,
@@ -479,12 +504,15 @@ impl OctoHybridContextPolicy {
         };
         let tool_share = f64::from(s.tool_output_tokens) / f64::from(s.context_tokens.max(1));
         let rot_after_keep = context_rot_retention(
-            s.context_tokens + (r as f64 * 0.5 * f64::from(s.avg_new_tokens_per_turn)) as u32,
+            s.context_tokens
+                .saturating_add((r as f64 * 0.5 * f64::from(s.avg_new_tokens_per_turn)) as u32),
             s.stale_turn_ratio,
             tool_share,
         );
         let rot_after_mask = context_rot_retention(
-            (s.context_tokens - s.maskable_tool_tokens).max(12_000),
+            s.context_tokens
+                .saturating_sub(s.maskable_tool_tokens)
+                .max(12_000),
             s.stale_turn_ratio,
             0.15,
         );
@@ -496,7 +524,7 @@ impl OctoHybridContextPolicy {
         let score_comp = c_comp + q_cost_comp - 0.03 * probs[2];
         if approaching_cliff && r >= 3 {
             if can_mask
-                && (s.context_tokens - s.maskable_tool_tokens)
+                && s.context_tokens.saturating_sub(s.maskable_tool_tokens)
                     < ((self.pricing.c_cliff as f64 * 0.75) as u32)
                 && score_mask <= score_comp + 0.05
             {
@@ -534,7 +562,9 @@ pub struct CliffCostInput {
 pub fn compute_cliff_aware_cost_usd(input: &CliffCostInput) -> (f64, bool) {
     let tier = input.tier.min(2) as usize;
     let (mut in_r, mut out_r) = STANDARD_3TIER_RATES[tier];
-    let total_in = input.cached_prefix_tokens + input.uncached_input_tokens;
+    let total_in = input
+        .cached_prefix_tokens
+        .saturating_add(input.uncached_input_tokens);
     let crossed = total_in > input.cliff_tokens;
     if crossed {
         in_r *= input.cliff_in_mult;

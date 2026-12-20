@@ -170,7 +170,6 @@ pub struct EscalationLadderStateMachine {
     pub live_context_tokens: u32,
     weak_reasoning_burn_no_progress: u32,
     failures_since_strong: u32,
-    pub history: Vec<EscalationDecision>,
 }
 
 impl EscalationLadderStateMachine {
@@ -187,7 +186,6 @@ impl EscalationLadderStateMachine {
             live_context_tokens: initial_context_tokens,
             weak_reasoning_burn_no_progress: 0,
             failures_since_strong: 0,
-            history: Vec::new(),
         }
     }
 
@@ -326,7 +324,6 @@ impl EscalationLadderStateMachine {
                 compaction_cost_tokens_out: 0,
                 compaction_summarizer_tier: 0,
             };
-            self.history.push(dec.clone());
             return dec;
         }
         let prev_rung = self.current_rung;
@@ -399,7 +396,7 @@ impl EscalationLadderStateMachine {
                 }
             }
         }
-        let dec = EscalationDecision {
+        EscalationDecision {
             step_idx: tel.step_idx,
             rung: new_rung,
             tier: new_tier,
@@ -423,8 +420,6 @@ impl EscalationLadderStateMachine {
             compaction_cost_tokens_uncached: comp_uncached,
             compaction_cost_tokens_out: comp_out,
             compaction_summarizer_tier: comp_tier,
-        };
-        self.history.push(dec.clone());
-        dec
+        }
     }
 }

@@ -2,15 +2,18 @@ mod support;
 
 use std::time::Duration;
 
+use axum::routing::post;
+use axum::Router;
 use axum::{
     body::{to_bytes, Body},
     http::{header, Request as HttpRequest, StatusCode},
 };
 use octo::auto::ml_composition::{
-    cascade_route, compute_cliff_aware_cost_usd, context_rot_penalty, detect_non_english, profile,
-    CascadeMode, CliffCostInput, CompactionConfig, EscalationLadderStateMachine,
-    FastMultinomialClassifier, MlRouterSignal, ModelConfig, OctoHybridContextPolicy, SessionState,
-    StepTelemetry,
+    cascade_route, compute_cliff_aware_cost_usd, context_rot_penalty, default_v7_config,
+    detect_non_english, profile, validate_session_id, validate_sidecar_url, CascadeMode,
+    CliffCostInput, CompactionConfig, EscalationLadderStateMachine, FastMultinomialClassifier,
+    HttpSidecarBackend, MlRouterBackend, MlRouterSignal, ModelConfig, OctoHybridContextPolicy,
+    SessionState, StepTelemetry, MAX_REMAINING_TURNS, MAX_SESSIONS,
 };
 use octo::routes;
 use octo::state::AppState;
@@ -207,4 +210,251 @@ async fn compose_step_and_session_snapshot() {
     .await;
     assert_eq!(ctx_status, StatusCode::OK);
     assert!(ctx["probabilities"].is_array());
+}
+
+fn context_eval_body(context_tokens: u32, maskable_tool_tokens: u32, remaining: u32) -> Value {
+    json!({
+        "pricing_profile": "frontier_200k_cliff",
+        "state": {
+            "context_tokens": context_tokens,
+            "tool_output_tokens": context_tokens / 2,
+            "maskable_tool_tokens": maskable_tool_tokens,
+            "estimated_remaining_turns": remaining,
+            "upcoming_tool_tokens": 0,
+            "cache_hit_streak": 1,
+            "stale_turn_ratio": 0.1,
+            "topic_similarity_drop": 0.1
+        }
+    })
+}
+
+#[tokio::test]
+async fn context_eval_survives_extreme_context_tokens() {
+    let state = AppState::new(sample_config(256 * 1024)).unwrap();
+    for tokens in [250_000u32, 500_000, u32::MAX] {
+        let (status, body) = call(
+            &state,
+            "/autoroute/v1/compose/context",
+            context_eval_body(tokens, 1_000, 4),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "tokens={tokens}");
+        assert_eq!(body["probabilities"].as_array().unwrap().len(), 5);
+    }
+}
+
+#[tokio::test]
+async fn context_eval_small_context_and_oversized_maskable() {
+    let state = AppState::new(sample_config(256 * 1024)).unwrap();
+    let (status, _) = call(
+        &state,
+        "/autoroute/v1/compose/context",
+        context_eval_body(3_500, 50_000, 3),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn compose_rejects_excessive_remaining_turns_and_bad_session_id() {
+    let state = AppState::new(sample_config(256 * 1024)).unwrap();
+    let (status, _) = call(
+        &state,
+        "/autoroute/v1/compose/step",
+        json!({
+            "prompt": "hello",
+            "remaining_turns_est": u32::MAX
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    let (status, _) = call(
+        &state,
+        "/autoroute/v1/compose/step",
+        json!({
+            "session_id": "not..valid/../traversal",
+            "prompt": "hello",
+            "remaining_turns_est": 4
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    let long_id = "a".repeat(129);
+    let (status, _) = call(
+        &state,
+        "/autoroute/v1/compose/step",
+        json!({
+            "session_id": long_id,
+            "prompt": "hello"
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn session_registry_enforces_max_sessions() {
+    let state = AppState::new(sample_config(256 * 1024)).unwrap();
+    let first_id = "sess_registry_0000".to_string();
+    for i in 0..=MAX_SESSIONS {
+        let sid = format!("sess_registry_{i:04}");
+        let (status, _) = call(
+            &state,
+            "/autoroute/v1/compose/step",
+            json!({ "session_id": sid, "prompt": "step" }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+    }
+    let count = state.ml_composition.sessions.session_count().await;
+    assert!(count <= MAX_SESSIONS);
+    let (status, _) = get(
+        &state,
+        &format!("/autoroute/v1/compose/sessions/{first_id}"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[test]
+fn session_id_and_sidecar_url_validation() {
+    assert!(validate_session_id("compose-abc_123").is_ok());
+    assert!(validate_session_id("").is_err());
+    assert!(validate_session_id("bad/id").is_err());
+    assert!(validate_sidecar_url("http://127.0.0.1:9/infer").is_ok());
+    assert!(validate_sidecar_url("ftp://example.com").is_err());
+}
+
+#[tokio::test]
+async fn layer3_remaining_turns_cap_matches_api_limit() {
+    let policy = OctoHybridContextPolicy::new(
+        FastMultinomialClassifier::embedded(),
+        profile("frontier_200k_cliff"),
+    );
+    let mut state = SessionState {
+        context_tokens: 80_000,
+        tool_output_tokens: 40_000,
+        maskable_tool_tokens: 30_000,
+        estimated_remaining_turns: u32::MAX,
+        stale_turn_ratio: 0.2,
+        topic_similarity_drop: 0.1,
+        upcoming_tool_tokens: 0,
+        avg_new_tokens_per_turn: 4_000,
+        avg_out_tokens_per_turn: 800,
+        turns_since_last_action: 6,
+        ..Default::default()
+    };
+    state.normalize();
+    assert_eq!(state.estimated_remaining_turns, MAX_REMAINING_TURNS);
+    let (action, _) = policy.decide(&state);
+    assert!(matches!(
+        action,
+        octo::auto::ml_composition::ContextAction::Keep
+            | octo::auto::ml_composition::ContextAction::MaskOldToolOutputs
+            | octo::auto::ml_composition::ContextAction::CompactSummarize
+    ));
+}
+
+async fn spawn_infer_server(
+    handler: impl Fn() -> Value + Send + Sync + 'static,
+) -> (String, tokio::task::JoinHandle<()>) {
+    let state_handler = std::sync::Arc::new(handler);
+    let app = Router::new().route(
+        "/infer",
+        post({
+            let state_handler = state_handler.clone();
+            move || {
+                let state_handler = state_handler.clone();
+                async move { axum::Json((state_handler)()) }
+            }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let handle = tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+    (format!("http://{addr}"), handle)
+}
+
+#[tokio::test]
+async fn http_sidecar_valid_response_used() {
+    let (url, _srv) = spawn_infer_server(|| {
+        json!({
+            "tier_logits": [2.0, 0.5, -1.0],
+            "delta_probs": [0.1, 0.05],
+            "effort_logits": [0.0, 0.2, -0.3],
+            "exec_logits": [0.5, -0.2, -0.5]
+        })
+    })
+    .await;
+    let backend = HttpSidecarBackend::new(url).unwrap();
+    let cfg = default_v7_config();
+    let raw = backend.infer("refactor architecture", &cfg).await;
+    assert!(raw.tier_logits[0].is_finite());
+    assert_ne!(raw.tier_logits, [0.0, 0.0, 0.0]);
+}
+
+#[tokio::test]
+async fn http_sidecar_rejects_redirect_non_success_nan_and_oversized() {
+    let cfg = default_v7_config();
+
+    let redirect_app = Router::new().route(
+        "/infer",
+        post(|| async {
+            (
+                StatusCode::FOUND,
+                [("location", "http://127.0.0.1:1/evil")],
+                axum::Json(json!({})),
+            )
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let redirect_url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move {
+        axum::serve(listener, redirect_app).await.unwrap();
+    });
+    let redirect_backend = HttpSidecarBackend::new(redirect_url).unwrap();
+    let redirect_raw = redirect_backend.infer("test", &cfg).await;
+    assert!(redirect_raw.tier_logits.iter().all(|v| v.is_finite()));
+
+    let (fail_url, _) = spawn_infer_server(|| {
+        json!({
+            "tier_logits": [f64::NAN, 0.0, 0.0],
+            "delta_probs": [0.1, 0.05],
+            "effort_logits": [0.0, 0.0, 0.0],
+            "exec_logits": [0.0, 0.0, 0.0]
+        })
+    })
+    .await;
+    let nan_backend = HttpSidecarBackend::new(fail_url).unwrap();
+    let nan_raw = nan_backend.infer("test", &cfg).await;
+    assert!(!nan_raw.tier_logits[0].is_nan());
+
+    let oversize = "x".repeat(80 * 1024);
+    let (big_url, _) = spawn_infer_server(move || {
+        json!({
+            "tier_logits": [0.0, 0.0, 0.0],
+            "payload": oversize
+        })
+    })
+    .await;
+    let big_backend = HttpSidecarBackend::new(big_url).unwrap();
+    let big_raw = big_backend.infer("test", &cfg).await;
+    assert!(big_raw.tier_logits.iter().all(|v| v.is_finite()));
+
+    let error_app = Router::new().route(
+        "/infer",
+        post(|| async { (StatusCode::INTERNAL_SERVER_ERROR, axum::Json(json!({}))) }),
+    );
+    let err_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let err_url = format!("http://{}", err_listener.local_addr().unwrap());
+    tokio::spawn(async move {
+        axum::serve(err_listener, error_app).await.unwrap();
+    });
+    let err_backend = HttpSidecarBackend::new(err_url).unwrap();
+    let err_raw = err_backend.infer("test", &cfg).await;
+    assert!(err_raw.tier_logits.iter().all(|v| v.is_finite()));
 }
