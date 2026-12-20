@@ -85,7 +85,7 @@ export function KnowledgeView(props: {
             <RememberedList items={items} now={now} focus={props.focus.fact} onOpenMessage={props.onOpenMessage} onForgotten={props.reload} />
           )}
         </section>
-        <section aria-label="Tasks" className="pt-5">
+        <section aria-label="Tasks" className="pt-4">
           <SectionHeader inset>Tasks</SectionHeader>
           <PanelFilters flush>
             <FilterTabs<TaskStatus>

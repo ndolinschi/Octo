@@ -141,7 +141,7 @@ export function Projects({
   ];
 
   return (
-    <div className="flex flex-col gap-1">
+    <div className="flex flex-col gap-2">
       <Card padding="sm">
         <div ref={list} role="group" aria-label="Projects" className="flex flex-col gap-2">
           {data.projects === null && <SkeletonList count={3} size="lg" twoLine />}
@@ -178,7 +178,7 @@ export function Projects({
         </div>
       </Card>
       {/* Polish step 2 (F5): the actions are not rows of the card: a quiet line under it, the "+" on the cards' glyph column. */}
-      <div className="flex items-center gap-1 px-2">
+      <div className="flex items-center gap-2 px-4">
         {!device && (
           <Button variant="quiet" size="sm" icon={Plus} disabled={health !== "online"} onClick={onNewProject}>
             New project

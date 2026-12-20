@@ -99,7 +99,7 @@ export function BranchList(props: { api: ReviewApi; folder: string; opening: str
 
   if (load.status === "loading")
     return (
-      <PanelBody>
+      <PanelBody className="min-h-0 flex-1">
         <SkeletonList count={5} size="md" twoLine shimmer widths={[60, 48, 54, 44, 50]} />
       </PanelBody>
     );
@@ -139,7 +139,7 @@ export function BranchList(props: { api: ReviewApi; folder: string; opening: str
         (rows.length === 0 ? (
           <PanelEmpty title="No local branches">This folder has no branch to review. Create one, or switch to Pull requests.</PanelEmpty>
         ) : (
-          <PanelBody>
+          <PanelBody className="min-h-0 flex-1">
             <div ref={list} className="flex flex-col gap-1.5">
               {rows.map((b) => (
                 <BranchRow key={b.name} b={b} now={now} busy={props.opening === `branch:${b.name}`} onOpen={openBranch} />
@@ -168,7 +168,7 @@ export function BranchList(props: { api: ReviewApi; folder: string; opening: str
 }
 
 /** The list family's anatomy (`ListRow`): 8px side padding, glyph column 16, gap 8, 40px, the hover and focus of a row. */
-const BRANCH_ROW = "flex min-h-ctl-lg w-full items-center gap-2 rounded-sm px-2 text-left text-sm press-row focus-inset hover:bg-hover disabled:opacity-60";
+const BRANCH_ROW = "flex min-h-ctl-lg w-full items-start gap-2 rounded-sm px-2 py-1 text-left text-sm press-row focus-inset hover:bg-hover disabled:opacity-60";
 
 const BranchRow = memo(function BranchRow({ b, now, busy, onOpen }: { b: ReviewBranch; now: number; busy: boolean; onOpen(b: ReviewBranch): void }) {
   const dim = !hasChanges(b);

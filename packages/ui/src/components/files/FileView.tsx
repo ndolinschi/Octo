@@ -343,7 +343,7 @@ export function FileView({ tab, fileKey, floatingComposer }: { tab: TabId; fileK
           right-hand group of 28px controls with 16px glyphs, 4 apart. In page mode the Files / Editor switch is the first item. */}
       <div
         data-file-bar={fileKey ? "file" : "tree"}
-        className="flex h-ctl-lg shrink-0 items-center gap-1 px-pane text-xs text-fg-3 shadow-[inset_0_-1px_0_var(--octo-line)]"
+        className="flex h-ctl-lg shrink-0 items-center gap-2 px-pane text-xs text-fg-3 shadow-[inset_0_-1px_0_var(--octo-line)]"
       >
         {!fileKey && <PanelPurpose tool="files" />}
         {page &&

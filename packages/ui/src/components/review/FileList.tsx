@@ -31,7 +31,7 @@ export function FileList(props: {
   const nav = useRef<HTMLElement>(null);
   useListStops(nav);
   return (
-    <nav ref={nav} aria-label="Changed files" className="flex flex-col gap-2 px-pane pt-1 pb-2">
+    <nav ref={nav} aria-label="Changed files" className="flex flex-col gap-2 px-pane pt-1 pb-4">
       {props.sections.map((s) => {
         const open = !s.folded || props.opened.has(s.group);
         return (

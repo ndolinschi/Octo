@@ -340,7 +340,7 @@ function Picker(props: {
           {view === "branches" ? (
             <BranchList api={api} folder={folder} opening={opening} onOpen={(id, input) => void run(id, input)} />
           ) : state.loading ? (
-            <PanelBody>
+            <PanelBody className="min-h-0 flex-1">
               <SkeletonList count={7} size="md" twoLine shimmer widths={[70, 52, 64, 44, 58, 66, 48]} />
             </PanelBody>
           ) : ready && !available && resume.length === 0 ? (
@@ -367,7 +367,7 @@ function Picker(props: {
             <div className="flex h-full min-h-0 flex-col">
               <ListFailed error={state.error} retrying={updating} onRetry={reload} />
               {resume.length > 0 && (
-                <ScrollArea className="max-h-[40%] shrink-0 px-pane pb-2">
+                <ScrollArea className="max-h-[40%] shrink-0 px-pane pb-4">
                   <section aria-label="Reviews in progress" className="flex flex-col gap-1.5">
                     <SectionHeader inset>Reviews in progress</SectionHeader>
                     {resume.map((r) => (
@@ -382,7 +382,7 @@ function Picker(props: {
               There is nothing open on {ready.repo ?? "this repository"} right now. Paste an address or type a number above to review a closed one.
             </PanelEmpty>
           ) : (
-            <PanelBody>
+            <PanelBody className="min-h-0 flex-1 !pb-6">
               <div>
                 {ready && !available && (
                   <ViewNotice
@@ -420,7 +420,7 @@ function Picker(props: {
                     />
                   )}
                   {resume.length > 0 && (
-                    <section aria-label="Reviews in progress" className="flex flex-col gap-1.5 pb-2">
+                    <section aria-label="Reviews in progress" className="flex flex-col gap-1.5">
                       <SectionHeader inset>Reviews in progress</SectionHeader>
                       {resume.map((r) => (
                         <OpenRow key={r.id} r={r} now={now} onOpen={openResume} />

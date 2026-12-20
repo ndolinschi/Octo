@@ -90,7 +90,7 @@ export function ConnectScreen() {
               />
               {selected && (
                 <div className={cn("flex min-w-0 flex-col", !detailOpen && "@max-[879px]:hidden")}>
-                  <div className="px-2 pt-2 @min-[880px]:hidden">
+                  <div className="px-card pt-card @min-[880px]:hidden">
                     <Button variant="quiet" size="sm" icon={ArrowLeft} onClick={() => setDetailOpen(false)}>
                       Providers
                     </Button>

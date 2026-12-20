@@ -68,7 +68,7 @@ export function ReviewHeader(props: {
         <h1 className="min-w-0 truncate text-heading text-fg">{r.title}</h1>
         {r.meta.draft && <span className="shrink-0 text-xs text-fg-3">Draft</span>}
       </div>
-      <div data-review-actions className="flex shrink-0 items-center gap-1">
+      <div data-review-actions className="flex shrink-0 items-center gap-2">
         {props.runs}
         <span className="flex items-center gap-1 @max-[720px]/rh:hidden">
           {props.checkout}
