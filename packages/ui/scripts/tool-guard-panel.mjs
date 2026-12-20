@@ -4,6 +4,7 @@ import { launchBrowser, newContext } from "./browser.mjs";
 
 const BASE = (process.argv.includes("--url") ? process.argv[process.argv.indexOf("--url") + 1] : "http://localhost:1420").replace(/\/$/, "");
 const browser = await launchBrowser();
+try {
 const ctx = await newContext(browser, { viewport: { width: 1440, height: 900 }, colorScheme: "dark" });
 const page = await ctx.newPage();
 await page.goto(`${BASE}/?demo=1`, { waitUntil: "domcontentloaded" });
@@ -30,5 +31,19 @@ if (!hasBash) {
   console.error("tool-guard-panel: missing bash row");
   process.exit(1);
 }
+const overlap = await page.evaluate(() => {
+  const reason = document.querySelector("[data-tool-guard-reason]");
+  const time = document.querySelector("[data-tool-guard-time]");
+  if (!reason || !time) return true;
+  const a = reason.getBoundingClientRect();
+  const b = time.getBoundingClientRect();
+  return a.bottom > b.top + 0.5 && b.bottom > a.top + 0.5;
+});
+if (overlap) {
+  console.error("tool-guard-panel: reason/time bounding boxes overlap");
+  process.exit(1);
+}
 console.log("tool-guard-panel: ok");
-await browser.close();
+} finally {
+  await browser.close();
+}

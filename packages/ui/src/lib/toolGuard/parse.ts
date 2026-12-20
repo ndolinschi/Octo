@@ -2,6 +2,8 @@ import type { BlockedToolCall, BlockedToolCallSource } from "@octo/agent-client"
 
 const SOURCES = new Set<BlockedToolCallSource>(["tool_pipeline", "acp_before_tool", "approval", "http_middleware", "boundary_check"]);
 
+export const BLOCKED_LIST_MAX = 256;
+
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
@@ -28,5 +30,27 @@ export function parseBlockedToolCall(raw: unknown): BlockedToolCall | null {
 /** Prepends `item` and removes any existing row with the same id (newest first). */
 export function prependBlockedDeduped(list: readonly BlockedToolCall[], item: BlockedToolCall): BlockedToolCall[] {
   const next = list.filter((e) => e.id !== item.id);
-  return [item, ...next];
+  return [item, ...next].slice(0, BLOCKED_LIST_MAX);
+}
+
+/** Merges REST history with live SSE rows: live wins on duplicate ids, capped at {@link BLOCKED_LIST_MAX}. */
+export function mergeBlockedDeduped(live: readonly BlockedToolCall[], fetched: readonly BlockedToolCall[]): BlockedToolCall[] {
+  const byId = new Map<string, BlockedToolCall>();
+  for (const row of live) byId.set(row.id, row);
+  for (const row of fetched) {
+    if (!byId.has(row.id)) byId.set(row.id, row);
+  }
+  const ordered: BlockedToolCall[] = [];
+  const seen = new Set<string>();
+  for (const row of live) {
+    if (seen.has(row.id)) continue;
+    seen.add(row.id);
+    ordered.push(byId.get(row.id)!);
+  }
+  for (const row of fetched) {
+    if (seen.has(row.id)) continue;
+    seen.add(row.id);
+    ordered.push(byId.get(row.id)!);
+  }
+  return ordered.slice(0, BLOCKED_LIST_MAX);
 }

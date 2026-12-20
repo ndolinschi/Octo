@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/ndolinschi/Octo/apps/harness/internal/eventbus"
 	"github.com/ndolinschi/Octo/apps/harness/internal/middleware"
@@ -68,10 +69,17 @@ func previewToolArgs(input json.RawMessage, max int) string {
 	if s == "" {
 		return ""
 	}
-	if len(s) <= max {
+	if utf8.RuneCountInString(s) <= max {
 		return s
 	}
-	return s[:max] + "…"
+	n := 0
+	for i := range s {
+		if n == max {
+			return s[:i] + "…"
+		}
+		n++
+	}
+	return s
 }
 
 func (o *Orchestrator) emitToolBlockedNormalized(pid, sid string, turnID int64, agentID, toolUseID string, ident middleware.ToolIdentity, mode string, input json.RawMessage, reason, src string) {

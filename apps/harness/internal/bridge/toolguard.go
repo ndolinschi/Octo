@@ -3,6 +3,8 @@ package bridge
 import (
 	"net/http"
 	"strconv"
+
+	"github.com/ndolinschi/Octo/apps/harness/internal/toolguard"
 )
 
 func (s *Server) toolGuardRoutes(mux *http.ServeMux) {
@@ -19,5 +21,8 @@ func (s *Server) listToolGuardBlocked(w http.ResponseWriter, r *http.Request) {
 	projectID := q.Get("projectId")
 	sessionID := q.Get("sessionId")
 	items, total := s.toolGuard.List(projectID, sessionID, limit)
+	if items == nil {
+		items = []toolguard.Call{}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": items, "total": total})
 }

@@ -4,6 +4,7 @@ import { launchBrowser, newContext } from "./browser.mjs";
 
 const BASE = (process.argv.includes("--url") ? process.argv[process.argv.indexOf("--url") + 1] : "http://localhost:1420").replace(/\/$/, "");
 const browser = await launchBrowser();
+try {
 const ctx = await newContext(browser, { viewport: { width: 1440, height: 900 }, colorScheme: "dark" });
 const page = await ctx.newPage();
 await page.addInitScript(() => {
@@ -49,4 +50,6 @@ if (!label || !label.includes("Mode")) {
   process.exit(1);
 }
 console.log("mode-indicator: ok");
-await browser.close();
+} finally {
+  await browser.close();
+}

@@ -65,6 +65,11 @@ func (s *Store) Record(c Call) Call {
 	if c.Reason == "" {
 		c.Reason = "Blocked by tool policy."
 	}
+	c.Tool = truncateRunes(c.Tool, 128)
+	c.ArgsPreview = truncateRunes(c.ArgsPreview, 280)
+	c.Reason = truncateRunes(c.Reason, 1024)
+	c.RuleID = truncateRunes(c.RuleID, 128)
+	c.PluginID = truncateRunes(c.PluginID, 128)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, ok := s.byID[c.ID]; ok {
@@ -84,20 +89,20 @@ func (s *Store) Record(c Call) Call {
 // List returns matching items newest first and the count before limit.
 func (s *Store) List(projectID, sessionID string, limit int) ([]Call, int) {
 	if s == nil {
-		return nil, 0
+		return make([]Call, 0), 0
 	}
 	if limit <= 0 {
 		limit = 50
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	var out []Call
+	out := make([]Call, 0)
 	total := 0
 	for _, c := range s.items {
-		if projectID != "" && c.ProjectID != "" && c.ProjectID != projectID {
+		if projectID != "" && (c.ProjectID == "" || c.ProjectID != projectID) {
 			continue
 		}
-		if sessionID != "" && c.SessionID != "" && c.SessionID != sessionID {
+		if sessionID != "" && (c.SessionID == "" || c.SessionID != sessionID) {
 			continue
 		}
 		total++

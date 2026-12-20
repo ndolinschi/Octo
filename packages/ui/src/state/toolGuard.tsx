@@ -1,28 +1,30 @@
 import type { BlockedToolCall } from "@octo/agent-client";
 import { type ReactNode, useEffect, useMemo, useSyncExternalStore } from "react";
-import { parseBlockedToolCall, prependBlockedDeduped } from "../lib/toolGuard/parse";
+import { mergeBlockedDeduped, parseBlockedToolCall, prependBlockedDeduped } from "../lib/toolGuard/parse";
 import { useApp } from "./app";
 import { subscribePluginBusEvents } from "./pluginRuntimeBus";
+
 type Scope = { projectId: string; sessionId: string | null };
 
 type Store = {
   scope: Scope;
   items: BlockedToolCall[];
   loaded: boolean;
-  listeners: Set<() => void>;
 };
 
-const emptyStore = (scope: Scope): Store => ({ scope, items: [], loaded: false, listeners: new Set() });
+const listeners = new Set<() => void>();
+
+const emptyStore = (scope: Scope): Store => ({ scope, items: [], loaded: false });
 
 let store: Store = emptyStore({ projectId: "", sessionId: null });
 
-function notify(s: Store) {
-  for (const l of s.listeners) l();
+function notify() {
+  for (const l of listeners) l();
 }
 
-function setStore(next: Store) {
-  store = next;
-  notify(next);
+function setStore(partial: Partial<Store> & Pick<Store, "scope">) {
+  store = { ...store, ...partial };
+  notify();
 }
 
 function matchesScope(row: BlockedToolCall, scope: Scope): boolean {
@@ -38,7 +40,7 @@ export function ToolGuardProvider(props: { projectId: string; sessionId: string 
   useEffect(() => {
     setStore(emptyStore(scope));
     if (health !== "online" || !bridge.toolGuard?.listBlocked) {
-      setStore({ ...store, scope, loaded: true });
+      setStore({ scope, loaded: true });
       return;
     }
     let alive = true;
@@ -46,11 +48,11 @@ export function ToolGuardProvider(props: { projectId: string; sessionId: string 
       .listBlocked({ projectId: scope.projectId, ...(scope.sessionId ? { sessionId: scope.sessionId } : {}), limit: 100 })
       .then((res) => {
         if (!alive) return;
-        setStore({ scope, items: res.items, loaded: true, listeners: store.listeners });
+        setStore({ scope, items: mergeBlockedDeduped(store.items, res.items), loaded: true });
       })
       .catch(() => {
         if (!alive) return;
-        setStore({ scope, items: [], loaded: true, listeners: store.listeners });
+        setStore({ scope, items: mergeBlockedDeduped(store.items, []), loaded: true });
       });
     return () => {
       alive = false;
@@ -63,7 +65,7 @@ export function ToolGuardProvider(props: { projectId: string; sessionId: string 
       const row = parseBlockedToolCall(env.payload);
       if (!row || !matchesScope(row, scope)) return;
       const withProject = row.projectId ? row : { ...row, projectId: scope.projectId };
-      setStore({ ...store, items: prependBlockedDeduped(store.items, withProject) });
+      setStore({ scope, items: prependBlockedDeduped(store.items, withProject) });
     });
   }, [scope]);
 
@@ -71,9 +73,9 @@ export function ToolGuardProvider(props: { projectId: string; sessionId: string 
 }
 
 function subscribe(listener: () => void) {
-  store.listeners.add(listener);
+  listeners.add(listener);
   return () => {
-    store.listeners.delete(listener);
+    listeners.delete(listener);
   };
 }
 
