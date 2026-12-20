@@ -124,7 +124,7 @@ export function RewindDialog(props: {
             )}
             {blocked && (
               <div data-rewind-conflicts className="flex flex-col gap-2">
-                <Notice tone="error" form="line">
+                <Notice tone="error" form="line" role="none">
                   Nothing was changed. These files block the restore:
                 </Notice>
                 <ul className="flex flex-col">

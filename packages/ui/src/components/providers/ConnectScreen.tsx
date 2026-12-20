@@ -45,7 +45,7 @@ export function ConnectScreen() {
             <p className="text-sm text-pretty text-fg-2">{connectSubtitle(all)}</p>
           </div>
           {providers.status === "loading" && (
-            <div aria-busy="true" aria-label="Loading providers" className="octo-in-card overflow-hidden rounded-xl bg-raised shadow-card">
+            <div role="status" aria-busy="true" aria-label="Loading providers" className="octo-in-card overflow-hidden rounded-xl bg-raised shadow-card">
               <SkeletonList count={4} size="lg" twoLine shimmer className="p-2" />
             </div>
           )}
@@ -67,6 +67,7 @@ export function ConnectScreen() {
             <Notice
               form="block"
               tone="warn"
+              role="status"
               title="No providers are available."
               actions={
                 <Button size="sm" onClick={() => void providers.refresh()}>
