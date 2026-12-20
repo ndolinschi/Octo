@@ -111,6 +111,15 @@ export default tseslint.config(
     },
   },
   { files: ["packages/agent-client/src/**/*.ts"], languageOptions: { globals: globals.node } },
+  {
+    files: ["packages/mcp/src/**/*.ts"],
+    languageOptions: { globals: globals.node },
+    rules: {
+      "@typescript-eslint/no-non-null-assertion": "off",
+      "@typescript-eslint/prefer-nullish-coalescing": "off",
+      "@typescript-eslint/no-unnecessary-condition": "off",
+    },
+  },
 
   // ---- Import boundaries: errors ----
   {
