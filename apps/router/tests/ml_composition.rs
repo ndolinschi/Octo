@@ -200,3 +200,70 @@ async fn compose_step_and_session_snapshot() {
     assert_eq!(ctx_status, StatusCode::OK);
     assert!(ctx["probabilities"].is_array());
 }
+
+#[tokio::test]
+async fn compose_rejects_invalid_short_session_fields() {
+    let state = AppState::new(sample_config(256 * 1024)).unwrap();
+    let (status, _) = call(
+        &state,
+        "/autoroute/v1/compose/step",
+        json!({
+            "prompt": "x",
+            "telemetry": {"step_idx": 1, "tokens_in": 100, "tokens_out": 10},
+            "cache_ttl": "forever"
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status2, _) = call(
+        &state,
+        "/autoroute/v1/compose/context",
+        json!({
+            "state": {
+                "context_tokens": 1000,
+                "tool_output_tokens": 0,
+                "maskable_tool_tokens": 0,
+                "estimated_remaining_turns": 5,
+                "upcoming_tool_tokens": 0,
+                "cache_hit_streak": 0,
+                "stale_turn_ratio": 0.0,
+                "topic_similarity_drop": 0.0
+            },
+            "expected_turns_hint": 0
+        }),
+    )
+    .await;
+    assert_eq!(status2, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn compose_step_preserves_short_inputs_on_turn_two() {
+    let state = AppState::new(sample_config(256 * 1024)).unwrap();
+    let (status, value) = call(
+        &state,
+        "/autoroute/v1/compose/step",
+        json!({
+            "prompt": "short task",
+            "telemetry": {"step_idx": 1, "tokens_in": 1200, "tokens_out": 200},
+            "cache_ttl": "1h",
+            "declared_short_task": true,
+            "expected_turns_hint": 3
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let session_id = value["session_id"].as_str().unwrap();
+    let (status2, value2) = call(
+        &state,
+        "/autoroute/v1/compose/step",
+        json!({
+            "session_id": session_id,
+            "prompt": "short task turn 2",
+            "telemetry": {"step_idx": 2, "tokens_in": 800, "tokens_out": 150}
+        }),
+    )
+    .await;
+    assert_eq!(status2, StatusCode::OK);
+    assert_eq!(value2["decision"]["cache_ttl"], "1h");
+    assert_eq!(value2["decision"]["short_1h"], true);
+}

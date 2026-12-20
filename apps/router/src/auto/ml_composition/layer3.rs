@@ -573,8 +573,12 @@ impl CliffCostInput {
 pub fn compute_cliff_aware_cost_usd(input: &CliffCostInput) -> (f64, bool) {
     let tier = input.tier.min(2) as usize;
     let (mut in_r, mut out_r) = STANDARD_3TIER_RATES[tier];
-    let total_in = input.cached_prefix_tokens + input.uncached_input_tokens;
-    let crossed = total_in > input.cliff_tokens;
+    let total_in = u64::from(
+        input
+            .cached_prefix_tokens
+            .saturating_add(input.uncached_input_tokens),
+    );
+    let crossed = total_in > u64::from(input.cliff_tokens);
     if crossed {
         in_r *= input.cliff_in_mult;
         out_r *= input.cliff_out_mult;
@@ -589,8 +593,9 @@ pub fn compute_cliff_aware_cost_usd(input: &CliffCostInput) -> (f64, bool) {
         let uncached_rate = f64::from(input.uncached_input_tokens) * write_mult;
         (cached_rate + uncached_rate) * in_r / 1e6
     } else {
-        f64::from(total_in) * in_r / 1e6
+        total_in as f64 * in_r / 1e6
     };
-    let cost = in_cost + f64::from(input.output_tokens + input.reasoning_tokens) * out_r / 1e6;
+    let out_tok = u64::from(input.output_tokens.saturating_add(input.reasoning_tokens));
+    let cost = in_cost + out_tok as f64 * out_r / 1e6;
     (cost, crossed)
 }

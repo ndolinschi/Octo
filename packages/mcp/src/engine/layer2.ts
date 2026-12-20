@@ -240,14 +240,12 @@ export class EscalationLadderStateMachine {
     const prevRung = this.currentRung;
     const [proposedRung, reasons] = this.proposeRung(tel, ml);
     let newRung: Rung = proposedRung;
-    const [proposedTier, newEff] = RUNG_SPEC[newRung];
-    const newTier = short
-      ? (() => {
-          const sticky = stickyResolveTier(ml.tier, this.activeMainTier, proposedTier, short);
-          newRung = adjustRungForTier(sticky, newRung);
-          return sticky;
-        })()
-      : proposedTier;
+    const [proposedTier] = RUNG_SPEC[newRung];
+    if (short) {
+      const sticky = stickyResolveTier(ml.tier, this.activeMainTier, proposedTier, short);
+      newRung = adjustRungForTier(sticky, newRung);
+    }
+    const [newTier, newEff] = RUNG_SPEC[newRung];
     const escalatedFrom = newRung > prevRung ? prevRung : null;
     const isWeakToStrong = prevRung <= Rung.LOW_HIGH && newRung >= Rung.STRONG_MED;
 

@@ -30,9 +30,11 @@ pub use session::{
     MlCompositionEngine, SessionEconomics, SessionRegistry,
 };
 pub use short_session::{
-    cache_aware_input_cost_usd, evaluate_octo_short_session_rule_v1, n_star_cache_break_even,
-    sticky_resolve_tier, CacheAwareTurnInput, CacheTtl, ShortSessionInputs, ShortSessionOutcome,
-    CACHE_READ_MULTIPLIER, DEFAULT_MIN_CACHE_PREFIX_TOKENS, RULE_VERSION,
+    adjust_rung_for_tier, cache_aware_input_cost_usd, evaluate_octo_short_session_rule_v1,
+    n_star_cache_break_even, rung_tier_floor, short_session_prompt_prefix_tokens,
+    sticky_resolve_tier, validate_short_session_patch, CacheAwareTurnInput, CacheTtl,
+    ShortSessionInputs, ShortSessionInputsPatch, ShortSessionOutcome, CACHE_READ_MULTIPLIER,
+    DEFAULT_MIN_CACHE_PREFIX_TOKENS, RULE_VERSION,
 };
 
 use std::sync::Arc;

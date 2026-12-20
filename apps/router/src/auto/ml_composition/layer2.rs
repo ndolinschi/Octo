@@ -336,8 +336,8 @@ impl EscalationLadderStateMachine {
         }
         let prev_rung = self.current_rung;
         let (mut new_rung, reasons) = self.propose_rung(tel, ml);
-        let (proposed_tier, new_eff, _) = new_rung.spec();
-        let new_tier = if let Some(out) = short {
+        let (proposed_tier, _, _) = new_rung.spec();
+        if let Some(out) = short {
             let sticky = super::short_session::sticky_resolve_tier(
                 ml.tier,
                 self.active_main_tier,
@@ -345,10 +345,8 @@ impl EscalationLadderStateMachine {
                 out,
             );
             new_rung = super::short_session::adjust_rung_for_tier(sticky, new_rung);
-            sticky
-        } else {
-            proposed_tier
-        };
+        }
+        let (new_tier, new_eff, _) = new_rung.spec();
         let escalated_from = (new_rung > prev_rung).then_some(prev_rung);
         let is_weak_to_strong = prev_rung <= Rung::LowHigh && new_rung >= Rung::StrongMed;
         let tier_changed = self.active_main_tier.is_some_and(|t| t != new_tier);

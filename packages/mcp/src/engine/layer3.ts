@@ -10,7 +10,7 @@ import {
   sessionToFeatures,
   type PricingProfile,
 } from "./economics.js";
-import { evaluateOctoShortSessionRuleV1, shortSessionInputsFromPartial } from "./shortSession.js";
+import { evaluateOctoShortSessionRuleV1, shortSessionInputsFromPartial, shortSessionPromptPrefixTokens } from "./shortSession.js";
 import type { ContextAction, ContextManageResult, SessionStateInput } from "./types.js";
 
 export class OctoHybridContextPolicy {
@@ -95,7 +95,12 @@ export function createDefaultContextPolicy(profileName = "frontier_200k_cliff"):
   return new OctoHybridContextPolicy(clf, profile);
 }
 
-export function manageContext(state: SessionStateInput, profileName = "frontier_200k_cliff", nextStepTokensIn = 0): ContextManageResult {
+export function manageContext(
+  state: SessionStateInput,
+  profileName = "frontier_200k_cliff",
+  nextStepTokensIn = 0,
+  warmCacheOverride?: boolean,
+): ContextManageResult {
   const policy = createDefaultContextPolicy(profileName);
   const [action, meta] = policy.decide(state);
   const features = sessionToFeatures(state, policy.p);
@@ -149,8 +154,8 @@ export function manageContext(state: SessionStateInput, profileName = "frontier_
   };
 
   const turnIndex = state.turn_index ?? 1;
-  const prefix = state.context_tokens + nextStepTokensIn;
-  const warmCache = state.cache_hit_streak > 0;
+  const prefix = shortSessionPromptPrefixTokens(state.context_tokens, nextStepTokensIn);
+  const warmCache = warmCacheOverride ?? state.cache_hit_streak > 0;
   const short = evaluateOctoShortSessionRuleV1(
     turnIndex,
     prefix,
@@ -179,6 +184,7 @@ export function manageContext(state: SessionStateInput, profileName = "frontier_
     cache_write_multiplier: short.cache_write_multiplier,
     n_star_cache: short.n_star_cache,
     short_session_rule: short.rule_version,
+    short_1h: short.short_1h,
   };
 }
 

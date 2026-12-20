@@ -355,29 +355,36 @@ pub fn cache_aware_session_cost_micros(
     let new_tok = session.new_tokens_per_turn;
     let out_tok = session.output_tokens_per_turn;
     if !session.cache_write_enabled {
-        let mut total = 0u128;
-        let mut ctx = prefix;
-        for _ in 0..turns {
-            total = total.saturating_add(token_micros(ctx + new_tok, price.input));
-            total = total.saturating_add(token_micros(out_tok, price.output));
-            ctx = ctx.saturating_add(new_tok);
+        let turns_u = turns;
+        let base_per_turn = prefix.saturating_add(new_tok);
+        let mut total = token_micros(base_per_turn, price.input).saturating_mul(turns_u as u128);
+        if turns_u > 1 && new_tok > 0 {
+            let inner = turns_u - 1;
+            let sum_i = inner.saturating_mul(inner.saturating_add(1)) / 2;
+            total = total.saturating_add(token_micros(new_tok.saturating_mul(sum_i), price.input));
         }
+        total = total
+            .saturating_add(token_micros(out_tok, price.output).saturating_mul(turns_u as u128));
         return total;
     }
-    let mut total = 0u128;
     let write_rate = price.input * session.cache_write_multiplier;
     let read_rate = price.input * session.cache_read_multiplier;
     let plain_rate = price.input;
-    let mut ctx = prefix;
-    for turn in 0..turns {
-        if turn == 0 {
-            total = total.saturating_add(token_micros(ctx, write_rate));
-        } else {
-            total = total.saturating_add(token_micros(ctx, read_rate));
+    let mut total = token_micros(prefix, write_rate);
+    total = total.saturating_add(token_micros(new_tok, plain_rate));
+    total = total.saturating_add(token_micros(out_tok, price.output));
+    if turns > 1 {
+        let read_turns = turns - 1;
+        total = total
+            .saturating_add(token_micros(prefix, read_rate).saturating_mul(read_turns as u128));
+        if new_tok > 0 {
+            let inner = read_turns;
+            let sum_i = inner.saturating_mul(inner.saturating_add(1)) / 2;
+            total = total.saturating_add(token_micros(new_tok.saturating_mul(sum_i), read_rate));
         }
-        total = total.saturating_add(token_micros(new_tok, plain_rate));
-        total = total.saturating_add(token_micros(out_tok, price.output));
-        ctx = ctx.saturating_add(new_tok);
+        let tail =
+            token_micros(new_tok, plain_rate).saturating_add(token_micros(out_tok, price.output));
+        total = total.saturating_add(tail.saturating_mul(read_turns as u128));
     }
     total
 }

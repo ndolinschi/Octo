@@ -1,12 +1,86 @@
 use octo::auto::ml_composition::compute_cliff_aware_cost_usd;
 use octo::auto::ml_composition::{
-    evaluate_octo_short_session_rule_v1, n_star_cache_break_even, CacheTtl, CliffCostInput,
-    CompactionConfig, EscalationLadderStateMachine, MlRouterSignal, ShortSessionInputs,
-    StepTelemetry, CACHE_READ_MULTIPLIER,
+    adjust_rung_for_tier, evaluate_octo_short_session_rule_v1, n_star_cache_break_even,
+    rung_tier_floor, sticky_resolve_tier, validate_short_session_patch, CacheTtl, CliffCostInput,
+    CompactionConfig, EscalationLadderStateMachine, MlCompositionSettings, MlRouterSignal, Rung,
+    SessionRegistry, ShortSessionInputs, ShortSessionInputsPatch, StepTelemetry,
+    CACHE_READ_MULTIPLIER,
 };
 use octo::history::{
     blended_cost_micros, cache_aware_session_cost_micros, CacheAwareSessionCostInput, ModelPrice,
 };
+
+#[test]
+fn n_star_nan_for_non_finite_inputs() {
+    assert!(n_star_cache_break_even(f64::NAN, 2.0).is_nan());
+    assert!(n_star_cache_break_even(0.1, f64::NAN).is_nan());
+}
+
+#[test]
+fn adjust_rung_bounded_for_high_target_tier() {
+    let rung = adjust_rung_for_tier(3, Rung::FrontierHigh);
+    assert!(rung_tier_floor(rung) <= 2);
+    let down = adjust_rung_for_tier(0, Rung::FrontierHigh);
+    assert_eq!(down.spec().0, 0);
+}
+
+#[test]
+fn short_session_patch_merges_without_reset() {
+    let registry = SessionRegistry::new();
+    let settings = MlCompositionSettings::default();
+    let first = ShortSessionInputsPatch {
+        cache_ttl: Some("1h".to_string()),
+        declared_short_task: Some(true),
+        expected_turns_hint: Some(4),
+        ..Default::default()
+    };
+    registry
+        .with_session(
+            "merge-test",
+            &settings,
+            3_500,
+            None,
+            None,
+            Some(first),
+            |_| (),
+        )
+        .expect("first patch");
+    let second = ShortSessionInputsPatch {
+        min_cache_prefix_tokens: Some(2048),
+        ..Default::default()
+    };
+    registry
+        .with_session(
+            "merge-test",
+            &settings,
+            3_500,
+            None,
+            None,
+            Some(second),
+            |session| {
+                let inputs = session.short_session_inputs();
+                assert_eq!(inputs.cache_ttl, CacheTtl::OneHour);
+                assert!(inputs.declared_short_task);
+                assert_eq!(inputs.expected_turns_hint, Some(4));
+                assert_eq!(inputs.min_cache_prefix_tokens, 2048);
+            },
+        )
+        .expect("second patch");
+}
+
+#[test]
+fn validate_rejects_unknown_cache_ttl_and_zero_turn_hint() {
+    let bad_ttl = ShortSessionInputsPatch {
+        cache_ttl: Some("bogus".to_string()),
+        ..Default::default()
+    };
+    assert!(validate_short_session_patch(&bad_ttl).is_err());
+    let zero_hint = ShortSessionInputsPatch {
+        expected_turns_hint: Some(0),
+        ..Default::default()
+    };
+    assert!(validate_short_session_patch(&zero_hint).is_err());
+}
 
 #[test]
 fn cache_ttl_write_multipliers_and_n_star() {
@@ -165,10 +239,17 @@ fn layer2_deescalates_on_short_1h() {
             ..Default::default()
         },
     );
+    assert!(short_1h.short_1h);
+    assert!(short_1h.allow_tier_deescalation);
+    assert_eq!(
+        sticky_resolve_tier(ml_low.tier, sm.active_main_tier, 2, &short_1h),
+        0
+    );
     let dec_short = sm.step(
         &StepTelemetry { step_idx: 3, ..tel },
         &ml_low,
         Some(&short_1h),
     );
     assert_eq!(dec_short.tier, 0);
+    assert_eq!(dec_short.effort, dec_short.rung.spec().1);
 }

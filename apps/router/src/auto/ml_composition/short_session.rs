@@ -16,9 +16,14 @@ pub enum CacheTtl {
 
 impl CacheTtl {
     pub fn parse(s: &str) -> Self {
+        Self::try_parse(s).unwrap_or(Self::FiveMin)
+    }
+
+    pub fn try_parse(s: &str) -> Result<Self, &'static str> {
         match s.trim() {
-            "1h" | "1H" | "one_hour" => Self::OneHour,
-            _ => Self::FiveMin,
+            "5m" | "5M" => Ok(Self::FiveMin),
+            "1h" | "1H" | "one_hour" => Ok(Self::OneHour),
+            _ => Err("cache_ttl must be \"5m\" or \"1h\""),
         }
     }
 
@@ -47,6 +52,15 @@ pub struct ShortSessionInputs {
     pub expected_turns_hint: Option<u32>,
 }
 
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct ShortSessionInputsPatch {
+    pub cache_ttl: Option<String>,
+    pub min_cache_prefix_tokens: Option<u64>,
+    pub declared_short_task: Option<bool>,
+    pub expected_turns_hint: Option<u32>,
+}
+
 impl ShortSessionInputs {
     pub fn normalized_min_cache_prefix(&self) -> u64 {
         if self.min_cache_prefix_tokens == 0 {
@@ -55,6 +69,49 @@ impl ShortSessionInputs {
             self.min_cache_prefix_tokens
         }
     }
+
+    pub fn apply_patch(&mut self, patch: &ShortSessionInputsPatch) -> Result<(), &'static str> {
+        validate_short_session_patch(patch)?;
+        if let Some(ref ttl) = patch.cache_ttl {
+            self.cache_ttl = CacheTtl::try_parse(ttl)?;
+        }
+        if let Some(min) = patch.min_cache_prefix_tokens {
+            self.min_cache_prefix_tokens = min;
+        }
+        if let Some(declared) = patch.declared_short_task {
+            self.declared_short_task = declared;
+        }
+        if let Some(hint) = patch.expected_turns_hint {
+            self.expected_turns_hint = Some(hint);
+        }
+        Ok(())
+    }
+}
+
+pub fn validate_short_session_patch(patch: &ShortSessionInputsPatch) -> Result<(), &'static str> {
+    if let Some(ref ttl) = patch.cache_ttl {
+        CacheTtl::try_parse(ttl)?;
+    }
+    if patch.expected_turns_hint == Some(0) {
+        return Err("expected_turns_hint must be positive when provided");
+    }
+    Ok(())
+}
+
+pub fn short_session_prompt_prefix_tokens(context_tokens: u32, step_input_tokens: u32) -> u64 {
+    u64::from(context_tokens.saturating_add(step_input_tokens))
+}
+
+pub fn resolve_warm_cache_for_context(explicit: Option<bool>, cache_hit_streak: u32) -> bool {
+    explicit.unwrap_or(cache_hit_streak > 0)
+}
+
+pub fn resolve_warm_cache_for_compose_step(
+    cache_hit_streak: u32,
+    active_main_tier: Option<u8>,
+    last_cache_miss: bool,
+) -> bool {
+    cache_hit_streak > 0 && active_main_tier.is_some() && !last_cache_miss
 }
 
 #[derive(Clone, Copy, Debug, Serialize)]
@@ -71,11 +128,18 @@ pub struct ShortSessionOutcome {
 }
 
 pub fn n_star_cache_break_even(cache_read_mult: f64, cache_write_mult: f64) -> f64 {
+    if !cache_read_mult.is_finite() || !cache_write_mult.is_finite() {
+        return f64::NAN;
+    }
     let denom = 1.0 - cache_read_mult;
     if denom <= f64::EPSILON {
         return f64::INFINITY;
     }
-    ((cache_write_mult - cache_read_mult) / denom).max(1.0)
+    let n = (cache_write_mult - cache_read_mult) / denom;
+    if !n.is_finite() {
+        return f64::NAN;
+    }
+    n.max(1.0)
 }
 
 pub fn evaluate_octo_short_session_rule_v1(
@@ -132,19 +196,19 @@ pub fn sticky_resolve_tier(
 }
 
 pub fn adjust_rung_for_tier(target_tier: u8, proposed: super::layer2::Rung) -> super::layer2::Rung {
+    let target = target_tier.min(2);
     let mut rung = proposed;
-    while rung_tier_floor(rung) > target_tier && (rung as u8) > 0 {
+    let mut steps = 0u8;
+    while rung_tier_floor(rung) > target && (rung as u8) > 0 && steps < 8 {
         rung = super::layer2::Rung::from_raw((rung as u8).saturating_sub(1));
+        steps += 1;
     }
-    while rung_tier_floor(rung) < target_tier {
-        rung = match target_tier {
+    if rung_tier_floor(rung) < target {
+        rung = match target {
             2 => super::layer2::Rung::FrontierHigh,
             1 => super::layer2::Rung::StrongMed,
             _ => rung,
         };
-        if rung_tier_floor(rung) >= target_tier {
-            break;
-        }
     }
     rung
 }
@@ -165,8 +229,11 @@ pub fn cache_aware_input_cost_usd(
     turn: &CacheAwareTurnInput,
 ) -> f64 {
     if !turn.cache_write_enabled {
-        let all = f64::from(turn.cached_prefix_tokens + turn.uncached_input_tokens);
-        return all * input_tokens_rate_per_mtok / 1e6;
+        let all = u64::from(
+            turn.cached_prefix_tokens
+                .saturating_add(turn.uncached_input_tokens),
+        );
+        return all as f64 * input_tokens_rate_per_mtok / 1e6;
     }
     let read = f64::from(turn.cached_prefix_tokens) * CACHE_READ_MULTIPLIER;
     let write_mult = if turn.warm_cache {

@@ -60,11 +60,18 @@ export function normalizedMinCachePrefix(min?: number): number {
 }
 
 export function nStarCacheBreakEven(cacheReadMult = CACHE_READ_MULTIPLIER, cacheWriteMult: number): number {
+  if (!Number.isFinite(cacheReadMult) || !Number.isFinite(cacheWriteMult)) {
+    return Number.NaN;
+  }
   const denom = 1 - cacheReadMult;
   if (denom <= Number.EPSILON) {
     return Number.POSITIVE_INFINITY;
   }
-  return Math.max(1, (cacheWriteMult - cacheReadMult) / denom);
+  const n = (cacheWriteMult - cacheReadMult) / denom;
+  if (!Number.isFinite(n)) {
+    return Number.NaN;
+  }
+  return Math.max(1, n);
 }
 
 export function evaluateOctoShortSessionRuleV1(
@@ -94,10 +101,17 @@ export function evaluateOctoShortSessionRuleV1(
 }
 
 export function rungTierFloor(rung: Rung): number {
+  if (rung >= Rung.FRONTIER_HIGH) {
+    return 2;
+  }
   if (rung >= Rung.STRONG_MED) {
-    return rung === Rung.FRONTIER_HIGH ? 2 : 1;
+    return 1;
   }
   return 0;
+}
+
+export function shortSessionPromptPrefixTokens(contextTokens: number, stepInputTokens: number): number {
+  return contextTokens + stepInputTokens;
 }
 
 export function stickyResolveTier(reqTier: number, currentMainTier: number | null, proposedTier: number, outcome: ShortSessionOutcome): number {
@@ -127,12 +141,15 @@ function lowerRung(rung: Rung): Rung {
 }
 
 export function adjustRungForTier(targetTier: number, proposed: Rung): Rung {
+  const target = Math.min(targetTier, 2);
   let rung = proposed;
-  while (rungTierFloor(rung) > targetTier && rung > Rung.LOW_LOW) {
+  let steps = 0;
+  while (rungTierFloor(rung) > target && rung > Rung.LOW_LOW && steps < 8) {
     rung = lowerRung(rung);
+    steps += 1;
   }
-  if (rungTierFloor(rung) < targetTier) {
-    rung = targetTier >= 2 ? Rung.FRONTIER_HIGH : targetTier >= 1 ? Rung.STRONG_MED : rung;
+  if (rungTierFloor(rung) < target) {
+    rung = target >= 2 ? Rung.FRONTIER_HIGH : target >= 1 ? Rung.STRONG_MED : rung;
   }
   return rung;
 }
@@ -156,7 +173,7 @@ export function computeCliffAwareCostWithCache(input: CacheAwareCliffCostInput, 
   const pair = rates[input.tier] ?? rates[2] ?? [15, 75];
   let inR = pair[0];
   let outR = pair[1];
-  const totalIn = input.cached_prefix_tokens + input.uncached_input_tokens;
+  const totalIn = Math.min(Number.MAX_SAFE_INTEGER, input.cached_prefix_tokens) + Math.min(Number.MAX_SAFE_INTEGER, input.uncached_input_tokens);
   const crossed = totalIn > input.cliff_tokens;
   if (crossed) {
     inR *= input.cliff_in_mult;

@@ -143,7 +143,7 @@ export class StandaloneBackend implements OctoBackend {
       ...(args.expected_turns_hint !== undefined ? { expected_turns_hint: args.expected_turns_hint } : {}),
       ...(args.turn_index !== undefined ? { turn_index: args.turn_index } : {}),
     };
-    const result = manageContext(state, args.pricing_profile ?? "frontier_200k_cliff", args.next_step_tokens_in ?? 0);
+    const result = manageContext(state, args.pricing_profile ?? "frontier_200k_cliff", args.next_step_tokens_in ?? 0, args.warm_cache);
     return { ...result, backend: "standalone" };
   }
 

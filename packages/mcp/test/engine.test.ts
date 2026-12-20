@@ -4,12 +4,19 @@ import { describe, it } from "node:test";
 import { loadBundledConfig, normalizeRouterConfig } from "../src/engine/config.js";
 import { detectNonEnglish } from "../src/engine/language.js";
 import { Layer1Router } from "../src/engine/layer1.js";
-import { EscalationLadderStateMachine } from "../src/engine/layer2.js";
+import { EscalationLadderStateMachine, RUNG_SPEC } from "../src/engine/layer2.js";
 import { Rung } from "../src/engine/types.js";
 import { manageContext } from "../src/engine/layer3.js";
 import { OctoCompositionEngine } from "../src/engine/session.js";
 import { PROFILES, turnCost } from "../src/engine/economics.js";
-import { CACHE_READ_MULTIPLIER, evaluateOctoShortSessionRuleV1, nStarCacheBreakEven } from "../src/engine/shortSession.js";
+import {
+  adjustRungForTier,
+  CACHE_READ_MULTIPLIER,
+  evaluateOctoShortSessionRuleV1,
+  nStarCacheBreakEven,
+  rungTierFloor,
+  shortSessionPromptPrefixTokens,
+} from "../src/engine/shortSession.js";
 
 describe("config normalization", () => {
   it("loads v7/v8/v9a bundled presets", () => {
@@ -61,6 +68,30 @@ describe("layer 1 routing", () => {
 });
 
 describe("layer 2 escalation", () => {
+  it("aligns effort with rung after short-session tier adjust", () => {
+    const sm = new EscalationLadderStateMachine();
+    const mlHigh = { tier: 2, effort: 2, exec_mode: 0, p_low: 0.1, p_mid: 0.5, p_high: 0.9 };
+    const tel = {
+      step_idx: 1,
+      tokens_in: 800,
+      tokens_out: 100,
+      files_touched_count: 0,
+      services_touched_count: 0,
+      consecutive_test_failures: 0,
+      tool_calls_without_progress: 0,
+      reasoning_tokens_by_rung: { [Rung.LOW_LOW]: 0 },
+    };
+    sm.step(tel, mlHigh);
+    const mlLow = { tier: 0, effort: 0, exec_mode: 0, p_low: 0.95, p_mid: 0.2, p_high: 0.05 };
+    const short1h = evaluateOctoShortSessionRuleV1(2, 8000, true, {
+      cache_ttl: "1h",
+      declared_short_task: true,
+      expected_turns_hint: 3,
+    });
+    const dec = sm.step({ ...tel, step_idx: 2 }, mlLow, short1h);
+    assert.equal(dec.tier, 0);
+    assert.equal(dec.effort, RUNG_SPEC[dec.rung][1]);
+  });
   it("ratchets upward on consecutive test failures", () => {
     const sm = new EscalationLadderStateMachine();
     const ml = { tier: 0, effort: 0, exec_mode: 0, p_low: 0.9, p_mid: 0.8, p_high: 0.1 };
@@ -127,6 +158,48 @@ describe("layer 3 context policy", () => {
 });
 
 describe("short session rule v1", () => {
+  it("matches Rust rung tier floor and bounded adjust", () => {
+    assert.equal(rungTierFloor(4 as Rung), 2);
+    assert.equal(rungTierFloor(5 as Rung), 2);
+    assert.equal(rungTierFloor(Rung.STRONG_MED), 1);
+    const rung = adjustRungForTier(3, Rung.FRONTIER_HIGH);
+    assert.ok(rungTierFloor(rung) <= 2);
+  });
+
+  it("NaN n_star for non-finite inputs", () => {
+    assert.ok(Number.isNaN(nStarCacheBreakEven(Number.NaN, 2.0)));
+    assert.ok(Number.isNaN(nStarCacheBreakEven(CACHE_READ_MULTIPLIER, Number.NaN)));
+  });
+
+  it("uses unified prefix token formula", () => {
+    assert.equal(shortSessionPromptPrefixTokens(9000, 500), 9500);
+  });
+
+  it("forwards short-session state through manageContext", () => {
+    const result = manageContext(
+      {
+        context_tokens: 8000,
+        tool_output_tokens: 2000,
+        maskable_tool_tokens: 500,
+        stale_turn_ratio: 0.05,
+        topic_similarity_drop: 0.05,
+        estimated_remaining_turns: 4,
+        cache_hit_streak: 2,
+        upcoming_tool_tokens: 0,
+        cache_ttl: "1h",
+        declared_short_task: true,
+        expected_turns_hint: 3,
+        turn_index: 2,
+      },
+      "frontier_200k_cliff",
+      600,
+      true,
+    );
+    assert.equal(result.short_1h, true);
+    assert.equal(result.cache_ttl, "1h");
+    assert.equal(result.cache_write_enabled, false);
+  });
+
   it("applies Velessus TTL multipliers and min prefix", () => {
     assert.equal(nStarCacheBreakEven(CACHE_READ_MULTIPLIER, 1.25) < nStarCacheBreakEven(CACHE_READ_MULTIPLIER, 2.0), true);
     const below = evaluateOctoShortSessionRuleV1(1, 500, false, { min_cache_prefix_tokens: 1024 });

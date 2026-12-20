@@ -224,6 +224,9 @@ export class UnifiedOctoSession {
         STANDARD_3TIER_RATES,
         0.1,
         this.cliffTokens,
+        2.0,
+        1.5,
+        costCacheOpts,
       );
       l2CompUsd = cUsd;
       this.toolOutputTokens = Math.floor(dec.live_context_after * 0.2);
@@ -242,6 +245,9 @@ export class UnifiedOctoSession {
       STANDARD_3TIER_RATES,
       1.0,
       this.cliffTokens,
+      2.0,
+      1.5,
+      costCacheOpts,
     );
 
     if (!dec.use_subagent) {

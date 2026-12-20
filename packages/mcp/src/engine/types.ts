@@ -130,6 +130,7 @@ export interface ContextManageResult {
   cache_write_multiplier?: number;
   n_star_cache?: number;
   short_session_rule?: string;
+  short_1h?: boolean;
 }
 
 export interface UnifiedStepDecision {
