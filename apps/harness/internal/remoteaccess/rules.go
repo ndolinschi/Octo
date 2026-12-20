@@ -151,6 +151,7 @@ var rules = []rule{
 
 	// Read.
 	{"GET", "/v1/config", ClassRead},
+	{"GET", "/v1/tool-guard/blocked", ClassRead},
 	{"GET", "/v1/plugins", ClassRead},
 	{"GET", "/v1/providers", ClassRead},
 	{"GET", "/v1/modes", ClassRead},
