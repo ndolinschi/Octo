@@ -58,4 +58,16 @@ pub fn router(config: &Config) -> Router<AppState> {
         )
         .route("/autoroute/status", get(autoroute::status))
         .route("/autoroute/v1/calls/{request_id}", get(autoroute::call))
+        .route(
+            "/autoroute/v1/compose/step",
+            post(crate::auto::ml_composition::compose_step),
+        )
+        .route(
+            "/autoroute/v1/compose/context",
+            post(crate::auto::ml_composition::compose_context),
+        )
+        .route(
+            "/autoroute/v1/compose/sessions/{id}",
+            get(crate::auto::ml_composition::compose_session),
+        )
 }

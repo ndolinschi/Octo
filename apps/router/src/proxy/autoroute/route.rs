@@ -34,6 +34,7 @@ pub async fn route(
             client: &state.client,
             decisions_url: &state.config.openrouter_decisions_url,
             api_key: &api_key,
+            ml_composition: &state.ml_composition,
         },
         parsed,
     )
