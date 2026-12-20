@@ -682,6 +682,7 @@ const ComposerView = forwardRef<ComposerHandle, ComposerProps>(function Composer
   // The mode, model and folder chips: on the control row, and (direction 7, phone) in the "+" menu, which shows them there only.
   const chips = (
     <>
+      {slots?.toolGuard?.()}
       {props.mode && (
         <Suspense fallback={<span aria-hidden className="h-7 w-20 shrink-0 @max-[460px]/composer:w-7" />}>
           <ModeChip

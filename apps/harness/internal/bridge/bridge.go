@@ -22,6 +22,7 @@ import (
 	"github.com/ndolinschi/Octo/apps/harness/internal/plugins"
 	"github.com/ndolinschi/Octo/apps/harness/internal/project"
 	"github.com/ndolinschi/Octo/apps/harness/internal/review"
+	"github.com/ndolinschi/Octo/apps/harness/internal/toolguard"
 	"github.com/ndolinschi/Octo/apps/harness/internal/usererr"
 )
 
@@ -55,6 +56,7 @@ type Server struct {
 	extMgr     *extensions.Manager
 	modesStore *modes.Store
 	eventBus   *eventbus.Bus
+	toolGuard  *toolguard.Store
 	middleware *middleware.Pipeline
 
 	settings         SettingsStore
@@ -110,6 +112,9 @@ func WithModesStore(st *modes.Store) Option { return func(s *Server) { s.modesSt
 // WithEventBus attaches the typed domain event bus for GET /v1/extensions/events SSE.
 func WithEventBus(b *eventbus.Bus) Option { return func(s *Server) { s.eventBus = b } }
 
+// WithToolGuard serves GET /v1/tool-guard/blocked from the shared blocked-call ring buffer.
+func WithToolGuard(st *toolguard.Store) Option { return func(s *Server) { s.toolGuard = st } }
+
 // WithMiddlewarePipeline attaches the HTTP request/response middleware pipeline.
 func WithMiddlewarePipeline(p *middleware.Pipeline) Option {
 	return func(s *Server) { s.middleware = p }
@@ -156,6 +161,7 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("GET /v1/config", s.config)
 	mux.HandleFunc("GET /v1/plugins", s.listPlugins)
 	s.extensionRoutes(mux)
+	s.toolGuardRoutes(mux)
 	s.modeRoutes(mux)
 	if s.settings != nil {
 		mux.HandleFunc("GET /v1/settings", s.getSettings)

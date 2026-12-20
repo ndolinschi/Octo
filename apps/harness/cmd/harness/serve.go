@@ -54,6 +54,7 @@ import (
 	"github.com/ndolinschi/Octo/apps/harness/internal/review"
 	"github.com/ndolinschi/Octo/apps/harness/internal/router"
 	"github.com/ndolinschi/Octo/apps/harness/internal/settings"
+	"github.com/ndolinschi/Octo/apps/harness/internal/toolguard"
 	"github.com/ndolinschi/Octo/apps/harness/internal/terminal"
 	"github.com/ndolinschi/Octo/apps/harness/internal/tools"
 	"github.com/ndolinschi/Octo/apps/harness/internal/tools/local"
@@ -288,6 +289,7 @@ func serve(ctx context.Context, cfg config.Config, addr string) error {
 	hub := events.NewHub()
 	bus := eventbus.New()
 	defer bus.Close()
+	blockedGuard := toolguard.New(toolguard.DefaultMaxBlocked)
 	pipe := middleware.NewPipeline(middleware.Options{})
 	extMgr, err := extensions.NewManager(extensions.Options{
 		DataDir:  cfg.DataDir,
@@ -380,6 +382,7 @@ func serve(ctx context.Context, cfg config.Config, addr string) error {
 		SessionTitle:    true,
 		Features:        featureStore,
 		EventBus:        bus,
+		ToolGuard:       blockedGuard,
 		Middleware:      pipe,
 		Modes:           modesStore,
 		PluginModes:     extMgr,
@@ -527,7 +530,7 @@ func serve(ctx context.Context, cfg config.Config, addr string) error {
 		bridge.WithPlugins(pluginReg), bridge.WithAccounts(accountSvc), bridge.WithLSP(pluginReg, lspMgr), bridge.WithTerminals(termMgr), bridge.WithLimits(limitStore), bridge.WithRouter(octo), bridge.WithFeatures(featureStore),
 		bridge.WithSettings(settingsMgr, isLoopbackAddr(ln.Addr())), bridge.WithBuiltinLoopFunc(builtin), bridge.WithProviders(provSvc), bridge.WithDefaultOrchestrator(orch.DefaultOrchestrator),
 		bridge.WithBots(botsSvc),
-		bridge.WithExtensionsManager(extMgr), bridge.WithModesStore(modesStore), bridge.WithEventBus(bus), bridge.WithMiddlewarePipeline(pipe),
+		bridge.WithExtensionsManager(extMgr), bridge.WithModesStore(modesStore), bridge.WithEventBus(bus), bridge.WithToolGuard(blockedGuard), bridge.WithMiddlewarePipeline(pipe),
 		bridge.WithDiagnostics(func() any {
 			ok, why := builtin()
 			c := cfg
