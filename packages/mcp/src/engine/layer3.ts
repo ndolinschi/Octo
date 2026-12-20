@@ -10,7 +10,7 @@ import {
   sessionToFeatures,
   type PricingProfile,
 } from "./economics.js";
-import { evaluateOctoShortSessionRuleV1 } from "./shortSession.js";
+import { evaluateOctoShortSessionRuleV1, shortSessionInputsFromPartial } from "./shortSession.js";
 import type { ContextAction, ContextManageResult, SessionStateInput } from "./types.js";
 
 export class OctoHybridContextPolicy {
@@ -151,12 +151,17 @@ export function manageContext(state: SessionStateInput, profileName = "frontier_
   const turnIndex = state.turn_index ?? 1;
   const prefix = state.context_tokens + nextStepTokensIn;
   const warmCache = state.cache_hit_streak > 0;
-  const short = evaluateOctoShortSessionRuleV1(turnIndex, prefix, warmCache, {
-    cache_ttl: state.cache_ttl,
-    min_cache_prefix_tokens: state.min_cache_prefix_tokens,
-    declared_short_task: state.declared_short_task,
-    expected_turns_hint: state.expected_turns_hint,
-  });
+  const short = evaluateOctoShortSessionRuleV1(
+    turnIndex,
+    prefix,
+    warmCache,
+    shortSessionInputsFromPartial({
+      cache_ttl: state.cache_ttl,
+      min_cache_prefix_tokens: state.min_cache_prefix_tokens,
+      declared_short_task: state.declared_short_task,
+      expected_turns_hint: state.expected_turns_hint,
+    }),
+  );
 
   return {
     action: actionFinal,

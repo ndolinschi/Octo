@@ -319,6 +319,7 @@ export class UnifiedOctoSession {
       rungDist[key] = (rungDist[key] ?? 0) + 1;
     }
     const denom = this.cacheHits + this.cacheMisses;
+    const short = this.lastShortOutcome;
     return {
       session_id: this.sessionId,
       step_count: this.stepCount,
@@ -334,12 +335,16 @@ export class UnifiedOctoSession {
       live_context_tokens: this.sm.liveContextTokens,
       enable_layer2: this.enableLayer2,
       enable_layer3: this.enableLayer3,
-      cache_write_enabled: this.lastShortOutcome?.cache_write_enabled,
-      cache_ttl: this.lastShortOutcome?.cache_ttl,
-      min_cache_prefix_tokens: this.lastShortOutcome?.min_cache_prefix_tokens,
-      cache_write_multiplier: this.lastShortOutcome?.cache_write_multiplier,
-      n_star_cache: this.lastShortOutcome?.n_star_cache,
-      short_session_rule: this.lastShortOutcome?.rule_version,
+      ...(short
+        ? {
+            cache_write_enabled: short.cache_write_enabled,
+            cache_ttl: short.cache_ttl,
+            min_cache_prefix_tokens: short.min_cache_prefix_tokens,
+            cache_write_multiplier: short.cache_write_multiplier,
+            n_star_cache: short.n_star_cache,
+            short_session_rule: short.rule_version,
+          }
+        : {}),
     };
   }
 }

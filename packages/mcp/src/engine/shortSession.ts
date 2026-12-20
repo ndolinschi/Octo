@@ -1,3 +1,5 @@
+import { Rung } from "./types.js";
+
 export const RULE_VERSION = "octo_short_session_rule_v1";
 export const DEFAULT_MIN_CACHE_PREFIX_TOKENS = 1024;
 export const CACHE_READ_MULTIPLIER = 0.1;
@@ -9,6 +11,22 @@ export interface ShortSessionInputs {
   min_cache_prefix_tokens?: number;
   declared_short_task?: boolean;
   expected_turns_hint?: number;
+}
+
+export type ShortSessionInputsPartial = {
+  cache_ttl?: CacheTtl | undefined;
+  min_cache_prefix_tokens?: number | undefined;
+  declared_short_task?: boolean | undefined;
+  expected_turns_hint?: number | undefined;
+};
+
+export function shortSessionInputsFromPartial(partial: ShortSessionInputsPartial): ShortSessionInputs {
+  return {
+    ...(partial.cache_ttl !== undefined ? { cache_ttl: partial.cache_ttl } : {}),
+    ...(partial.min_cache_prefix_tokens !== undefined ? { min_cache_prefix_tokens: partial.min_cache_prefix_tokens } : {}),
+    ...(partial.declared_short_task !== undefined ? { declared_short_task: partial.declared_short_task } : {}),
+    ...(partial.expected_turns_hint !== undefined ? { expected_turns_hint: partial.expected_turns_hint } : {}),
+  };
 }
 
 export interface ShortSessionOutcome {
@@ -75,9 +93,9 @@ export function evaluateOctoShortSessionRuleV1(
   };
 }
 
-export function rungTierFloor(rung: number): number {
-  if (rung >= 3) {
-    return rung === 4 ? 2 : 1;
+export function rungTierFloor(rung: Rung): number {
+  if (rung >= Rung.STRONG_MED) {
+    return rung === Rung.FRONTIER_HIGH ? 2 : 1;
   }
   return 0;
 }
@@ -93,13 +111,28 @@ export function stickyResolveTier(reqTier: number, currentMainTier: number | nul
   return Math.max(proposedTier, cur);
 }
 
-export function adjustRungForTier(targetTier: number, proposed: number): number {
+function lowerRung(rung: Rung): Rung {
+  switch (rung) {
+    case Rung.FRONTIER_HIGH:
+      return Rung.STRONG_MED;
+    case Rung.STRONG_MED:
+      return Rung.LOW_HIGH;
+    case Rung.LOW_HIGH:
+      return Rung.LOW_MED;
+    case Rung.LOW_MED:
+      return Rung.LOW_LOW;
+    default:
+      return Rung.LOW_LOW;
+  }
+}
+
+export function adjustRungForTier(targetTier: number, proposed: Rung): Rung {
   let rung = proposed;
-  while (rungTierFloor(rung) > targetTier && rung > 0) {
-    rung -= 1;
+  while (rungTierFloor(rung) > targetTier && rung > Rung.LOW_LOW) {
+    rung = lowerRung(rung);
   }
   if (rungTierFloor(rung) < targetTier) {
-    rung = targetTier >= 2 ? 4 : targetTier >= 1 ? 3 : rung;
+    rung = targetTier >= 2 ? Rung.FRONTIER_HIGH : targetTier >= 1 ? Rung.STRONG_MED : rung;
   }
   return rung;
 }

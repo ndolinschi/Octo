@@ -238,7 +238,8 @@ export class EscalationLadderStateMachine {
     }
 
     const prevRung = this.currentRung;
-    let [newRung, reasons] = this.proposeRung(tel, ml);
+    const [proposedRung, reasons] = this.proposeRung(tel, ml);
+    let newRung: Rung = proposedRung;
     const [proposedTier, newEff] = RUNG_SPEC[newRung];
     const newTier = short
       ? (() => {
