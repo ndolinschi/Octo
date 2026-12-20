@@ -253,6 +253,7 @@ const COMPONENTS: Components = {
 const WITH_FILE_LINKS: Components = { ...COMPONENTS, code: ({ children }) => <InlineCode>{children}</InlineCode> };
 
 import { parseStreamingFence, splitMarkdownSections, splitStableMarkdown } from "../../lib/markdownSplit";
+import { streamLegacyBatching } from "../../lib/streamPerf";
 
 /** Settled texts whose rendering is kept, most recently used last. */
 const KEPT_MAX = 400;
@@ -323,7 +324,8 @@ export const Markdown = memo(function Markdown(props: {
   const { text, className, streaming, fileLinks, components: overrides } = props;
   const base = fileLinks ? WITH_FILE_LINKS : COMPONENTS;
   const resolved = useMemo(() => (overrides ? { ...base, ...overrides } : base), [base, overrides]);
-  const parts = useMemo(() => (streaming ? splitStableMarkdown(text) : null), [streaming, text]);
+  const legacyStream = streamLegacyBatching();
+  const parts = useMemo(() => (streaming && !legacyStream ? splitStableMarkdown(text) : null), [streaming, legacyStream, text]);
   const sections = useMemo(() => (streaming ? null : splitMarkdownSections(text)), [streaming, text]);
   const allowFenceFastPath = !overrides;
 

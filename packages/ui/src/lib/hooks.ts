@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { CLOCK_IDLE_MS, NOW_ACTIVE_MS } from "./constants";
 import { clockNow, onClockOffset } from "./clock";
+import { streamLegacyBatching } from "./streamPerf";
 
-/** Decision 55 e: streamed text is coalesced smoothly onto display frames at most ~once per 32ms. */
-export const STREAM_BATCH_MS = 32;
+/** Decision 55 e / Stream 9: streamed text commits at most ~once per frame (~60 FPS at 16 ms). */
+export const STREAM_BATCH_MS = 16;
 
 /**
  * A ref that always holds the latest `value`, updated in a layout effect (after the commit, before any event or effect can
@@ -152,6 +153,7 @@ export function useBatched(value: string): string {
   const last = useRef(0);
   const timer = useRef<number | null>(null);
   const raf = useRef<number | null>(null);
+  const legacy = streamLegacyBatching();
 
   useEffect(() => {
     const clearScheduled = () => {
@@ -168,6 +170,11 @@ export function useBatched(value: string): string {
       clearScheduled();
       last.current = 0;
       setShown("");
+      return;
+    }
+    if (legacy) {
+      clearScheduled();
+      setShown(value);
       return;
     }
     if (!shown) {
