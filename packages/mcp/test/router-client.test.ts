@@ -32,6 +32,15 @@ describe("RouterBackedBackend", () => {
     assert.equal(res.router_fallback, true);
   });
 
+  it("invalid JSON from router becomes 502 and triggers fallback", async () => {
+    const fetchImpl: typeof fetch = async () => new Response("not-json{{{", { status: 200 });
+    const backend = new RouterBackedBackend("http://127.0.0.1:9");
+    (backend as { client: RouterClient }).client = new RouterClient("http://127.0.0.1:9", fetchImpl);
+    const res = await backend.routeRequest({ prompt: "hello" });
+    assert.equal(res.backend, "standalone");
+    assert.equal(res.router_fallback, true);
+  });
+
   it("sessionTelemetry does not throw on empty session", () => {
     const backend = new RouterBackedBackend("http://127.0.0.1:9");
     assert.equal(backend.sessionTelemetry("missing"), null);

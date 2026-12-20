@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { parseArgs } from "node:util";
 
-import { requireAuthTokenForBind } from "./http-security.js";
+import { assertAuthForNonLoopbackBind } from "./http-security.js";
 import { runSseServer, runStdioServer } from "./server.js";
 
 function parsePort(raw: string): number {
@@ -51,7 +51,7 @@ async function main(): Promise<void> {
     return;
   }
   if (transport === "sse") {
-    requireAuthTokenForBind(host);
+    assertAuthForNonLoopbackBind(host);
     const port = parsePort(values.port ?? "8792");
     await runSseServer(host, port, routerUrl);
     return;

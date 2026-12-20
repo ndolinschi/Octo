@@ -17,6 +17,7 @@ export class BoundedMap<K, V> {
       return undefined;
     }
     e.lastActive = Date.now();
+    this.map.delete(key);
     this.map.set(key, e);
     return e.value;
   }

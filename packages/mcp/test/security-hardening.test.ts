@@ -48,8 +48,10 @@ describe("strict input validation", () => {
 });
 
 describe("path traversal and SHA-256", () => {
-  it("rejects onnx filenames with path segments", () => {
+  it("rejects onnx filenames with path segments or invalid chars", () => {
     assert.throws(() => normalizeRouterConfig({ version: "v7", onnx_file: "../evil.onnx" }));
+    assert.throws(() => normalizeRouterConfig({ version: "v7", onnx_file: "foo/bar.onnx" }));
+    assert.throws(() => normalizeRouterConfig({ version: "v7", onnx_file: ".." }));
   });
 
   it("verifies SHA-256 before returning path", () => {
@@ -69,6 +71,11 @@ describe("router URL SSRF guard", () => {
   it("allows http/https only", () => {
     assert.equal(validateRouterBaseUrl("http://127.0.0.1:8790"), "http://127.0.0.1:8790");
     assert.throws(() => validateRouterBaseUrl("file:///etc/passwd"));
+  });
+
+  it("rejects link-local hosts and embedded credentials", () => {
+    assert.throws(() => validateRouterBaseUrl("http://169.254.169.254/latest/meta-data"));
+    assert.throws(() => validateRouterBaseUrl("http://user:pass@127.0.0.1:8790/"));
   });
 });
 

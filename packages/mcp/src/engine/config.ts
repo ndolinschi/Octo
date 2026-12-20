@@ -1,5 +1,5 @@
 import { createHash, timingSafeEqual } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -23,6 +23,9 @@ export interface NormalizedRouterConfig {
 }
 
 type RawConfig = Record<string, unknown>;
+
+const ONNX_FILE_RE = /^[A-Za-z0-9._-]+$/;
+const SHA256_HEX_RE = /^[a-f0-9]{64}$/;
 
 const bundledCache = new Map<string, NormalizedRouterConfig>();
 const dirConfigCache = new Map<string, NormalizedRouterConfig | null>();
@@ -84,8 +87,15 @@ export function normalizeRouterConfig(raw: RawConfig): NormalizedRouterConfig {
   const cascadeDefault = cascadeRaw === "eval_lift" || version === "v7" ? "eval_lift" : "unified_strict";
 
   const onnxFile = str(raw.onnx_file, `octo_router_${version}_int8.onnx`);
-  if (basename(onnxFile) !== onnxFile || onnxFile.includes("..") || onnxFile.startsWith("/")) {
-    throw new Error(`Invalid onnx_file name: ${onnxFile}`);
+  validateOnnxFileName(onnxFile);
+
+  let onnxSha256: string | undefined;
+  if (typeof raw.onnx_sha256 === "string") {
+    const digest = raw.onnx_sha256.toLowerCase();
+    if (!SHA256_HEX_RE.test(digest)) {
+      throw new Error("onnx_sha256 must be a 64-character hex SHA-256 digest");
+    }
+    onnxSha256 = digest;
   }
 
   return {
@@ -97,11 +107,20 @@ export function normalizeRouterConfig(raw: RawConfig): NormalizedRouterConfig {
     textPrefix: str(raw.text_prefix, ""),
     padTokenId: num(raw.pad_token_id, 0),
     onnxFile,
-    onnxSha256: typeof raw.onnx_sha256 === "string" ? raw.onnx_sha256 : undefined,
+    onnxSha256,
     defaultPreset: str(raw.default_preset, "quality_q97"),
     presets: parsePresets(raw),
     cascadeDefault,
   };
+}
+
+export function validateOnnxFileName(onnxFile: string): void {
+  if (onnxFile === "." || onnxFile === ".." || !ONNX_FILE_RE.test(onnxFile)) {
+    throw new Error(`Invalid onnx_file name: ${onnxFile}`);
+  }
+  if (basename(onnxFile) !== onnxFile) {
+    throw new Error(`Invalid onnx_file name: ${onnxFile}`);
+  }
 }
 
 function readJsonFile(path: string): RawConfig {
@@ -138,29 +157,37 @@ export function loadConfigFromDir(modelDir: string): NormalizedRouterConfig | nu
   return result;
 }
 
-/** Resolve ONNX path strictly inside modelDir and optionally verify SHA-256. */
+export function allowOnnxSha256Skip(): boolean {
+  return process.env.OCTO_ML_SKIP_ONNX_SHA256 === "1";
+}
+
+/** Resolve ONNX path strictly inside modelDir and verify SHA-256 (unless dev skip). */
 export function resolveOnnxModelPath(modelDir: string, cfg: NormalizedRouterConfig): string {
+  validateOnnxFileName(cfg.onnxFile);
   const base = resolve(modelDir);
   const onnxPath = resolve(base, cfg.onnxFile);
-  if (onnxPath !== base && !onnxPath.startsWith(`${base}${sep}`)) {
-    throw new Error("ONNX path escapes model directory");
-  }
-  if (basename(cfg.onnxFile) !== cfg.onnxFile) {
-    throw new Error("Invalid onnx_file basename");
-  }
   if (!existsSync(onnxPath)) {
     throw new Error(`ONNX file not found: ${onnxPath}`);
   }
-  if (cfg.onnxSha256) {
-    const digest = createHash("sha256").update(readFileSync(onnxPath)).digest("hex");
-    const expected = cfg.onnxSha256.toLowerCase();
+  const realBase = realpathSync(base);
+  const realOnnx = realpathSync(onnxPath);
+  if (realOnnx !== realBase && !realOnnx.startsWith(`${realBase}${sep}`)) {
+    throw new Error("ONNX path escapes model directory (symlink)");
+  }
+
+  const skipSha = allowOnnxSha256Skip();
+  if (!skipSha) {
+    if (!cfg.onnxSha256 || !SHA256_HEX_RE.test(cfg.onnxSha256)) {
+      throw new Error("onnx_sha256 is required when loading ONNX (set OCTO_ML_SKIP_ONNX_SHA256=1 to skip in dev)");
+    }
+    const digest = createHash("sha256").update(readFileSync(realOnnx)).digest("hex");
     const a = Buffer.from(digest, "utf8");
-    const b = Buffer.from(expected, "utf8");
+    const b = Buffer.from(cfg.onnxSha256, "utf8");
     if (a.length !== b.length || !timingSafeEqual(a, b)) {
       throw new Error("ONNX SHA-256 mismatch");
     }
   }
-  return onnxPath;
+  return realOnnx;
 }
 
 export function presetThresholds(cfg: NormalizedRouterConfig, preset: string): { tau_low: number; tau_mid: number } {

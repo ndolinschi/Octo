@@ -1,5 +1,17 @@
 import { readLimitedText, ResponseTooLargeError } from "./read-limited-body.js";
 
+function isLinkLocalOrMetadataHost(hostname: string): boolean {
+  const h = hostname.replace(/^\[|\]$/g, "").toLowerCase();
+  if (h.startsWith("fe80:")) {
+    return true;
+  }
+  const v4 = h.split(".").map((p) => Number.parseInt(p, 10));
+  if (v4.length === 4 && v4.every((n) => Number.isFinite(n)) && v4[0] === 169 && v4[1] === 254) {
+    return true;
+  }
+  return false;
+}
+
 export function validateRouterBaseUrl(raw: string): string {
   let parsed: URL;
   try {
@@ -9,6 +21,13 @@ export function validateRouterBaseUrl(raw: string): string {
   }
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
     throw new Error(`OCTO_ROUTER_URL must use http or https, got ${parsed.protocol}`);
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error("OCTO_ROUTER_URL must not include embedded credentials");
+  }
+  const host = parsed.hostname;
+  if (isLinkLocalOrMetadataHost(host)) {
+    throw new Error(`OCTO_ROUTER_URL host ${host} is not allowed (link-local/metadata)`);
   }
   return parsed.toString().replace(/\/$/, "");
 }
@@ -71,7 +90,12 @@ export class RouterClient {
       process.stderr.write(`Router HTTP ${res.status}: ${text.slice(0, 4096)}\n`);
       throw new RouterHttpError(res.status, text);
     }
-    return JSON.parse(text) as T;
+    try {
+      return JSON.parse(text) as T;
+    } catch {
+      process.stderr.write(`Router returned invalid JSON (HTTP ${res.status}): ${text.slice(0, 512)}\n`);
+      throw new RouterHttpError(502, text);
+    }
   }
 }
 

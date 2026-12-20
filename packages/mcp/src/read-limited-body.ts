@@ -15,19 +15,24 @@ export async function readLimitedText(res: globalThis.Response, maxBytes = DEFAU
   }
   const chunks: Uint8Array[] = [];
   let total = 0;
-  for (;;) {
-    const result = await reader.read();
-    if (result.done) {
-      break;
-    }
-    const value = chunkBytes(result.value);
-    if (value) {
-      total += value.byteLength;
-      if (total > maxBytes) {
-        throw new ResponseTooLargeError(total, maxBytes);
+  try {
+    for (;;) {
+      const result = await reader.read();
+      if (result.done) {
+        break;
       }
-      chunks.push(value);
+      const value = chunkBytes(result.value);
+      if (value) {
+        total += value.byteLength;
+        if (total > maxBytes) {
+          await reader.cancel().catch(() => {});
+          throw new ResponseTooLargeError(total, maxBytes);
+        }
+        chunks.push(value);
+      }
     }
+  } finally {
+    await reader.cancel().catch(() => {});
   }
   const merged = new Uint8Array(total);
   let offset = 0;

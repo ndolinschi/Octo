@@ -10,6 +10,7 @@ import * as z from "zod/v4";
 
 import { createBackend, type OctoBackend } from "./backend.js";
 import {
+  assertAuthForNonLoopbackBind,
   createBearerAuthMiddleware,
   createOriginGuardMiddleware,
   isLoopbackHost,
@@ -260,6 +261,7 @@ export function createMcpHttpApp(options: McpHttpServerOptions): {
   const maxSessions = options.maxSessions ?? readMaxSessions();
   const sessionIdleMs = options.sessionIdleMs ?? readSessionIdleMs();
   const authToken = options.authToken?.trim() || process.env.OCTO_MCP_AUTH_TOKEN?.trim();
+  assertAuthForNonLoopbackBind(host, authToken);
   const allowedHosts = parseAllowedHostsEnv() ?? (isLoopbackHost(host) ? loopbackAllowedHostnames() : undefined);
 
   const app = createMcpExpressApp(allowedHosts ? { host, allowedHosts } : { host });
@@ -269,13 +271,14 @@ export function createMcpHttpApp(options: McpHttpServerOptions): {
 
   const sharedBackend = getSharedBackend(routerUrl);
   const sessions = new Map<string, McpHttpSession>();
+  let inFlightInits = 0;
 
   const sweepTimer = setInterval(
     () => {
       const now = Date.now();
       for (const [sid, entry] of sessions) {
         if (now - entry.lastActive > sessionIdleMs) {
-          void entry.transport.close();
+          void entry.transport.close().catch(() => {});
           sessions.delete(sid);
         }
       }
@@ -289,7 +292,7 @@ export function createMcpHttpApp(options: McpHttpServerOptions): {
     if (!entry) {
       return false;
     }
-    await entry.transport.close();
+    await entry.transport.close().catch(() => {});
     sessions.delete(sessionId);
     return true;
   }
@@ -306,7 +309,7 @@ export function createMcpHttpApp(options: McpHttpServerOptions): {
         return;
       }
       if (!sessionId && isInitializeRequest(req.body)) {
-        if (sessions.size >= maxSessions) {
+        if (sessions.size + inFlightInits >= maxSessions) {
           res.status(503).json({
             jsonrpc: "2.0",
             error: { code: -32000, message: "MCP session capacity reached" },
@@ -314,6 +317,7 @@ export function createMcpHttpApp(options: McpHttpServerOptions): {
           });
           return;
         }
+        inFlightInits += 1;
         const transport = new StreamableHTTPServerTransport({
           sessionIdGenerator: () => randomUUID(),
           enableJsonResponse: true,
@@ -327,9 +331,16 @@ export function createMcpHttpApp(options: McpHttpServerOptions): {
             sessions.delete(sid);
           }
         };
-        const server = createOctoMcpServer(sharedBackend);
-        await server.connect(transport);
-        await transport.handleRequest(req, res, req.body);
+        try {
+          const server = createOctoMcpServer(sharedBackend);
+          await server.connect(transport);
+          await transport.handleRequest(req, res, req.body);
+        } catch (initErr) {
+          await transport.close().catch(() => {});
+          throw initErr;
+        } finally {
+          inFlightInits -= 1;
+        }
         return;
       }
       res.status(400).json({
@@ -350,26 +361,37 @@ export function createMcpHttpApp(options: McpHttpServerOptions): {
   });
 
   app.delete("/mcp", async (req: Request, res: Response) => {
-    const sessionIdHeader = req.headers["mcp-session-id"];
-    const sessionId = Array.isArray(sessionIdHeader) ? sessionIdHeader[0] : sessionIdHeader;
-    if (!sessionId || typeof sessionId !== "string") {
-      res.status(400).json({
-        jsonrpc: "2.0",
-        error: { code: -32000, message: "Missing mcp-session-id" },
-        id: null,
-      });
-      return;
+    try {
+      const sessionIdHeader = req.headers["mcp-session-id"];
+      const sessionId = Array.isArray(sessionIdHeader) ? sessionIdHeader[0] : sessionIdHeader;
+      if (!sessionId || typeof sessionId !== "string") {
+        res.status(400).json({
+          jsonrpc: "2.0",
+          error: { code: -32000, message: "Missing mcp-session-id" },
+          id: null,
+        });
+        return;
+      }
+      const closed = await closeSession(sessionId);
+      if (!closed) {
+        res.status(404).json({
+          jsonrpc: "2.0",
+          error: { code: -32000, message: "Session not found" },
+          id: null,
+        });
+        return;
+      }
+      res.status(200).json({ ok: true });
+    } catch (err) {
+      process.stderr.write(`${err instanceof Error ? (err.stack ?? err.message) : String(err)}\n`);
+      if (!res.headersSent) {
+        res.status(500).json({
+          jsonrpc: "2.0",
+          error: { code: -32603, message: "Internal server error" },
+          id: null,
+        });
+      }
     }
-    const closed = await closeSession(sessionId);
-    if (!closed) {
-      res.status(404).json({
-        jsonrpc: "2.0",
-        error: { code: -32000, message: "Session not found" },
-        id: null,
-      });
-      return;
-    }
-    res.status(200).json({ ok: true });
   });
 
   app.get("/mcp", (_req: Request, res: Response) => {

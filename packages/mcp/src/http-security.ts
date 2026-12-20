@@ -24,13 +24,19 @@ export function loopbackAllowedHostnames(): string[] {
   return ["127.0.0.1", "localhost", "[::1]"];
 }
 
-export function requireAuthTokenForBind(host: string): void {
+export function assertAuthForNonLoopbackBind(host: string, authToken?: string): void {
   if (isLoopbackHost(host)) {
     return;
   }
-  if (!process.env.OCTO_MCP_AUTH_TOKEN?.trim()) {
+  const token = authToken?.trim() || process.env.OCTO_MCP_AUTH_TOKEN?.trim();
+  if (!token) {
     throw new Error(`Binding to ${host} requires OCTO_MCP_AUTH_TOKEN`);
   }
+}
+
+/** @deprecated Use {@link assertAuthForNonLoopbackBind} */
+export function requireAuthTokenForBind(host: string): void {
+  assertAuthForNonLoopbackBind(host);
 }
 
 function authTokenDigest(token: string): Buffer {
@@ -69,12 +75,20 @@ export function createBearerAuthMiddleware(expectedToken: string | undefined) {
   };
 }
 
-function parseOriginHost(origin: string): string | null {
+function parseOriginUrl(origin: string): URL | null {
   try {
-    return new URL(origin).hostname.toLowerCase();
+    const url = new URL(origin);
+    if (url.protocol !== "http:" && url.protocol !== "https:") {
+      return null;
+    }
+    return url;
   } catch {
     return null;
   }
+}
+
+function parseOriginHost(origin: string): string | null {
+  return parseOriginUrl(origin)?.hostname.toLowerCase() ?? null;
 }
 
 export function createOriginGuardMiddleware(host: string, port: number, extraAllowed?: string[]) {

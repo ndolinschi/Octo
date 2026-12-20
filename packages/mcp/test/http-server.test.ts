@@ -24,6 +24,19 @@ async function listen(app: ReturnType<typeof createMcpHttpApp>["app"]): Promise<
 describe("HTTP MCP transport", () => {
   after(() => {
     resetSharedBackendForTests();
+    delete process.env.OCTO_MCP_AUTH_TOKEN;
+  });
+
+  it("throws when binding non-loopback without auth token", () => {
+    delete process.env.OCTO_MCP_AUTH_TOKEN;
+    assert.throws(
+      () =>
+        createMcpHttpApp({
+          host: "0.0.0.0",
+          port: 8792,
+        }),
+      /OCTO_MCP_AUTH_TOKEN/,
+    );
   });
 
   it("POST initialize creates session; DELETE closes it; enforces auth and origin", async () => {
