@@ -1,0 +1,33 @@
+{
+  "name": "@octo/mcp",
+  "license": "MIT",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "octo-mcp": "./dist/cli.js"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "build": "tsc",
+    "lint": "tsc --noEmit && eslint src",
+    "test": "node --import tsx --test test/**/*.test.ts",
+    "format:check": "prettier --check --ignore-path ../../.prettierignore \"src/**/*.ts\" \"test/**/*.ts\" \"*.json\"",
+    "format": "prettier --write --ignore-path ../../.prettierignore \"src/**/*.ts\" \"test/**/*.ts\" \"*.json\""
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/node": "^22.19.3",
+    "tsx": "^4.20.5",
+    "typescript": "~6.0.3"
+  },
+  "optionalDependencies": {
+    "onnxruntime-node": "^1.23.2"
+  }
+}
