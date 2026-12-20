@@ -28,6 +28,7 @@ pub struct AppState {
     pub auto: Auto,
     /// The live price table (`prices.toml` merged with the catalogue) and its refresh status.
     pub prices: crate::prices::PriceBook,
+    pub ml_composition: crate::auto::MlCompositionState,
 }
 
 impl AppState {
@@ -105,6 +106,10 @@ impl AppState {
                 })?;
                 tiers
             }),
+            ml_composition: crate::auto::MlCompositionState::new(
+                config.autoroute_ml_composition.clone(),
+            )
+            .map_err(AppStateError::MlComposition)?,
             config,
             prices,
         })
@@ -117,4 +122,6 @@ pub enum AppStateError {
     Config(#[from] ConfigError),
     #[error(transparent)]
     Client(#[from] reqwest::Error),
+    #[error("ml composition: {0}")]
+    MlComposition(String),
 }

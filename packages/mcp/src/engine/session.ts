@@ -1,0 +1,321 @@
+import { performance } from "node:perf_hooks";
+import { randomUUID } from "node:crypto";
+
+import { compactionCallCost, computeCliffAwareCostUsd, type PricingProfile } from "./economics.js";
+import { Layer1Router } from "./layer1.js";
+import { DEFAULT_CIRCUIT_BREAKER, DEFAULT_COMPACTION, EscalationLadderStateMachine } from "./layer2.js";
+import { createDefaultContextPolicy } from "./layer3.js";
+import type { ContextAction, Layer1RouteResult } from "./types.js";
+import {
+  EFFORTS,
+  EXEC_MODES,
+  Rung,
+  STANDARD_3TIER_RATES,
+  TIERS,
+  type MLRouterSignal,
+  type SessionTelemetrySummary,
+  type StepTelemetry,
+  type UnifiedStepDecision,
+} from "./types.js";
+
+export class UnifiedOctoSession {
+  readonly sm: EscalationLadderStateMachine;
+  toolOutputTokens: number;
+  maskableToolTokens: number;
+  turnsSinceL3Action = 0;
+  cacheHitStreak = 0;
+  stepCount = 0;
+  readonly recentTurnDeltas: number[] = [];
+  readonly steps: UnifiedStepDecision[] = [];
+  cacheHits = 0;
+  cacheMisses = 0;
+  cliffCrossings = 0;
+  totalCostUsd = 0;
+  baselineCostUsd = 0;
+
+  constructor(
+    private readonly engine: OctoCompositionEngine,
+    readonly sessionId: string,
+    initialContextTokens = 3500,
+    readonly enableLayer2 = true,
+    readonly enableLayer3 = true,
+    readonly cliffTokens = 200_000,
+    readonly compactSummaryTokens = 6000,
+  ) {
+    this.sm = new EscalationLadderStateMachine(DEFAULT_CIRCUIT_BREAKER, DEFAULT_COMPACTION, initialContextTokens);
+    this.toolOutputTokens = Math.floor(initialContextTokens * 0.35);
+    this.maskableToolTokens = 0;
+  }
+
+  step(
+    prompt: string,
+    tel: StepTelemetry,
+    options: {
+      remaining_turns_est?: number;
+      stale_turn_ratio?: number;
+      topic_similarity_drop?: number;
+      upcoming_tool_tokens?: number;
+      precomputed_l1?: Layer1RouteResult;
+    } = {},
+  ): UnifiedStepDecision {
+    const l1 = options.precomputed_l1 ?? this.engine.layer1.route(prompt, {});
+    const ml = l1.signal;
+
+    const tL3 = performance.now();
+    const ctxBeforeL3 = this.sm.liveContextTokens;
+    let l3Action: ContextAction = "keep";
+    let l3CompUsd = 0;
+    let l3CacheInvalidated = false;
+    let l3ForceSubagent = false;
+
+    if (this.enableLayer3) {
+      const avgDelta = this.recentTurnDeltas.length
+        ? Math.floor(this.recentTurnDeltas.slice(-5).reduce((a, b) => a + b, 0) / Math.min(5, this.recentTurnDeltas.length))
+        : Math.max(3500, tel.tokens_in + tel.tokens_out);
+
+      const curTier = this.sm.activeMainTier ?? ml.tier;
+      const [curInR, curOutR] = STANDARD_3TIER_RATES[curTier] ?? [3, 15];
+      const dynProfile: PricingProfile = {
+        name: `tier_${curTier}_200k_cliff`,
+        p_in: curInR,
+        p_out: curOutR,
+        alpha: 0.1,
+        beta: 1.25,
+        c_cliff: this.cliffTokens,
+        cliff_in_mult: 2,
+        cliff_out_mult: 1.5,
+        subagent_p_in: STANDARD_3TIER_RATES[0]![0],
+        subagent_p_out: STANDARD_3TIER_RATES[0]![1],
+        static_sys_tokens: 4000,
+      };
+      this.engine.contextPolicy.p = dynProfile;
+
+      const [action] = this.engine.contextPolicy.decide({
+        context_tokens: ctxBeforeL3,
+        tool_output_tokens: Math.min(this.toolOutputTokens, ctxBeforeL3),
+        maskable_tool_tokens: Math.min(this.maskableToolTokens, this.toolOutputTokens, ctxBeforeL3),
+        stale_turn_ratio: options.stale_turn_ratio ?? 0.1,
+        topic_similarity_drop: options.topic_similarity_drop ?? 0.1,
+        estimated_remaining_turns: Math.max(1, options.remaining_turns_est ?? 12),
+        cache_hit_streak: this.cacheHitStreak,
+        upcoming_tool_tokens: options.upcoming_tool_tokens ?? 0,
+        turns_since_last_action: this.turnsSinceL3Action,
+        avg_new_tokens_per_turn: avgDelta,
+        avg_out_tokens_per_turn: Math.max(500, tel.tokens_out),
+      });
+      l3Action = action;
+
+      if (l3Action === "keep" && ctxBeforeL3 + tel.tokens_in > Math.floor(0.95 * this.cliffTokens)) {
+        l3Action = "compact_summarize";
+      }
+
+      if (l3Action === "mask_old_tool_outputs" && this.maskableToolTokens > 0) {
+        const stripped = Math.min(this.maskableToolTokens, Math.max(0, ctxBeforeL3 - 8000));
+        this.sm.liveContextTokens = Math.max(8000, ctxBeforeL3 - stripped);
+        this.toolOutputTokens = Math.max(0, this.toolOutputTokens - stripped);
+        this.maskableToolTokens = 0;
+        l3CacheInvalidated = true;
+        this.turnsSinceL3Action = 0;
+        this.cacheHitStreak = 0;
+      } else if (l3Action === "compact_summarize") {
+        const [cost, cNew] = compactionCallCost(ctxBeforeL3, dynProfile, 0.15, true, this.compactSummaryTokens);
+        l3CompUsd = cost;
+        this.sm.liveContextTokens = cNew;
+        this.toolOutputTokens = Math.floor(cNew * 0.15);
+        this.maskableToolTokens = 0;
+        l3CacheInvalidated = true;
+        this.turnsSinceL3Action = 0;
+        this.cacheHitStreak = 0;
+      } else if (l3Action === "drop_stale_reset") {
+        this.sm.liveContextTokens = 2500;
+        this.toolOutputTokens = 400;
+        this.maskableToolTokens = 0;
+        l3CacheInvalidated = true;
+        this.turnsSinceL3Action = 0;
+        this.cacheHitStreak = 0;
+      } else if (l3Action === "branch_fresh_subagent") {
+        if (ml.tier === 0 || ml.exec_mode === 1) {
+          l3ForceSubagent = true;
+          this.turnsSinceL3Action = 0;
+        } else {
+          l3Action = "keep";
+          this.turnsSinceL3Action += 1;
+        }
+      } else {
+        this.turnsSinceL3Action += 1;
+      }
+    }
+    const l3Ms = performance.now() - tL3;
+    const ctxAfterL3 = this.sm.liveContextTokens;
+
+    const tL2 = performance.now();
+    let mlForL2: MLRouterSignal = ml;
+    if (l3ForceSubagent && ml.exec_mode !== 1) {
+      mlForL2 = { ...ml, tier: 0, exec_mode: 1 };
+    }
+
+    const dec = !this.enableLayer2 ? this.sm.step(tel, { ...mlForL2, tier: 0, effort: 0, exec_mode: 0 }) : this.sm.step(tel, mlForL2);
+    const l2Ms = performance.now() - tL2;
+
+    let cachedPref = dec.cached_prefix_tokens;
+    let uncachedIn = dec.uncached_input_tokens;
+    let cacheMiss = dec.cache_miss;
+    if (l3CacheInvalidated && !dec.use_subagent && !dec.cache_miss) {
+      uncachedIn = ctxAfterL3 + tel.tokens_in;
+      cachedPref = 0;
+      cacheMiss = true;
+    }
+
+    const [mainUsd, crossedCliff] = computeCliffAwareCostUsd(
+      dec.tier,
+      cachedPref,
+      uncachedIn,
+      dec.output_tokens,
+      dec.reasoning_tokens,
+      STANDARD_3TIER_RATES,
+      0.1,
+      this.cliffTokens,
+    );
+
+    let l2CompUsd = 0;
+    if (dec.compaction_triggered) {
+      const [cUsd] = computeCliffAwareCostUsd(
+        dec.compaction_summarizer_tier,
+        dec.compaction_cost_tokens_cached,
+        dec.compaction_cost_tokens_uncached,
+        dec.compaction_cost_tokens_out,
+        0,
+        STANDARD_3TIER_RATES,
+        0.1,
+        this.cliffTokens,
+      );
+      l2CompUsd = cUsd;
+      this.toolOutputTokens = Math.floor(dec.live_context_after * 0.2);
+      this.maskableToolTokens = 0;
+      this.turnsSinceL3Action = 0;
+    }
+
+    const totalStepUsd = mainUsd + l2CompUsd + l3CompUsd;
+
+    const [baselineUsd] = computeCliffAwareCostUsd(
+      2,
+      0,
+      dec.live_context_after,
+      dec.output_tokens,
+      dec.reasoning_tokens,
+      STANDARD_3TIER_RATES,
+      1.0,
+      this.cliffTokens,
+    );
+
+    if (!dec.use_subagent) {
+      const addedTool = Math.floor(tel.tokens_in * 0.78);
+      this.maskableToolTokens += Math.floor(this.toolOutputTokens * 0.3);
+      this.toolOutputTokens = Math.min(dec.live_context_after, this.toolOutputTokens + addedTool);
+      this.maskableToolTokens = Math.min(this.maskableToolTokens, Math.floor(this.toolOutputTokens * 0.8));
+      this.recentTurnDeltas.push(tel.tokens_in + tel.tokens_out);
+      if (!cacheMiss) {
+        this.cacheHitStreak += 1;
+        this.cacheHits += 1;
+      } else {
+        this.cacheHitStreak = 0;
+        this.cacheMisses += 1;
+      }
+    }
+
+    this.stepCount += 1;
+    this.totalCostUsd += totalStepUsd;
+    this.baselineCostUsd += baselineUsd;
+    if (crossedCliff) {
+      this.cliffCrossings += 1;
+    }
+
+    const unified: UnifiedStepDecision = {
+      step_idx: tel.step_idx,
+      l1_model_used: l1.model_used,
+      l1_lang_hint: l1.language.hint,
+      l1_tier: TIERS[ml.tier]!,
+      l1_effort: EFFORTS[ml.effort]!,
+      l1_exec_mode: EXEC_MODES[ml.exec_mode]!,
+      context_action: l3Action,
+      context_tokens_before_l3: ctxBeforeL3,
+      context_tokens_after_l3: ctxAfterL3,
+      l3_compaction_cost_usd: Math.round(l3CompUsd * 1e6) / 1e6,
+      l3_cache_invalidated: l3CacheInvalidated,
+      rung: dec.rung,
+      tier: dec.tier,
+      tier_name: TIERS[dec.tier]!,
+      effort: EFFORTS[dec.effort]!,
+      use_subagent: dec.use_subagent,
+      recommend_swarm: dec.recommend_swarm,
+      escalated_from: dec.escalated_from,
+      escalation_reasons: dec.escalation_reasons,
+      l2_compaction_handoff: dec.compaction_triggered,
+      cache_miss: cacheMiss,
+      cached_prefix_tokens: cachedPref,
+      uncached_input_tokens: uncachedIn,
+      output_tokens: dec.output_tokens,
+      reasoning_tokens: dec.reasoning_tokens,
+      total_input_tokens: cachedPref + uncachedIn,
+      crossed_200k_cliff: crossedCliff,
+      step_cost_usd: totalStepUsd,
+      live_context_after: dec.live_context_after,
+      l1_ms: l1.l1_ms,
+      l2_ms: l2Ms,
+      l3_ms: l3Ms,
+      total_decision_ms: l1.l1_ms + l2Ms + l3Ms,
+    };
+    this.steps.push(unified);
+    return unified;
+  }
+
+  telemetry(): SessionTelemetrySummary {
+    const rungDist: Record<string, number> = {};
+    for (const s of this.steps) {
+      const key = Rung[s.rung] ?? String(s.rung);
+      rungDist[key] = (rungDist[key] ?? 0) + 1;
+    }
+    const denom = this.cacheHits + this.cacheMisses;
+    return {
+      session_id: this.sessionId,
+      step_count: this.stepCount,
+      total_cost_usd: this.totalCostUsd,
+      baseline_cost_usd: this.baselineCostUsd,
+      net_savings_pct: this.baselineCostUsd > 0 ? ((this.baselineCostUsd - this.totalCostUsd) / this.baselineCostUsd) * 100 : 0,
+      cache_hits: this.cacheHits,
+      cache_misses: this.cacheMisses,
+      cache_hit_rate: denom > 0 ? this.cacheHits / denom : 0,
+      cliff_crossings: this.cliffCrossings,
+      rung_distribution: rungDist,
+      steps: this.steps,
+      live_context_tokens: this.sm.liveContextTokens,
+      enable_layer2: this.enableLayer2,
+      enable_layer3: this.enableLayer3,
+    };
+  }
+}
+
+export class OctoCompositionEngine {
+  readonly layer1: Layer1Router;
+  readonly contextPolicy = createDefaultContextPolicy();
+  private readonly sessions = new Map<string, UnifiedOctoSession>();
+
+  constructor(modelsDir?: string) {
+    this.layer1 = new Layer1Router(modelsDir ?? process.env.OCTO_ML_MODELS_DIR);
+  }
+
+  newSession(sessionId: string = randomUUID(), initialContextTokens = 3500, enableLayer2 = true, enableLayer3 = true): UnifiedOctoSession {
+    const s = new UnifiedOctoSession(this, sessionId, initialContextTokens, enableLayer2, enableLayer3);
+    this.sessions.set(sessionId, s);
+    return s;
+  }
+
+  getSession(sessionId: string): UnifiedOctoSession | undefined {
+    return this.sessions.get(sessionId);
+  }
+
+  sessionTelemetry(sessionId: string): SessionTelemetrySummary | null {
+    const s = this.sessions.get(sessionId);
+    return s ? s.telemetry() : null;
+  }
+}
