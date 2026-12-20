@@ -7,7 +7,7 @@ import { useApp } from "../../../state/app";
 import { useOptionalCode } from "../../../state/code";
 import { useProject } from "../../../state/project";
 import { DiffPreview, diffMore } from "./DiffPreview";
-import { BodyFrame, Disclosure, TextAction, useOpenAt, useOpenChanges, useShownPath, type RawCall } from "./parts";
+import { BodyFrame, Disclosure, TextAction, ToolFailure, useOpenAt, useOpenChanges, useShownPath, type RawCall } from "./parts";
 
 /**
  * retest3 G1/G2 (toolpolish): an edit (or a run of edits of one file) as its inline diff — no header of its own (the row above
@@ -68,7 +68,11 @@ export function EditBody({ views, start, failed, raw }: { views: readonly EditVi
         </>
       }
     >
-      {failed && <p className="border-b border-line px-3 py-2 text-err">Not applied: {failed}</p>}
+      {failed && (
+        <div className="border-b border-line">
+          <ToolFailure>{`Not applied: ${failed}`}</ToolFailure>
+        </div>
+      )}
       <DiffPreview sections={rows} numbered={numbered} all={all} onLine={goto} label={`Changes to ${shown}`} />
     </BodyFrame>
   );

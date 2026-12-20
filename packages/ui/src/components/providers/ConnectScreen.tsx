@@ -44,7 +44,11 @@ export function ConnectScreen() {
             </h1>
             <p className="text-sm text-pretty text-fg-2">{connectSubtitle(all)}</p>
           </div>
-          {providers.status === "loading" && <SkeletonList count={4} size="lg" twoLine />}
+          {providers.status === "loading" && (
+            <div aria-busy="true" aria-label="Loading providers" className="octo-in-card overflow-hidden rounded-xl bg-raised shadow-card">
+              <SkeletonList count={4} size="lg" twoLine shimmer className="p-2" />
+            </div>
+          )}
           {providers.status === "error" && !list && (
             <Notice
               form="block"
