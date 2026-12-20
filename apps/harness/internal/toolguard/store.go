@@ -12,12 +12,12 @@ import (
 type Source string
 
 const (
-	SourceToolPipeline    Source = "tool_pipeline"
-	SourceACPBeforeTool   Source = "acp_before_tool"
-	SourceApproval        Source = "approval"
-	SourceHTTPMiddleware  Source = "http_middleware"
-	SourceBoundaryCheck   Source = "boundary_check"
-	DefaultMaxBlocked     = 256
+	SourceToolPipeline   Source = "tool_pipeline"
+	SourceACPBeforeTool  Source = "acp_before_tool"
+	SourceApproval       Source = "approval"
+	SourceHTTPMiddleware Source = "http_middleware"
+	SourceBoundaryCheck  Source = "boundary_check"
+	DefaultMaxBlocked           = 256
 )
 
 // Call is one blocked tool invocation (newest-first in List).

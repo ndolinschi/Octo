@@ -26,9 +26,9 @@ import (
 	"github.com/ndolinschi/Octo/apps/harness/internal/prices"
 	"github.com/ndolinschi/Octo/apps/harness/internal/proctree"
 	"github.com/ndolinschi/Octo/apps/harness/internal/projectstore"
-	"github.com/ndolinschi/Octo/apps/harness/internal/toolguard"
 	"github.com/ndolinschi/Octo/apps/harness/internal/router"
 	"github.com/ndolinschi/Octo/apps/harness/internal/secrets"
+	"github.com/ndolinschi/Octo/apps/harness/internal/toolguard"
 	"github.com/ndolinschi/Octo/apps/harness/internal/tools"
 	"github.com/ndolinschi/Octo/apps/harness/internal/usererr"
 )
