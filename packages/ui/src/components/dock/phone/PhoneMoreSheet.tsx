@@ -21,6 +21,7 @@ import { ListRow } from "../../primitives/ListRow";
 import { Notice } from "../../primitives/Notice";
 import { Sheet } from "../../primitives/Sheet";
 import { Spinner } from "../../primitives/Status";
+import { ChunkErrorBoundary } from "../../shared/ChunkErrorBoundary";
 import { StateGlyph } from "../../primitives/StateGlyph";
 const ProjectStatus = lazy(() => import("../../status/ProjectStatus").then((m) => ({ default: m.ProjectStatus })));
 import { RemoteIndicator } from "../../status/RemoteIndicator";
@@ -253,9 +254,11 @@ export default function PhoneMoreSheet(props: { active: TabId; tabs: TabId[]; se
                 />
               )}
             </div>
-            <Suspense fallback={null}>
-              <ProjectStatus />
-            </Suspense>
+            <ChunkErrorBoundary fallback={null}>
+              <Suspense fallback={null}>
+                <ProjectStatus />
+              </Suspense>
+            </ChunkErrorBoundary>
           </Group>
         </StatusSlotsContext.Provider>
         {(host.openLocalDrawer ?? host.openHostSwitcher) && (

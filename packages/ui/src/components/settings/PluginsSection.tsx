@@ -1,5 +1,5 @@
 import type { ExtensionRecord, ExtensionsApi } from "@octo/agent-client";
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { errorMessage, structuredError } from "../../lib/format";
 import { useApp } from "../../state/app";
 import {
@@ -11,8 +11,7 @@ import {
 } from "../../state/pluginRuntimeBus";
 import { Button } from "../primitives/Button";
 import { Dialog } from "../primitives/Dialog";
-import type { FileInputHandle } from "../primitives/FileInput";
-const FileInput = lazy(() => import("../primitives/FileInput").then((m) => ({ default: m.FileInput })));
+import { FileInput, type FileInputHandle } from "../primitives/FileInput";
 import { Notice } from "../primitives/Notice";
 import { Presence } from "../primitives/Presence";
 import { SkeletonList } from "../primitives/Skeleton";
@@ -279,9 +278,7 @@ export function PluginsSection() {
     <div data-plugins-settings id="row-plugins-manager" className="flex scroll-mt-6 flex-col gap-6">
       <SettingsGroup label="Install">
         <div className="flex flex-col gap-3 px-settings-inset py-4">
-          <Suspense fallback={null}>
-            <FileInput ref={fileInputRef} accept=".zip,application/zip" label="Choose plugin .zip archive" onFiles={handleFiles} />
-          </Suspense>
+          <FileInput ref={fileInputRef} accept=".zip,application/zip" label="Choose plugin .zip archive" onFiles={handleFiles} />
           <PluginDropzone
             installing={installing}
             disabled={installing || health !== "online"}
