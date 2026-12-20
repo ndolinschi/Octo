@@ -19,15 +19,8 @@ import { SearchField } from "../primitives/SearchField";
 import { SectionHeader } from "../primitives/SectionHeader";
 import { Select } from "../primitives/Select";
 import { SkeletonList } from "../primitives/Skeleton";
-import { CommandsSection } from "./CommandsSection";
-import { AppearanceSection, GeneralSection } from "./GeneralSection";
 import { HarnessSettingsProvider } from "./harnessSettings";
-import { ModelsSection } from "./ModelsSection";
 import { SettingsActionsProvider, TitleAsideSlot, type SettingsActions } from "./pageContext";
-import { PrivacySection } from "./PrivacySection";
-import { RemoteAccessSection } from "./RemoteAccessSection";
-import { EditorSection, MemorySection, UsageSection } from "./ProjectSections";
-import { ProvidersSection } from "./ProvidersSection";
 import { SettingsGroup, SettingsRow } from "./parts";
 import { ProjectScopeProvider } from "./scope";
 import { SettingsNav } from "./SettingsNav";
@@ -39,26 +32,58 @@ const IntegrationsView = lazy(() => import("./IntegrationsView").then((m) => ({ 
 const PluginsSection = lazy(() => import("./PluginsSection").then((m) => ({ default: m.PluginsSection })));
 const ModesSection = lazy(() => import("./ModesSection").then((m) => ({ default: m.ModesSection })));
 const BotsSection = lazy(() => import("./BotsSection").then((m) => ({ default: m.BotsSection })));
+const GeneralSection = lazy(() => import("./GeneralSection").then((m) => ({ default: m.GeneralSection })));
+const AppearanceSection = lazy(() => import("./GeneralSection").then((m) => ({ default: m.AppearanceSection })));
+const ProvidersSection = lazy(() => import("./ProvidersSection").then((m) => ({ default: m.ProvidersSection })));
+const ModelsSection = lazy(() => import("./ModelsSection").then((m) => ({ default: m.ModelsSection })));
+const CommandsSection = lazy(() => import("./CommandsSection").then((m) => ({ default: m.CommandsSection })));
+const PrivacySection = lazy(() => import("./PrivacySection").then((m) => ({ default: m.PrivacySection })));
+const RemoteAccessSection = lazy(() => import("./RemoteAccessSection").then((m) => ({ default: m.RemoteAccessSection })));
+const EditorSection = lazy(() => import("./ProjectSections").then((m) => ({ default: m.EditorSection })));
+const UsageSection = lazy(() => import("./ProjectSections").then((m) => ({ default: m.UsageSection })));
+const MemorySection = lazy(() => import("./ProjectSections").then((m) => ({ default: m.MemorySection })));
+
+const SECTION_FALLBACK = <SkeletonList count={4} size="lg" />;
 
 /** `projectId` is the project that was open when Settings was opened (null from Home): the per-project sections start on it. */
 const CONTENT: Record<SectionId, (projectId: string | null) => ReactNode> = {
-  general: () => <GeneralSection />,
-  appearance: () => <AppearanceSection />,
-  providers: () => <ProvidersSection />,
-  models: (projectId) => <ModelsSection projectId={projectId} />,
+  general: () => (
+    <Suspense fallback={SECTION_FALLBACK}>
+      <GeneralSection />
+    </Suspense>
+  ),
+  appearance: () => (
+    <Suspense fallback={SECTION_FALLBACK}>
+      <AppearanceSection />
+    </Suspense>
+  ),
+  providers: () => (
+    <Suspense fallback={SECTION_FALLBACK}>
+      <ProvidersSection />
+    </Suspense>
+  ),
+  models: (projectId) => (
+    <Suspense fallback={SECTION_FALLBACK}>
+      <ModelsSection projectId={projectId} />
+    </Suspense>
+  ),
   modes: () => (
-    <Suspense fallback={<SkeletonList count={4} size="lg" />}>
+    <Suspense fallback={SECTION_FALLBACK}>
       <ModesSection />
     </Suspense>
   ),
   bots: () => (
-    <Suspense fallback={<SkeletonList count={4} size="lg" />}>
+    <Suspense fallback={SECTION_FALLBACK}>
       <BotsSection />
     </Suspense>
   ),
-  editor: (projectId) => <EditorSection projectId={projectId} />,
+  editor: (projectId) => (
+    <Suspense fallback={SECTION_FALLBACK}>
+      <EditorSection projectId={projectId} />
+    </Suspense>
+  ),
   integrations: () => (
-    <Suspense fallback={<SkeletonList count={4} size="lg" />}>
+    <Suspense fallback={SECTION_FALLBACK}>
       <IntegrationsView />
     </Suspense>
   ),
@@ -67,11 +92,31 @@ const CONTENT: Record<SectionId, (projectId: string | null) => ReactNode> = {
       <PluginsSection />
     </Suspense>
   ),
-  usage: (projectId) => <UsageSection projectId={projectId} />,
-  memory: (projectId) => <MemorySection projectId={projectId} />,
-  commands: (projectId) => <CommandsSection projectId={projectId} />,
-  privacy: () => <PrivacySection />,
-  remote: () => <RemoteAccessSection />,
+  usage: (projectId) => (
+    <Suspense fallback={SECTION_FALLBACK}>
+      <UsageSection projectId={projectId} />
+    </Suspense>
+  ),
+  memory: (projectId) => (
+    <Suspense fallback={SECTION_FALLBACK}>
+      <MemorySection projectId={projectId} />
+    </Suspense>
+  ),
+  commands: (projectId) => (
+    <Suspense fallback={SECTION_FALLBACK}>
+      <CommandsSection projectId={projectId} />
+    </Suspense>
+  ),
+  privacy: () => (
+    <Suspense fallback={SECTION_FALLBACK}>
+      <PrivacySection />
+    </Suspense>
+  ),
+  remote: () => (
+    <Suspense fallback={SECTION_FALLBACK}>
+      <RemoteAccessSection />
+    </Suspense>
+  ),
   about: () => <AboutPage />,
 };
 

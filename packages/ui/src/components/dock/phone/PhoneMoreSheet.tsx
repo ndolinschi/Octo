@@ -1,5 +1,5 @@
 import { Laptop, Play, Plus, Settings, SlidersHorizontal, StickyNote, WifiOff } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { menuOrder } from "../../../lib/commands/config";
 import { runningRuns } from "../../../lib/projectRuns";
 import { navigate, settingsHref } from "../../../lib/route";
@@ -22,7 +22,7 @@ import { Notice } from "../../primitives/Notice";
 import { Sheet } from "../../primitives/Sheet";
 import { Spinner } from "../../primitives/Status";
 import { StateGlyph } from "../../primitives/StateGlyph";
-import { ProjectStatus } from "../../status/ProjectStatus";
+const ProjectStatus = lazy(() => import("../../status/ProjectStatus").then((m) => ({ default: m.ProjectStatus })));
 import { RemoteIndicator } from "../../status/RemoteIndicator";
 import { BOT_SECTION_TABS } from "../../shared/botSectionMeta";
 import { tabInfo, TOOL_TABS } from "../tabInfo";
@@ -253,7 +253,9 @@ export default function PhoneMoreSheet(props: { active: TabId; tabs: TabId[]; se
                 />
               )}
             </div>
-            <ProjectStatus />
+            <Suspense fallback={null}>
+              <ProjectStatus />
+            </Suspense>
           </Group>
         </StatusSlotsContext.Provider>
         {(host.openLocalDrawer ?? host.openHostSwitcher) && (
