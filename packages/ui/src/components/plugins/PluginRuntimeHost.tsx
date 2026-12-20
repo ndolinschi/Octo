@@ -69,12 +69,6 @@ export function PluginRuntimeHost({ projectId, sessionId, theme, health, loaderO
     }
 
     if (health !== "online") {
-      if (runtimeRef.current) {
-        bridgeCleanupRef.current?.();
-        bridgeCleanupRef.current = null;
-        runtimeRef.current.dispose();
-        runtimeRef.current = null;
-      }
       prevHealthRef.current = health;
       return;
     }
