@@ -9,6 +9,7 @@ mod jev;
 mod ladder;
 mod ledger;
 mod metrics;
+pub mod ml_composition;
 mod routing;
 mod session;
 mod stall;
@@ -54,6 +55,9 @@ pub use jev::{
 };
 pub use ladder::ladder_warnings;
 pub use metrics::{context_estimate, dropped, needs_compact, output_reserve};
+pub use ml_composition::{
+    detect_non_english, MlCompositionSettings, MlCompositionState, LEARNED_VERSION,
+};
 pub use routing::RouteMeta;
 pub use session::SessionChoice;
 pub use stall::{detect as detect_stall, StallTrigger};

@@ -64,16 +64,25 @@ impl DelegationClassifier {
         }
     }
 
-    /// Why the learned classifier cannot decide in this build. `None` would mean it can (never, until a model
-    /// runtime is added).
-    pub fn learned_unavailable(model_path: &str) -> String {
-        if model_path.is_empty() {
-            "learned model not available: no autoroute.delegation.model_path configured".to_string()
-        } else if !Path::new(model_path).is_file() {
-            "learned model not available: model file not found".to_string()
-        } else {
-            "learned model not available: this build has no model runtime".to_string()
+    pub fn learned_setup_error(model_path: &str) -> Option<String> {
+        let trimmed = model_path.trim();
+        if trimmed.is_empty() {
+            return None;
         }
+        let path = Path::new(trimmed);
+        if path.is_dir() {
+            return None;
+        }
+        if path.is_file() {
+            return None;
+        }
+        Some("learned model not available: model path not found".to_string())
+    }
+
+    pub fn learned_unavailable(model_path: &str) -> String {
+        Self::learned_setup_error(model_path).unwrap_or_else(|| {
+            "learned model not available: this build has no model runtime".to_string()
+        })
     }
 }
 
@@ -115,6 +124,7 @@ pub struct Verdict {
     pub status: VerdictStatus,
     /// Per-tier success probabilities (low, mid, high) of a learned model; `None` for every classifier built today.
     pub probabilities: Option<[f64; 3]>,
+    pub ml_meta: Option<super::types::MlRouterMetadata>,
     pub cost_micros: u64,
     pub cost_source: &'static str,
     pub input_tokens: u64,
@@ -136,6 +146,7 @@ impl Verdict {
             version: HEURISTIC_VERSION,
             status,
             probabilities: None,
+            ml_meta: None,
             cost_micros: 0,
             cost_source: "estimated",
             input_tokens: 0,
