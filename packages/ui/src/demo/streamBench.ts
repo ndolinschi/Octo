@@ -4,6 +4,13 @@ import { emit, orchestratorOf, type ProjectRecord } from "./store";
 
 export const STREAM_BENCH_PROJECT = "Stream throughput bench";
 
+function assertPosInt(name: string, value: number): number {
+  if (!Number.isInteger(value) || value <= 0) {
+    throw new RangeError(`stream bench ${name} must be a positive integer (got ${value})`);
+  }
+  return value;
+}
+
 function nextChunk(text: string, offset: number, index: number): { piece: string; next: number } {
   const size = 3 + ((index * 7) % 6);
   if (offset >= text.length) return { piece: text.slice(0, Math.min(size, text.length)), next: Math.min(size, text.length) };
@@ -35,6 +42,13 @@ declare global {
 
 export function installStreamBenchApi(records: Map<string, ProjectRecord>, projectId: string): void {
   if (typeof window === "undefined") return;
+  let pendingTimer: ReturnType<typeof setTimeout> | null = null;
+  const clearPending = () => {
+    if (pendingTimer !== null) {
+      clearTimeout(pendingTimer);
+      pendingTimer = null;
+    }
+  };
   const rec = () => {
     const r = records.get(projectId);
     if (!r) throw new Error("stream bench project missing");
@@ -44,14 +58,19 @@ export function installStreamBenchApi(records: Map<string, ProjectRecord>, proje
     projectId,
     projectName: STREAM_BENCH_PROJECT,
     reset() {
+      clearPending();
       const r = rec();
       const orch = orchestratorOf(r);
       r.streaming.delete(orch.id);
     },
     flood(opts = {}) {
-      const chunks = opts.chunks ?? 800;
+      clearPending();
+      const chunks = assertPosInt("chunks", opts.chunks ?? 800);
       const rate = opts.chunkRate ?? 150;
-      const tokens = opts.tokens ?? 1000;
+      if (!Number.isFinite(rate) || !Number.isInteger(rate) || rate < 0) {
+        throw new RangeError(`stream bench chunkRate must be a non-negative integer (got ${opts.chunkRate})`);
+      }
+      const tokens = assertPosInt("tokens", opts.tokens ?? 1000);
       const finalize = opts.finalize !== false;
       const payload = streamBenchPayload(tokens);
       const r = rec();
@@ -62,6 +81,7 @@ export function installStreamBenchApi(records: Map<string, ProjectRecord>, proje
       let offset = 0;
       return new Promise((resolve) => {
         const tick = () => {
+          pendingTimer = null;
           if (sent >= chunks) {
             if (finalize) {
               const text = r.streaming.get(orch.id) ?? "";
@@ -83,15 +103,15 @@ export function installStreamBenchApi(records: Map<string, ProjectRecord>, proje
           const { piece, next } = nextChunk(payload, offset, sent);
           offset = next;
           if (piece.length === 0) {
-            setTimeout(tick, rate <= 0 ? 0 : Math.max(0, 1000 / rate));
+            resolve({ chunks: sent, chars });
             return;
           }
           chars += piece.length;
           r.streaming.set(orch.id, (r.streaming.get(orch.id) ?? "") + piece);
           emit(r, { type: "message.delta", agent_id: orch.id, text: piece });
           sent += 1;
-          if (rate <= 0) setTimeout(tick, 0);
-          else setTimeout(tick, Math.max(0, 1000 / rate));
+          const delay = rate <= 0 ? 0 : Math.max(0, 1000 / rate);
+          pendingTimer = setTimeout(tick, delay);
         };
         tick();
       });

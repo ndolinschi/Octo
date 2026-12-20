@@ -340,7 +340,11 @@ export function ProjectProvider({ projectId, children }: { projectId: string; ch
       : typeof requestAnimationFrame === "function"
         ? requestAnimationFrame
         : (fn: () => void) => window.setTimeout(fn, 16);
-    const cancelFrame = legacyStream || typeof cancelAnimationFrame !== "function" ? (_id: number) => undefined : cancelAnimationFrame;
+    const cancelFrame = legacyStream
+      ? (_id: number) => undefined
+      : typeof cancelAnimationFrame === "function"
+        ? cancelAnimationFrame
+        : (id: number) => window.clearTimeout(id);
     let pending: BridgeEvent[] = [];
     let raf = 0;
     const flush = () => {

@@ -1,19 +1,37 @@
-function urlKnob(name: string): string | null {
-  if (typeof window === "undefined" || !window.location) return null;
-  const search = window.location.search;
-  if (!search) return null;
-  return new URLSearchParams(search).get(name);
+type StreamPerfKnobs = { streamBench: boolean; streamLegacy: boolean };
+
+let cachedSearch: string | null | undefined;
+let cachedKnobs: StreamPerfKnobs | null = null;
+
+function readKnobs(): StreamPerfKnobs {
+  if (typeof window === "undefined") return { streamBench: false, streamLegacy: false };
+  const loc = window.location;
+  if (!loc) return { streamBench: false, streamLegacy: false };
+  const search = loc.search;
+  if (cachedKnobs !== null && cachedSearch === search) return cachedKnobs;
+  cachedSearch = search;
+  if (!search) {
+    cachedKnobs = { streamBench: false, streamLegacy: false };
+    return cachedKnobs;
+  }
+  const q = new URLSearchParams(search);
+  const streamBench = q.get("streamBench") === "1";
+  const demo = q.has("demo");
+  const allowLegacy = Boolean(import.meta.env?.DEV) || demo;
+  const streamLegacy = allowLegacy && q.get("streamLegacy") === "1";
+  cachedKnobs = { streamBench, streamLegacy };
+  return cachedKnobs;
 }
 
 /** Playwright streaming throughput bench: `?streamBench=1` seeds a project and exposes `window.__octoStreamBench`. */
 export function streamBenchFromUrl(): boolean {
-  return urlKnob("streamBench") === "1";
+  return readKnobs().streamBench;
 }
 
 /**
- * When `?streamLegacy=1`, disable RAF / display coalescing so the throughput script can measure an unbatched baseline
- * on the same build (before vs after table without checking out another commit).
+ * When `?streamLegacy=1` in dev or demo (`?demo`), disable RAF / display coalescing for throughput baseline runs.
+ * Parsed once per `location.search`; ignored in production builds without `demo`.
  */
 export function streamLegacyBatching(): boolean {
-  return urlKnob("streamLegacy") === "1";
+  return readKnobs().streamLegacy;
 }

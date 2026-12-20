@@ -1,5 +1,8 @@
 /** Markdown stress payload: tables, fenced code, and prose blocks (≈4 chars per synthetic token). */
 export function streamBenchPayload(tokens: number): string {
+  if (!Number.isInteger(tokens) || tokens <= 0) {
+    throw new RangeError(`streamBenchPayload: tokens must be a positive integer (got ${tokens})`);
+  }
   let out = "# Streaming throughput\n\n";
   let i = 0;
   while (out.length < tokens * 4) {

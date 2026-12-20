@@ -11,7 +11,7 @@
  * With `--compare`, runs legacy unbatched mode (`streamLegacy=1`) then optimized (default batching) and prints a table.
  * Prints `streaming-throughput: ok` on success. Exit 1 on metric regression vs built-in budgets, 2 on drive errors.
  */
-import { launchBrowser, newContext } from "./browser.mjs";
+import { launchBrowser, newContext, isAbortedImport } from "./browser.mjs";
 
 const argv = process.argv.slice(2);
 const opt = (n, d) => {
@@ -24,16 +24,39 @@ if (argv.includes("--help") || argv.includes("-h")) {
   );
   process.exit(0);
 }
+
+function parsePosInt(flag, raw, fallback) {
+  const n = Number(raw ?? fallback);
+  if (!Number.isFinite(n) || !Number.isInteger(n) || n <= 0) {
+    console.error(`streaming-throughput: ${flag} must be a positive integer (got ${JSON.stringify(raw)})`);
+    process.exitCode = 2;
+    throw new Error(`invalid ${flag}`);
+  }
+  return n;
+}
+
+function parseRate(raw, fallback) {
+  const n = Number(raw ?? fallback);
+  if (!Number.isFinite(n) || !Number.isInteger(n) || n < 0) {
+    console.error(`streaming-throughput: --rate must be a non-negative integer (got ${JSON.stringify(raw)})`);
+    process.exitCode = 2;
+    throw new Error("invalid --rate");
+  }
+  return n;
+}
+
 const BASE = opt("--url", "http://localhost:1420").replace(/\/$/, "");
 const COMPARE = argv.includes("--compare");
-const CHUNKS = Number(opt("--chunks", "800"));
-const RATE = Number(opt("--rate", "150"));
-const TOKENS = Number(opt("--tokens", "1000"));
-
-const fail = (why) => {
-  console.error(`streaming-throughput: could not drive the page: ${why}`);
-  process.exit(2);
-};
+let CHUNKS;
+let RATE;
+let TOKENS;
+try {
+  CHUNKS = parsePosInt("--chunks", opt("--chunks", "800"), 800);
+  TOKENS = parsePosInt("--tokens", opt("--tokens", "1000"), 1000);
+  RATE = parseRate(opt("--rate", "150"), 150);
+} catch {
+  process.exit(process.exitCode || 2);
+}
 
 const BUDGET = {
   fpsMedian: 55,
@@ -45,6 +68,7 @@ const BUDGET = {
 
 /** Installs rAF FPS sampling and PerformanceObserver for long tasks in the page. */
 const INSTALL = () => {
+  window.__streamPerf?.po?.disconnect();
   window.__streamPerf = {
     frames: 0,
     lastFrame: performance.now(),
@@ -55,6 +79,7 @@ const INSTALL = () => {
     settleAt: null,
     floodEndAt: null,
     floodWallMs: null,
+    po: null,
   };
   const perf = window.__streamPerf;
   const sampleFps = (t) => {
@@ -75,10 +100,29 @@ const INSTALL = () => {
       }
     });
     po.observe({ type: "longtask", buffered: true });
+    perf.po = po;
   } catch {
     /* no longtask support */
   }
   return perf;
+};
+
+/** Resets per-run counters without dropping buffered longtask entries before the observer delivers them. */
+const RESET_RUN = () => {
+  const p = window.__streamPerf;
+  if (!p) return;
+  try {
+    p.po?.takeRecords();
+  } catch {
+    /* ignore */
+  }
+  p.floodEndAt = null;
+  p.settleAt = null;
+  p.done = false;
+  p.fps = [];
+  p.longTasks = [];
+  p.tbt = 0;
+  p.floodWallMs = null;
 };
 
 async function openBench(page, legacy) {
@@ -109,16 +153,12 @@ async function openBench(page, legacy) {
   await page.waitForTimeout(1200);
 }
 
-async function runOnce(page, legacy) {
-  await page.evaluate(INSTALL);
+async function runOnce(page) {
+  const hasPerf = await page.evaluate(() => Boolean(window.__streamPerf));
+  if (!hasPerf) await page.evaluate(INSTALL);
+  else await page.evaluate(RESET_RUN);
   const floodPromise = page.evaluate(
     async ({ chunks, rate, tokens }) => {
-      window.__streamPerf.floodEndAt = null;
-      window.__streamPerf.settleAt = null;
-      window.__streamPerf.done = false;
-      window.__streamPerf.fps = [];
-      window.__streamPerf.longTasks = [];
-      window.__streamPerf.tbt = 0;
       window.__octoStreamBench.reset();
       const t0 = performance.now();
       await window.__octoStreamBench.flood({ chunks, chunkRate: rate, tokens, finalize: true });
@@ -138,15 +178,19 @@ async function runOnce(page, legacy) {
   );
   return page.evaluate(() => {
     const p = window.__streamPerf;
+    try {
+      p.po?.takeRecords();
+    } catch {
+      /* ignore */
+    }
     p.done = true;
     p.settleAt = performance.now();
     const settleMs = p.floodEndAt !== null ? p.settleAt - p.floodEndAt : 0;
     const longMax = p.longTasks.reduce((m, e) => Math.max(m, e.duration), 0);
-  const samples = p.fps.slice(-Math.min(p.fps.length, 600));
-  const sorted = [...samples].sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-  const fpsMedian =
-    sorted.length === 0 ? 0 : sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+    const samples = p.fps.slice(-Math.min(p.fps.length, 600));
+    const sorted = [...samples].sort((a, b) => a - b);
+    const mid = Math.floor(sorted.length / 2);
+    const fpsMedian = sorted.length === 0 ? 0 : sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
     return {
       fpsMedian,
       longTaskCount: p.longTasks.length,
@@ -168,21 +212,37 @@ function check(label, m) {
   return problems;
 }
 
-const browser = await launchBrowser();
-const ctx = await newContext(browser, { viewport: { width: 1440, height: 900 } });
-const page = await ctx.newPage();
-page.on("pageerror", (e) => fail(String(e.message ?? e).slice(0, 500)));
+function attachPageErrors(page, onError) {
+  page.on("pageerror", (e) => {
+    if (isAbortedImport(e.message)) return;
+    onError(String(e.message ?? e).slice(0, 500));
+  });
+}
 
+const browser = await launchBrowser();
 const results = {};
 try {
+  const ctx = await newContext(browser, { viewport: { width: 1440, height: 900 } });
+  const page = await ctx.newPage();
+  attachPageErrors(page, (msg) => {
+    console.error(`streaming-throughput: could not drive the page: ${msg}`);
+    process.exitCode = 2;
+    throw new Error(msg);
+  });
+
   if (COMPARE) {
     await openBench(page, true);
-    results.legacy = await runOnce(page, true);
+    results.legacy = await runOnce(page);
     await ctx.close();
     const ctx2 = await newContext(browser, { viewport: { width: 1440, height: 900 } });
     const page2 = await ctx2.newPage();
+    attachPageErrors(page2, (msg) => {
+      console.error(`streaming-throughput: could not drive the page: ${msg}`);
+      process.exitCode = 2;
+      throw new Error(msg);
+    });
     await openBench(page2, false);
-    results.optimized = await runOnce(page2, false);
+    results.optimized = await runOnce(page2);
     await ctx2.close();
     console.log("\n| Metric | Legacy (no batch) | Optimized | Δ |");
     console.log("| --- | ---: | ---: | ---: |");
@@ -202,22 +262,30 @@ try {
     const problems = [...check("optimized", results.optimized)];
     if (problems.length) {
       console.error(`streaming-throughput: FAIL\n  ${problems.join("\n  ")}`);
-      process.exit(1);
+      process.exitCode = 1;
+    } else {
+      console.log("streaming-throughput: ok (compare)");
     }
-    console.log("streaming-throughput: ok (compare)");
   } else {
     await openBench(page, false);
-    results.optimized = await runOnce(page, false);
+    results.optimized = await runOnce(page);
     const problems = check("run", results.optimized);
     if (problems.length) {
       console.error(`streaming-throughput: FAIL\n  ${problems.join("\n  ")}`);
-      process.exit(1);
+      process.exitCode = 1;
+    } else {
+      console.log(JSON.stringify(results.optimized, null, 2));
+      console.log("streaming-throughput: ok");
     }
-    console.log(JSON.stringify(results.optimized, null, 2));
-    console.log("streaming-throughput: ok");
+    await ctx.close();
   }
 } catch (e) {
-  fail(e.message ?? e);
+  if (!process.exitCode) {
+    console.error(`streaming-throughput: could not drive the page: ${e.message ?? e}`);
+    process.exitCode = 2;
+  }
 } finally {
   await browser.close();
 }
+
+if (process.exitCode) process.exit(process.exitCode);
