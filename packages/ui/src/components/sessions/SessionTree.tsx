@@ -778,11 +778,7 @@ const TreeSessionRow = memo(function TreeSessionRow({
           // 7b: the tooltip names the agent that runs the session (the flat list adds its project and age).
           tip={[sessionTitle(s), tipDetail].filter(Boolean).join(" — ")}
           // Phone flat rows: project on a second line so the title is not crushed beside the meta (decision F3).
-          description={
-            phone && !inTree && s.project_name ? (
-              <span className="truncate text-fg-3">{s.project_name}</span>
-            ) : undefined
-          }
+          description={phone && !inTree && s.project_name ? <span className="truncate text-fg-3">{s.project_name}</span> : undefined}
           // The flat list's meta is always the project's name so project context never disappears: it gives way before the
           // title and keeps both ends of a long identifier (desktop/tablet only; phone uses `description`).
           metaYields={!inTree && !phone}
@@ -798,7 +794,7 @@ const TreeSessionRow = memo(function TreeSessionRow({
                 )}
               </span>
             ) : phone && !inTree ? (
-              <span aria-hidden data-tree-meta className="tabular-nums text-fg-3">
+              <span aria-hidden data-tree-meta className="text-fg-3 tabular-nums">
                 {meta}
               </span>
             ) : undefined
