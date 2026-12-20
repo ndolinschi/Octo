@@ -3,7 +3,7 @@ import { ChevronRight, Ellipsis, GitBranch, Plus, RefreshCw } from "lucide-react
 import { lazy, memo, Suspense, useCallback, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { cn } from "../../lib/cn";
 import { usePhone } from "../../lib/phone";
-import { CLOCK_SIDEBAR_MS } from "../../lib/constants";
+import { CLOCK_MINUTE_MS, NOW_ACTIVE_MS } from "../../lib/constants";
 import { formatRelative } from "../../lib/format";
 import { useLatest, useNow, useScrollFade } from "../../lib/hooks";
 import type { AcpName } from "../../lib/models";
@@ -23,7 +23,7 @@ import { orchestratorGlyph, type GlyphState } from "../../lib/stateGlyph";
 import { jsonCodec, PREFS, usePersistentState } from "../../lib/storage";
 import { togglePinnedProject, usePinnedProjects } from "../../lib/pinnedProjectsPref";
 import { useActivity } from "../../state/activity";
-import { useApp } from "../../state/app";
+import { useAppBridge, useAppState } from "../../state/app";
 import { useHost, type ConnectedComputer } from "../../state/host";
 import { useAcpNames } from "../../state/models";
 import { useNav } from "../../state/nav";
@@ -82,15 +82,25 @@ type MenuAt = (
  * grouped section per computer (e.g. `Sessions · Mac`, `Sessions · Mac 2` or `Projects · Mac`, `Projects · Mac 2`).
  */
 export function SessionTree(props: SessionTreeProps) {
-  const { projects, health, bridge } = useApp();
+  const bridge = useAppBridge();
+  const { projects, health } = useAppState();
   const host = useHost();
   const device = host.remoteDevice !== undefined;
   const computers = host.computers;
   const hasComputers = computers !== undefined && computers.length > 0;
   const activity = useActivity();
   const nav = useNav();
-  const now = useNow(true, CLOCK_SIDEBAR_MS);
   const index = useSessionIndex(projects);
+  const sidebarClockActive = useMemo(() => {
+    if (projects?.some((p) => p.status === "running")) return true;
+    for (const sessions of index.byProject.values()) {
+      for (const s of sessions) {
+        if (s.state === "working" || s.state === "queued" || s.state === "waiting") return true;
+      }
+    }
+    return false;
+  }, [projects, index.byProject]);
+  const now = useNow(sidebarClockActive, sidebarClockActive ? NOW_ACTIVE_MS : CLOCK_MINUTE_MS);
   const orchestrators = useOrchestrators(props.mode === "tree" ? projects : null);
   const acp = useAcpNames();
   const pinnedProjectIds = usePinnedProjects();

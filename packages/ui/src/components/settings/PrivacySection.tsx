@@ -5,7 +5,7 @@ import { useCallback, useEffect, useId, useState } from "react";
 import { errorMessage, structuredError } from "../../lib/format";
 import { useCopy } from "../../lib/hooksMore";
 import { useActivity } from "../../state/activity";
-import { useApp } from "../../state/app";
+import { useApp, useAppBridge } from "../../state/app";
 import { Button } from "../primitives/Button";
 import { Dialog } from "../primitives/Dialog";
 import { Notice } from "../primitives/Notice";
@@ -23,7 +23,7 @@ import { useSave } from "./useSave";
 type DiagLoad = { status: "loading" } | { status: "unavailable" } | { status: "error"; message: string } | { status: "ready"; d: Diagnostics };
 
 function useDiagnostics(): [DiagLoad, () => void] {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const [load, setLoad] = useState<DiagLoad>(() => (bridge.getDiagnostics ? { status: "loading" } : { status: "unavailable" }));
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
@@ -66,7 +66,7 @@ export function PrivacySection() {
 }
 
 function ImportSessionsRow() {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const [open, setOpen] = useState(false);
   const [result, setResult] = useState<string | null>(null);
   const available = Boolean(bridge.listImportableSessions && bridge.importSessions);

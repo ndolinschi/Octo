@@ -2,7 +2,7 @@ import type { ProjectSummary } from "@octo/agent-client";
 import { ChevronRight, Ellipsis, RefreshCw } from "lucide-react";
 import { lazy, Suspense, useCallback, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { cn } from "../../lib/cn";
-import { CLOCK_SIDEBAR_MS } from "../../lib/constants";
+import { CLOCK_MINUTE_MS, NOW_ACTIVE_MS } from "../../lib/constants";
 import { useNow, useScrollFade } from "../../lib/hooks";
 import { useRowKeys } from "../../lib/hooksMore";
 import { navigate } from "../../lib/route";
@@ -10,7 +10,7 @@ import { useRovingRows } from "../../lib/rovingRows";
 import { computerSectionLabel, groupByComputer, parseClosedComputers } from "../../lib/sessions/computers";
 import { jsonCodec, PREFS, usePersistentState } from "../../lib/storage";
 import { useActivity } from "../../state/activity";
-import { useApp } from "../../state/app";
+import { useAppBridge, useAppState } from "../../state/app";
 import { useHost, type ConnectedComputer } from "../../state/host";
 import { useNav } from "../../state/nav";
 import { useOrchestrators } from "../../state/orchestrators";
@@ -36,14 +36,16 @@ type ProjectListMenu = { project: ProjectSummary; x: number; y: number } | { com
  * caption and one row per project. Its own chunk, asked for when the sidebar's module runs (the default view is the tree).
  */
 export function ProjectList(props: { activeProjectId: string | null; unseen: ReadonlySet<string>; onPick(): void }) {
-  const { projects, health, bridge } = useApp();
+  const bridge = useAppBridge();
+  const { projects, health } = useAppState();
   const host = useHost();
   const device = host.remoteDevice !== undefined;
   const computers = host.computers;
   const hasComputers = computers !== undefined && computers.length > 0;
   const activity = useActivity();
   const nav = useNav();
-  const now = useNow(true, CLOCK_SIDEBAR_MS);
+  const projectClockActive = useMemo(() => projects?.some((p) => p.status === "running") ?? false, [projects]);
+  const now = useNow(projectClockActive, projectClockActive ? NOW_ACTIVE_MS : CLOCK_MINUTE_MS);
   const list = useRef<HTMLUListElement>(null);
   useScrollFade(list, "y");
   useRowKeys(list);

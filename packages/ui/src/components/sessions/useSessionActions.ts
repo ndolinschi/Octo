@@ -3,7 +3,7 @@ import { useCallback, useMemo, useState } from "react";
 import { useLatest } from "../../lib/hooks";
 import { archiveSessionCleanly, deleteSessionCleanly } from "../../lib/sessions/deleteSession";
 import { failureText } from "../../lib/sessions/model";
-import { useApp } from "../../state/app";
+import { useAppBridge } from "../../state/app";
 import { useProject } from "../../state/project";
 import { sessionTab } from "../../state/workspace/layout";
 import { useOptionalWorkspace } from "../../state/workspace/WorkspaceProvider";
@@ -16,7 +16,7 @@ export { failureText };
  * `session.*` events in `state.sessions`; nothing here updates it.
  */
 export function useSessionActions() {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const { projectId, applySession, state } = useProject();
   const ws = useOptionalWorkspace();
   const wsRef = useLatest(ws);

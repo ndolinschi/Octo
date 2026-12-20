@@ -2,7 +2,7 @@ import type { ProjectSummary } from "@octo/agent-client";
 import { useEffect, useMemo, useState } from "react";
 import { agentWaiting, type AgentWait } from "../../lib/agentWaiting";
 import { useLatest } from "../../lib/hooks";
-import { useApp } from "../../state/app";
+import { useAppBridge } from "../../state/app";
 
 /**
  * NEW-3 on Home: which running agents wait for the person. The project list only counts what waits (`pending_approvals`,
@@ -10,7 +10,7 @@ import { useApp } from "../../state/app";
  * again whenever a count changes.
  */
 export function useAgentWaits(projects: readonly ProjectSummary[] | null): ReadonlyMap<string, AgentWait> {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const waiting = useMemo(() => (projects ?? []).filter((p) => (p.pending_approvals ?? 0) + (p.pending_inputs ?? 0) > 0), [projects]);
   const key = waiting.map((p) => `${p.id}:${p.pending_approvals ?? 0}:${p.pending_inputs ?? 0}`).join(",");
   // The list changes identity with every poll; `key` is what it says.

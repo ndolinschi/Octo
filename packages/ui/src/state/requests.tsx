@@ -4,7 +4,7 @@ import { requestTitle } from "../lib/comments";
 import { latestReply } from "../lib/latestReply";
 import { promptText } from "../lib/transcript";
 import { Limiter } from "./activity";
-import { useApp } from "./app";
+import { useAppBridge } from "./app";
 import { errorMessage } from "../lib/format";
 
 /** One user message of a project's orchestrator thread. */
@@ -104,7 +104,7 @@ class RequestStore {
 const stores = new WeakMap<Bridge, RequestStore>();
 
 function useRequestStore(): RequestStore {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   return useMemo(() => {
     let store = stores.get(bridge);
     if (!store) {
