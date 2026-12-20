@@ -17,9 +17,29 @@ const opt = (n, d) => {
   const i = argv.indexOf(n);
   return i >= 0 && argv[i + 1] && !argv[i + 1].startsWith("--") ? argv[i + 1] : d;
 };
+
+const LABEL_PATTERN = /^[a-zA-Z0-9._-]+$/;
+
+function parseLabel(raw) {
+  if (raw.includes("..") || !LABEL_PATTERN.test(raw)) {
+    console.error(`invalid --label "${raw}" (use letters, digits, ".", "_", "-"; no "..")`);
+    process.exit(1);
+  }
+  return raw;
+}
+
+function parseCycles(raw) {
+  const n = Number.parseInt(raw, 10);
+  if (!Number.isInteger(n) || n <= 0) {
+    console.error(`invalid --cycles "${raw}" (must be a positive integer)`);
+    process.exit(1);
+  }
+  return n;
+}
+
 const BASE = opt("--url", "http://localhost:1420").replace(/\/$/, "");
-const CYCLES = Math.max(1, Number(opt("--cycles", "20")));
-const LABEL = opt("--label", "run");
+const CYCLES = parseCycles(opt("--cycles", "20"));
+const LABEL = parseLabel(opt("--label", "run"));
 const OUT = path.resolve(opt("--out", "/opt/cursor/artifacts"));
 const T = 12_000;
 
@@ -127,60 +147,69 @@ async function lap(page, hrefs) {
   }
 }
 
+let pageError = false;
+
 const browser = await launchBrowser();
-const ctx = await newContext(browser, { viewport: { width: 1440, height: 900 }, colorScheme: "dark" });
-await ctx.addInitScript(() => {
-  try {
-    localStorage.setItem("octo.theme", "dark");
-    localStorage.setItem("octo.sidebarView", "tree");
-  } catch {
-    /* ignore */
+try {
+  const ctx = await newContext(browser, { viewport: { width: 1440, height: 900 }, colorScheme: "dark" });
+  await ctx.addInitScript(() => {
+    try {
+      localStorage.setItem("octo.theme", "dark");
+      localStorage.setItem("octo.sidebarView", "tree");
+    } catch {
+      /* ignore */
+    }
+  });
+  const page = await ctx.newPage();
+  page.on("pageerror", (e) => {
+    if (isAbortedImport(e.message)) return;
+    pageError = true;
+    console.error("pageerror:", e.message);
+  });
+
+  await page.goto(`${BASE}/?demo=1&tabs=all`, { waitUntil: "domcontentloaded" });
+  await settle(page, 1200);
+  const hrefs = await bootstrapHrefs(page);
+
+  const cdp = await ctx.newCDPSession(page);
+  const before = await measure(page, cdp);
+
+  for (let i = 0; i < CYCLES; i++) {
+    await lap(page, hrefs);
   }
-});
-const page = await ctx.newPage();
-page.on("pageerror", (e) => isAbortedImport(e.message) || console.error("pageerror:", e.message));
 
-await page.goto(`${BASE}/?demo=1&tabs=all`, { waitUntil: "domcontentloaded" });
-await settle(page, 1200);
-const hrefs = await bootstrapHrefs(page);
+  const after = await measure(page, cdp);
 
-const cdp = await ctx.newCDPSession(page);
-const before = await measure(page, cdp);
+  const report = {
+    label: LABEL,
+    cycles: CYCLES,
+    url: `${BASE}/?demo=1&tabs=all`,
+    before,
+    after,
+    delta: {
+      domNodes: after.domNodes - before.domNodes,
+      jsHeapUsedMb: before.jsHeapUsed && after.jsHeapUsed ? (after.jsHeapUsed - before.jsHeapUsed) / (1024 * 1024) : null,
+      cdpHeapUsedMb: (after.cdpHeapUsed - before.cdpHeapUsed) / (1024 * 1024),
+      scrollMs: after.scrollMs - before.scrollMs,
+    },
+  };
 
-for (let i = 0; i < CYCLES; i++) {
-  await lap(page, hrefs);
+  fs.mkdirSync(OUT, { recursive: true });
+  const outFile = path.join(OUT, `memory-cycle-${LABEL}.json`);
+  fs.writeFileSync(outFile, `${JSON.stringify(report, null, 2)}\n`);
+
+  console.log(`memory-cycle-benchmark: ${LABEL}`);
+  console.log(`  dom: ${before.domNodes} → ${after.domNodes} (Δ ${report.delta.domNodes})`);
+  console.log(
+    `  cdp heap: ${(before.cdpHeapUsed / 1024 / 1024).toFixed(2)} → ${(after.cdpHeapUsed / 1024 / 1024).toFixed(2)} MiB (Δ ${report.delta.cdpHeapUsedMb.toFixed(2)} MiB)`,
+  );
+  if (report.delta.jsHeapUsedMb !== null) {
+    console.log(`  perf.memory: Δ ${report.delta.jsHeapUsedMb.toFixed(2)} MiB`);
+  }
+  console.log(`  scroll pass: ${before.scrollMs.toFixed(1)} → ${after.scrollMs.toFixed(1)} ms (Δ ${report.delta.scrollMs.toFixed(1)} ms)`);
+  console.log(`  wrote ${outFile}`);
+} finally {
+  await browser.close().catch(() => undefined);
 }
 
-const after = await measure(page, cdp);
-await browser.close();
-
-const report = {
-  label: LABEL,
-  cycles: CYCLES,
-  url: `${BASE}/?demo=1&tabs=all`,
-  before,
-  after,
-  delta: {
-    domNodes: after.domNodes - before.domNodes,
-    jsHeapUsedMb: before.jsHeapUsed && after.jsHeapUsed ? (after.jsHeapUsed - before.jsHeapUsed) / (1024 * 1024) : null,
-    cdpHeapUsedMb: (after.cdpHeapUsed - before.cdpHeapUsed) / (1024 * 1024),
-    scrollMs: after.scrollMs - before.scrollMs,
-  },
-};
-
-fs.mkdirSync(OUT, { recursive: true });
-const outFile = path.join(OUT, `memory-cycle-${LABEL}.json`);
-fs.writeFileSync(outFile, `${JSON.stringify(report, null, 2)}\n`);
-
-console.log(`memory-cycle-benchmark: ${LABEL}`);
-console.log(
-  `  dom: ${before.domNodes} → ${after.domNodes} (Δ ${report.delta.domNodes})`,
-);
-console.log(
-  `  cdp heap: ${(before.cdpHeapUsed / 1024 / 1024).toFixed(2)} → ${(after.cdpHeapUsed / 1024 / 1024).toFixed(2)} MiB (Δ ${report.delta.cdpHeapUsedMb.toFixed(2)} MiB)`,
-);
-if (report.delta.jsHeapUsedMb !== null) {
-  console.log(`  perf.memory: Δ ${report.delta.jsHeapUsedMb.toFixed(2)} MiB`);
-}
-console.log(`  scroll pass: ${before.scrollMs.toFixed(1)} → ${after.scrollMs.toFixed(1)} ms (Δ ${report.delta.scrollMs.toFixed(1)} ms)`);
-console.log(`  wrote ${outFile}`);
+if (pageError) process.exitCode = 1;

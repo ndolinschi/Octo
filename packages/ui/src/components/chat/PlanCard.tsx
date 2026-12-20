@@ -144,7 +144,7 @@ function latestPlan(bridge: Bridge, projectId: string, sessionId: string | null)
   const key = latestKey(projectId, sessionId);
   const hit = latest.get(key);
   if (hit && Date.now() - hit.at < 1000) return hit.plan;
-  if (latest.size >= MAX_LATEST_PLAN) {
+  if (latest.size >= MAX_LATEST_PLAN && !latest.has(key)) {
     const drop = latest.keys().next().value;
     if (drop !== undefined) latest.delete(drop);
   }

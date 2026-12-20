@@ -69,13 +69,17 @@ export class EditorIntel {
     this.patch(key, { notice });
     this.noticeTimers.set(
       key,
-      window.setTimeout(() => this.patch(key, { notice: null }), NOTICE_MS),
+      window.setTimeout(() => {
+        this.noticeTimers.delete(key);
+        this.patch(key, { notice: null });
+      }, NOTICE_MS),
     );
   }
 
   /** Forgets a closed file. */
   clear(key: FileKey): void {
     window.clearTimeout(this.noticeTimers.get(key));
+    this.noticeTimers.delete(key);
     if (this.files.delete(key)) this.emit();
   }
 
