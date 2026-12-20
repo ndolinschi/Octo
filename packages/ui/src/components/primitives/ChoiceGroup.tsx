@@ -64,7 +64,7 @@ export const ChoiceGroup = forwardRef<
       aria-required={required || undefined}
       aria-disabled={disabled || undefined}
       onKeyDown={onKeyDown}
-      className={cn("flex flex-col gap-2", disabled && "pointer-events-none opacity-60", className)}
+      className={cn("flex flex-col gap-2", disabled && "pointer-events-none text-fg-3 opacity-100", className)}
     >
       {options.map((o) => {
         const on = o.id === value;

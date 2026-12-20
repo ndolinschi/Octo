@@ -64,7 +64,7 @@ export function Segmented<T extends string | number>(props: {
         "flex w-fit shrink-0 bg-seg-track p-0.5 phone:h-auto",
         TRACK_SIZE[size],
         !chosen && "gap-0.5",
-        disabled && "pointer-events-none opacity-60",
+        disabled && "pointer-events-none text-fg-3 opacity-100",
         props.className,
       )}
     >

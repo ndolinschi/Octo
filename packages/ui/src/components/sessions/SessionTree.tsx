@@ -820,7 +820,7 @@ function rowId(kind: "p" | "s" | "m", id: string): string {
  */
 function GroupCaption(props: { first?: boolean; children: string }) {
   return (
-    <li role="none" data-group-caption className={cn("flex h-5 items-center pl-2 text-xs text-fg-3", props.first ? "mt-2 mb-1" : "mt-3 mb-1")}>
+    <li role="none" data-group-caption className={cn("flex h-5 items-center pl-2 text-xs font-medium text-fg-2", props.first ? "mt-2 mb-1" : "mt-3 mb-1")}>
       <span aria-hidden>{props.children}</span>
     </li>
   );
