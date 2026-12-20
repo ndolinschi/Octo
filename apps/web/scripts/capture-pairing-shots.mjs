@@ -34,16 +34,19 @@ async function assertPairingUi(page) {
 }
 
 const browser = await pw.chromium.launch();
-for (const s of shots) {
-  const ctx = await browser.newContext({
-    viewport: { width: s.width, height: s.height },
-    colorScheme: s.theme,
-  });
-  const page = await ctx.newPage();
-  await page.goto(BASE, { waitUntil: "networkidle" });
-  const rootH = await assertPairingUi(page);
-  await page.screenshot({ path: join(OUT, s.file) });
-  console.log(`${s.file}: ok (#root ${Math.round(rootH)}px)`);
-  await ctx.close();
+try {
+  for (const s of shots) {
+    const ctx = await browser.newContext({
+      viewport: { width: s.width, height: s.height },
+      colorScheme: s.theme,
+    });
+    const page = await ctx.newPage();
+    await page.goto(BASE, { waitUntil: "networkidle" });
+    const rootH = await assertPairingUi(page);
+    await page.screenshot({ path: join(OUT, s.file) });
+    console.log(`${s.file}: ok (#root ${Math.round(rootH)}px)`);
+    await ctx.close();
+  }
+} finally {
+  await browser.close();
 }
-await browser.close();
