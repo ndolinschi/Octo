@@ -153,10 +153,10 @@ pub fn compaction_call_cost(
         let body = (p.static_sys_tokens as f64
             + gamma * f64::from(context_tokens.saturating_sub(p.static_sys_tokens)))
         .round() as u32;
-        body.max(p.static_sys_tokens + summary_floor)
+        body.max(p.static_sys_tokens.saturating_add(summary_floor))
     }
     .min(context_tokens);
-    let summary_out_tokens = (c_new - p.static_sys_tokens).max(1_000);
+    let summary_out_tokens = c_new.saturating_sub(p.static_sys_tokens).max(1_000);
     let cost = if cache_safe_fork {
         turn_cost(
             context_tokens,
@@ -171,7 +171,7 @@ pub fn compaction_call_cost(
             0,
             summary_out_tokens,
             p,
-            context_tokens + compact_prompt_tokens,
+            context_tokens.saturating_add(compact_prompt_tokens),
         )
     };
     (cost, c_new)
@@ -212,8 +212,14 @@ fn future_cost_compact(
     let (c_cost, c_new) = compaction_call_cost(context_tokens, p, true, 3_000);
     let mut total = c_cost;
     let summary_body = c_new.saturating_sub(p.static_sys_tokens);
-    total += turn_cost(p.static_sys_tokens, summary_body + avg_new, avg_out, p, 0);
-    let mut c = c_new + avg_new;
+    total += turn_cost(
+        p.static_sys_tokens,
+        summary_body.saturating_add(avg_new),
+        avg_out,
+        p,
+        0,
+    );
+    let mut c = c_new.saturating_add(avg_new);
     for _ in 1..remaining_turns {
         total += turn_cost(c, avg_new, avg_out, p, 0);
         c = c.saturating_add(avg_new);
@@ -233,11 +239,19 @@ fn future_cost_mask(
     if remaining_turns == 0 {
         return 0.0;
     }
-    let c_new =
-        (p.static_sys_tokens + 2_000).max(context_tokens.saturating_sub(maskable_tool_tokens));
+    let c_new = p
+        .static_sys_tokens
+        .saturating_add(2_000)
+        .max(context_tokens.saturating_sub(maskable_tool_tokens));
     let dynamic_body = c_new.saturating_sub(p.static_sys_tokens);
-    let mut total = turn_cost(p.static_sys_tokens, dynamic_body + avg_new, avg_out, p, 0);
-    let mut c = c_new + avg_new;
+    let mut total = turn_cost(
+        p.static_sys_tokens,
+        dynamic_body.saturating_add(avg_new),
+        avg_out,
+        p,
+        0,
+    );
+    let mut c = c_new.saturating_add(avg_new);
     for _ in 1..remaining_turns {
         total += turn_cost(c, avg_new, avg_out, p, 0);
         c = c.saturating_add(avg_new);
@@ -257,11 +271,17 @@ fn future_cost_branch_subagent(
     if remaining_turns == 0 {
         return 0.0;
     }
-    let subagent_summary_tokens = 800;
-    let sub_in = p.static_sys_tokens + noisy_turn_input_tokens;
+    let subagent_summary_tokens: u32 = 800;
+    let sub_in = p.static_sys_tokens.saturating_add(noisy_turn_input_tokens);
     let sub_cost = (p.subagent_p_in / 1e6) * f64::from(sub_in)
         + (p.subagent_p_out / 1e6) * f64::from(subagent_summary_tokens);
-    let main_turn1 = turn_cost(context_tokens, subagent_summary_tokens + 400, avg_out, p, 0);
+    let main_turn1 = turn_cost(
+        context_tokens,
+        subagent_summary_tokens.saturating_add(400),
+        avg_out,
+        p,
+        0,
+    );
     let rest = future_cost_keep(
         context_tokens
             .saturating_add(subagent_summary_tokens)
@@ -295,7 +315,6 @@ impl SessionState {
         self.estimated_remaining_turns = self.estimated_remaining_turns.min(MAX_REMAINING_TURNS);
         self.maskable_tool_tokens = self.maskable_tool_tokens.min(self.context_tokens);
         self.tool_output_tokens = self.tool_output_tokens.min(self.context_tokens);
-        self.upcoming_tool_tokens = self.upcoming_tool_tokens.min(self.context_tokens);
     }
 
     pub fn to_feature_vector(&self, p: &PricingProfile) -> [f64; 10] {
@@ -444,8 +463,8 @@ impl OctoHybridContextPolicy {
                 &self.pricing,
             );
             let c_direct = future_cost_keep(
-                s.context_tokens + s.upcoming_tool_tokens,
-                r - 1,
+                s.context_tokens.saturating_add(s.upcoming_tool_tokens),
+                r.saturating_sub(1),
                 s.avg_new_tokens_per_turn,
                 s.avg_out_tokens_per_turn,
                 &self.pricing,
@@ -574,6 +593,6 @@ pub fn compute_cliff_aware_cost_usd(input: &CliffCostInput) -> (f64, bool) {
         + f64::from(input.uncached_input_tokens))
         * in_r
         / 1e6
-        + f64::from(input.output_tokens + input.reasoning_tokens) * out_r / 1e6;
+        + f64::from(input.output_tokens.saturating_add(input.reasoning_tokens)) * out_r / 1e6;
     (cost, crossed)
 }

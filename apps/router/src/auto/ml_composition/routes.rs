@@ -32,6 +32,18 @@ fn bad_request(msg: impl Into<String>) -> (StatusCode, String) {
     (StatusCode::BAD_REQUEST, msg.into())
 }
 
+fn map_body_limit_error(err: axum::Error) -> (StatusCode, String) {
+    let msg = err.to_string();
+    if msg.contains("length limit") {
+        (StatusCode::PAYLOAD_TOO_LARGE, msg)
+    } else {
+        (
+            StatusCode::BAD_REQUEST,
+            format!("request body unreadable: {msg}"),
+        )
+    }
+}
+
 pub async fn compose_step(
     State(state): State<AppState>,
     request: Request,
@@ -39,7 +51,7 @@ pub async fn compose_step(
     let max_body = state.config.max_body_bytes;
     let bytes = to_bytes(request.into_body(), max_body)
         .await
-        .map_err(|err| bad_request(format!("request body too large or unreadable: {err}")))?;
+        .map_err(map_body_limit_error)?;
     let body: ComposeStepRequest = serde_json::from_slice(&bytes)
         .map_err(|err| bad_request(format!("invalid compose step request: {err}")))?;
 
@@ -104,7 +116,7 @@ pub async fn compose_context(
     let max_body = state.config.max_body_bytes;
     let bytes = to_bytes(request.into_body(), max_body)
         .await
-        .map_err(|err| bad_request(format!("request body too large or unreadable: {err}")))?;
+        .map_err(map_body_limit_error)?;
     let mut body: ContextEvalRequest = serde_json::from_slice(&bytes)
         .map_err(|err| bad_request(format!("invalid context eval request: {err}")))?;
     validate_remaining_turns(body.state.estimated_remaining_turns)

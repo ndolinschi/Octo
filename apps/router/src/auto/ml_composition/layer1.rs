@@ -127,6 +127,7 @@ impl HttpSidecarBackend {
         let base_url = validate_sidecar_url(&base_url)?;
         let client = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
+            .no_proxy()
             .timeout(SIDECAR_TIMEOUT)
             .build()
             .map_err(|e| format!("sidecar http client: {e}"))?;
@@ -157,12 +158,9 @@ impl MlRouterBackend for HttpSidecarBackend {
         if !resp.status().is_success() {
             return CalibratedFallbackBackend.infer(prompt, config).await;
         }
-        let Ok(bytes) = resp.bytes().await else {
+        let Some(bytes) = read_capped_sidecar_body(resp).await else {
             return CalibratedFallbackBackend.infer(prompt, config).await;
         };
-        if bytes.len() > SIDECAR_RESPONSE_MAX_BYTES {
-            return CalibratedFallbackBackend.infer(prompt, config).await;
-        }
         let Ok(parsed) = serde_json::from_slice::<SidecarResponse>(&bytes) else {
             return CalibratedFallbackBackend.infer(prompt, config).await;
         };
@@ -186,6 +184,28 @@ impl MlRouterBackend for HttpSidecarBackend {
         }
         CalibratedFallbackBackend.infer(prompt, config).await
     }
+}
+
+async fn read_capped_sidecar_body(mut resp: reqwest::Response) -> Option<Vec<u8>> {
+    if resp
+        .content_length()
+        .is_some_and(|n| n > SIDECAR_RESPONSE_MAX_BYTES as u64)
+    {
+        return None;
+    }
+    let mut buf = Vec::new();
+    loop {
+        let chunk = match resp.chunk().await {
+            Ok(Some(c)) => c,
+            Ok(None) => break,
+            Err(_) => return None,
+        };
+        if buf.len().saturating_add(chunk.len()) > SIDECAR_RESPONSE_MAX_BYTES {
+            return None;
+        }
+        buf.extend_from_slice(&chunk);
+    }
+    Some(buf)
 }
 
 fn three(src: &[f64], default: [f64; 3]) -> [f64; 3] {

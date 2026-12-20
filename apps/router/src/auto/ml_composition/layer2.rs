@@ -156,8 +156,11 @@ pub fn context_rot_penalty(
     if live_context_tokens <= cfg.context_rot_start_tokens || sensitivity <= 0.0 {
         return 0.0;
     }
-    let frac = ((live_context_tokens - cfg.context_rot_start_tokens) as f64
-        / (cfg.context_rot_ceiling_tokens - cfg.context_rot_start_tokens).max(1) as f64)
+    let frac = ((live_context_tokens.saturating_sub(cfg.context_rot_start_tokens)) as f64
+        / (cfg
+            .context_rot_ceiling_tokens
+            .saturating_sub(cfg.context_rot_start_tokens))
+        .max(1) as f64)
         .min(1.0);
     cfg.context_rot_max_penalty * sensitivity * frac
 }
@@ -317,7 +320,9 @@ impl EscalationLadderStateMachine {
                 live_context_after: self.live_context_tokens,
                 cached_prefix_tokens: 0,
                 uncached_input_tokens: fresh_in,
-                output_tokens: tel.tokens_out + self.comp.subagent_summary_return,
+                output_tokens: tel
+                    .tokens_out
+                    .saturating_add(self.comp.subagent_summary_return),
                 reasoning_tokens: sub_reas,
                 compaction_cost_tokens_cached: 0,
                 compaction_cost_tokens_uncached: 0,
@@ -350,19 +355,26 @@ impl EscalationLadderStateMachine {
             comp_cached = ctx_before;
             comp_uncached = self.comp.summary_prompt_tokens;
             comp_out = self.comp.handoff_brief_tokens;
-            let uncached_in = compacted_to + tel.tokens_in;
-            let ctx_after = uncached_in + tel.tokens_out;
+            let uncached_in = compacted_to.saturating_add(tel.tokens_in);
+            let ctx_after = uncached_in.saturating_add(tel.tokens_out);
             (true, 0, uncached_in, ctx_after)
         } else if tier_changed {
-            let uncached_in = ctx_before + tel.tokens_in;
-            (true, 0, uncached_in, uncached_in + tel.tokens_out)
+            let uncached_in = ctx_before.saturating_add(tel.tokens_in);
+            (
+                true,
+                0,
+                uncached_in,
+                uncached_in.saturating_add(tel.tokens_out),
+            )
         } else if self.active_main_tier.is_none() {
-            let uncached_in = ctx_before + tel.tokens_in;
+            let uncached_in = ctx_before.saturating_add(tel.tokens_in);
             (
                 false,
                 0,
                 uncached_in,
-                ctx_before + tel.tokens_in + tel.tokens_out,
+                ctx_before
+                    .saturating_add(tel.tokens_in)
+                    .saturating_add(tel.tokens_out),
             )
         } else {
             let cached_prefix = ctx_before;
@@ -371,7 +383,9 @@ impl EscalationLadderStateMachine {
                 false,
                 cached_prefix,
                 uncached_in,
-                ctx_before + tel.tokens_in + tel.tokens_out,
+                ctx_before
+                    .saturating_add(tel.tokens_in)
+                    .saturating_add(tel.tokens_out),
             )
         };
         let reas_toks = tel.reasoning_tokens_by_rung[new_rung as usize];
@@ -390,7 +404,7 @@ impl EscalationLadderStateMachine {
             self.weak_reasoning_burn_no_progress = 0;
             if new_rung == Rung::StrongMed {
                 if tel.consecutive_test_failures > 0 {
-                    self.failures_since_strong += 1;
+                    self.failures_since_strong = self.failures_since_strong.saturating_add(1);
                 } else {
                     self.failures_since_strong = 0;
                 }

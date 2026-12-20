@@ -9,11 +9,12 @@ use axum::{
     http::{header, Request as HttpRequest, StatusCode},
 };
 use octo::auto::ml_composition::{
-    cascade_route, compute_cliff_aware_cost_usd, context_rot_penalty, default_v7_config,
-    detect_non_english, profile, validate_session_id, validate_sidecar_url, CascadeMode,
-    CliffCostInput, CompactionConfig, EscalationLadderStateMachine, FastMultinomialClassifier,
-    HttpSidecarBackend, MlRouterBackend, MlRouterSignal, ModelConfig, OctoHybridContextPolicy,
-    SessionState, StepTelemetry, MAX_REMAINING_TURNS, MAX_SESSIONS,
+    cascade_route, compaction_call_cost, compute_cliff_aware_cost_usd, context_rot_penalty,
+    default_v7_config, detect_non_english, profile, validate_session_id, validate_sidecar_url,
+    CascadeMode, CliffCostInput, CompactionConfig, EscalationLadderStateMachine,
+    FastMultinomialClassifier, HttpSidecarBackend, MlRouterBackend, MlRouterSignal, ModelConfig,
+    OctoHybridContextPolicy, SessionState, StepTelemetry, MAX_REMAINING_TURNS, MAX_SESSIONS,
+    SIDECAR_RESPONSE_MAX_BYTES,
 };
 use octo::routes;
 use octo::state::AppState;
@@ -325,6 +326,32 @@ fn session_id_and_sidecar_url_validation() {
     assert!(validate_session_id("bad/id").is_err());
     assert!(validate_sidecar_url("http://127.0.0.1:9/infer").is_ok());
     assert!(validate_sidecar_url("ftp://example.com").is_err());
+    assert!(validate_sidecar_url("http://169.254.169.254/").is_err());
+    assert!(validate_sidecar_url("http://metadata.google.internal/").is_err());
+    assert!(validate_sidecar_url("http://user:pass@127.0.0.1:9/").is_err());
+}
+
+#[test]
+fn compaction_call_cost_handles_small_context_without_underflow() {
+    let p = profile("frontier_200k_cliff");
+    for &ctx in &[3_500u32, 203_500] {
+        let (cost, c_new) = compaction_call_cost(ctx, &p, ctx > 10_000, 6_000);
+        assert!(cost.is_finite(), "ctx={ctx}");
+        assert!(c_new > 0, "ctx={ctx}");
+    }
+}
+
+#[test]
+fn session_state_normalize_keeps_upcoming_above_context() {
+    let mut state = SessionState {
+        context_tokens: 5_000,
+        upcoming_tool_tokens: 50_000,
+        maskable_tool_tokens: 60_000,
+        ..Default::default()
+    };
+    state.normalize();
+    assert_eq!(state.upcoming_tool_tokens, 50_000);
+    assert_eq!(state.maskable_tool_tokens, 5_000);
 }
 
 #[tokio::test]
@@ -379,22 +406,30 @@ async fn spawn_infer_server(
     (format!("http://{addr}"), handle)
 }
 
+const SENTINEL_TIER: [f64; 3] = [2.0, 0.5, -1.0];
+const SENTINEL_DELTA: [f64; 2] = [0.1, 0.05];
+const SENTINEL_EFFORT: [f64; 3] = [0.0, 0.2, -0.3];
+const SENTINEL_EXEC: [f64; 3] = [0.5, -0.2, -0.5];
+
+fn sentinel_sidecar_json() -> Value {
+    json!({
+        "tier_logits": SENTINEL_TIER,
+        "delta_probs": SENTINEL_DELTA,
+        "effort_logits": SENTINEL_EFFORT,
+        "exec_logits": SENTINEL_EXEC,
+    })
+}
+
 #[tokio::test]
 async fn http_sidecar_valid_response_used() {
-    let (url, _srv) = spawn_infer_server(|| {
-        json!({
-            "tier_logits": [2.0, 0.5, -1.0],
-            "delta_probs": [0.1, 0.05],
-            "effort_logits": [0.0, 0.2, -0.3],
-            "exec_logits": [0.5, -0.2, -0.5]
-        })
-    })
-    .await;
+    let (url, _srv) = spawn_infer_server(sentinel_sidecar_json).await;
     let backend = HttpSidecarBackend::new(url).unwrap();
     let cfg = default_v7_config();
     let raw = backend.infer("refactor architecture", &cfg).await;
-    assert!(raw.tier_logits[0].is_finite());
-    assert_ne!(raw.tier_logits, [0.0, 0.0, 0.0]);
+    assert_eq!(raw.tier_logits, SENTINEL_TIER);
+    assert_eq!(raw.delta_probs, SENTINEL_DELTA);
+    assert_eq!(raw.effort_logits, SENTINEL_EFFORT);
+    assert_eq!(raw.exec_logits, SENTINEL_EXEC);
 }
 
 #[tokio::test]
@@ -457,4 +492,124 @@ async fn http_sidecar_rejects_redirect_non_success_nan_and_oversized() {
     let err_backend = HttpSidecarBackend::new(err_url).unwrap();
     let err_raw = err_backend.infer("test", &cfg).await;
     assert!(err_raw.tier_logits.iter().all(|v| v.is_finite()));
+}
+
+#[tokio::test]
+async fn http_sidecar_streaming_rejects_oversized_bodies() {
+    let cfg = default_v7_config();
+    let payload = serde_json::to_vec(&sentinel_sidecar_json()).unwrap();
+    let oversized = payload
+        .into_iter()
+        .chain(std::iter::repeat(b' '))
+        .take(SIDECAR_RESPONSE_MAX_BYTES + 1)
+        .collect::<Vec<_>>();
+
+    let cl_app = Router::new().route(
+        "/infer",
+        post(move || {
+            let oversized = oversized.clone();
+            async move {
+                (
+                    StatusCode::OK,
+                    [(
+                        axum::http::header::CONTENT_LENGTH,
+                        oversized.len().to_string(),
+                    )],
+                    oversized,
+                )
+            }
+        }),
+    );
+    let cl_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let cl_url = format!("http://{}", cl_listener.local_addr().unwrap());
+    tokio::spawn(async move {
+        axum::serve(cl_listener, cl_app).await.unwrap();
+    });
+    let cl_backend = HttpSidecarBackend::new(cl_url).unwrap();
+    let cl_raw = cl_backend.infer("test", &cfg).await;
+    assert_ne!(cl_raw.tier_logits, SENTINEL_TIER);
+
+    let chunk_app = Router::new().route(
+        "/infer",
+        post(|| async {
+            let stream = futures_util::stream::iter(vec![
+                Ok::<_, std::convert::Infallible>(axum::body::Bytes::from(vec![b'x'; 40_000])),
+                Ok(axum::body::Bytes::from(vec![b'y'; 40_000])),
+            ]);
+            axum::body::Body::from_stream(stream)
+        }),
+    );
+    let chunk_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let chunk_url = format!("http://{}", chunk_listener.local_addr().unwrap());
+    tokio::spawn(async move {
+        axum::serve(chunk_listener, chunk_app).await.unwrap();
+    });
+    let chunk_backend = HttpSidecarBackend::new(chunk_url).unwrap();
+    let chunk_raw = chunk_backend.infer("test", &cfg).await;
+    assert_ne!(chunk_raw.tier_logits, SENTINEL_TIER);
+}
+
+#[tokio::test]
+async fn compose_step_layer3_survives_large_tokens_in() {
+    let state = AppState::new(sample_config(256 * 1024)).unwrap();
+    for initial in [0u32, 3_500] {
+        let mut body = json!({
+            "prompt": "run compaction path",
+            "enable_layer3": true,
+            "telemetry": {
+                "step_idx": 1,
+                "tokens_in": 200_000,
+                "tokens_out": 2_000
+            }
+        });
+        if initial > 0 {
+            body["initial_context_tokens"] = json!(initial);
+        }
+        let (status, _) = call(&state, "/autoroute/v1/compose/step", body).await;
+        assert_eq!(status, StatusCode::OK, "initial={initial}");
+    }
+}
+
+#[tokio::test]
+async fn context_eval_extreme_upcoming_and_avg_new_without_overflow() {
+    let state = AppState::new(sample_config(256 * 1024)).unwrap();
+    let (status, body) = call(
+        &state,
+        "/autoroute/v1/compose/context",
+        json!({
+            "pricing_profile": "frontier_200k_cliff",
+            "state": {
+                "context_tokens": u32::MAX,
+                "tool_output_tokens": 1_000,
+                "maskable_tool_tokens": 1_000,
+                "estimated_remaining_turns": 8,
+                "upcoming_tool_tokens": 50_000,
+                "avg_new_tokens_per_turn": 4_000,
+                "avg_out_tokens_per_turn": 800,
+                "stale_turn_ratio": 0.1,
+                "topic_similarity_drop": 0.1
+            }
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["probabilities"].as_array().unwrap().len(), 5);
+}
+
+#[tokio::test]
+async fn compose_endpoints_return_413_when_body_exceeds_limit() {
+    let state = AppState::new(sample_config(512)).unwrap();
+    let huge_prompt = "x".repeat(600);
+    for path in [
+        "/autoroute/v1/compose/step",
+        "/autoroute/v1/compose/context",
+    ] {
+        let (status, _) = call(
+            &state,
+            path,
+            json!({ "prompt": huge_prompt, "state": { "context_tokens": 1_000 } }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE, "path={path}");
+    }
 }

@@ -251,10 +251,12 @@ impl CompositionSession {
                         self.turns_since_l3_action = 0;
                     } else {
                         l3_action = ContextAction::Keep;
-                        self.turns_since_l3_action += 1;
+                        self.turns_since_l3_action = self.turns_since_l3_action.saturating_add(1);
                     }
                 }
-                ContextAction::Keep => self.turns_since_l3_action += 1,
+                ContextAction::Keep => {
+                    self.turns_since_l3_action = self.turns_since_l3_action.saturating_add(1);
+                }
                 _ => {}
             }
         }
@@ -283,7 +285,7 @@ impl CompositionSession {
         let mut uncached_in = dec.uncached_input_tokens;
         let mut cache_miss = dec.cache_miss;
         if l3_cache_invalidated && !dec.use_subagent && !dec.cache_miss {
-            uncached_in = ctx_after_l3 + tel.tokens_in;
+            uncached_in = ctx_after_l3.saturating_add(tel.tokens_in);
             cached_pref = 0;
             cache_miss = true;
         }
@@ -428,7 +430,7 @@ fn passthrough_l2(tel: &StepTelemetry, ml: &MlRouterSignal) -> EscalationDecisio
         compacted_to_tokens: 0,
         cache_miss: false,
         live_context_before: tel.tokens_in,
-        live_context_after: tel.tokens_in + tel.tokens_out,
+        live_context_after: tel.tokens_in.saturating_add(tel.tokens_out),
         cached_prefix_tokens: 0,
         uncached_input_tokens: tel.tokens_in,
         output_tokens: tel.tokens_out,
@@ -515,12 +517,14 @@ impl SessionRegistry {
 
     pub async fn snapshot(&self, session_id: &str) -> Option<(SessionEconomics, u32)> {
         let guard = self.inner.read().await;
-        guard.get(session_id).map(|entry| {
-            (
-                entry.session.economics.clone(),
-                entry.session.sm.live_context_tokens,
-            )
-        })
+        let entry = guard.get(session_id)?;
+        if entry.last_access.elapsed() >= SESSION_IDLE_TTL {
+            return None;
+        }
+        Some((
+            entry.session.economics.clone(),
+            entry.session.sm.live_context_tokens,
+        ))
     }
 }
 

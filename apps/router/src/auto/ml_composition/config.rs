@@ -209,6 +209,17 @@ impl ModelConfig {
                 tau_mid: p.tau_mid,
             })
             .ok_or_else(|| format!("preset {preset_key} not found in config"))?;
+        if !preset.tau_low.is_finite() || preset.tau_low <= 0.0 {
+            return Err("preset tau_low must be finite and > 0".into());
+        }
+        if !preset.tau_mid.is_finite() || preset.tau_mid <= 0.0 {
+            return Err("preset tau_mid must be finite and > 0".into());
+        }
+        if let Some(t) = raw.temp_effort {
+            if !t.is_finite() || t <= 0.0 {
+                return Err("temp_effort must be finite and > 0".into());
+            }
+        }
         Ok(Self {
             version: if raw.version.is_empty() {
                 "unknown".to_string()

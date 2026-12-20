@@ -30,4 +30,5 @@ default = []
 ml-onnx = []
 
 [dev-dependencies]
+futures-util = "0.3"
 tower = { version = "0.5", features = ["util"] }
