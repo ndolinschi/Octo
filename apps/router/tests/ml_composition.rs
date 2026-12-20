@@ -329,6 +329,18 @@ fn session_id_and_sidecar_url_validation() {
     assert!(validate_sidecar_url("http://169.254.169.254/").is_err());
     assert!(validate_sidecar_url("http://metadata.google.internal/").is_err());
     assert!(validate_sidecar_url("http://user:pass@127.0.0.1:9/").is_err());
+    for blocked in [
+        "http://[fe80::1]/",
+        "http://[::ffff:169.254.169.254]/",
+        "http://metadata.google.internal./",
+        "http://0.0.0.0/",
+        "http://[::]/",
+    ] {
+        assert!(
+            validate_sidecar_url(blocked).is_err(),
+            "expected reject: {blocked}"
+        );
+    }
 }
 
 #[test]
@@ -529,14 +541,26 @@ async fn http_sidecar_streaming_rejects_oversized_bodies() {
     let cl_raw = cl_backend.infer("test", &cfg).await;
     assert_ne!(cl_raw.tier_logits, SENTINEL_TIER);
 
+    let mut padded_json = serde_json::to_vec(&sentinel_sidecar_json()).unwrap();
+    while padded_json.len() <= SIDECAR_RESPONSE_MAX_BYTES {
+        padded_json.push(b' ');
+    }
+    let split_at = padded_json.len() / 2;
+    let chunk_a = padded_json[..split_at].to_vec();
+    let chunk_b = padded_json[split_at..].to_vec();
+
     let chunk_app = Router::new().route(
         "/infer",
-        post(|| async {
-            let stream = futures_util::stream::iter(vec![
-                Ok::<_, std::convert::Infallible>(axum::body::Bytes::from(vec![b'x'; 40_000])),
-                Ok(axum::body::Bytes::from(vec![b'y'; 40_000])),
-            ]);
-            axum::body::Body::from_stream(stream)
+        post(move || {
+            let chunk_a = chunk_a.clone();
+            let chunk_b = chunk_b.clone();
+            async move {
+                let stream = futures_util::stream::iter(vec![
+                    Ok::<_, std::convert::Infallible>(axum::body::Bytes::from(chunk_a)),
+                    Ok(axum::body::Bytes::from(chunk_b)),
+                ]);
+                axum::body::Body::from_stream(stream)
+            }
         }),
     );
     let chunk_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

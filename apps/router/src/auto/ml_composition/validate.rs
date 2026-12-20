@@ -1,11 +1,15 @@
 use std::net::{Ipv4Addr, Ipv6Addr};
 
+use url::Host;
+
 pub const MAX_SESSION_ID_LEN: usize = 128;
 pub const MAX_REMAINING_TURNS: u32 = 128;
 pub const MAX_SESSIONS: usize = 1024;
 pub const RECENT_TURN_DELTAS_CAP: usize = 5;
 pub const RUNG_HISTORY_CAP: usize = 64;
 pub const SIDECAR_RESPONSE_MAX_BYTES: usize = 64 * 1024;
+
+const BLOCKED_METADATA_DOMAIN: &str = "metadata.google.internal";
 
 pub fn validate_session_id(id: &str) -> Result<(), &'static str> {
     if id.is_empty() || id.len() > MAX_SESSION_ID_LEN {
@@ -37,29 +41,25 @@ fn is_blocked_ipv6(ip: Ipv6Addr) -> bool {
     if o[0] == 0xfe && (o[1] & 0xc0) == 0x80 {
         return true;
     }
-    if o[..10].iter().all(|&b| b == 0) && o[10] == 0xff && o[11] == 0xff {
-        let mapped = Ipv4Addr::new(o[12], o[13], o[14], o[15]);
-        if is_link_local_ipv4(mapped) {
-            return true;
-        }
+    if let Some(v4) = ip.to_ipv4_mapped() {
+        return is_link_local_ipv4(v4);
     }
     false
 }
 
+fn blocked_metadata_domain(domain: &str) -> bool {
+    domain
+        .trim_end_matches('.')
+        .eq_ignore_ascii_case(BLOCKED_METADATA_DOMAIN)
+}
+
 fn host_is_blocked(url: &reqwest::Url) -> bool {
-    let Some(host) = url.host_str() else {
-        return true;
-    };
-    if host.eq_ignore_ascii_case("metadata.google.internal") {
-        return true;
+    match url.host() {
+        None => true,
+        Some(Host::Ipv4(ip)) => is_link_local_ipv4(ip) || ip.is_unspecified(),
+        Some(Host::Ipv6(ip)) => ip.is_unspecified() || is_blocked_ipv6(ip),
+        Some(Host::Domain(domain)) => blocked_metadata_domain(domain),
     }
-    if let Ok(ip) = host.parse::<Ipv4Addr>() {
-        return is_link_local_ipv4(ip);
-    }
-    if let Ok(ip) = host.parse::<Ipv6Addr>() {
-        return is_blocked_ipv6(ip);
-    }
-    false
 }
 
 pub fn validate_sidecar_url(url: &str) -> Result<String, String> {
