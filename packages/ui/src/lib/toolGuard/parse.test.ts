@@ -25,7 +25,9 @@ test("mergeBlockedDeduped prefers live SSE over REST for same id", () => {
     { id: "2", timestamp: "t", tool: "y", reason: "r" },
   ];
   const merged = mergeBlockedDeduped(live, rest);
+  assert.ok(merged[0]);
   assert.equal(merged[0].tool, "live");
+  assert.ok(merged[1]);
   assert.equal(merged[1].id, "2");
 });
 
@@ -38,5 +40,6 @@ test("prependBlockedDeduped caps at BLOCKED_LIST_MAX", () => {
   }));
   const next = prependBlockedDeduped(base, { id: "new", timestamp: "t", tool: "n", reason: "r" });
   assert.equal(next.length, BLOCKED_LIST_MAX);
+  assert.ok(next[0]);
   assert.equal(next[0].id, "new");
 });
