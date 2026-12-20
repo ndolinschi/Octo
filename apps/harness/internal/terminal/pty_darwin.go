@@ -65,10 +65,23 @@ func resizePTY(master *os.File, cols, rows uint16) error {
 			Row: rows,
 			Col: cols,
 		})
+		if ioctlErr != nil {
+			return
+		}
+		notifyWinch(int(fd))
 	}); err != nil {
 		return err
 	}
 	return ioctlErr
+}
+
+// notifyWinch signals the PTY foreground group after TIOCSWINSZ; macOS shells often miss resize without it.
+func notifyWinch(masterFD int) {
+	var pgid int32
+	if _, _, errno := unix.Syscall(unix.SYS_IOCTL, uintptr(masterFD), unix.TIOCGPGRP, uintptr(unsafe.Pointer(&pgid))); errno != 0 || pgid <= 0 {
+		return
+	}
+	_ = unix.Kill(-int(pgid), syscall.SIGWINCH)
 }
 
 func attachPTY(cmd *exec.Cmd, slave *os.File) {

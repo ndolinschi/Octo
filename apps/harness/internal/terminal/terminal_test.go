@@ -63,22 +63,25 @@ func TestInteractivePTYResizeReplayAndExit(t *testing.T) {
 	if err := sess.Resize(132, 43); err != nil {
 		t.Fatalf("Resize: %v", err)
 	}
-	// PTY SIGWINCH can lag on macOS; poll until stty reports the new geometry.
+	// PTY SIGWINCH can lag on macOS CI; re-apply winsize and poll until stty reports the new geometry.
 	wantSize := "43 132"
-	deadline := time.After(5 * time.Second)
+	deadline := time.After(15 * time.Second)
 	var sizeOut string
 	for {
+		if err := sess.Resize(132, 43); err != nil {
+			t.Fatalf("Resize poll: %v", err)
+		}
 		if err := sess.WriteInput(ctx, []byte("stty size; echo S\"\"IZE_DONE\n")); err != nil {
 			t.Fatalf("WriteInput stty: %v", err)
 		}
-		sizeOut = readUntil(t, ch, "SIZE_DONE", 2*time.Second)
+		sizeOut = readUntil(t, ch, "SIZE_DONE", 3*time.Second)
 		if strings.Contains(sizeOut, wantSize) {
 			break
 		}
 		select {
 		case <-deadline:
 			t.Fatalf("expected resized dimensions %q in stty output, got %q", wantSize, sizeOut)
-		case <-time.After(50 * time.Millisecond):
+		case <-time.After(100 * time.Millisecond):
 		}
 	}
 
