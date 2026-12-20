@@ -11,20 +11,18 @@ export type ChunkErrorBoundaryProps = {
 
 type ChunkErrorBoundaryState = {
   error: Error | null;
-  attempt: number;
 };
 
-/** Isolates failed `import()` / lazy chunk loads so the shell keeps running. */
+/**
+ * Isolates failed `import()` / lazy chunk loads so the shell keeps running.
+ * `React.lazy` caches a rejected import promise, so recovery is a full reload (not a in-place retry).
+ */
 export class ChunkErrorBoundary extends Component<ChunkErrorBoundaryProps, ChunkErrorBoundaryState> {
   static getDerivedStateFromError(error: Error): Partial<ChunkErrorBoundaryState> {
     return { error };
   }
 
-  override state: ChunkErrorBoundaryState = { error: null, attempt: 0 };
-
-  private retry = (): void => {
-    this.setState((s) => ({ error: null, attempt: s.attempt + 1 }));
-  };
+  override state: ChunkErrorBoundaryState = { error: null };
 
   private reload = (): void => {
     window.location.reload();
@@ -38,20 +36,15 @@ export class ChunkErrorBoundary extends Component<ChunkErrorBoundaryProps, Chunk
         <Notice
           tone="error"
           action={
-            <span className="inline-flex gap-2">
-              <Button variant="link" size="xs" onClick={this.retry}>
-                Retry
-              </Button>
-              <Button variant="link" size="xs" onClick={this.reload}>
-                Reload
-              </Button>
-            </span>
+            <Button variant="link" size="xs" onClick={this.reload}>
+              Reload
+            </Button>
           }
         >
           {`This screen could not load: ${errorMessage(this.state.error)}`}
         </Notice>
       );
     }
-    return <div key={this.state.attempt}>{this.props.children}</div>;
+    return this.props.children;
   }
 }

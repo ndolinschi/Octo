@@ -244,10 +244,8 @@ export function SettingsPage(props: {
                       <Notice tone="info">{`${sectionLabel(section)} can't be changed from this device. ${ON_YOUR_COMPUTER}.`}</Notice>
                     ) : (
                       <TitleAsideSlot.Provider value={titleAside}>
-                        <ChunkErrorBoundary>
-                          <Suspense key={section} fallback={SECTION_FALLBACK}>
-                            {CONTENT[section](props.projectId ?? null)}
-                          </Suspense>
+                        <ChunkErrorBoundary key={section}>
+                          <Suspense fallback={SECTION_FALLBACK}>{CONTENT[section](props.projectId ?? null)}</Suspense>
                         </ChunkErrorBoundary>
                       </TitleAsideSlot.Provider>
                     )}
