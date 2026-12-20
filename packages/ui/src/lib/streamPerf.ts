@@ -17,7 +17,7 @@ function readKnobs(): StreamPerfKnobs {
   const q = new URLSearchParams(search);
   const streamBench = q.get("streamBench") === "1";
   const demo = q.has("demo");
-  const allowLegacy = Boolean(import.meta.env?.DEV) || demo;
+  const allowLegacy = (import.meta.env?.DEV ?? false) || demo;
   const streamLegacy = allowLegacy && q.get("streamLegacy") === "1";
   cachedKnobs = { streamBench, streamLegacy };
   return cachedKnobs;

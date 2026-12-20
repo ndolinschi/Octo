@@ -79,6 +79,7 @@ const INSTALL = () => {
     settleAt: null,
     floodEndAt: null,
     floodWallMs: null,
+    runStart: performance.now(),
     po: null,
   };
   const perf = window.__streamPerf;
@@ -93,13 +94,14 @@ const INSTALL = () => {
   requestAnimationFrame(sampleFps);
   try {
     const po = new PerformanceObserver((list) => {
+      const since = perf.runStart;
       for (const e of list.getEntries()) {
-        if (e.duration <= 50) continue;
+        if (e.startTime < since || e.duration <= 50) continue;
         perf.longTasks.push({ start: e.startTime, duration: e.duration });
         perf.tbt += e.duration - 50;
       }
     });
-    po.observe({ type: "longtask", buffered: true });
+    po.observe({ type: "longtask" });
     perf.po = po;
   } catch {
     /* no longtask support */
@@ -116,6 +118,7 @@ const RESET_RUN = () => {
   } catch {
     /* ignore */
   }
+  p.runStart = performance.now();
   p.floodEndAt = null;
   p.settleAt = null;
   p.done = false;
@@ -125,9 +128,22 @@ const RESET_RUN = () => {
   p.floodWallMs = null;
 };
 
+const DISCONNECT_OBSERVER = () => {
+  const p = window.__streamPerf;
+  if (!p?.po) return;
+  try {
+    p.po.takeRecords();
+  } catch {
+    /* ignore */
+  }
+  p.po.disconnect();
+  p.po = null;
+};
+
 async function openBench(page, legacy) {
   const q = `demo=empty&streamBench=1&tabs=all${legacy ? "&streamLegacy=1" : ""}`;
   await page.goto(`${BASE}/?${q}`, { waitUntil: "domcontentloaded" });
+  assertNoPageErrors();
   const projects = page.locator('nav[aria-label="Projects"] a');
   if (
     !(await projects
@@ -144,6 +160,7 @@ async function openBench(page, legacy) {
       .click();
   }
   await page.waitForFunction(() => window.__octoStreamBench?.projectId, null, { timeout: 30000 });
+  assertNoPageErrors();
   await page.evaluate(() => {
     const id = window.__octoStreamBench?.projectId;
     if (!id) throw new Error("stream bench project id missing");
@@ -151,38 +168,36 @@ async function openBench(page, legacy) {
   });
   await page.locator("[data-column]").first().waitFor({ timeout: 15000 });
   await page.waitForTimeout(1200);
+  assertNoPageErrors();
 }
 
 async function runOnce(page) {
   const hasPerf = await page.evaluate(() => Boolean(window.__streamPerf));
   if (!hasPerf) await page.evaluate(INSTALL);
   else await page.evaluate(RESET_RUN);
-  const floodPromise = page.evaluate(
+  assertNoPageErrors();
+  await page.evaluate(
     async ({ chunks, rate, tokens }) => {
       window.__octoStreamBench.reset();
       const t0 = performance.now();
       await window.__octoStreamBench.flood({ chunks, chunkRate: rate, tokens, finalize: true });
       window.__streamPerf.floodEndAt = performance.now();
       window.__streamPerf.floodWallMs = window.__streamPerf.floodEndAt - t0;
-      return window.__streamPerf.floodWallMs;
     },
     { chunks: CHUNKS, rate: RATE, tokens: TOKENS },
   );
-  await floodPromise;
+  assertNoPageErrors();
   await page.waitForFunction(() => !document.querySelector("[data-streaming]"), null, { timeout: 20000 });
+  assertNoPageErrors();
   await page.evaluate(
     () =>
       new Promise((resolve) => {
         requestAnimationFrame(() => requestAnimationFrame(() => resolve(null)));
       }),
   );
-  return page.evaluate(() => {
+  assertNoPageErrors();
+  const metrics = await page.evaluate(() => {
     const p = window.__streamPerf;
-    try {
-      p.po?.takeRecords();
-    } catch {
-      /* ignore */
-    }
     p.done = true;
     p.settleAt = performance.now();
     const settleMs = p.floodEndAt !== null ? p.settleAt - p.floodEndAt : 0;
@@ -200,6 +215,9 @@ async function runOnce(page) {
       floodWallMs: Math.round(p.floodWallMs ?? 0),
     };
   });
+  await page.evaluate(DISCONNECT_OBSERVER);
+  assertNoPageErrors();
+  return metrics;
 }
 
 function check(label, m) {
@@ -212,11 +230,21 @@ function check(label, m) {
   return problems;
 }
 
-function attachPageErrors(page, onError) {
+const pageErrors = [];
+
+function attachPageErrors(page) {
   page.on("pageerror", (e) => {
     if (isAbortedImport(e.message)) return;
-    onError(String(e.message ?? e).slice(0, 500));
+    pageErrors.push(String(e.message ?? e).slice(0, 500));
+    process.exitCode = 2;
   });
+}
+
+function assertNoPageErrors() {
+  if (pageErrors.length === 0) return;
+  const msg = pageErrors[0];
+  console.error(`streaming-throughput: could not drive the page: ${msg}`);
+  throw new Error(msg);
 }
 
 const browser = await launchBrowser();
@@ -224,11 +252,7 @@ const results = {};
 try {
   const ctx = await newContext(browser, { viewport: { width: 1440, height: 900 } });
   const page = await ctx.newPage();
-  attachPageErrors(page, (msg) => {
-    console.error(`streaming-throughput: could not drive the page: ${msg}`);
-    process.exitCode = 2;
-    throw new Error(msg);
-  });
+  attachPageErrors(page);
 
   if (COMPARE) {
     await openBench(page, true);
@@ -236,11 +260,7 @@ try {
     await ctx.close();
     const ctx2 = await newContext(browser, { viewport: { width: 1440, height: 900 } });
     const page2 = await ctx2.newPage();
-    attachPageErrors(page2, (msg) => {
-      console.error(`streaming-throughput: could not drive the page: ${msg}`);
-      process.exitCode = 2;
-      throw new Error(msg);
-    });
+    attachPageErrors(page2);
     await openBench(page2, false);
     results.optimized = await runOnce(page2);
     await ctx2.close();
