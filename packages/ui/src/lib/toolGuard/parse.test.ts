@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { BLOCKED_LIST_MAX, mergeBlockedDeduped, parseBlockedToolCall, prependBlockedDeduped } from "./parse";
+import { BLOCKED_LIST_MAX, matchesBlockedScope, mergeBlockedDeduped, parseBlockedList, parseBlockedToolCall, prependBlockedDeduped } from "./parse";
 
 test("parseBlockedToolCall requires id, tool, reason", () => {
   assert.equal(parseBlockedToolCall(null), null);
@@ -29,6 +29,21 @@ test("mergeBlockedDeduped prefers live SSE over REST for same id", () => {
   assert.equal(merged[0].tool, "live");
   assert.ok(merged[1]);
   assert.equal(merged[1].id, "2");
+});
+
+test("matchesBlockedScope mirrors harness list filters for empty ids", () => {
+  const row = { id: "1", timestamp: "t", tool: "x", reason: "r", projectId: "p1", sessionId: "s1" };
+  assert.equal(matchesBlockedScope(row, { projectId: "p1", sessionId: "s1" }), true);
+  assert.equal(matchesBlockedScope(row, { projectId: "p1", sessionId: null }), true);
+  assert.equal(matchesBlockedScope({ ...row, projectId: "" }, { projectId: "p1", sessionId: null }), false);
+  assert.equal(matchesBlockedScope({ ...row, sessionId: "" }, { projectId: "p1", sessionId: "s1" }), false);
+  assert.equal(matchesBlockedScope({ ...row, projectId: "other" }, { projectId: "p1", sessionId: null }), false);
+});
+
+test("parseBlockedList drops malformed rows", () => {
+  const parsed = parseBlockedList([{ id: "ok", tool: "read", reason: "no" }, { id: "", tool: "x", reason: "r" }, null]);
+  assert.equal(parsed.length, 1);
+  assert.equal(parsed[0]?.id, "ok");
 });
 
 test("prependBlockedDeduped caps at BLOCKED_LIST_MAX", () => {

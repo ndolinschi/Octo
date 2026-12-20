@@ -202,7 +202,7 @@ export function createPluginRuntimeHost(options: PluginRuntimeHostOptions): Plug
     (env) => {
       if (!state.alive) return;
 
-      if (env.type.startsWith("plugin.") || env.type === "modes.updated") {
+      if (env.type.startsWith("plugin.") || env.type === "modes.updated" || env.type === "harness.tool.blocked") {
         publishPluginBusEvent(env);
       }
 

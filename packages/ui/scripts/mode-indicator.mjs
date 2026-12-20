@@ -42,12 +42,12 @@ const min = Math.min(...widths);
 const max = Math.max(...widths);
 if (max - min > 2) {
   console.error(`mode-indicator: width drift ${min}..${max}px (widths=${widths.join(",")})`);
-  process.exit(1);
+  throw new Error("mode-indicator: width drift");
 }
 const label = await chip.getAttribute("aria-label");
 if (!label || !label.includes("Mode")) {
   console.error(`mode-indicator: missing aria-label on chip (${label})`);
-  process.exit(1);
+  throw new Error("mode-indicator: missing aria-label");
 }
 console.log("mode-indicator: ok");
 } finally {

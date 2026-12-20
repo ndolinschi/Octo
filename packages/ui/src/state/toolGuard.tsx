@@ -1,8 +1,8 @@
 import type { BlockedToolCall } from "@octo/agent-client";
 import { type ReactNode, useEffect, useMemo, useSyncExternalStore } from "react";
-import { mergeBlockedDeduped, parseBlockedToolCall, prependBlockedDeduped } from "../lib/toolGuard/parse";
+import { matchesBlockedScope, mergeBlockedDeduped, parseBlockedList, parseBlockedToolCall, prependBlockedDeduped } from "../lib/toolGuard/parse";
 import { useApp } from "./app";
-import { subscribePluginBusEvents } from "./pluginRuntimeBus";
+import { subscribePluginBusEvents, subscribePluginBusReconnect } from "./pluginRuntimeBus";
 
 type Scope = { projectId: string; sessionId: string | null };
 
@@ -27,35 +27,36 @@ function setStore(partial: Partial<Store> & Pick<Store, "scope">) {
   notify();
 }
 
-function matchesScope(row: BlockedToolCall, scope: Scope): boolean {
-  if (scope.projectId && row.projectId && row.projectId !== scope.projectId) return false;
-  if (scope.sessionId && row.sessionId && row.sessionId !== scope.sessionId) return false;
-  return true;
-}
-
 export function ToolGuardProvider(props: { projectId: string; sessionId: string | null; children: ReactNode }) {
   const { bridge, health } = useApp();
   const scope = useMemo<Scope>(() => ({ projectId: props.projectId, sessionId: props.sessionId }), [props.projectId, props.sessionId]);
 
   useEffect(() => {
     setStore(emptyStore(scope));
-    if (health !== "online" || !bridge.toolGuard?.listBlocked) {
+    const listBlocked = bridge.toolGuard?.listBlocked;
+    if (health !== "online" || !listBlocked) {
       setStore({ scope, loaded: true });
       return;
     }
     let alive = true;
-    void bridge.toolGuard
-      .listBlocked({ projectId: scope.projectId, ...(scope.sessionId ? { sessionId: scope.sessionId } : {}), limit: 100 })
-      .then((res) => {
-        if (!alive) return;
-        setStore({ scope, items: mergeBlockedDeduped(store.items, res.items), loaded: true });
-      })
-      .catch(() => {
-        if (!alive) return;
-        setStore({ scope, items: mergeBlockedDeduped(store.items, []), loaded: true });
-      });
+    const fetchList = () => {
+      void listBlocked({ projectId: scope.projectId, ...(scope.sessionId ? { sessionId: scope.sessionId } : {}), limit: 100 })
+        .then((res) => {
+          if (!alive) return;
+          setStore({ scope, items: mergeBlockedDeduped(store.items, parseBlockedList(res.items)), loaded: true });
+        })
+        .catch(() => {
+          if (!alive) return;
+          setStore({ scope, items: mergeBlockedDeduped(store.items, []), loaded: true });
+        });
+    };
+    fetchList();
+    const unsubReconnect = subscribePluginBusReconnect(() => {
+      if (alive) fetchList();
+    });
     return () => {
       alive = false;
+      unsubReconnect();
     };
   }, [bridge, health, scope]);
 
@@ -63,8 +64,9 @@ export function ToolGuardProvider(props: { projectId: string; sessionId: string 
     return subscribePluginBusEvents((env) => {
       if (env.type !== "harness.tool.blocked") return;
       const row = parseBlockedToolCall(env.payload);
-      if (!row || !matchesScope(row, scope)) return;
-      const withProject = row.projectId ? row : { ...row, projectId: scope.projectId };
+      if (!row) return;
+      const withProject = row.projectId?.trim() ? row : { ...row, projectId: scope.projectId };
+      if (!matchesBlockedScope(withProject, scope)) return;
       setStore({ scope, items: prependBlockedDeduped(store.items, withProject) });
     });
   }, [scope]);

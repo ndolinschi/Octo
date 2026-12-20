@@ -24,12 +24,12 @@ await page.locator("[data-tool-guard-panel]").waitFor({ timeout: 5000 });
 const tools = await page.locator("[data-tool-guard-list]").locator("li").count();
 if (tools < 2) {
   console.error(`tool-guard-panel: expected demo blocked rows, got ${tools}`);
-  process.exit(1);
+  throw new Error("tool-guard-panel: insufficient rows");
 }
 const hasBash = await page.getByText("bash", { exact: false }).first().isVisible();
 if (!hasBash) {
   console.error("tool-guard-panel: missing bash row");
-  process.exit(1);
+  throw new Error("tool-guard-panel: missing bash row");
 }
 const overlap = await page.evaluate(() => {
   const reason = document.querySelector("[data-tool-guard-reason]");
@@ -41,7 +41,7 @@ const overlap = await page.evaluate(() => {
 });
 if (overlap) {
   console.error("tool-guard-panel: reason/time bounding boxes overlap");
-  process.exit(1);
+  throw new Error("tool-guard-panel: reason/time overlap");
 }
 console.log("tool-guard-panel: ok");
 } finally {

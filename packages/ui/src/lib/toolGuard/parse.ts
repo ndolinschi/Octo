@@ -27,6 +27,29 @@ export function parseBlockedToolCall(raw: unknown): BlockedToolCall | null {
   return out;
 }
 
+export type BlockedListScope = { projectId: string; sessionId: string | null };
+
+/** Filters blocked rows the same way the harness list API applies `projectId` / `sessionId`. */
+export function matchesBlockedScope(row: BlockedToolCall, scope: BlockedListScope): boolean {
+  const projectId = scope.projectId.trim();
+  const sessionId = scope.sessionId?.trim() ?? "";
+  const rowProject = row.projectId?.trim() ?? "";
+  const rowSession = row.sessionId?.trim() ?? "";
+  if (projectId && (!rowProject || rowProject !== projectId)) return false;
+  if (sessionId && (!rowSession || rowSession !== sessionId)) return false;
+  return true;
+}
+
+/** Validates each REST list row; drops malformed entries instead of merging them. */
+export function parseBlockedList(rows: readonly unknown[]): BlockedToolCall[] {
+  const out: BlockedToolCall[] = [];
+  for (const raw of rows) {
+    const row = parseBlockedToolCall(raw);
+    if (row) out.push(row);
+  }
+  return out;
+}
+
 /** Prepends `item` and removes any existing row with the same id (newest first). */
 export function prependBlockedDeduped(list: readonly BlockedToolCall[], item: BlockedToolCall): BlockedToolCall[] {
   const next = list.filter((e) => e.id !== item.id);
