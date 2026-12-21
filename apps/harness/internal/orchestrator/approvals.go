@@ -155,7 +155,15 @@ func (rt *runtime) accessMode(ctx context.Context) string {
 	case modes.DecisionAsk:
 		return rt.sessionAccess(ctx, projectstore.AccessSupervised)
 	}
-	switch rt.effectiveBaseMode() {
+	c, cancel := dbCtx(ctx)
+	defer cancel()
+	defs, err := rt.db.SessionProjectDefaults(c)
+	if err != nil {
+		slog.Warn("approvals: cannot read the project's access mode; asking as supervised", "project", rt.pid(), "err", err)
+		return rt.sessionAccess(ctx, projectstore.AccessSupervised)
+	}
+	eff := effectiveSessionMode(rt.mode, defs.Mode, defs.Access)
+	switch rt.o.effectiveBaseMode(eff) {
 	case modes.ModeDefault:
 		return rt.sessionAccess(ctx, projectstore.AccessSupervised)
 	case modes.ModeAcceptEdits:
@@ -163,19 +171,12 @@ func (rt *runtime) accessMode(ctx context.Context) string {
 	case modes.ModeBypass:
 		return rt.sessionAccess(ctx, projectstore.AccessFull)
 	}
-	c, cancel := dbCtx(ctx)
-	defer cancel()
-	info, err := rt.db.Info(c)
-	if err != nil {
-		slog.Warn("approvals: cannot read the project's access mode; asking as supervised", "project", rt.pid(), "err", err)
-		return projectstore.AccessSupervised
-	}
-	switch info.Access {
+	switch defs.Access {
 	case projectstore.AccessSupervised, projectstore.AccessAcceptEdits, projectstore.AccessFull:
-		return rt.sessionAccess(ctx, info.Access)
+		return rt.sessionAccess(ctx, defs.Access)
 	}
-	slog.Warn("approvals: unknown access mode; asking as supervised", "project", rt.pid(), "access", info.Access)
-	return projectstore.AccessSupervised
+	slog.Warn("approvals: unknown access mode; asking as supervised", "project", rt.pid(), "access", defs.Access)
+	return rt.sessionAccess(ctx, projectstore.AccessSupervised)
 }
 
 // memoryMode reads the project's live auto_memory setting ("off", "allow", "review", or "blocked").

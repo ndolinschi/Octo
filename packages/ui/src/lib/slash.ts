@@ -46,7 +46,13 @@ export const OCTO_COMMAND_NAMES: readonly string[] = [
  */
 export function argsOptional(row: Pick<SlashRow, "group" | "name" | "args">): boolean {
   if (row.group !== "octo" || !row.args) return false;
-  return row.args.startsWith("[") || row.name === "new" || row.name === "btw" || row.name === "model";
+  return (
+    row.args.startsWith("[") ||
+    row.name === "new" ||
+    row.name === "btw" ||
+    row.name === "model" ||
+    row.name === "mode"
+  );
 }
 
 /** The word after a `/` at the very start of the text, up to the caret; null when the text does not start with a slash command being typed. */

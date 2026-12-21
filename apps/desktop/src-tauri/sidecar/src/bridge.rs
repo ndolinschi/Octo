@@ -715,6 +715,26 @@ mod tests {
             p
         }
 
+        fn wait_file_line_count(path: &std::path::Path, want: usize, timeout: Duration) -> usize {
+            let t0 = std::time::Instant::now();
+            loop {
+                if path.is_file() {
+                    if let Ok(s) = std::fs::read_to_string(path) {
+                        let n = s.lines().count();
+                        if n >= want {
+                            return n;
+                        }
+                    }
+                }
+                assert!(
+                    t0.elapsed() < timeout,
+                    "timed out waiting for {want} lines in {}",
+                    path.display()
+                );
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
+
         #[test]
         fn a_harness_that_exits_early_fails_fast_with_its_output_in_the_log() {
             let d = tmp("early");
@@ -821,10 +841,8 @@ S((host, int(port)), H).serve_forever()
 
             // Eager warm fails once and caches the error.
             b.warm();
-            let count_after_warm = std::fs::read_to_string(&count_file)
-                .unwrap()
-                .lines()
-                .count();
+            let count_after_warm =
+                wait_file_line_count(&count_file, 1, Duration::from_secs(2));
             assert_eq!(count_after_warm, 1);
 
             // First connection() consumes cached error without re-spawning.

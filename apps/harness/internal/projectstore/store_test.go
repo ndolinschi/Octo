@@ -31,6 +31,22 @@ func create(t *testing.T, s *Store, name string, folders ...Folder) *DB {
 	return db
 }
 
+func TestCreateProjectEmptyAccessDefaultsSupervised(t *testing.T) {
+	ctx := context.Background()
+	s := newStore(t)
+	db, err := s.Create(ctx, NewProject{Name: "p", ModelsJSON: `{}`, MaxDepth: 3, Access: ""})
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := db.Info(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Access != AccessSupervised {
+		t.Fatalf("Access = %q, want supervised", info.Access)
+	}
+}
+
 func TestProjectLifecycle(t *testing.T) {
 	ctx := context.Background()
 	s := newStore(t)

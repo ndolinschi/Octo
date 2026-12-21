@@ -11,6 +11,19 @@ import (
 	"time"
 )
 
+func TestSandbox_BootstrapInterruptIsTimeout(t *testing.T) {
+	t.Parallel()
+	const timeout = time.Millisecond
+	_, err := NewQuickJSEngine().Run(context.Background(), ExecRequest{
+		Code:    `return 1;`,
+		Timeout: timeout,
+		Limits:  Limits{Timeout: timeout},
+	})
+	if !errors.Is(err, ErrTimeout) {
+		t.Fatalf("expected ErrTimeout, got %v", err)
+	}
+}
+
 func TestSandbox_TimeoutInterruptsInfiniteLoop(t *testing.T) {
 	t.Parallel()
 	start := time.Now()
