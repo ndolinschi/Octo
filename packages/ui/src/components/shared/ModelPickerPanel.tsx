@@ -12,7 +12,7 @@ import {
   useModelPicker,
   type PickerRow,
 } from "../../lib/providers";
-import { useApp } from "../../state/app";
+import { useAppBridge } from "../../state/app";
 import { useShell } from "../../state/shell";
 import { Button } from "../primitives/Button";
 import { Glyph } from "../primitives/Glyph";
@@ -43,7 +43,7 @@ type More = { kind: "more"; key: string; label: string };
  * type a name, Enter), and "Refresh models" in the header. One name per row; the raw id is the tooltip.
  */
 export function ModelPickerPanel(props: ModelPickerProps & { anchor: RefObject<HTMLButtonElement | null>; side: "top" | "bottom"; onClose(): void }) {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const { openConnect } = useShell();
   const current = parseAcp(props.value);
   const [query, setQuery] = useState(props.openRequest?.query ?? "");

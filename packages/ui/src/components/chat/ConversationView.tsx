@@ -36,7 +36,7 @@ const InlineNotes = lazy(() => import("./InlineNotes").then((m) => ({ default: m
 import { useOrchestratorComposer } from "./useOrchestratorComposer";
 import { StreakLayer } from "../primitives/StreakLayer";
 import { STREAK_EMPTY } from "../../lib/streakPresets";
-import { useApp } from "../../state/app";
+import { useAppBridge, useAppState } from "../../state/app";
 /** An Agent tab's read-only bar loads with the first Agent tab, like its header (a 40px placeholder keeps the row's height). */
 const ObserverBar = lazy(() => import("./ObserverBar").then((m) => ({ default: m.ObserverBar })));
 import { useBackdrop } from "../primitives/backdrop";
@@ -44,6 +44,7 @@ const StickyPrompt = lazy(() => import("./StickyPrompt").then((m) => ({ default:
 import { transcriptPart } from "./transcriptPart";
 const Transcript = transcriptPart.Component;
 import { Presence } from "../primitives/Presence";
+import { BenchProfile } from "../../lib/benchRenders";
 
 /** The rewind dialog loads when first asked for (parity B5). */
 const RewindDialog = lazy(() => import("./RewindDialog").then((m) => ({ default: m.RewindDialog })));
@@ -97,7 +98,9 @@ export function ConversationView(props: { agentId: string; tab?: TabId }) {
   const rewindLast = useCallback(() => rewindRef.current?.(), []);
   return (
     <InlineNotesProvider rewindLast={rewindLast}>
-      <ConversationBody {...props} rewindRef={rewindRef} />
+      <BenchProfile id="conv">
+        <ConversationBody {...props} rewindRef={rewindRef} />
+      </BenchProfile>
     </InlineNotesProvider>
   );
 }
@@ -105,7 +108,8 @@ export function ConversationView(props: { agentId: string; tab?: TabId }) {
 function ConversationBody({ agentId, tab = CHAT, rewindRef }: { agentId: string; tab?: TabId; rewindRef: { current: (() => void) | undefined } }) {
   const ws = useOptionalWorkspace();
   const slots = useChatSlots();
-  const { theme, backdrop: appBackdrop, bridge, projects } = useApp();
+  const bridge = useAppBridge();
+  const { theme, backdrop: appBackdrop, projects } = useAppState();
   const { project, state, running, ensureMessages, projectId, loadFailures, reload } = useProject();
   const agent = state.agents[agentId];
   const messages = state.messages[agentId];
@@ -355,19 +359,23 @@ function ConversationBody({ agentId, tab = CHAT, rewindRef }: { agentId: string;
                   </Suspense>
                 )}
                 <Suspense fallback={null}>
-                  <Transcript
-                    agent={agent}
-                    messages={messages ?? []}
-                    loaded={messages !== undefined}
-                    now={now}
-                    watched={watched}
-                    speaker={agent?.parent_id === null ? (project?.name ?? "Assistant") : roleName(agent)}
-                    promptAuthor={isOrchestrator ? "You" : parent ? (parent.parent_id === null ? (project?.name ?? "Assistant") : roleName(parent)) : "Parent"}
-                    hideFirstPrompt={!isOrchestrator}
-                    onKeepEditing={isOrchestrator ? keepEditing : undefined}
-                    onRewind={isOrchestrator && bridge.rewind ? restoreTo : undefined}
-                    revealNeeds={isOrchestrator ? revealNeeds : undefined}
-                  />
+                  <BenchProfile id="transcript">
+                    <Transcript
+                      agent={agent}
+                      messages={messages ?? []}
+                      loaded={messages !== undefined}
+                      now={now}
+                      watched={watched}
+                      speaker={agent?.parent_id === null ? (project?.name ?? "Assistant") : roleName(agent)}
+                      promptAuthor={
+                        isOrchestrator ? "You" : parent ? (parent.parent_id === null ? (project?.name ?? "Assistant") : roleName(parent)) : "Parent"
+                      }
+                      hideFirstPrompt={!isOrchestrator}
+                      onKeepEditing={isOrchestrator ? keepEditing : undefined}
+                      onRewind={isOrchestrator && bridge.rewind ? restoreTo : undefined}
+                      revealNeeds={isOrchestrator ? revealNeeds : undefined}
+                    />
+                  </BenchProfile>
                 </Suspense>
                 {isOrchestrator && (
                   <Suspense fallback={null}>

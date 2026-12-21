@@ -3,7 +3,7 @@ import { ChevronDown, ChevronRight, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { errorMessage } from "../../lib/format";
 import { describeRule } from "../../lib/v7/rules";
-import { useApp } from "../../state/app";
+import { useAppBridge } from "../../state/app";
 import { Button } from "../primitives/Button";
 import { IconButton } from "../primitives/IconButton";
 import { Notice } from "../primitives/Notice";
@@ -16,7 +16,7 @@ type Load = { kind: "loading" } | { kind: "ready"; rules: ApprovalRule[] } | { k
  * remove button (the request is asked about again from then on). Hidden when the harness cannot list them.
  */
 export function ApprovalRules({ projectId }: { projectId: string }) {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const [open, setOpen] = useState(false);
   const [load, setLoad] = useState<Load>({ kind: "loading" });
   const [problem, setProblem] = useState<string | null>(null);

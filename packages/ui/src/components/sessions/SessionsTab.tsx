@@ -5,7 +5,7 @@ import { useHistoryLayer } from "../../lib/historyLayer";
 import { usePhone } from "../../lib/phone";
 import { useNow } from "../../lib/hooks";
 import { FILTERS, filterCounts, parentOf, toggleOpen, visibleNodes, type SessionFilter } from "../../lib/sessions/model";
-import { useApp } from "../../state/app";
+import { useAppBridge } from "../../state/app";
 import { toolTab } from "../../state/workspace/layout";
 import { useOptionalWorkspace } from "../../state/workspace/WorkspaceProvider";
 import { useProject } from "../../state/project";
@@ -32,7 +32,7 @@ const MoveToWorktreeDialog = lazy(() => import("../shared/MoveToWorktreeDialog")
  * transcript, handed in by the dock.
  */
 export function SessionsTab(props: { renderTranscript: TranscriptSlot; onOpenInTab?: ((id: string) => void) | undefined }) {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const { state, project, projectId, applySession } = useProject();
   const list = state.sessions.list;
   const actions = useSessionActions();

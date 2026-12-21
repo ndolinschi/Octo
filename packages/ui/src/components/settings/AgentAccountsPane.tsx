@@ -2,7 +2,7 @@ import type { Provider } from "@octo/agent-client";
 import { useId, useState } from "react";
 import { accountBase, accountsOf, agentBaseLabel, defaultAccountName, refreshProviders, suggestedAccountDir, useProviders } from "../../lib/providers";
 import { errorMessage, structuredError } from "../../lib/format";
-import { useApp } from "../../state/app";
+import { useAppBridge } from "../../state/app";
 import { Button } from "../primitives/Button";
 import { FieldRow } from "../primitives/FieldRow";
 import { Notice } from "../primitives/Notice";
@@ -19,7 +19,7 @@ import { SectionTitle } from "./ProviderParts";
  * the folder in with the CLI (the account's own detail shows the command).
  */
 export function AgentAccounts({ agent, onOpen }: { agent: Provider; onOpen?: (id: string) => void }) {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const providers = useProviders(bridge);
   const all = providers.status === "loading" ? [] : (providers.list?.providers ?? []);
   const accounts = accountsOf(all, agent.id);
@@ -116,7 +116,7 @@ export function AgentAccounts({ agent, onOpen }: { agent: Provider; onOpen?: (id
  * unless Octo created the folder (`account_owned`) and the person ticks "Also delete its login folder" while confirming.
  */
 export function AccountFacts({ account, onRemoved }: { account: Provider; onRemoved?: () => void }) {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const providers = useProviders(bridge);
   const all = providers.status === "loading" ? [] : (providers.list?.providers ?? []);
   const agent = accountBase(all, account);

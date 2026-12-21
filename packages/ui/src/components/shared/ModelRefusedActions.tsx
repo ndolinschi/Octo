@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { errorMessage } from "../../lib/format";
 import { USE_ANYWAY_NOTE, recheckAgent } from "../../lib/providers";
-import { useApp } from "../../state/app";
+import { useAppBridge } from "../../state/app";
 import { Button } from "../primitives/Button";
 
 /**
@@ -10,7 +10,7 @@ import { Button } from "../primitives/Button";
  * anyway" repeats the request with `force_unverified`.
  */
 export function ModelRefusedActions({ provider, onRetry, onForce }: { provider: string; onRetry(): void; onForce(): void }) {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const [running, setRunning] = useState(false);
   const [note, setNote] = useState("");
   const check = () => {

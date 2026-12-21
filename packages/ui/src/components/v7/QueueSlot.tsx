@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { QueueState } from "@octo/agent-client";
 import { steerUnsupportedFor } from "../../lib/v7/steerQueue";
-import { useApp } from "../../state/app";
+import { useAppBridge } from "../../state/app";
 import { useProject } from "../../state/project";
 import { useSessionScope } from "../../state/session";
 import { QueueList } from "./QueueList";
@@ -18,13 +18,13 @@ export type QueueSlotProps = {
  * Mount directly above the composer.
  */
 export function QueueSlot(props: QueueSlotProps) {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   if (!bridge.getQueue || !bridge.removeQueued || !bridge.sendQueuedNow || !bridge.resumeQueue || !bridge.clearQueue) return null;
   return <Live {...props} />;
 }
 
 function Live({ onCount }: QueueSlotProps) {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const { projectId, project, synced, state, kept } = useProject();
   // Decision 99: the queue as last read (this project shown before) paints with the conversation; the read updates it.
   const key = useSessionScope()?.sessionId ?? "";

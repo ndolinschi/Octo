@@ -3,7 +3,7 @@ import { commentsCodec, formatComments, type CodeComment } from "../lib/comments
 import { fileKey } from "../lib/files";
 import { PREFS, usePersistentState } from "../lib/storage";
 import { useLatest } from "../lib/hooks";
-import { useApp } from "./app";
+import { useAppBridge } from "./app";
 import { useCode } from "./code";
 import { useProject } from "./project";
 import { createRequiredContext } from "../lib/context";
@@ -43,7 +43,7 @@ const newId = () => `c${Date.now().toString(36)}${(seq++).toString(36)}`;
  * sent with the next message. Persisted in `localStorage["octo.comments.{projectId}"]`.
  */
 export function CommentsProvider({ children }: { children: ReactNode }) {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const { projectId } = useProject();
   const code = useCode();
   const [comments, setComments] = usePersistentState(PREFS.comments(projectId), commentsCodec);

@@ -6,7 +6,7 @@ import { errorCode, errorMessage, timeAgo } from "../../lib/format";
 import { useLatest, useNow } from "../../lib/hooks";
 import { planError } from "../../lib/modeLabels";
 import { planTitle } from "../../lib/planTitle";
-import { useApp } from "../../state/app";
+import { useAppBridge } from "../../state/app";
 import {
   dropPlansFromTurn,
   filterPlansBeforeTurn,
@@ -63,7 +63,7 @@ function initialScopeState(scope: string, cached: readonly Plan[] | undefined): 
  * lets the user read each plan in full, copy it, open it in its own tab, or approve and run a pending plan.
  */
 export function PlansPane() {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const { projectId, running, onEvent } = useProject();
   const scope = useSessionScope();
   const sessionId = scope?.sessionId ?? null;

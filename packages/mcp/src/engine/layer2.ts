@@ -87,8 +87,6 @@ export class EscalationLadderStateMachine {
   liveContextTokens: number;
   weakReasoningBurnNoProgress = 0;
   failuresSinceStrong = 0;
-  readonly history: StepDecision[] = [];
-
   constructor(cbCfg: CircuitBreakerConfig = DEFAULT_CIRCUIT_BREAKER, compCfg: CompactionConfig = DEFAULT_COMPACTION, initialContextTokens = 3500) {
     this.cb = cbCfg;
     this.comp = compCfg;
@@ -232,7 +230,6 @@ export class EscalationLadderStateMachine {
         compaction_cost_tokens_out: 0,
         compaction_summarizer_tier: 0,
       };
-      this.history.push(dec);
       return dec;
     }
 
@@ -334,7 +331,6 @@ export class EscalationLadderStateMachine {
       compaction_cost_tokens_out: compOut,
       compaction_summarizer_tier: compTier,
     };
-    this.history.push(dec);
     return dec;
   }
 }

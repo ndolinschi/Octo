@@ -2,7 +2,7 @@ import type { AdhocCommandInput, CommandSuggestion, ProjectCommand } from "@octo
 import { Play } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { errorMessage } from "../../lib/format";
-import { useApp } from "../../state/app";
+import { useAppBridge } from "../../state/app";
 import { useProject } from "../../state/project";
 import { Button } from "../primitives/Button";
 import { Dialog } from "../primitives/Dialog";
@@ -25,7 +25,7 @@ export function StartProcessDialog(props: {
   onStart(input: AdhocCommandInput): Promise<void>;
   onClose(): void;
 }) {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const { projectId } = useProject();
   const workspaceId = props.workspaceId && props.workspaceId !== "shared" ? props.workspaceId : undefined;
   const [name, setName] = useState("");

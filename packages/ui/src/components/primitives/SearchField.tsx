@@ -98,7 +98,7 @@ export function SearchField({
             props.onChange("");
           }
         }}
-        className="h-full min-w-0 flex-1 bg-transparent text-sm text-fg placeholder:text-fg-3 focus:outline-none focus-visible:shadow-none touch:text-input-touch [&::-webkit-search-cancel-button]:hidden"
+        className="h-full min-w-0 flex-1 bg-transparent text-sm text-fg placeholder:text-placeholder focus:outline-none focus-visible:shadow-none touch:text-input-touch [&::-webkit-search-cancel-button]:hidden"
         {...props.inputProps}
       />
       {(props.clearButton ?? true) && props.value !== "" ? (

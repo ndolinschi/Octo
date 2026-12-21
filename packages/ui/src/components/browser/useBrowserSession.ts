@@ -11,7 +11,7 @@ import {
 import { extractLocalUrls } from "../../lib/commands/urls";
 import { errorMessage } from "../../lib/format";
 import { runningRuns } from "../../lib/projectRuns";
-import { useApp } from "../../state/app";
+import { useAppBridge } from "../../state/app";
 import { setBrowserTabPins, updateBrowserTabState, useBrowserTabState } from "../../state/browserTabs";
 import { stageDesignNotes } from "../../state/designNotes";
 import { useProject } from "../../state/project";
@@ -32,7 +32,7 @@ const EMPTY_FRAME = { src: null, srcdoc: null, nonce: "", proxyOrigin: null, err
  * `useInspectorBridge` events, live CSS/text revert, staging to Chat, and batch sending.
  */
 export function useBrowserSession(browserId: string, stageRef: RefObject<HTMLElement | null>, iframeRef: RefObject<HTMLIFrameElement | null>) {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const { projectId, state, parallel, send, sendIn } = useProject();
   const ws = useOptionalWorkspace();
   const focusedSessionId = ws?.focusedSessionId;

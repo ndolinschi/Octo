@@ -8,7 +8,7 @@ import { PANEL_COLUMN } from "../../lib/panelColumn";
 import { useBatched, useLatest } from "../../lib/hooks";
 import { useStickToBottom } from "../../lib/useStickToBottom";
 import { settingsHref } from "../../lib/route";
-import { useApp } from "../../state/app";
+import { useAppBridge } from "../../state/app";
 import { useProject } from "../../state/project";
 import { useSidePending, useStreamStore } from "../../state/streamStore";
 import { toolTab } from "../../state/workspace/layout";
@@ -75,7 +75,7 @@ export function SidePanel() {
 }
 
 function SidePanelBody() {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const { projectId, project, state, askSide, loadSide, clearSide, update } = useProject();
   const streamStore = useStreamStore();
   const ws = useOptionalWorkspace();

@@ -2,7 +2,7 @@ import type { Agent, Message, ProjectSession } from "@octo/agent-client";
 import { useEffect, useMemo, useState } from "react";
 import { errorMessage } from "../../lib/format";
 import { placeholderAgent } from "../../lib/sessions/model";
-import { useApp } from "../../state/app";
+import { useAppBridge } from "../../state/app";
 import { useProject } from "../../state/project";
 
 export type SessionConversation =
@@ -19,7 +19,7 @@ type Read = { key: string; messages: Message[]; boundary?: string } | { key: str
  * the session's activity or state moves on (`session.updated`), and keeps showing the old text meanwhile.
  */
 export function useSessionConversation(session: ProjectSession): SessionConversation {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const { projectId, project, state, ensureMessages, parallel } = useProject();
   const orchestrator = project ? state.agents[project.orchestrator_agent_id] : undefined;
   // Parallel sessions: every main session is its own root's conversation, live like the default one.

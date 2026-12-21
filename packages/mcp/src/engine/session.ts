@@ -1,10 +1,11 @@
 import { performance } from "node:perf_hooks";
 import { randomUUID } from "node:crypto";
 
+import { RingBuffer, BoundedMap } from "../bounded-map.js";
 import { compactionCallCost, computeCliffAwareCostUsd, type PricingProfile } from "./economics.js";
 import { Layer1Router } from "./layer1.js";
 import { DEFAULT_CIRCUIT_BREAKER, DEFAULT_COMPACTION, EscalationLadderStateMachine } from "./layer2.js";
-import { createDefaultContextPolicy } from "./layer3.js";
+import { getDefaultContextPolicy } from "./layer3.js";
 import type { ContextAction, Layer1RouteResult } from "./types.js";
 import {
   EFFORTS,
@@ -18,6 +19,9 @@ import {
   type UnifiedStepDecision,
 } from "./types.js";
 
+const MAX_STEP_DECISIONS = 200;
+export const MAX_ENGINE_SESSIONS = 256;
+
 export class UnifiedOctoSession {
   readonly sm: EscalationLadderStateMachine;
   toolOutputTokens: number;
@@ -25,7 +29,7 @@ export class UnifiedOctoSession {
   turnsSinceL3Action = 0;
   cacheHitStreak = 0;
   stepCount = 0;
-  readonly recentTurnDeltas: number[] = [];
+  readonly recentTurnDeltas = new RingBuffer<number>(5);
   readonly steps: UnifiedStepDecision[] = [];
   cacheHits = 0;
   cacheMisses = 0;
@@ -69,9 +73,8 @@ export class UnifiedOctoSession {
     let l3ForceSubagent = false;
 
     if (this.enableLayer3) {
-      const avgDelta = this.recentTurnDeltas.length
-        ? Math.floor(this.recentTurnDeltas.slice(-5).reduce((a, b) => a + b, 0) / Math.min(5, this.recentTurnDeltas.length))
-        : Math.max(3500, tel.tokens_in + tel.tokens_out);
+      const deltas = this.recentTurnDeltas.toArray();
+      const avgDelta = deltas.length ? Math.floor(deltas.reduce((a, b) => a + b, 0) / deltas.length) : Math.max(3500, tel.tokens_in + tel.tokens_out);
 
       const curTier = this.sm.activeMainTier ?? ml.tier;
       const [curInR, curOutR] = STANDARD_3TIER_RATES[curTier] ?? [3, 15];
@@ -88,21 +91,23 @@ export class UnifiedOctoSession {
         subagent_p_out: STANDARD_3TIER_RATES[0]![1],
         static_sys_tokens: 4000,
       };
-      this.engine.contextPolicy.p = dynProfile;
 
-      const [action] = this.engine.contextPolicy.decide({
-        context_tokens: ctxBeforeL3,
-        tool_output_tokens: Math.min(this.toolOutputTokens, ctxBeforeL3),
-        maskable_tool_tokens: Math.min(this.maskableToolTokens, this.toolOutputTokens, ctxBeforeL3),
-        stale_turn_ratio: options.stale_turn_ratio ?? 0.1,
-        topic_similarity_drop: options.topic_similarity_drop ?? 0.1,
-        estimated_remaining_turns: Math.max(1, options.remaining_turns_est ?? 12),
-        cache_hit_streak: this.cacheHitStreak,
-        upcoming_tool_tokens: options.upcoming_tool_tokens ?? 0,
-        turns_since_last_action: this.turnsSinceL3Action,
-        avg_new_tokens_per_turn: avgDelta,
-        avg_out_tokens_per_turn: Math.max(500, tel.tokens_out),
-      });
+      const [action] = this.engine.contextPolicy.decide(
+        {
+          context_tokens: ctxBeforeL3,
+          tool_output_tokens: Math.min(this.toolOutputTokens, ctxBeforeL3),
+          maskable_tool_tokens: Math.min(this.maskableToolTokens, this.toolOutputTokens, ctxBeforeL3),
+          stale_turn_ratio: options.stale_turn_ratio ?? 0.1,
+          topic_similarity_drop: options.topic_similarity_drop ?? 0.1,
+          estimated_remaining_turns: Math.max(1, options.remaining_turns_est ?? 12),
+          cache_hit_streak: this.cacheHitStreak,
+          upcoming_tool_tokens: options.upcoming_tool_tokens ?? 0,
+          turns_since_last_action: this.turnsSinceL3Action,
+          avg_new_tokens_per_turn: avgDelta,
+          avg_out_tokens_per_turn: Math.max(500, tel.tokens_out),
+        },
+        dynProfile,
+      );
       l3Action = action;
 
       if (l3Action === "keep" && ctxBeforeL3 + tel.tokens_in > Math.floor(0.95 * this.cliffTokens)) {
@@ -266,6 +271,9 @@ export class UnifiedOctoSession {
       total_decision_ms: l1.l1_ms + l2Ms + l3Ms,
     };
     this.steps.push(unified);
+    while (this.steps.length > MAX_STEP_DECISIONS) {
+      this.steps.shift();
+    }
     return unified;
   }
 
@@ -297,8 +305,8 @@ export class UnifiedOctoSession {
 
 export class OctoCompositionEngine {
   readonly layer1: Layer1Router;
-  readonly contextPolicy = createDefaultContextPolicy();
-  private readonly sessions = new Map<string, UnifiedOctoSession>();
+  readonly contextPolicy = getDefaultContextPolicy();
+  private readonly sessions = new BoundedMap<string, UnifiedOctoSession>(MAX_ENGINE_SESSIONS);
 
   constructor(modelsDir?: string) {
     this.layer1 = new Layer1Router(modelsDir ?? process.env.OCTO_ML_MODELS_DIR);

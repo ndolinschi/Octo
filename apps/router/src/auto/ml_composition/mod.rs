@@ -5,14 +5,23 @@ mod layer2;
 mod layer3;
 mod routes;
 mod session;
+mod validate;
+
+pub use validate::{
+    validate_remaining_turns, validate_session_id, validate_sidecar_url, MAX_REMAINING_TURNS,
+    MAX_SESSIONS, MAX_SESSION_ID_LEN, RECENT_TURN_DELTAS_CAP, RUNG_HISTORY_CAP,
+    SIDECAR_RESPONSE_MAX_BYTES,
+};
 
 pub use config::{
-    CascadeMode, MlCompositionSettings, ModelConfig, OodGateConfig, PresetThresholds,
+    default_v7_config, CascadeMode, MlCompositionSettings, ModelConfig, OodGateConfig,
+    PresetThresholds,
 };
 pub use language::detect_non_english;
 pub use layer1::{
-    blend_probs, cascade_route, tier_to_band, CalibratedFallbackBackend, Layer1Output,
-    Layer1Router, MlRouterBackend, MlRouterSignal, EFFORTS, EXEC_MODES, LEARNED_VERSION, TIERS,
+    blend_probs, cascade_route, tier_to_band, CalibratedFallbackBackend, HttpSidecarBackend,
+    Layer1Output, Layer1Router, MlRouterBackend, MlRouterSignal, EFFORTS, EXEC_MODES,
+    LEARNED_VERSION, TIERS,
 };
 pub use layer2::{
     context_rot_penalty, CircuitBreakerConfig, CompactionConfig, EscalationDecision,
