@@ -16,7 +16,8 @@ const TONE: Record<Tone, { icon: LucideIcon; text: string; glyph: string }> = {
 /**
  * A message about what just happened or what is wrong (decision 90; replaces the five Notice / Banner / ErrorLine
  * look-alikes and the 19 hand-written `text-xs text-err` lines). Tone is carried by the glyph and the text colour only:
- * no coloured border, fill or pulse (decision 81). The role is set here: `alert` for `error`, `status` otherwise.
+ * no coloured border, fill or pulse (decision 81). The role defaults to `alert` for `error`, `status` otherwise; pass `role="none"`
+ * for historical or in-flow copy that must not become a live region.
  * Every error says what to do next (rule 20): put it in `children` or give an `action`.
  *
  * - `tone`: `info`, `warn`, `error`, `success`.
@@ -38,12 +39,17 @@ export function Notice(props: {
   /** `block`: a command to run, in the copy line. */
   command?: string;
   className?: string;
+  /** Live region role; `none` omits `role` so assistive tech does not announce on render. */
+  role?: "alert" | "status" | "none";
 }) {
   const tone = TONE[props.tone ?? "info"];
-  const role = props.tone === "error" ? "alert" : "status";
+  const role = props.role === "none" ? undefined : (props.role ?? (props.tone === "error" ? "alert" : "status"));
   if (props.form === "block") {
     return (
-      <div role={role} className={cn("octo-in-card flex min-w-0 items-start gap-2 rounded-md bg-raised p-card text-sm shadow-card", props.className)}>
+      <div
+        {...(role ? { role } : {})}
+        className={cn("octo-in-card flex min-w-0 items-start gap-2 rounded-md bg-raised p-card text-sm shadow-card", props.className)}
+      >
         <Glyph icon={tone.icon} size={16} className={cn("mt-0.5 shrink-0", tone.glyph)} />
         <div className="flex min-w-0 flex-1 flex-col gap-2">
           {(props.title || props.children) && (
@@ -59,7 +65,7 @@ export function Notice(props: {
     );
   }
   return (
-    <div role={role} className={cn("flex min-w-0 items-start gap-2 text-xs", tone.text, props.className)}>
+    <div {...(role ? { role } : {})} className={cn("flex min-w-0 items-start gap-2 text-xs", tone.text, props.className)}>
       <span aria-hidden className="grid h-4 shrink-0 place-items-center">
         <Glyph icon={tone.icon} size={14} className={tone.glyph} />
       </span>

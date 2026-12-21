@@ -163,7 +163,11 @@ export function ActivityRow(props: {
       />
       {overlay && <span data-row-actions>{props.trailing}</span>}
       {/* On the row's text line (16 glyph + 8 gap), as what a row opens: it stood 8px right of the text it explains. */}
-      {props.error && <p className="-mt-1 truncate pb-1 pl-6 text-xs text-err">{props.error}</p>}
+      {props.error && (
+        <p className="-mt-1 truncate pb-1 pl-6 text-xs text-err" title={typeof props.error === "string" ? props.error : undefined}>
+          {props.error}
+        </p>
+      )}
       {props.note && <p className="-mt-1 truncate pb-1 pl-6 text-xs text-fg-3">{props.note}</p>}
       {mounted && (
         <div data-activity-drawer data-open={shown || undefined} inert={!shown || undefined} aria-hidden={!shown || undefined} className="octo-drawer-rows">

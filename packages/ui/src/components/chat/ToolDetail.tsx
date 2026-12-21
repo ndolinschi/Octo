@@ -25,7 +25,7 @@ import { stepState } from "../../lib/turnEnding";
 import { HighlightedCode } from "../shared/Markdown";
 import { PluginSlot } from "../shared/PluginSlot";
 import { EditBody } from "./tools/EditBody";
-import { BodyFrame, INSET, useCallTimes, type RawCall } from "./tools/parts";
+import { BodyFrame, INSET, ToolFailure, useCallTimes, type RawCall } from "./tools/parts";
 import { ReadBody } from "./tools/ReadBody";
 import { ShellBody } from "./tools/ShellBody";
 import { useTranscript } from "./transcriptContext";
@@ -149,7 +149,7 @@ function SkillBody({ use, output, failed, raw }: { use: ToolUse; output: string 
   return (
     <BodyFrame kind="skill" raw={raw} lead={skillName ? <span className="font-mono text-xs">{skillName}</span> : <span>Skill</span>}>
       {failed ? (
-        <p className={cn(INSET, "text-err")}>{failed}</p>
+        <ToolFailure>{failed}</ToolFailure>
       ) : body ? (
         <div className={cn("max-h-96 overflow-y-auto", INSET)}>
           <Suspense fallback={<pre className="font-mono text-xs leading-5 whitespace-pre-wrap text-fg-2">{body}</pre>}>
@@ -186,7 +186,7 @@ function OtherBody({ use, kind, output, failed, raw }: { use: ToolUse; kind: Too
         </dl>
       )}
       {failed ? (
-        <p className={cn(INSET, pairs.length > 0 && "border-t border-line", "text-err")}>{failed}</p>
+        <ToolFailure bordered={pairs.length > 0}>{failed}</ToolFailure>
       ) : (
         output !== null && output.trim() !== "" && <ResultView body={output} bordered={pairs.length > 0} />
       )}

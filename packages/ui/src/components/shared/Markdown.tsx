@@ -114,6 +114,9 @@ function StandardCodeBlock({ code, lang }: { code: string; lang: string | undefi
   return (
     // Card inset 12 on all sides: a 20px caption row, 8 below it, then 20px code lines.
     <div className="octo-code-surface my-3 overflow-hidden p-card">
+      <span aria-live="polite" className="sr-only">
+        {copied ? "Copied to clipboard" : ""}
+      </span>
       <div className="mb-2 flex h-5 items-center gap-1">
         <span className="min-w-0 truncate font-mono text-xs text-fg-3">{lang ?? "text"}</span>
         <span className="-my-0.5 -mr-2 ml-auto flex items-center gap-0.5">

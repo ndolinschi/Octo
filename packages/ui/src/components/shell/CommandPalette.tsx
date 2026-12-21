@@ -809,7 +809,7 @@ export function CommandPalette(props: {
             );
           })}
           {!flat.length && (
-            <p className="px-2 py-6 text-center text-sm text-fg-3">
+            <p className="px-4 py-8 text-center text-sm text-pretty text-fg-3">
               {query.trim() ? `No matches for “${query.trim()}”` : effectiveCategory === "files" ? "No files in this project yet" : "No matches"}
             </p>
           )}
