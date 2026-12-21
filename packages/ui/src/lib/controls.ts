@@ -50,11 +50,11 @@ export const CONTROL: Record<ControlSize, ControlSpec> = {
 /**
  * The one look of a text field (decision 90c, the majority treatment of the code base): 8px radius, `field-edge` (a hairline
  * no brighter than a card's edge: polish trial T3), `panel` surface (recessed inside a raised card), 13px text (16px on touch so
- * iOS does not zoom), the placeholder in plain `fg-3` (was `fg-3/60` italic, 3.3:1), and ONE focus indicator for every field primitive:
+ * iOS does not zoom), the placeholder token `placeholder` (≥ 4.5:1 on raised surfaces; was plain `fg-3` / `fg-3/60`), and ONE focus indicator for every field primitive:
  * the border becomes `fg` and the global shadow ring is switched off. Validation error: `aria-invalid` colours the border.
  */
 export const FIELD_BASE =
-  "rounded-md border border-field-edge bg-panel text-sm text-fg placeholder:text-fg-3 transition-[border-color] duration-fast hover:not-focus:not-disabled:not-aria-invalid:border-line-hover focus:border-fg focus:outline-none focus-visible:shadow-none aria-invalid:border-err disabled:opacity-50";
+  "rounded-md border border-field-edge bg-panel text-sm text-fg placeholder:text-placeholder transition-[border-color] duration-fast hover:not-focus:not-disabled:not-aria-invalid:border-line-hover focus:border-fg focus:outline-none focus-visible:shadow-none aria-invalid:border-err disabled:text-fg-3 disabled:opacity-100";
 
 export const FIELD = `${FIELD_BASE} touch:text-input-touch`;
 

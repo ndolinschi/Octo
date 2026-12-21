@@ -48,7 +48,7 @@ export const Chip = forwardRef<
       title={tip ?? `${name}: ${label}`}
       aria-expanded={open}
       className={cn(
-        "touch-hit flex min-w-0 shrink-0 press items-center gap-1.5 disabled:pointer-events-none disabled:opacity-50",
+        "touch-hit flex min-w-0 shrink-0 press items-center gap-1.5 disabled:pointer-events-none disabled:text-fg-3 disabled:opacity-100",
         pill ? "rounded-full" : "rounded-sm",
         spec.h,
         spec.text,
