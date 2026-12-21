@@ -7,6 +7,13 @@ import {
   describeChrome,
   dragElement,
   isDragTarget,
+  isLinuxDesktop,
+  LINUX_BUTTON_COUNT,
+  LINUX_BUTTON_SIZE,
+  LINUX_CONTROLS_GAP,
+  LINUX_CONTROLS_WIDTH,
+  LINUX_INSET_END,
+  linuxPreview,
   MAC_CONTROLS_CENTER_Y,
   MAC_INSET_START,
   MAC_LIGHT_PITCH,
@@ -20,14 +27,27 @@ import {
 
 const MAC = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15";
 const LINUX = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15";
+const ANDROID = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36";
+const WINDOWS = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36";
 
-test("only the macOS app overlays the title bar and reserves the traffic lights", () => {
+test("macOS and desktop Linux apps overlay the title bar and reserve their controls", () => {
   assert.deepEqual(chromeFor(true, MAC, false), { overlay: true, insetStart: MAC_INSET_START, insetEnd: 0, controlsCenterY: MAC_CONTROLS_CENTER_Y });
-  assert.deepEqual(chromeFor(true, LINUX, false), { overlay: false, insetStart: 0, insetEnd: 0 });
+  assert.deepEqual(chromeFor(true, LINUX, false), { overlay: true, insetStart: 0, insetEnd: LINUX_INSET_END });
+  assert.deepEqual(chromeFor(true, LINUX, true), { overlay: true, insetStart: 0, insetEnd: LINUX_INSET_END });
   assert.deepEqual(chromeFor(false, MAC, false), { overlay: false, insetStart: 0, insetEnd: 0 });
+  assert.deepEqual(chromeFor(false, LINUX, false), { overlay: false, insetStart: 0, insetEnd: 0 });
+  assert.deepEqual(chromeFor(true, ANDROID, false), { overlay: false, insetStart: 0, insetEnd: 0 });
+  assert.deepEqual(chromeFor(true, WINDOWS, false), { overlay: false, insetStart: 0, insetEnd: 0 });
+  assert.equal(isLinuxDesktop(true, LINUX), true);
+  assert.equal(isLinuxDesktop(true, ANDROID), false);
+  assert.equal(isLinuxDesktop(false, LINUX), false);
+  assert.equal(LINUX_CONTROLS_WIDTH, LINUX_BUTTON_COUNT * LINUX_BUTTON_SIZE + (LINUX_BUTTON_COUNT - 1) * BAR_BUTTON_GAP);
+  assert.equal(LINUX_CONTROLS_WIDTH, 92);
+  assert.equal(LINUX_INSET_END, LINUX_CONTROLS_WIDTH + LINUX_CONTROLS_GAP);
+  assert.equal(LINUX_INSET_END, 108);
 });
 
-test("full screen has no traffic lights, so no inset", () => {
+test("macOS full screen has no traffic lights, so no inset", () => {
   assert.deepEqual(chromeFor(true, MAC, true), { overlay: true, insetStart: 0, insetEnd: 0, controlsCenterY: MAC_CONTROLS_CENTER_Y });
 });
 
@@ -71,6 +91,32 @@ test("the macOS window config places the lights where the chrome says", () => {
   assert.equal(MAC_INSET_START, 86);
 });
 
+test("the Linux window config disables native decorations and repeats base window fields", () => {
+  type Conf = { app: { windows: Record<string, unknown>[] } };
+  const read = (f: string) => JSON.parse(readFileSync(new URL(`../src-tauri/${f}`, import.meta.url), "utf8")) as Conf;
+  const conf = read("tauri.linux.conf.json");
+  const base = read("tauri.conf.json");
+  const win = conf.app.windows[0] ?? {};
+  assert.equal(win.decorations, false);
+  // The merge replaces the windows array: the platform window must repeat every field of the base window, same label.
+  for (const [k, v] of Object.entries(base.app.windows[0] ?? {})) assert.deepEqual(win[k], v, k);
+});
+
+test("Tauri capabilities allow window drag, resize, minimize, maximize, fullscreen, and close", () => {
+  const cap = JSON.parse(readFileSync(new URL("../src-tauri/capabilities/default.json", import.meta.url), "utf8")) as { permissions: string[] };
+  for (const perm of [
+    "core:window:allow-start-dragging",
+    "core:window:allow-toggle-maximize",
+    "core:window:allow-is-fullscreen",
+    "core:window:allow-minimize",
+    "core:window:allow-close",
+    "core:window:allow-is-maximized",
+    "core:window:allow-start-resize-dragging",
+  ]) {
+    assert.equal(cap.permissions.includes(perm), true, perm);
+  }
+});
+
 test("the debug line names the configured and the effective values", () => {
   const chrome = chromeFor(true, MAC, false);
   assert.equal(
@@ -80,9 +126,13 @@ test("the debug line names the configured and the effective values", () => {
   assert.equal(describeChrome({ enabled: true, configuredX: null, configuredY: null }, chrome).split("system default").length, 2);
 });
 
-test("the browser preview knob is only the two known values", () => {
+test("the browser preview knobs match only the known values", () => {
   assert.equal(macPreview("?demo=1&titlebar=mac"), "mac");
   assert.equal(macPreview("?titlebar=mac-fullscreen"), "mac-fullscreen");
   assert.equal(macPreview("?titlebar=win"), null);
+  assert.equal(macPreview("?titlebar=linux"), null);
   assert.equal(macPreview(""), null);
+  assert.equal(linuxPreview("?demo=1&titlebar=linux"), true);
+  assert.equal(linuxPreview("?titlebar=mac"), false);
+  assert.equal(linuxPreview(""), false);
 });

@@ -104,6 +104,10 @@ Check on your machine (`OCTO_DEBUG_CHROME=1`):
 3. If the lights are above or below the line, change `y` in `tauri.macos.conf.json` and `MAC_LIGHTS_Y` in `src/windowChrome.ts` by the offset in points (the lights move
    down as `y` grows) and restart. The configured values and the row's centre are also logged (web inspector console, and stderr as `octo chrome: ...`).
 
+## Integrated header bar (Linux)
+
+`src-tauri/tauri.linux.conf.json` (merged over `tauri.conf.json` on Linux) sets `decorations: false` so native GTK title bars are replaced by the app's 40px top row. `src/windowChrome.ts` reserves `LINUX_INSET_END` (108 px) at the right edge even in full screen, and the lazy-loaded `src/LinuxWindowChrome.tsx` renders Minimize, Maximize/Restore, and Close controls plus a 1px border and edge/corner resize handles (`startResizeDragging`, hidden while maximized or full screen). Preview in a browser dev server with `?demo=1&titlebar=linux`.
+
 ## Demo mode
 
 Open `http://localhost:1420/?demo=1` to run against an in-memory bridge (`createDemoBridge()` from `@octo/ui/demo`, loaded only for `?demo=`)
