@@ -40,15 +40,32 @@ export const MAC_CONTROLS_CENTER_Y = 20;
  */
 export const MAC_INSET_START = MAC_LIGHTS_X + 2 * MAC_LIGHT_PITCH + MAC_LIGHT_SIZE + BAR_BUTTON_GAP;
 
+/** Linux window controls (minimize, maximize/restore, close) at the top-right edge of the 40px header row. */
+export const LINUX_BUTTON_SIZE = 28;
+export const LINUX_BUTTON_COUNT = 3;
+export const LINUX_CONTROLS_END_PAD = 8;
+export const LINUX_CONTROLS_WIDTH = LINUX_BUTTON_COUNT * LINUX_BUTTON_SIZE + (LINUX_BUTTON_COUNT - 1) * BAR_BUTTON_GAP;
+export const LINUX_CONTROLS_GAP = 16;
+export const LINUX_INSET_END = LINUX_CONTROLS_WIDTH + LINUX_CONTROLS_GAP;
+
+/** True when running inside the Tauri shell on desktop Linux (excludes Android). */
+export function isLinuxDesktop(tauri: boolean, userAgent: string): boolean {
+  return tauri && userAgent.includes("Linux") && !userAgent.includes("Android");
+}
+
 /**
- * The frame the UI's title bar row has to fit. Only the macOS window (the Tauri config gives it `titleBarStyle: "Overlay"`)
- * hides the native title bar: the row then sits under the traffic lights and keeps `MAC_INSET_START` free. Full screen has no
- * traffic lights, so no inset. Windows, Linux and a browser keep their own frame: nothing to reserve.
+ * The frame the UI's title bar row has to fit.
+ * - macOS Tauri (`titleBarStyle: "Overlay"`): hides the native title bar; the row sits under the traffic lights and keeps
+ *   `MAC_INSET_START` free (dropped in full screen, where macOS hides the lights).
+ * - Linux Tauri (`decorations: false`): hides native GTK decorations; the row hosts the custom top-right controls and keeps
+ *   `LINUX_INSET_END` free even in full screen (no native hover-reveal title bar).
+ * - Windows, Android and a browser keep their own frame: nothing to reserve.
  */
 export function chromeFor(tauri: boolean, userAgent: string, fullscreen: boolean): WindowChrome {
   const mac = tauri && /Macintosh|Mac OS X/.test(userAgent);
-  if (!mac) return { overlay: false, insetStart: 0, insetEnd: 0 };
-  return { overlay: true, insetStart: fullscreen ? 0 : MAC_INSET_START, insetEnd: 0, controlsCenterY: MAC_CONTROLS_CENTER_Y };
+  if (mac) return { overlay: true, insetStart: fullscreen ? 0 : MAC_INSET_START, insetEnd: 0, controlsCenterY: MAC_CONTROLS_CENTER_Y };
+  if (isLinuxDesktop(tauri, userAgent)) return { overlay: true, insetStart: 0, insetEnd: LINUX_INSET_END };
+  return { overlay: false, insetStart: 0, insetEnd: 0 };
 }
 
 /** The part of the DOM API `isDragTarget` needs (so a test can pass a fake). */
@@ -91,3 +108,10 @@ export function macPreview(search: string): "mac" | "mac-fullscreen" | null {
 }
 
 export const PREVIEW_MAC_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15";
+
+/** Dev only (`?titlebar=linux`): the browser pretends to be the Linux shell. The caller guards it with `import.meta.env.DEV`. */
+export function linuxPreview(search: string): boolean {
+  return new URLSearchParams(search).get("titlebar") === "linux";
+}
+
+export const PREVIEW_LINUX_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15";

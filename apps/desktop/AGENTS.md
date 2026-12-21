@@ -20,6 +20,9 @@ screens live in [`packages/ui`](../../packages/ui/AGENTS.md), the bridge client 
   lights' centre is the 40px row's centre line, `MAC_INSET_START` derived = 86) and in `src-tauri/tauri.macos.conf.json` (a test keeps them equal). Preview in a browser:
   `?demo=1&titlebar=mac` (dev server only; `mac-fullscreen` for the collapsed inset), then `node apps/desktop/scripts/traffic-lights.mjs` (Playwright, dev server on `--url`) asserts the centre
   line, the glyph column and the 4px gap. Change a number in both places and run both.
+- Linux header bar: `src-tauri/tauri.linux.conf.json` sets `decorations: false` (repeating all base fields from `tauri.conf.json`); `src/windowChrome.ts` enables the overlay and reserves
+  `LINUX_INSET_END` (108 px) on desktop Linux, and the lazy-loaded `src/LinuxWindowChrome.tsx` renders top-right Minimize / Maximize-Restore / Close controls plus a 1px border and edge/corner
+  resize handles when not maximized or full screen. Preview in a browser dev server with `?demo=1&titlebar=linux`.
 
 - Inside Tauri the shell runs the harness (design P5). `src/hostBridge.ts` (`useHostBridge`) calls the Rust commands
   `bridge_url` / `bridge_restart` / `bridge_log_tail` (the Tauri API is `import()`ed on demand), `src/HostStatus.tsx` is the
