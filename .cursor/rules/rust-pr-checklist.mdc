@@ -44,10 +44,7 @@ Apply to every Rust change before commit or review. Fix or explicitly justify an
 - Secrets (tokens, keys) must not appear in `Debug` or logs — custom `Debug` or redacting wrappers.
 - Many constructor parameters → builder or config struct.
 
-## Before commit
+## Hygiene
 
-- `cargo fmt`
-- `cargo check`
-- `cargo clippy --all-targets -- -D warnings`
-- `cargo test`
 - No `todo!()`, `dbg!()`, or commented-out dead code.
+- Rust checks: `verify-compiler.mdc` (`cargo fmt`, `cargo check -p octo`, `cargo clippy -p octo`, `cargo test -p octo`).

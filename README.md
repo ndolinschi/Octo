@@ -5,13 +5,13 @@
   <img alt="Octo project view with agent output, changed files and the project sidebar" src="./docs/images/octo-light.png">
 </picture>
 
-**Octo is an open-source, local-first coding-agent workspace: a Cursor-style UI on your machine, with the models, subscriptions and agent CLIs you already use. No telemetry built into Octo itself.**
+**Octo is a local-first coding-agent workspace: a Cursor-style UI on your machine, with the models, subscriptions, and agent CLIs you already use. Octo ships no built-in telemetry.**
 
 ![Octo interactive demo in demo mode: cycling permission modes with Shift+Tab, opening the multi-agent model picker, and approving a command](./docs/images/octo-demo.gif)
 
 ## Status
 
-Early and rough. A GitHub Actions release workflow ([`.github/workflows/release.yml`](./.github/workflows/release.yml)) builds an unsigned Linux `x86_64` AppImage and an ad-hoc signed macOS Apple Silicon `.app` tarball on `v*` tags as draft GitHub Releases (`v0.2.0` once tagged and published by the maintainer; no Windows binary yet). Both GitHub Actions release runs and macOS binaries remain **not verified**; building from source remains fully documented below and in [`docs/user-guide/install.md`](./docs/user-guide/install.md). The tree is under active development and things break between commits. Most automated checks run against Linux with a mock model and scripted agents; other platforms and real agent installs are unevenly exercised. What is and is not verified is summarized in [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md#status).
+Early and rough. Draft release binaries on `v*` tags come from [`.github/workflows/release.yml`](./.github/workflows/release.yml) (Linux `x86_64` AppImage, macOS Apple Silicon `.app` tarball; no Windows binary yet). Release CI and macOS bundles are **not verified** here; build from source per [`docs/user-guide/install.md`](./docs/user-guide/install.md). CI on Linux uses a mock model and scripted agents. See [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md#status) for verification detail.
 
 ## What works in the default UI
 

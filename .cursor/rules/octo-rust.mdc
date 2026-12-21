@@ -10,7 +10,7 @@ alwaysApply: false
 - **Complexity:** treat as a **simple single-crate** app inside a Cargo workspace. Prefer the single-crate guidance of [cursor-rust-rules](https://github.com/tyrchen/cursor-rust-rules) unless the user expands scope (shared libs, web frontend, CLI framework, etc.).
 - **Rule set:** the general rules from [cursor-rust-rules](https://github.com/tyrchen/cursor-rust-rules) (not vendored in this repository).
 - **Review bar:** `.cursor/rules/rust-pr-checklist.mdc` — per-file / per-PR checklist (types, ownership, errors, async, API, pre-commit).
-- **Before finishing Rust changes:** from the monorepo root run `cargo fmt`, `cargo check -p octo`, `cargo clippy -p octo --all-targets -- -D warnings`, and `cargo test -p octo`. Run the binary from `apps/router` (or set `OCTO_CONFIG`) so `./config/` loads.
+- **Before finishing Rust changes:** follow `verify-compiler.mdc`. Run the binary from `apps/router` (or set `OCTO_CONFIG`) so `./config/` loads.
 - **Errors:** prefer `Result` and `?`; avoid `unwrap()` / `expect()` outside tests or documented invariants.
 - **Commit:** workspace `Cargo.lock` stays tracked (application crate).
 - **Comments:** do not add comments in Rust source (`//`, `///`, `//!`, or block comments). Keep code self-explanatory; only add comments when the user explicitly requests them.

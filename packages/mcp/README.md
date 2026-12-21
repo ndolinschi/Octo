@@ -23,7 +23,7 @@ pnpm --filter @octo/mcp exec octo-mcp -- --transport sse --host 127.0.0.1 --port
 | `--transport` | `stdio` | `stdio` or `sse` (Streamable HTTP on `/mcp`) |
 | `--host` | `127.0.0.1` | Bind host for SSE/HTTP |
 | `--port` | `8792` | Bind port for SSE/HTTP |
-| `--router-url` | — | Octo router base URL (see below) |
+| `--router-url` | (none) | Octo router base URL (see below) |
 
 ## Environment
 
@@ -40,7 +40,7 @@ pnpm --filter @octo/mcp exec octo-mcp -- --transport sse --host 127.0.0.1 --port
 | `octo_escalate_step` | L2 | 2D escalation / subagent / swarm recommendation for a step |
 | `octo_manage_context` | L3 | Context action, cliff guard, KV-cache cost delta, compaction plan |
 | `octo_compose_step` | L1→L3→L2 | End-to-end step decision + session economics update |
-| `octo_session_telemetry` | — | Cumulative cost, baseline, net savings %, cache stats, rung distribution |
+| `octo_session_telemetry` | (telemetry) | Cumulative cost, baseline, net savings %, cache stats, rung distribution |
 
 ## MCP resources
 
