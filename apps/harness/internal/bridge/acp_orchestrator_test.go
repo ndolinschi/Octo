@@ -274,8 +274,6 @@ func waitGone(t *testing.T, what string, pid int) {
 
 func alive(pid int) bool { return !processGone(pid) && syscall.Kill(pid, 0) == nil }
 
-// --- A: streamed text, MCP spawn_agent, a note, the transcript -------------
-
 func checkMCPRun(t *testing.T, e *acpEnv, wantTransport string) identity {
 	t.Helper()
 	p := e.acpProject(t)
@@ -394,8 +392,6 @@ func TestACPOrchestratorOverHTTPMCP(t *testing.T) {
 	checkMCPRun(t, e, "http")
 }
 
-// --- F: stdio relay when the agent has no HTTP MCP; refusal with a warning ---
-
 func TestACPOrchestratorOverStdioRelay(t *testing.T) {
 	e := newACPEnv(t, nil, nil) // the agent does not advertise mcpCapabilities.http
 	id := checkMCPRun(t, e, "stdio")
@@ -433,8 +429,6 @@ func TestACPOrchestratorAgentRefusesMCP(t *testing.T) {
 	}
 }
 
-// --- B: the second request reuses process and session ----------------------
-
 func TestACPOrchestratorReusesProcessAndSession(t *testing.T) {
 	e := newACPEnv(t, nil, nil)
 	p := e.acpProject(t)
@@ -451,8 +445,6 @@ func TestACPOrchestratorReusesProcessAndSession(t *testing.T) {
 		t.Errorf("second prompt = %q, want the bare request", text)
 	}
 }
-
-// --- C: the agent process dies -----------------------------------------------
 
 func killAndWait(t *testing.T, pid int) {
 	t.Helper()
@@ -518,8 +510,6 @@ func TestACPOrchestratorRecoversAfterCrash(t *testing.T) {
 	}
 }
 
-// --- D: cancel ---------------------------------------------------------------
-
 func TestACPOrchestratorCancel(t *testing.T) {
 	e := newACPEnv(t, nil, nil)
 	p := e.acpProject(t)
@@ -555,8 +545,6 @@ waitTool:
 		t.Errorf("before %+v, after %+v: the session must stay usable after a cancel", before, after)
 	}
 }
-
-// --- E: MCP authentication ---------------------------------------------------
 
 func (e *acpEnv) mcpCall(t *testing.T, path, token, origin, method string, body any) (int, string) {
 	t.Helper()
@@ -645,8 +633,6 @@ func TestACPOrchestratorMCPAuthentication(t *testing.T) {
 	}
 }
 
-// --- G: a tier mapped to an ACP agent ------------------------------------------
-
 func TestACPTierMappedToACPAgent(t *testing.T) {
 	e := newACPEnv(t, nil, nil)
 	p := e.project(t, map[string]string{"fast": "acp:scripted"}) // orchestrator stays on the mock Messages model
@@ -675,8 +661,6 @@ func TestACPTierMappedToACPAgent(t *testing.T) {
 		t.Errorf("the ACP sub-agent did not do its work in the project folder: %v", err)
 	}
 }
-
-// --- H: no process is left behind ----------------------------------------------
 
 func startedPIDs(t *testing.T, e *acpEnv, p projectJSON) identity {
 	t.Helper()
@@ -734,8 +718,6 @@ func TestACPNoProcessLeftAfterProjectDelete(t *testing.T) {
 		t.Errorf("%d MCP tokens survived the project delete", n)
 	}
 }
-
-// --- configuration and validation -----------------------------------------------
 
 func TestACPModelSettingsValidation(t *testing.T) {
 	e := newACPEnv(t, nil, nil)

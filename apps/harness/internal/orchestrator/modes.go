@@ -245,8 +245,6 @@ func splitReadOnlyPipeline(command string) ([]string, bool) {
 	return stages, true
 }
 
-// --- ACP orchestrators ------------------------------------------------------
-
 // acpModeAllows reports whether a read-only mode lets an ACP permission request through.
 func (rt *runtime) acpModeAllows(call acp.ToolCall) bool {
 	switch call.Kind {
@@ -706,8 +704,6 @@ func sessionModeTarget(readOnly bool, turnMode string, access func() string, mod
 	}
 	return target
 }
-
-// --- plans -------------------------------------------------------------------
 
 // isCancelledPlanText reports whether a plan-mode reply is just a bare
 // cancellation notice emitted by an agent (for example, when an ACP agent

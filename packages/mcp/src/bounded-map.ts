@@ -1,4 +1,3 @@
-/** LRU map with optional TTL on entries (milliseconds since last touch). */
 export class BoundedMap<K, V> {
   private readonly map = new Map<K, { value: V; lastActive: number }>();
 
@@ -79,7 +78,6 @@ export class BoundedMap<K, V> {
   }
 }
 
-/** Fixed-capacity ring buffer (newest at end). */
 export class RingBuffer<T> {
   private readonly buf: T[] = [];
 

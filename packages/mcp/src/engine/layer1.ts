@@ -229,7 +229,6 @@ type OnnxBundle = {
 };
 
 async function tryLoadOnnx(modelsDir: string, version: string, cfg: NormalizedRouterConfig): Promise<OnnxBundle | null> {
-  // ONNX runtime sessions are heavy; only load when an external tokenizer is configured.
   if (!process.env.OCTO_ML_TOKENIZER_PATH?.trim()) {
     return null;
   }

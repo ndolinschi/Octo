@@ -174,7 +174,6 @@ func (r *Router) Route(ctx context.Context, req RouteRequest) (RouteDecision, er
 		hreq.Header.Set("x-octo-key", r.octoKey)
 	}
 	if k := r.key(); k != "" {
-		// The router uses this token for its classifier call.
 		hreq.Header.Set("x-api-key", k)
 	}
 	resp, err := r.http.Do(hreq)
