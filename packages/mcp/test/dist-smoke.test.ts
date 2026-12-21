@@ -51,29 +51,31 @@ function writeStdioRpc(requests: object[]): Promise<{ code: number | null; lines
   });
 }
 
+function assertDistBuilt(): void {
+  assert.ok(
+    existsSync(cli),
+    "missing packages/mcp/dist/cli.js — run `pnpm --filter @octo/mcp run build` before tests (CI runs build then test)",
+  );
+}
+
 describe("compiled dist/cli.js smoke", () => {
   it("--help exits 0", async () => {
-    if (!existsSync(cli)) {
-      return;
-    }
+    assertDistBuilt();
     const r = await runNode(["--help"]);
     assert.equal(r.code, 0);
     assert.match(r.stdout, /octo-mcp/);
   });
 
   it("loadBundledConfig reads dist/data/*.json", async () => {
-    if (!existsSync(distConfig)) {
-      return;
-    }
+    assertDistBuilt();
+    assert.ok(existsSync(distConfig), `missing ${distConfig} after build`);
     const mod = (await import(distConfig)) as typeof import("../src/engine/config.js");
     const v7 = mod.loadBundledConfig("v7");
     assert.ok(v7.presets.quality_q97);
   });
 
   it("stdio MCP initialize + tools/list + route loads compiled stack", async () => {
-    if (!existsSync(cli)) {
-      return;
-    }
+    assertDistBuilt();
     const { code, lines } = await writeStdioRpc([
       {
         jsonrpc: "2.0",
