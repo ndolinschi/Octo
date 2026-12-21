@@ -144,7 +144,6 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Method == "" || len(req.ID) == 0 {
-		// A notification or a response from the client: accepted, no body.
 		w.WriteHeader(http.StatusAccepted)
 		return
 	}

@@ -391,8 +391,6 @@ func (rt *runtime) registerAgentSession(ctx context.Context, a projectstore.Agen
 	})
 }
 
-// ---- new session, default ----
-
 // NewSessionInput is POST /sessions (spec 2026-11-14 section 8): a main session, not the default unless
 // MakeDefault; with FromSessionID and Clear it is /clear of that session.
 type NewSessionInput struct {
@@ -582,8 +580,6 @@ func (rt *runtime) noteACPSession(ctx context.Context, plugin, model, sessionID 
 		rt.logErr("remember acp session", err)
 	}
 }
-
-// ---- stop, message ----
 
 // StopSession stops what a session runs: a main session's running turn (its queue is paused by the cancel) or
 // one sub-agent. A session that is not running is a SessionError not_running.
@@ -845,8 +841,6 @@ func (rt *runtime) runACPLoaded(ctx context.Context, child projectstore.Agent, t
 	}
 	return "", stopError(ag, stop)
 }
-
-// ---- reports ----
 
 // pendingReportNote takes the notes agent sessions left for the main session and stores them as one quiet message
 // before the request, so the orchestrator (built-in loop or ACP agent) sees them at the start of this turn.

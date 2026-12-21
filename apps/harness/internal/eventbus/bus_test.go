@@ -138,7 +138,6 @@ func TestBusNonBlockingDropAndPanicRecovery(t *testing.T) {
 		}
 	})
 
-	// Hold callback goroutine on seq=1, fill buffer of 2, then overflow the rest.
 	b.Publish(Envelope{Type: TopicTurnStarted})
 	select {
 	case <-entered:
@@ -160,7 +159,6 @@ func TestBusNonBlockingDropAndPanicRecovery(t *testing.T) {
 		t.Fatal("expected panic callback to have run")
 	}
 
-	// Ensure bus keeps delivering after subscriber panic.
 	okCh := make(chan Envelope, 1)
 	sub2 := b.Subscribe("healthy", []string{TopicTurnCompleted}, 4, func(env Envelope) {
 		okCh <- env
@@ -241,7 +239,6 @@ func TestBusConcurrentPublishAndCloseNoLeaks(t *testing.T) {
 	}
 	wg.Wait()
 	b.Close()
-	// Verify post-close publish and subscribe are safe no-ops.
 	b.Publish(Envelope{Type: TopicSessionCreated})
 	if b.HasSubscribers(TopicSessionCreated) {
 		t.Fatal("closed bus must not report subscribers")

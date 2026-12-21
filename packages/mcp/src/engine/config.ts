@@ -161,7 +161,6 @@ export function allowOnnxSha256Skip(): boolean {
   return process.env.OCTO_ML_SKIP_ONNX_SHA256 === "1";
 }
 
-/** Resolve ONNX path strictly inside modelDir and verify SHA-256 (unless dev skip). */
 export function resolveOnnxModelPath(modelDir: string, cfg: NormalizedRouterConfig): string {
   validateOnnxFileName(cfg.onnxFile);
   const base = resolve(modelDir);

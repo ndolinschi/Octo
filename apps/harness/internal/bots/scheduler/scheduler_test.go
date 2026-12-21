@@ -320,7 +320,6 @@ func TestWebhookSecretsAndUntrustedWrapper(t *testing.T) {
 	}
 }
 
-// --- Test doubles for Scheduler ---
 
 type fakeStore struct {
 	mu               sync.Mutex

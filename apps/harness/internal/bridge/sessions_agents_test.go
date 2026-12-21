@@ -231,7 +231,6 @@ func TestRunningAgentSessionsSteerAndStop(t *testing.T) {
 	}
 }
 
-// --- ACP orchestrator: resume uses session/load when the agent has it, else a new session with a recap ---
 
 func (e *acpEnv) newSession(t *testing.T, p projectJSON) orchestrator.SessionView {
 	t.Helper()

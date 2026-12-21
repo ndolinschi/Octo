@@ -274,7 +274,6 @@ func waitGone(t *testing.T, what string, pid int) {
 
 func alive(pid int) bool { return !processGone(pid) && syscall.Kill(pid, 0) == nil }
 
-// --- A: streamed text, MCP spawn_agent, a note, the transcript -------------
 
 func checkMCPRun(t *testing.T, e *acpEnv, wantTransport string) identity {
 	t.Helper()
@@ -394,7 +393,6 @@ func TestACPOrchestratorOverHTTPMCP(t *testing.T) {
 	checkMCPRun(t, e, "http")
 }
 
-// --- F: stdio relay when the agent has no HTTP MCP; refusal with a warning ---
 
 func TestACPOrchestratorOverStdioRelay(t *testing.T) {
 	e := newACPEnv(t, nil, nil) // the agent does not advertise mcpCapabilities.http
@@ -433,7 +431,6 @@ func TestACPOrchestratorAgentRefusesMCP(t *testing.T) {
 	}
 }
 
-// --- B: the second request reuses process and session ----------------------
 
 func TestACPOrchestratorReusesProcessAndSession(t *testing.T) {
 	e := newACPEnv(t, nil, nil)
@@ -452,7 +449,6 @@ func TestACPOrchestratorReusesProcessAndSession(t *testing.T) {
 	}
 }
 
-// --- C: the agent process dies -----------------------------------------------
 
 func killAndWait(t *testing.T, pid int) {
 	t.Helper()
@@ -518,7 +514,6 @@ func TestACPOrchestratorRecoversAfterCrash(t *testing.T) {
 	}
 }
 
-// --- D: cancel ---------------------------------------------------------------
 
 func TestACPOrchestratorCancel(t *testing.T) {
 	e := newACPEnv(t, nil, nil)
@@ -556,7 +551,6 @@ waitTool:
 	}
 }
 
-// --- E: MCP authentication ---------------------------------------------------
 
 func (e *acpEnv) mcpCall(t *testing.T, path, token, origin, method string, body any) (int, string) {
 	t.Helper()
@@ -645,7 +639,6 @@ func TestACPOrchestratorMCPAuthentication(t *testing.T) {
 	}
 }
 
-// --- G: a tier mapped to an ACP agent ------------------------------------------
 
 func TestACPTierMappedToACPAgent(t *testing.T) {
 	e := newACPEnv(t, nil, nil)
@@ -676,7 +669,6 @@ func TestACPTierMappedToACPAgent(t *testing.T) {
 	}
 }
 
-// --- H: no process is left behind ----------------------------------------------
 
 func startedPIDs(t *testing.T, e *acpEnv, p projectJSON) identity {
 	t.Helper()
@@ -735,7 +727,6 @@ func TestACPNoProcessLeftAfterProjectDelete(t *testing.T) {
 	}
 }
 
-// --- configuration and validation -----------------------------------------------
 
 func TestACPModelSettingsValidation(t *testing.T) {
 	e := newACPEnv(t, nil, nil)

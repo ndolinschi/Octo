@@ -82,14 +82,11 @@ pub struct ModelConfig {
 }
 
 #[derive(Clone, Debug, Deserialize)]
-#[allow(dead_code)]
 struct RawProductionConfig {
     #[serde(default)]
     version: String,
     #[serde(default)]
     onnx_file: Option<String>,
-    #[serde(default)]
-    onnx_sha256: Option<String>,
     #[serde(default)]
     max_length: Option<usize>,
     #[serde(default)]
@@ -126,8 +123,6 @@ struct RawProductionConfig {
     effort_names: Vec<String>,
     #[serde(default)]
     exec_mode_names: Vec<String>,
-    #[serde(default)]
-    slug: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -157,7 +152,7 @@ impl ModelConfig {
         Self::parse_json(&text, path.parent(), preset_name)
     }
 
-    pub fn parse_json(text: &str, dir: Option<&Path>, preset_name: &str) -> Result<Self, String> {
+    pub fn parse_json(text: &str, _dir: Option<&Path>, preset_name: &str) -> Result<Self, String> {
         let raw: RawProductionConfig = serde_json::from_str(text).map_err(|e| e.to_string())?;
         let max_len = raw.max_length.or(raw.max_len).unwrap_or(512);
         let head_len = raw.head_tokens.or(raw.head_len).unwrap_or(160);
@@ -190,12 +185,6 @@ impl ModelConfig {
                 format!("octo_router_{}.onnx", raw.version)
             }
         });
-        if let (Some(base), Some(sha)) = (dir, raw.onnx_sha256.as_deref()) {
-            let onnx_path = base.join(&onnx_file);
-            if onnx_path.is_file() {
-                let _ = sha;
-            }
-        }
         let preset_key = raw.default_preset.as_deref().unwrap_or(preset_name);
         let preset = raw
             .presets
