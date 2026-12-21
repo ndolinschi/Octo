@@ -8,7 +8,7 @@ import { useListStops } from "../../lib/listStops";
 import { formatDay, formatWhen } from "../../lib/memory/dates";
 import { draftProblem, fileDir, fileName, formatBytes, sortFiles } from "../../lib/memory/files";
 import type { Load } from "../../lib/memory/load";
-import { useApp } from "../../state/app";
+import { useAppBridge } from "../../state/app";
 import { useBlockFloating } from "../../state/workspace/useFloatingHere";
 import { Button } from "../primitives/Button";
 import { Field } from "../primitives/Field";
@@ -93,7 +93,7 @@ export function FilesView(props: {
 }
 
 function FileDetail(props: { projectId: string; file: MemoryFile; now: number; onGone(): void; onSaved(): void }) {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const [revision, setRevision] = useState(0);
   const load = useMemoryFile(props.projectId, props.file.path, revision);
   const [editing, setEditing] = useState(false);

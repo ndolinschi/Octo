@@ -3,44 +3,38 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { AppContextProvider } from "../../state/app";
+import { AppContextProvider, type AppValue } from "../../state/app";
 import { publishPluginBusEvent, publishPluginBusReconnect, registerPluginRuntimeBridge } from "../../state/pluginRuntimeBus";
 import { registerSlotContribution, unregisterPluginSlots } from "../../state/pluginSlots";
 import { PluginRow } from "./PluginParts";
 import { PluginsSection } from "./PluginsSection";
 
+const TEST_APP_VALUE = (bridge: Bridge, health: AppValue["health"]): AppValue => ({
+  bridge,
+  bridgeUrl: "http://127.0.0.1:8790",
+  shell: "desktop",
+  demo: false,
+  health,
+  cause: null,
+  probe: () => undefined,
+  version: "0.2.0",
+  routerVersion: null,
+  projects: [],
+  config: null,
+  retry: () => undefined,
+  refreshProjects: async () => undefined,
+  refreshConfig: async () => undefined,
+  theme: "dark",
+  themePref: "dark",
+  canChooseTheme: true,
+  setThemePref: () => undefined,
+  backdrop: "off",
+  backdropPref: "off",
+  setBackdropPref: () => undefined,
+});
+
 function renderWithApp(bridge: Partial<Bridge>, health: "checking" | "online" | "offline" = "online"): string {
-  return renderToStaticMarkup(
-    createElement(
-      AppContextProvider,
-      {
-        value: {
-          bridge: bridge as Bridge,
-          bridgeUrl: "http://127.0.0.1:8790",
-          shell: "desktop",
-          demo: false,
-          health,
-          cause: null,
-          probe: () => undefined,
-          version: "0.2.0",
-          routerVersion: null,
-          projects: [],
-          config: null,
-          retry: () => undefined,
-          refreshProjects: async () => undefined,
-          refreshConfig: async () => undefined,
-          theme: "dark",
-          themePref: "dark",
-          canChooseTheme: true,
-          setThemePref: () => undefined,
-          backdrop: "off",
-          backdropPref: "off",
-          setBackdropPref: () => undefined,
-        },
-      },
-      createElement(PluginsSection),
-    ),
-  );
+  return renderToStaticMarkup(createElement(AppContextProvider, { value: TEST_APP_VALUE(bridge as Bridge, health) }, createElement(PluginsSection)));
 }
 
 test("PluginsSection shows notice when bridge lacks extensions API", () => {
@@ -460,37 +454,7 @@ test("PluginDropzone ignores dragover and drop when disabled, and PluginsSection
       };
 
       await act(async () => {
-        root.render(
-          createElement(
-            AppContextProvider,
-            {
-              value: {
-                bridge: bridge as Bridge,
-                bridgeUrl: "http://127.0.0.1:8790",
-                shell: "desktop",
-                demo: false,
-                health: "online",
-                cause: null,
-                probe: () => undefined,
-                version: "0.2.0",
-                routerVersion: null,
-                projects: [],
-                config: null,
-                retry: () => undefined,
-                refreshProjects: async () => undefined,
-                refreshConfig: async () => undefined,
-                theme: "dark",
-                themePref: "dark",
-                canChooseTheme: true,
-                setThemePref: () => undefined,
-                backdrop: "off",
-                backdropPref: "off",
-                setBackdropPref: () => undefined,
-              },
-            },
-            createElement(PluginsSection),
-          ),
-        );
+        root.render(createElement(AppContextProvider, { value: TEST_APP_VALUE(bridge as Bridge, "online") }, createElement(PluginsSection)));
         for (let i = 0; i < 6; i += 1) await Promise.resolve();
       });
       assert.equal(listCalls, 1);
@@ -933,37 +897,7 @@ test("PluginsSection delegates SSE to active pluginRuntimeBridge and notifies it
 
     try {
       await act(async () => {
-        root.render(
-          createElement(
-            AppContextProvider,
-            {
-              value: {
-                bridge: bridge as Bridge,
-                bridgeUrl: "http://127.0.0.1:8790",
-                shell: "desktop",
-                demo: false,
-                health: "online",
-                cause: null,
-                probe: () => undefined,
-                version: "0.2.0",
-                routerVersion: null,
-                projects: [],
-                config: null,
-                retry: () => undefined,
-                refreshProjects: async () => undefined,
-                refreshConfig: async () => undefined,
-                theme: "dark",
-                themePref: "dark",
-                canChooseTheme: true,
-                setThemePref: () => undefined,
-                backdrop: "off",
-                backdropPref: "off",
-                setBackdropPref: () => undefined,
-              },
-            },
-            createElement(PluginsSection),
-          ),
-        );
+        root.render(createElement(AppContextProvider, { value: TEST_APP_VALUE(bridge as Bridge, "online") }, createElement(PluginsSection)));
         await flush();
       });
 

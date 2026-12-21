@@ -5,7 +5,7 @@ import { modeToSend } from "../../lib/modes";
 import { promptText } from "../../lib/transcript";
 import { modelsPatchForSessionChoice, servedModel } from "../../lib/models";
 import { canMoveToWorktree, isDefaultSession, sessionWorkspaceLabel } from "../../lib/sessions/current";
-import { useApp } from "../../state/app";
+import { useAppActions, useAppState } from "../../state/app";
 import { updateBotFromTab, useBotTabBySession } from "../../state/botTabs";
 import { useOptionalComments } from "../../state/comments";
 import { useProject } from "../../state/project";
@@ -83,7 +83,8 @@ function useQueue(memory: TabMemory | undefined, tab: TabId) {
  * (optimistic, rolled back on failure), the router's tier policy, unified session modes and the context meter.
  */
 export function useOrchestratorComposer(tab: TabId): Omit<ComposerProps, "comments"> & { commentCount: number; designNoteCount: number } {
-  const { health, config, bridge } = useApp();
+  const { bridge } = useAppActions();
+  const { health, config } = useAppState();
   const host = useHost();
   const device = host.remoteDevice;
   const { projectId, project, state, running, send, cancel, live, update, loadFailures, applySession } = useProject();

@@ -7,7 +7,7 @@ import { lastSessionCodec } from "../projectCache";
 import { changedFileCount } from "../../lib/statusBar";
 import { deviceMayOpenTool, type RemoteDevice } from "../../lib/remoteDevice";
 import { isTabEnabled, type TabFeatureFlags } from "../../lib/tabFlags";
-import { useApp } from "../app";
+import { useAppBridge } from "../app";
 import { useHost } from "../host";
 import { useNav, type WorkspaceApi } from "../nav";
 import { useProject } from "../project";
@@ -584,7 +584,7 @@ export function WorkspaceProvider({
   const chatRoot = chatSession ? sessionRoot(state, chatSession) : "";
   // C3: on a project's first open, once its recorded changes are known and the dock is measured, a wide window shows
   // Changes beside the conversation (`firstLayout`). Once, then the saved layout decides.
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const [firstChanges, setFirstChanges] = useState<number | null>(null);
   const firstDone = useRef(false);
   const firstChangesSession = parallel ? effectiveChatId : null;

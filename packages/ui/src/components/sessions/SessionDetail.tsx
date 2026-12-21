@@ -7,7 +7,7 @@ import { EMPTY_FIRST_LINE, EMPTY_SESSION_LINE } from "../../lib/sessions/carry";
 import { canArchiveSession } from "../../lib/sessions/deleteSession";
 import { detailLine, earlierSession, hasNoRequests, isDefaultSession, isWorking, parentOf } from "../../lib/sessions/model";
 import { roleText } from "../../lib/orchestrator";
-import { useApp } from "../../state/app";
+import { useAppBridge } from "../../state/app";
 import { useModelNames } from "../../state/modelNames";
 import { useProject } from "../../state/project";
 import { useNav } from "../../state/nav";
@@ -47,7 +47,7 @@ export function SessionDetail(props: {
   onGone(): void;
 }) {
   const s = props.session;
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const actions = useSessionActions();
   const { name } = useModelNames();
   const { projectId, project, state, applySession } = useProject();

@@ -256,7 +256,7 @@ const ComposerInput = memo(
             aria-activedescendant={props.activeDescendant}
             aria-keyshortcuts="Enter Shift+Enter Control+Enter Escape"
             className={cn(
-              "octo-composer-input relative block w-full resize-none overscroll-contain bg-transparent px-3 wrap-anywhere placeholder:text-fg-3 focus:outline-none focus-visible:shadow-none disabled:cursor-not-allowed",
+              "octo-composer-input relative block w-full resize-none overscroll-contain bg-transparent px-3 wrap-anywhere placeholder:text-placeholder focus:outline-none focus-visible:shadow-none disabled:cursor-not-allowed disabled:text-fg-3",
               highlightActive ? "text-transparent caret-fg" : "text-fg",
             )}
           />

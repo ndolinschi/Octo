@@ -3,14 +3,14 @@ import { useEffect, useState } from "react";
 import { Dialog } from "../primitives/Dialog";
 import { Presence } from "../primitives/Presence";
 import { Skeleton } from "../primitives/Skeleton";
-import { useApp } from "../../state/app";
+import { useAppBridge } from "../../state/app";
 import { useProject } from "../../state/project";
 
 export type ImageBlock = Extract<ContentBlock, { type: "image" }>;
 
 /** One attachment's bytes as an object URL (fetched once, revoked when the thumbnail goes); null while loading or after a failure. */
 function useAttachmentUrl(id: string): { url: string | null; failed: boolean } {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const { projectId } = useProject();
   const key = `${projectId}\0${id}`;
   const [state, setState] = useState<{ key: string; bridge: typeof bridge; url: string | null; failed: boolean }>({

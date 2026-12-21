@@ -2,7 +2,7 @@ import type { MoveToWorktreeResult, ProjectSession } from "@octo/agent-client";
 import { useId, useState } from "react";
 import { defaultWorktreeBranch, failureText } from "../../lib/sessions/model";
 import { useActivity } from "../../state/activity";
-import { useApp } from "../../state/app";
+import { useAppBridge } from "../../state/app";
 import { Button } from "../primitives/Button";
 import { Checkbox } from "../primitives/Checkbox";
 import { Dialog } from "../primitives/Dialog";
@@ -16,7 +16,7 @@ import { TextField } from "../primitives/TextField";
  * the new worktree.
  */
 export function MoveToWorktreeDialog(props: { projectId: string; session: ProjectSession; onClose(): void; onMoved?(result: MoveToWorktreeResult): void }) {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const activity = useActivity();
   const branchId = useId();
   const errId = useId();

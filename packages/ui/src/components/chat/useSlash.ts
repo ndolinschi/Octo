@@ -1,7 +1,7 @@
 import type { SlashCommands } from "@octo/agent-client";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { disabledSlashCommands } from "../../lib/slash";
-import { useApp } from "../../state/app";
+import { useAppBridge } from "../../state/app";
 import { useProject } from "../../state/project";
 import { useSessionScope } from "../../state/session";
 import { useTabFlags } from "../../state/tabFlags";
@@ -18,7 +18,7 @@ export function preloadSlashRunner(): void {
 
 /** The commands of the open project (`getSlashCommands`), refetched on `slash_commands.updated`; null until known or without the endpoint. */
 export function useSlashCommands(): SlashCommands | null {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const { projectId, project, onEvent } = useProject();
   const tabFlags = useTabFlags();
   const disabled = useMemo(() => disabledSlashCommands(tabFlags), [tabFlags]);
@@ -48,7 +48,7 @@ export function useSlashCommands(): SlashCommands | null {
  * conversation as inline notes. Returns false when the name is not one it knows (the text is then sent as typed).
  */
 export function useSlashRunner(ctx: { mode: ComposerMode | null | undefined; openModel(query: string): void }) {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const { projectId, project } = useProject();
   const tabFlags = useTabFlags();
   const ws = useOptionalWorkspace();

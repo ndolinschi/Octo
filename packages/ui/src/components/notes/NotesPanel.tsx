@@ -1,7 +1,7 @@
 import { Pin, Plus, Upload } from "lucide-react";
 import { useQuietOpen } from "../../lib/quietFocus";
 import { useListStops } from "../../lib/listStops";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import type { Note } from "@octo/agent-client";
 import { CLOCK_MINUTE_MS } from "../../lib/constants";
 import { errorMessage } from "../../lib/format";
@@ -13,7 +13,8 @@ import { toolTab } from "../../state/workspace/layout";
 import { isString, slot } from "../../state/workspace/tabMemory";
 import { useOptionalWorkspace } from "../../state/workspace/WorkspaceProvider";
 import { Button } from "../primitives/Button";
-import { FileInput } from "../primitives/FileInput";
+import { ChunkErrorBoundary } from "../shared/ChunkErrorBoundary";
+const FileInput = lazy(() => import("../primitives/FileInput").then((m) => ({ default: m.FileInput })));
 import { Glyph } from "../primitives/Glyph";
 import { ListDetail } from "../primitives/ListDetail";
 import { ListRow } from "../primitives/ListRow";
@@ -163,12 +164,16 @@ export function NotesPanel() {
         notice={problem ? <Notice tone="error">{problem}</Notice> : undefined}
         actions={
           <>
-            <FileInput
-              button={{ icon: Upload }}
-              label="Import a .md file"
-              accept=".md,.markdown,.txt,text/markdown,text/plain"
-              onFiles={(files) => files[0] && void importFile(files[0])}
-            />
+            <ChunkErrorBoundary>
+              <Suspense fallback={null}>
+                <FileInput
+                  button={{ icon: Upload }}
+                  label="Import a .md file"
+                  accept=".md,.markdown,.txt,text/markdown,text/plain"
+                  onFiles={(files) => files[0] && void importFile(files[0])}
+                />
+              </Suspense>
+            </ChunkErrorBoundary>
             {/* R2: quiet, so its label ends on the rows' text edge (a framed button added a third right edge to the panel). */}
             <Button variant="quiet" size="sm" icon={Plus} onClick={() => setMode({ kind: "new" })} disabled={mode.kind === "new"}>
               New note

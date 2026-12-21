@@ -37,7 +37,7 @@ export const approvalsPart = readyLazy(() => import("../components/v7/ApprovalsS
 export const queuePart = readyLazy(() => import("../components/v7/QueueSlot").then((m) => m.QueueSlot));
 const ApprovalsSlot = approvalsPart.Component;
 const QueueSlot = queuePart.Component;
-const QueueBadge = lazy(() => import("../components/v7/QueueList").then((m) => ({ default: m.QueueBadge })));
+const QueueBadge = lazy(() => import("../components/v7/QueueBadge").then((m) => ({ default: m.QueueBadge })));
 const toolGuardChip = readyLazy(() => import("../components/toolGuard/ToolGuardChip").then((m) => m.ToolGuardChip));
 const ToolGuardChip = toolGuardChip.Component;
 const CHAT_SLOTS: ChatSlots = {

@@ -4,7 +4,7 @@ import { errorCode, errorMessage } from "../../lib/format";
 import { useCopy } from "../../lib/hooksMore";
 import { planError } from "../../lib/modeLabels";
 import { planTitle } from "../../lib/planTitle";
-import { useApp } from "../../state/app";
+import { useAppBridge } from "../../state/app";
 import { dropPlansFromTurn, setPlanTabState, usePlanTab } from "../../state/planTabs";
 import { useProject } from "../../state/project";
 import { useSessionScope } from "../../state/session";
@@ -18,7 +18,7 @@ import { PlanDetailView } from "./PlanDetailView";
  */
 export function PlanTab(props: { planId: string }) {
   const { planId } = props;
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const { projectId, running, onEvent, state } = useProject();
   const scope = useSessionScope();
   const ws = useOptionalWorkspace();

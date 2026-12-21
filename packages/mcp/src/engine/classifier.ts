@@ -16,13 +16,25 @@ export interface ClassifierWeights {
   std: number[];
 }
 
+let cachedWeights: ClassifierWeights | undefined;
+
 export function loadClassifierWeights(path?: string): ClassifierWeights {
+  if (path === undefined && cachedWeights) {
+    return cachedWeights;
+  }
   const p = path ?? join(pkgDir, "..", "data", "classifier_weights.json");
   const data = JSON.parse(readFileSync(p, "utf8")) as ClassifierWeights;
   if (data.feature_names.length !== FEATURE_NAMES.length) {
     throw new Error(`classifier feature count mismatch: ${data.feature_names.length}`);
   }
+  if (path === undefined) {
+    cachedWeights = data;
+  }
   return data;
+}
+
+export function clearClassifierCacheForTests(): void {
+  cachedWeights = undefined;
 }
 
 function softmax(logits: number[]): number[] {

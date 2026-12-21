@@ -36,7 +36,11 @@
   --octo-seg-on: rgb(255 255 255 / 0.11);
   --octo-fg: #f5f5f5;
   --octo-fg-2: #b8b8b8;
-  --octo-fg-3: #989898;
+  /* Stream 2: dim text and metadata ≥ 4.5:1 on window (#090909) and raised (#1a1a1a). */
+  --octo-fg-3: #a0a0a0;
+  /* Placeholders sit on raised surfaces (composer, fields); a hair brighter than fg-3 on #1a1a1a. */
+  --octo-placeholder: #a8a8a8;
+  --octo-fg-disabled: #787878;
   --octo-accent: #d4d4d4;
   --octo-link: #eaa83e;
   --octo-ok: #70b489;
@@ -311,7 +315,10 @@
   --octo-seg-on: #ffffff;
   --octo-fg: #1a1a1a;
   --octo-fg-2: #424242;
-  --octo-fg-3: #5e5e5e;
+  /* Stream 2: dim text ≥ 4.5:1 on panel, raised (#efefef), and window. */
+  --octo-fg-3: #555555;
+  --octo-placeholder: #5c5c5c;
+  --octo-fg-disabled: #9a9a9a;
   --octo-accent: #0a66e0;
   --octo-link: #0a5fd1;
   --octo-ok: #17703d; /* 5d: ≥ 4.5:1 on a selected row (#eee: 5.29); #1a7f45 was 4.35 */
@@ -410,6 +417,8 @@
   --color-fg: var(--octo-fg);
   --color-fg-2: var(--octo-fg-2);
   --color-fg-3: var(--octo-fg-3);
+  --color-placeholder: var(--octo-placeholder);
+  --color-fg-disabled: var(--octo-fg-disabled);
   --color-accent: var(--octo-accent);
   --color-link: var(--octo-link);
   --color-ok: var(--octo-ok);

@@ -11,7 +11,7 @@ import { changedFileCount, changedText } from "../../lib/statusBar";
 import { runningRuns, runningText } from "../../lib/projectRuns";
 import { useRunsMetaSelector } from "../../state/projectRuns";
 import { StateGlyph } from "../primitives/StateGlyph";
-import { useApp } from "../../state/app";
+import { useAppBridge } from "../../state/app";
 import { useHost } from "../../state/host";
 import { useProject, useProjectEnv, useProjectMetaSelector } from "../../state/project";
 import { useStatusSlots } from "../../state/statusSlots";
@@ -122,7 +122,7 @@ function End() {
 
 function Budget({ budget, spent }: { budget: NonNullable<ReturnType<typeof budgetState>>; spent: number | null }) {
   const ws = useOptionalWorkspaceActions();
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const { projectId } = useProjectEnv();
   // Decision 86 d: the tooltip adds the project's top models by tokens, read on the first hover or focus (and again once the spend changed).
   const [usage, setUsage] = useState<{ projectId: string; lines: string[] } | null>(null);

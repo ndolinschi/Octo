@@ -24,7 +24,7 @@ import {
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { errorMessage } from "../lib/format";
 import type { GlyphState } from "../lib/stateGlyph";
-import { useApp } from "./app";
+import { useAppActions, useAppState } from "./app";
 import { registerBotUpdater, replaceBotTabStates, type BotTabEntry } from "./botTabs";
 
 /** Shared state glyph mapping for Bots across Sidebar, TabPicker, TabStrip, and Settings (`needs > working`). */
@@ -106,7 +106,8 @@ function getSharedBots(): BotsContextValue | null {
 }
 
 export function BotsProvider(props: { children: ReactNode }) {
-  const { bridge, health } = useApp();
+  const { bridge } = useAppActions();
+  const { health } = useAppState();
   const api = bridge.bots;
   const available = api !== undefined;
   const [state, setState] = useState<BotsState>(EMPTY_BOTS_STATE);

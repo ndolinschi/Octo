@@ -3,6 +3,7 @@ package terminal
 import (
 	"context"
 	"errors"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -60,16 +61,17 @@ func TestInteractivePTYResizeReplayAndExit(t *testing.T) {
 		t.Fatalf("expected interactive TTY in output, got %q", out)
 	}
 
-	if err := sess.Resize(132, 43); err != nil {
-		t.Fatalf("Resize: %v", err)
-	}
-	// PTY SIGWINCH can lag on macOS CI; re-apply winsize and poll until stty reports the new geometry.
+	// PTY SIGWINCH can lag on macOS CI; re-issue winsize and poll until stty reports the new geometry.
 	wantSize := "43 132"
-	deadline := time.After(15 * time.Second)
+	resizeWait := 5 * time.Second
+	if runtime.GOOS == "darwin" {
+		resizeWait = 20 * time.Second
+	}
+	deadline := time.After(resizeWait)
 	var sizeOut string
 	for {
 		if err := sess.Resize(132, 43); err != nil {
-			t.Fatalf("Resize poll: %v", err)
+			t.Fatalf("Resize: %v", err)
 		}
 		if err := sess.WriteInput(ctx, []byte("stty size; echo S\"\"IZE_DONE\n")); err != nil {
 			t.Fatalf("WriteInput stty: %v", err)
