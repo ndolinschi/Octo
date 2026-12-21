@@ -5,7 +5,7 @@ import { errorMessage } from "../../lib/format";
 import { useNow } from "../../lib/hooks";
 import { useDelayedLoading, usePageVisible } from "../../lib/hooksMore";
 import { budgetState, parseBudget } from "../../lib/modelsMore";
-import { useApp } from "../../state/app";
+import { useAppBridge } from "../../state/app";
 import { Button } from "../primitives/Button";
 import { Notice } from "../primitives/Notice";
 import { Popover } from "../primitives/Popover";
@@ -259,7 +259,7 @@ function BudgetEditor({
   );
 }
 function ApiLimitsGroup({ visible, onSettled }: { visible: boolean; onSettled(settled: boolean): void }) {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const [load, setLoad] = useState<LimitsLoad>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
   const pageVisible = usePageVisible();

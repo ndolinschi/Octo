@@ -1,7 +1,7 @@
 import type { ErrorFields } from "@octo/agent-client";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { createRequiredContext } from "../../lib/context";
-import { useApp } from "../../state/app";
+import { useAppBridge } from "../../state/app";
 import { useProject } from "../../state/project";
 
 /** What a slash command leaves in the conversation (B11): small cards and lines after the transcript, never stored. */
@@ -33,7 +33,7 @@ let next = 0;
 export function InlineNotesProvider({ rewindLast, children }: { rewindLast?: (() => void) | undefined; children: ReactNode }) {
   const [notes, setNotes] = useState<InlineNote[]>([]);
   const { onEvent } = useProject();
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   // A fact is noted once: `/remember` pushes the note from its answer and the harness's `fact.remembered` may follow.
   const push = useCallback(
     (note: NoteInput) =>

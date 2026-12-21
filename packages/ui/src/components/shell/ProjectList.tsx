@@ -10,7 +10,7 @@ import { useRovingRows } from "../../lib/rovingRows";
 import { computerSectionLabel, groupByComputer, parseClosedComputers } from "../../lib/sessions/computers";
 import { jsonCodec, PREFS, usePersistentState } from "../../lib/storage";
 import { useActivity } from "../../state/activity";
-import { useApp } from "../../state/app";
+import { useAppBridge, useAppState } from "../../state/app";
 import { useHost, type ConnectedComputer } from "../../state/host";
 import { useNav } from "../../state/nav";
 import { useOrchestrators } from "../../state/orchestrators";
@@ -36,7 +36,8 @@ type ProjectListMenu = { project: ProjectSummary; x: number; y: number } | { com
  * caption and one row per project. Its own chunk, asked for when the sidebar's module runs (the default view is the tree).
  */
 export function ProjectList(props: { activeProjectId: string | null; unseen: ReadonlySet<string>; onPick(): void }) {
-  const { projects, health, bridge } = useApp();
+  const bridge = useAppBridge();
+  const { projects, health } = useAppState();
   const host = useHost();
   const device = host.remoteDevice !== undefined;
   const computers = host.computers;

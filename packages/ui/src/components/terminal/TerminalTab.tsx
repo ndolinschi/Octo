@@ -4,7 +4,7 @@ import { Eraser, GitBranch, Plus, RotateCw } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { mayChangeProject, ON_YOUR_COMPUTER } from "../../lib/remoteDevice";
 import { sessionWorkspaceLabel } from "../../lib/sessions/current";
-import { useApp } from "../../state/app";
+import { useAppBridge } from "../../state/app";
 import { useOptionalCode } from "../../state/code";
 import { useHost } from "../../state/host";
 import { useProject } from "../../state/project";
@@ -32,7 +32,7 @@ function workspaceLabel(sessions: readonly ProjectSession[], workspaceId: string
 }
 
 export default function TerminalTab(props: { tab: TabId; terminalId: string }) {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const host = useHost();
   const { remoteDevice } = host;
   const { project, projectId, state: projectState, synced } = useProject();

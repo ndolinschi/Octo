@@ -5,7 +5,7 @@ import { setFileIconTheme, useFileIconTheme, type FileIconTheme } from "../../li
 import { canRun, useProviders } from "../../lib/providers";
 import { settingsHref } from "../../lib/route";
 import { choiceCodec, PREFS, usePersistentState, writePref } from "../../lib/storage";
-import { useApp } from "../../state/app";
+import { useApp, useAppBridge } from "../../state/app";
 import { Button } from "../primitives/Button";
 import { Notice } from "../primitives/Notice";
 import { Segmented } from "../primitives/Segmented";
@@ -113,7 +113,7 @@ const autoSaveCodec = choiceCodec(["on", "off"] as const, "off");
 
 /** Global code editor settings: files & auto-save (this device), inline completion & Ollama small tier (all projects). */
 export function EditorSection(_props?: { projectId?: string | null }) {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const providers = useProviders(bridge);
   const harness = useHarnessSettings();
   const list = providers.status === "ready" ? providers.list : null;

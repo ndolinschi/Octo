@@ -5,7 +5,7 @@ import { cn } from "../../lib/cn";
 import { errorCode, errorMessage } from "../../lib/format";
 import { planError } from "../../lib/modeLabels";
 import { planTitle } from "../../lib/planTitle";
-import { useApp } from "../../state/app";
+import { useAppBridge } from "../../state/app";
 import { dropPlansFromTurn, setPlanTabState, usePlanTab } from "../../state/planTabs";
 import { useProject } from "../../state/project";
 import { useSessionScope } from "../../state/session";
@@ -23,7 +23,7 @@ import { LazyMarkdown } from "./LazyMarkdown";
  */
 function PlanCard(props: { plan: Plan; onPlan(plan: Plan): void; onRefresh(): Promise<void>; onKeepEditing(): void }) {
   const { plan } = props;
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const { projectId, running } = useProject();
   const ws = useOptionalWorkspace();
   const [busyMode, setBusyMode] = useState<string | null>(null);
@@ -157,7 +157,7 @@ function latestPlan(bridge: Bridge, projectId: string, sessionId: string | null)
  * transcript only mounts it under the newest requests.
  */
 export function PlanForTurn(props: { turnId: number; onKeepEditing(): void }) {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const { projectId, onEvent } = useProject();
   const scope = useSessionScope();
   const sessionId = scope?.sessionId ?? null;

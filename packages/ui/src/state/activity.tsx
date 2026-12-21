@@ -1,6 +1,6 @@
 import type { Agent, Bridge, Message, Plugin, ProjectSession, ProjectSummary } from "@octo/agent-client";
 import { useEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from "react";
-import { useApp } from "./app";
+import { useAppBridge } from "./app";
 import { useHost } from "./host";
 import { createRequiredContext } from "../lib/context";
 
@@ -200,7 +200,7 @@ export class ActivityStore {
 export const { Provider: ActivityContextProvider, useRequired: useActivity } = createRequiredContext<ActivityStore>("useActivity");
 
 export function ActivityProvider({ children }: { children: ReactNode }) {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const host = useHost();
   const store = useMemo(() => new ActivityStore(bridge), [bridge]);
   const computersKey = host.computers?.map((c) => `${c.id}:${c.status}`).join("|") ?? "";

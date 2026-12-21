@@ -1,6 +1,6 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { useLatest } from "../../lib/hooks";
-import { useApp, type Health } from "../../state/app";
+import { type Health, useAppBridge } from "../../state/app";
 import { useHost } from "../../state/host";
 import { useNav } from "../../state/nav";
 import { registerPluginRuntimeBridge } from "../../state/pluginRuntimeBus";
@@ -21,7 +21,7 @@ export type PluginRuntimeHostProps = {
  * event bus updates over `/v1/extensions/events`, and tears down cleanly on disable/unmount.
  */
 export function PluginRuntimeHost({ projectId, sessionId, theme, health, loaderOverrides }: PluginRuntimeHostProps) {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const host = useHost();
   const nav = useNav();
   const loaderOverridesRef = useLatest(loaderOverrides);

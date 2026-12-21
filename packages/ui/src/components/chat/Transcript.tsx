@@ -17,7 +17,7 @@ import { compactionSlots, keepsEmptyTurn, stepState, turnDurationMs, turnFailure
 import type { StoredEndingLookup } from "../../lib/storedEndings";
 import { useStopping } from "../../lib/stopping";
 import { hasLongWord } from "../../lib/composerInput";
-import { useApp } from "../../state/app";
+import { useAppBridge } from "../../state/app";
 import { useSessionScope } from "../../state/session";
 import { useProject } from "../../state/project";
 import { useAgentHasStreaming, useAgentHasThinking, useAgentStreaming, useAgentThinking } from "../../state/streamStore";
@@ -257,7 +257,7 @@ export const Transcript = memo(function Transcript(props: {
           : null;
   const usageLine = useTurnLine(agent, isOrchestrator, running);
   const login = useLoginHint(isOrchestrator && failure ? agent.model : null);
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const recheck = useCallback(async () => {
     const id = providerIdOf(agent.model);
     // "Check again" loads its module on the first press.
@@ -833,7 +833,7 @@ const NO_ENDINGS: StoredEndingLookup = () => undefined;
  * (`lib/storedEndings`) is its own chunk, fetched with the session.
  */
 function useStoredEndings(enabled: boolean, refresh: string, messageSessions: string): { lookup: StoredEndingLookup; settled: boolean } {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const { projectId, state, kept } = useProject();
   // The conversation's own session (decision 96), else the project's default one.
   const sessionId = useSessionScope()?.sessionId ?? state.sessions.currentId;

@@ -6,7 +6,7 @@ import { loginSteps, withLoginSteps, type LoginSteps } from "../../lib/errors/lo
 import { isStructured, plainError } from "../../lib/errors/plain";
 import { isRestartInterruption } from "../../lib/turnEnding";
 import { useActivity } from "../../state/activity";
-import { useApp } from "../../state/app";
+import { useAppBridge } from "../../state/app";
 import { useProject } from "../../state/project";
 import { Notice } from "../primitives/Notice";
 import { ErrorNotice } from "../shared/ErrorNotice";
@@ -58,7 +58,7 @@ export function TurnBanner(props: {
   /** Earlier turn in the transcript (already superseded by a newer turn): keep the failure text without switching accounts. */
   historical?: boolean;
 }) {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const { projectId, project, send, running } = useProject();
   const [busy, setBusy] = useState(false);
   const [retryError, setRetryError] = useState<string | null>(null);

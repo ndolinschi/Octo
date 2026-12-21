@@ -1,7 +1,7 @@
 import type { BranchesResult } from "@octo/agent-client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLatest } from "../../lib/hooks";
-import { useApp } from "../../state/app";
+import { useAppBridge } from "../../state/app";
 import { useProject } from "../../state/project";
 
 /** The last answer per project and workspace, so a remounted chip shows its branch at once (decision 98). */
@@ -14,7 +14,7 @@ const lastSeen = new Map<string, BranchesResult>();
  * branch route or the read failed (the chip is then not shown, as for a folder outside git).
  */
 export function useBranchHead(projectId: string, workspaceId: string, enabled: boolean) {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const { onEvent } = useProject();
   const key = `${projectId}/${workspaceId}`;
   const [result, setResult] = useState<BranchesResult | null>(() => lastSeen.get(key) ?? null);

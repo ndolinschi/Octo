@@ -5,7 +5,7 @@ import { branchSections, mergePage, type BranchRow } from "../../lib/branches";
 import { CLOCK_MINUTE_MS } from "../../lib/constants";
 import { errorMessage, formatRelative } from "../../lib/format";
 import { useNow } from "../../lib/hooks";
-import { useApp } from "../../state/app";
+import { useAppBridge } from "../../state/app";
 import { Button } from "../primitives/Button";
 import { Glyph } from "../primitives/Glyph";
 import { Picker, type PickerRow, type PickerSection } from "../primitives/Picker";
@@ -33,7 +33,7 @@ export function BranchPicker(props: {
   onWorktree(branch: string): Promise<void>;
   onMoveToWorktree?: (() => void) | undefined;
 }) {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const [result, setResult] = useState<BranchesResult | null>(null);
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
