@@ -10,7 +10,13 @@ use crate::state::AppState;
 
 use super::layer3::profile;
 use super::session::{
-    new_session_id, ComposeStepRequest, ComposeStepResponse, ContextEvalRequest, SessionEconomics,
+    new_session_id, short_inputs_from_context_request, short_session_patch_from_request,
+    validate_short_session_patch, ComposeStepRequest, ComposeStepResponse, ContextEvalRequest,
+    SessionEconomics,
+};
+use super::short_session::{
+    evaluate_octo_short_session_rule_v1, resolve_warm_cache_for_context,
+    short_session_prompt_prefix_tokens,
 };
 use super::validate::{validate_remaining_turns, validate_session_id};
 
@@ -19,6 +25,12 @@ pub struct ContextEvalResponse {
     pub action: &'static str,
     pub probabilities: [f64; 5],
     pub pricing_profile: String,
+    pub cache_write_enabled: bool,
+    pub cache_ttl: String,
+    pub min_cache_prefix_tokens: u64,
+    pub cache_write_multiplier: f64,
+    pub n_star_cache: f64,
+    pub short_session_rule: &'static str,
 }
 
 #[derive(Serialize)]
@@ -26,6 +38,12 @@ pub struct SessionSnapshotResponse {
     pub session_id: String,
     pub economics: SessionEconomics,
     pub live_context_tokens: Option<u32>,
+    pub cache_write_enabled: Option<bool>,
+    pub cache_ttl: Option<String>,
+    pub min_cache_prefix_tokens: Option<u64>,
+    pub cache_write_multiplier: Option<f64>,
+    pub n_star_cache: Option<f64>,
+    pub short_session_rule: Option<&'static str>,
 }
 
 fn bad_request(msg: impl Into<String>) -> (StatusCode, String) {
@@ -57,6 +75,9 @@ pub async fn compose_step(
 
     validate_remaining_turns(body.remaining_turns_est)
         .map_err(|msg| bad_request(msg.to_string()))?;
+
+    let patch = short_session_patch_from_request(&body);
+    validate_short_session_patch(&patch).map_err(|msg| bad_request(msg.to_string()))?;
 
     let session_id = match body.session_id.as_deref() {
         None | Some("") => new_session_id(),
@@ -94,13 +115,15 @@ pub async fn compose_step(
             initial,
             body.enable_layer2,
             body.enable_layer3,
+            Some(patch),
             |session| {
                 let decision = session.step(engine, &step_input, &l1);
                 let economics = session.economics().clone();
                 (decision, economics)
             },
         )
-        .await;
+        .await
+        .map_err(|msg| bad_request(msg.to_string()))?;
 
     Ok(Json(ComposeStepResponse {
         session_id,
@@ -123,6 +146,9 @@ pub async fn compose_context(
         .map_err(|msg| bad_request(msg.to_string()))?;
     body.state.normalize();
 
+    let inputs =
+        short_inputs_from_context_request(&body).map_err(|msg| bad_request(msg.to_string()))?;
+
     let profile_name = if body.pricing_profile.is_empty() {
         "frontier_200k_cliff"
     } else {
@@ -131,10 +157,22 @@ pub async fn compose_context(
     let mut policy = state.ml_composition.engine.context_policy.clone();
     policy.pricing = profile(profile_name);
     let (action, probs) = policy.decide(&body.state);
+    let turn_index = body.turn_index.unwrap_or(body.state.turn_index.max(1));
+    let step_in = body.next_step_tokens_in.unwrap_or(0);
+    let prefix = short_session_prompt_prefix_tokens(body.state.context_tokens, step_in);
+    let warm_cache = resolve_warm_cache_for_context(body.warm_cache, body.state.cache_hit_streak);
+    let short = evaluate_octo_short_session_rule_v1(turn_index, prefix, warm_cache, &inputs);
+
     Ok(Json(ContextEvalResponse {
         action: action.as_str(),
         probabilities: probs,
         pricing_profile: profile_name.to_string(),
+        cache_write_enabled: short.cache_write_enabled,
+        cache_ttl: short.cache_ttl.as_str().to_string(),
+        min_cache_prefix_tokens: short.min_cache_prefix_tokens,
+        cache_write_multiplier: short.cache_write_multiplier,
+        n_star_cache: short.n_star_cache,
+        short_session_rule: short.rule_version,
     }))
 }
 
@@ -149,9 +187,20 @@ pub async fn compose_session(
         .snapshot(&session_id)
         .await
         .ok_or(StatusCode::NOT_FOUND)?;
+    let short = state
+        .ml_composition
+        .sessions
+        .last_short_outcome(&session_id)
+        .await;
     Ok(Json(SessionSnapshotResponse {
         session_id,
         economics,
         live_context_tokens: Some(live_context_tokens),
+        cache_write_enabled: short.as_ref().map(|s| s.cache_write_enabled),
+        cache_ttl: short.as_ref().map(|s| s.cache_ttl.as_str().to_string()),
+        min_cache_prefix_tokens: short.as_ref().map(|s| s.min_cache_prefix_tokens),
+        cache_write_multiplier: short.as_ref().map(|s| s.cache_write_multiplier),
+        n_star_cache: short.as_ref().map(|s| s.n_star_cache),
+        short_session_rule: short.as_ref().map(|s| s.rule_version),
     }))
 }

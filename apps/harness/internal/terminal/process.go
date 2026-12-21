@@ -164,7 +164,11 @@ func (p *process) resize(cols, rows int) error {
 	if cols <= 0 || rows <= 0 || cols > MaxCols || rows > MaxRows {
 		return ErrInvalidDimensions
 	}
-	return resizePTY(p.ptyMaster, uint16(cols), uint16(rows))
+	if err := resizePTY(p.ptyMaster, uint16(cols), uint16(rows)); err != nil {
+		return err
+	}
+	notifyPTYResize(p.cmd)
+	return nil
 }
 
 func (p *process) kill() {

@@ -4,6 +4,7 @@ import { BoundedMap } from "./bounded-map.js";
 import { exportPresetResource } from "./engine/config.js";
 import { EscalationLadderStateMachine, RUNG_SPEC } from "./engine/layer2.js";
 import { estimateContextTokensFromMessages, manageContext } from "./engine/layer3.js";
+import { evaluateOctoShortSessionRuleV1, type ShortSessionInputs } from "./engine/shortSession.js";
 import { OctoCompositionEngine, type UnifiedOctoSession } from "./engine/session.js";
 import type { CascadeMode, StepTelemetry } from "./engine/types.js";
 import { EFFORTS, Rung, TIERS } from "./engine/types.js";
@@ -30,7 +31,7 @@ export interface RouteRequestArgs {
   cascade_mode?: CascadeMode;
 }
 
-export interface EscalateArgs {
+export interface EscalateArgs extends ShortSessionInputs {
   session_id: string;
   telemetry: StepTelemetry;
   ml_signal?: {
@@ -41,6 +42,8 @@ export interface EscalateArgs {
     p_mid: number;
     p_high: number;
   };
+  turn_index?: number;
+  warm_cache?: boolean;
 }
 
 export interface ManageContextArgs {
@@ -57,12 +60,23 @@ export interface ManageContextArgs {
     avg_new_tokens_per_turn?: number;
     avg_out_tokens_per_turn?: number;
     turns_since_last_action?: number;
+    cache_ttl?: "5m" | "1h";
+    min_cache_prefix_tokens?: number;
+    declared_short_task?: boolean;
+    expected_turns_hint?: number;
+    turn_index?: number;
   };
   pricing_profile?: string;
   next_step_tokens_in?: number;
+  cache_ttl?: "5m" | "1h";
+  min_cache_prefix_tokens?: number;
+  declared_short_task?: boolean;
+  expected_turns_hint?: number;
+  turn_index?: number;
+  warm_cache?: boolean;
 }
 
-export interface ComposeStepArgs {
+export interface ComposeStepArgs extends ShortSessionInputs {
   session_id?: string;
   prompt: string;
   telemetry: StepTelemetry;
@@ -114,12 +128,25 @@ export class StandaloneBackend implements OctoBackend {
       p_mid: 0.5,
       p_high: 0.2,
     };
-    const dec = sm.step(args.telemetry, ml);
-    return formatEscalation(dec);
+    const ctxBefore = sm.liveContextTokens;
+    const prefix = ctxBefore + args.telemetry.tokens_in;
+    const turnIndex = args.turn_index ?? args.telemetry.step_idx + 1;
+    const warmCache = args.warm_cache ?? (ctxBefore > 0 && sm.activeMainTier !== null);
+    const short = evaluateOctoShortSessionRuleV1(turnIndex, prefix, warmCache, args);
+    const dec = sm.step(args.telemetry, ml, short);
+    return { ...formatEscalation(dec), ...formatShortSession(short) };
   }
 
   async manageContext(args: ManageContextArgs): Promise<Record<string, unknown>> {
-    const result = manageContext(args.state, args.pricing_profile ?? "frontier_200k_cliff", args.next_step_tokens_in ?? 0);
+    const state = {
+      ...args.state,
+      ...(args.cache_ttl !== undefined ? { cache_ttl: args.cache_ttl } : {}),
+      ...(args.min_cache_prefix_tokens !== undefined ? { min_cache_prefix_tokens: args.min_cache_prefix_tokens } : {}),
+      ...(args.declared_short_task !== undefined ? { declared_short_task: args.declared_short_task } : {}),
+      ...(args.expected_turns_hint !== undefined ? { expected_turns_hint: args.expected_turns_hint } : {}),
+      ...(args.turn_index !== undefined ? { turn_index: args.turn_index } : {}),
+    };
+    const result = manageContext(state, args.pricing_profile ?? "frontier_200k_cliff", args.next_step_tokens_in ?? 0, args.warm_cache);
     return { ...result, backend: "standalone" };
   }
 
@@ -146,6 +173,18 @@ export class StandaloneBackend implements OctoBackend {
     }
     if (args.upcoming_tool_tokens !== undefined) {
       stepOpts.upcoming_tool_tokens = args.upcoming_tool_tokens;
+    }
+    if (args.cache_ttl !== undefined) {
+      stepOpts.cache_ttl = args.cache_ttl;
+    }
+    if (args.min_cache_prefix_tokens !== undefined) {
+      stepOpts.min_cache_prefix_tokens = args.min_cache_prefix_tokens;
+    }
+    if (args.declared_short_task !== undefined) {
+      stepOpts.declared_short_task = args.declared_short_task;
+    }
+    if (args.expected_turns_hint !== undefined) {
+      stepOpts.expected_turns_hint = args.expected_turns_hint;
     }
     const decision = session.step(args.prompt, args.telemetry, stepOpts);
     return {
@@ -280,6 +319,19 @@ export class RouterBackedBackend implements OctoBackend {
   sessionResource(sessionId: string): Record<string, unknown> | null {
     return this.sessionTelemetry(sessionId);
   }
+}
+
+function formatShortSession(short: ReturnType<typeof evaluateOctoShortSessionRuleV1>): Record<string, unknown> {
+  return {
+    cache_write_enabled: short.cache_write_enabled,
+    cache_ttl: short.cache_ttl,
+    min_cache_prefix_tokens: short.min_cache_prefix_tokens,
+    cache_write_multiplier: short.cache_write_multiplier,
+    n_star_cache: short.n_star_cache,
+    short_session_rule: short.rule_version,
+    declared_short: short.declared_short,
+    short_1h: short.short_1h,
+  };
 }
 
 function formatEscalation(dec: {

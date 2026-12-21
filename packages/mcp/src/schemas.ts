@@ -16,6 +16,15 @@ export const stepTelemetrySchema = z.object({
     .default({}),
 });
 
+export const cacheTtlSchema = z.enum(["5m", "1h"]);
+
+export const shortSessionFieldsSchema = {
+  cache_ttl: cacheTtlSchema.optional(),
+  min_cache_prefix_tokens: z.number().int().nonnegative().optional(),
+  declared_short_task: z.boolean().optional(),
+  expected_turns_hint: z.number().int().positive().optional(),
+};
+
 export const sessionStateSchema = z.object({
   context_tokens: z.number().int().nonnegative(),
   tool_output_tokens: z.number().int().nonnegative(),
@@ -28,6 +37,8 @@ export const sessionStateSchema = z.object({
   avg_new_tokens_per_turn: z.number().int().positive().optional(),
   avg_out_tokens_per_turn: z.number().int().positive().optional(),
   turns_since_last_action: z.number().int().nonnegative().optional(),
+  ...shortSessionFieldsSchema,
+  turn_index: z.number().int().positive().optional(),
 });
 
 export const mlSignalSchema = z.object({

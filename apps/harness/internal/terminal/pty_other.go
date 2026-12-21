@@ -15,6 +15,8 @@ func openPTY(_, _ uint16) (master *os.File, slave *os.File, err error) {
 
 func resizePTY(_ *os.File, _, _ uint16) error { return nil }
 
+func notifyPTYResize(_ *exec.Cmd) {}
+
 func attachPTY(_ *exec.Cmd, _ *os.File) {}
 
 func killProcessGroup(cmd *exec.Cmd) {

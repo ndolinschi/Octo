@@ -19,6 +19,11 @@ use super::layer3::{
     compaction_call_cost, compute_cliff_aware_cost_usd, profile, CliffCostInput, ContextAction,
     FastMultinomialClassifier, OctoHybridContextPolicy, SessionState, STANDARD_3TIER_RATES,
 };
+use super::short_session::{
+    evaluate_octo_short_session_rule_v1, short_session_prompt_prefix_tokens, ShortSessionInputs,
+    ShortSessionOutcome,
+};
+pub use super::short_session::{validate_short_session_patch, ShortSessionInputsPatch};
 
 #[derive(Clone)]
 pub struct MlCompositionEngine {
@@ -88,6 +93,14 @@ pub struct ComposeStepDecision {
     pub crossed_200k_cliff: bool,
     pub step_cost_usd: f64,
     pub live_context_after: u32,
+    pub cache_write_enabled: bool,
+    pub cache_ttl: super::short_session::CacheTtl,
+    pub min_cache_prefix_tokens: u64,
+    pub cache_write_multiplier: f64,
+    pub n_star_cache: f64,
+    pub short_session_rule: &'static str,
+    pub declared_short: bool,
+    pub short_1h: bool,
 }
 
 pub struct CompositionSession {
@@ -104,6 +117,8 @@ pub struct CompositionSession {
     step_count: u32,
     recent_turn_deltas: VecDeque<u32>,
     economics: SessionEconomics,
+    short_inputs: ShortSessionInputs,
+    last_short_outcome: Option<ShortSessionOutcome>,
 }
 
 impl CompositionSession {
@@ -135,7 +150,24 @@ impl CompositionSession {
                 rung_history: Vec::new(),
                 step_count: 0,
             },
+            short_inputs: ShortSessionInputs::default(),
+            last_short_outcome: None,
         }
+    }
+
+    pub fn apply_short_session_patch(
+        &mut self,
+        patch: &ShortSessionInputsPatch,
+    ) -> Result<(), &'static str> {
+        self.short_inputs.apply_patch(patch)
+    }
+
+    pub fn short_session_inputs(&self) -> &ShortSessionInputs {
+        &self.short_inputs
+    }
+
+    pub fn last_short_session_outcome(&self) -> Option<ShortSessionOutcome> {
+        self.last_short_outcome
     }
 
     pub fn economics(&self) -> &SessionEconomics {
@@ -154,6 +186,22 @@ impl CompositionSession {
         let topic_similarity_drop = input.topic_similarity_drop;
         let upcoming_tool_tokens = input.upcoming_tool_tokens;
         let ml = l1.signal.clone();
+        self.step_count += 1;
+        let turn_index = self.step_count;
+        let prompt_prefix_tokens =
+            short_session_prompt_prefix_tokens(self.sm.live_context_tokens, tel.tokens_in);
+        let warm_cache = super::short_session::resolve_warm_cache_for_compose_step(
+            self.cache_hit_streak,
+            self.sm.active_main_tier,
+            false,
+        );
+        let short_out = evaluate_octo_short_session_rule_v1(
+            turn_index,
+            prompt_prefix_tokens,
+            warm_cache,
+            &self.short_inputs,
+        );
+        self.last_short_outcome = Some(short_out);
         let ctx_before_l3 = self.sm.live_context_tokens;
         let mut l3_action = ContextAction::Keep;
         let mut l3_comp_usd = 0.0;
@@ -201,6 +249,11 @@ impl CompositionSession {
                 avg_new_tokens_per_turn: avg_delta,
                 avg_out_tokens_per_turn: tel.tokens_out.max(500),
                 turns_since_last_action: self.turns_since_l3_action,
+                cache_ttl: self.short_inputs.cache_ttl,
+                min_cache_prefix_tokens: self.short_inputs.min_cache_prefix_tokens,
+                declared_short_task: self.short_inputs.declared_short_task,
+                expected_turns_hint: self.short_inputs.expected_turns_hint,
+                turn_index,
             };
             let (action, _) = policy.decide(&state);
             l3_action = action;
@@ -276,7 +329,7 @@ impl CompositionSession {
         };
 
         let dec = if self.enable_layer2 {
-            self.sm.step(tel, &ml_for_l2)
+            self.sm.step(tel, &ml_for_l2, Some(&short_out))
         } else {
             passthrough_l2(tel, &ml)
         };
@@ -290,6 +343,7 @@ impl CompositionSession {
             cache_miss = true;
         }
 
+        let warm_for_cost = !cache_miss && cached_pref > 0;
         let cliff =
             |tier: u8, cached: u32, uncached: u32, out: u32, reasoning: u32| CliffCostInput {
                 tier,
@@ -301,6 +355,9 @@ impl CompositionSession {
                 cache_read_mult: 0.10,
                 cliff_in_mult: 2.0,
                 cliff_out_mult: 1.5,
+                cache_write_enabled: short_out.cache_write_enabled,
+                cache_write_multiplier: short_out.cache_write_multiplier,
+                warm_cache: warm_for_cost,
             };
         let (main_usd, crossed_cliff) = compute_cliff_aware_cost_usd(&cliff(
             dec.tier,
@@ -359,7 +416,6 @@ impl CompositionSession {
                 self.economics.cache_misses = self.economics.cache_misses.saturating_add(1);
             }
         }
-        self.step_count = self.step_count.saturating_add(1);
         self.economics.step_count = self.step_count;
         self.economics.cumulative_cost_usd += total_step_usd;
         self.economics.baseline_strong_cost_usd += baseline;
@@ -408,6 +464,14 @@ impl CompositionSession {
             crossed_200k_cliff: crossed_cliff,
             step_cost_usd: total_step_usd,
             live_context_after: dec.live_context_after,
+            cache_write_enabled: short_out.cache_write_enabled,
+            cache_ttl: short_out.cache_ttl,
+            min_cache_prefix_tokens: short_out.min_cache_prefix_tokens,
+            cache_write_multiplier: short_out.cache_write_multiplier,
+            n_star_cache: short_out.n_star_cache,
+            short_session_rule: short_out.rule_version,
+            declared_short: short_out.declared_short,
+            short_1h: short_out.short_1h,
         }
     }
 }
@@ -479,6 +543,7 @@ impl SessionRegistry {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub async fn with_session<F, R>(
         &self,
         session_id: &str,
@@ -486,8 +551,9 @@ impl SessionRegistry {
         initial_context: u32,
         enable_layer2: Option<bool>,
         enable_layer3: Option<bool>,
+        short_patch: Option<ShortSessionInputsPatch>,
         f: F,
-    ) -> R
+    ) -> Result<R, &'static str>
     where
         F: FnOnce(&mut CompositionSession) -> R,
     {
@@ -508,7 +574,10 @@ impl SessionRegistry {
         if let Some(v) = enable_layer3 {
             entry.session.enable_layer3 = v;
         }
-        f(&mut entry.session)
+        if let Some(patch) = short_patch {
+            entry.session.apply_short_session_patch(&patch)?;
+        }
+        Ok(f(&mut entry.session))
     }
 
     pub async fn session_count(&self) -> usize {
@@ -525,6 +594,13 @@ impl SessionRegistry {
             entry.session.economics.clone(),
             entry.session.sm.live_context_tokens,
         ))
+    }
+
+    pub async fn last_short_outcome(&self, session_id: &str) -> Option<ShortSessionOutcome> {
+        let guard = self.inner.read().await;
+        guard
+            .get(session_id)
+            .and_then(|entry| entry.session.last_short_outcome)
     }
 }
 
@@ -563,10 +639,55 @@ pub struct ComposeStepRequest {
     pub enable_layer2: Option<bool>,
     #[serde(default)]
     pub enable_layer3: Option<bool>,
+    #[serde(default)]
+    pub cache_ttl: Option<String>,
+    #[serde(default)]
+    pub min_cache_prefix_tokens: Option<u64>,
+    #[serde(default)]
+    pub declared_short_task: Option<bool>,
+    #[serde(default)]
+    pub expected_turns_hint: Option<u32>,
 }
 
 fn default_remaining() -> u32 {
     12
+}
+
+pub fn short_session_patch_from_request(req: &ComposeStepRequest) -> ShortSessionInputsPatch {
+    ShortSessionInputsPatch {
+        cache_ttl: req.cache_ttl.clone(),
+        min_cache_prefix_tokens: req.min_cache_prefix_tokens,
+        declared_short_task: req.declared_short_task,
+        expected_turns_hint: req.expected_turns_hint,
+    }
+}
+
+pub fn short_inputs_from_session_state(state: &super::layer3::SessionState) -> ShortSessionInputs {
+    ShortSessionInputs {
+        cache_ttl: state.cache_ttl,
+        min_cache_prefix_tokens: state.min_cache_prefix_tokens,
+        declared_short_task: state.declared_short_task,
+        expected_turns_hint: state.expected_turns_hint,
+    }
+}
+
+pub fn short_session_patch_from_context(req: &ContextEvalRequest) -> ShortSessionInputsPatch {
+    ShortSessionInputsPatch {
+        cache_ttl: req.cache_ttl.clone(),
+        min_cache_prefix_tokens: req.min_cache_prefix_tokens,
+        declared_short_task: req.declared_short_task,
+        expected_turns_hint: req.expected_turns_hint,
+    }
+}
+
+pub fn short_inputs_from_context_request(
+    req: &ContextEvalRequest,
+) -> Result<ShortSessionInputs, &'static str> {
+    let patch = short_session_patch_from_context(req);
+    validate_short_session_patch(&patch)?;
+    let mut inputs = short_inputs_from_session_state(&req.state);
+    inputs.apply_patch(&patch)?;
+    Ok(inputs)
 }
 
 #[derive(Debug, Deserialize)]
@@ -575,6 +696,20 @@ pub struct ContextEvalRequest {
     pub pricing_profile: String,
     #[serde(default)]
     pub state: SessionState,
+    #[serde(default)]
+    pub cache_ttl: Option<String>,
+    #[serde(default)]
+    pub min_cache_prefix_tokens: Option<u64>,
+    #[serde(default)]
+    pub declared_short_task: Option<bool>,
+    #[serde(default)]
+    pub expected_turns_hint: Option<u32>,
+    #[serde(default)]
+    pub turn_index: Option<u32>,
+    #[serde(default)]
+    pub warm_cache: Option<bool>,
+    #[serde(default)]
+    pub next_step_tokens_in: Option<u32>,
 }
 
 #[derive(Debug, Serialize)]
