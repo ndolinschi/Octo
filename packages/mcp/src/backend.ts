@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 
+import { BoundedMap } from "./bounded-map.js";
 import { exportPresetResource } from "./engine/config.js";
 import { EscalationLadderStateMachine, RUNG_SPEC } from "./engine/layer2.js";
 import { estimateContextTokensFromMessages, manageContext } from "./engine/layer3.js";
@@ -7,7 +8,9 @@ import { evaluateOctoShortSessionRuleV1, type ShortSessionInputs } from "./engin
 import { OctoCompositionEngine, type UnifiedOctoSession } from "./engine/session.js";
 import type { CascadeMode, StepTelemetry } from "./engine/types.js";
 import { EFFORTS, Rung, TIERS } from "./engine/types.js";
-import { RouterClient, RouterHttpError } from "./router-client.js";
+import { isRouterFallbackError, RouterClient, RouterHttpError, validateRouterBaseUrl } from "./router-client.js";
+
+const MAX_LADDERS = 256;
 
 export interface OctoBackend {
   routeRequest(args: RouteRequestArgs): Promise<Record<string, unknown>>;
@@ -87,7 +90,7 @@ export interface ComposeStepArgs extends ShortSessionInputs {
 
 export class StandaloneBackend implements OctoBackend {
   readonly engine = new OctoCompositionEngine();
-  readonly ladders = new Map<string, EscalationLadderStateMachine>();
+  readonly ladders = new BoundedMap<string, EscalationLadderStateMachine>(MAX_LADDERS);
 
   async routeRequest(args: RouteRequestArgs): Promise<Record<string, unknown>> {
     const r = this.engine.layer1.route(args.prompt, {
@@ -128,7 +131,7 @@ export class StandaloneBackend implements OctoBackend {
     const ctxBefore = sm.liveContextTokens;
     const prefix = ctxBefore + args.telemetry.tokens_in;
     const turnIndex = args.turn_index ?? args.telemetry.step_idx + 1;
-    const warmCache = args.warm_cache ?? sm.history[sm.history.length - 1]?.cache_miss === false;
+    const warmCache = args.warm_cache ?? (ctxBefore > 0 && sm.activeMainTier !== null);
     const short = evaluateOctoShortSessionRuleV1(turnIndex, prefix, warmCache, args);
     const dec = sm.step(args.telemetry, ml, short);
     return { ...formatEscalation(dec), ...formatShortSession(short) };
@@ -193,8 +196,13 @@ export class StandaloneBackend implements OctoBackend {
   }
 
   sessionTelemetry(sessionId: string): Record<string, unknown> | null {
-    const t = this.engine.sessionTelemetry(sessionId);
-    return t ? { ...t, backend: "standalone" } : null;
+    try {
+      const t = this.engine.sessionTelemetry(sessionId);
+      return t ? { ...t, backend: "standalone" } : null;
+    } catch (e) {
+      process.stderr.write(`sessionTelemetry error: ${e instanceof Error ? e.message : String(e)}\n`);
+      return null;
+    }
   }
 
   presetsResource(): Record<string, unknown> {
@@ -211,7 +219,7 @@ export class RouterBackedBackend implements OctoBackend {
   readonly client: RouterClient;
 
   constructor(routerUrl: string) {
-    this.client = new RouterClient(routerUrl);
+    this.client = new RouterClient(validateRouterBaseUrl(routerUrl));
   }
 
   async routeRequest(args: RouteRequestArgs): Promise<Record<string, unknown>> {
@@ -226,9 +234,13 @@ export class RouterBackedBackend implements OctoBackend {
       });
       return { ...res, backend: "router" };
     } catch (e) {
-      if (e instanceof RouterHttpError && (e.isNotFound || e.status >= 500)) {
+      if (isRouterFallbackError(e)) {
         const fb = await this.fallback.routeRequest(args);
-        return { ...fb, router_fallback: true, router_error: e.message };
+        const errMsg = e instanceof RouterHttpError ? e.sanitized : e instanceof Error ? e.message : "router error";
+        return { ...fb, router_fallback: true, router_error: errMsg };
+      }
+      if (e instanceof RouterHttpError) {
+        throw new Error(e.sanitized);
       }
       throw e;
     }
@@ -244,8 +256,11 @@ export class RouterBackedBackend implements OctoBackend {
         backend: "router",
       };
     } catch (e) {
-      if (e instanceof RouterHttpError && (e.isNotFound || e.status >= 500)) {
+      if (isRouterFallbackError(e)) {
         return this.fallback.escalateStep(args);
+      }
+      if (e instanceof RouterHttpError) {
+        throw new Error(e.sanitized);
       }
       throw e;
     }
@@ -258,8 +273,11 @@ export class RouterBackedBackend implements OctoBackend {
         backend: "router",
       };
     } catch (e) {
-      if (e instanceof RouterHttpError && (e.isNotFound || e.status >= 500)) {
+      if (isRouterFallbackError(e)) {
         return this.fallback.manageContext(args);
+      }
+      if (e instanceof RouterHttpError) {
+        throw new Error(e.sanitized);
       }
       throw e;
     }
@@ -276,16 +294,22 @@ export class RouterBackedBackend implements OctoBackend {
         backend: "router",
       };
     } catch (e) {
-      if (e instanceof RouterHttpError && (e.isNotFound || e.status >= 500)) {
+      if (isRouterFallbackError(e)) {
         return this.fallback.composeStep({ ...args, session_id: sessionId });
+      }
+      if (e instanceof RouterHttpError) {
+        throw new Error(e.sanitized);
       }
       throw e;
     }
   }
 
   sessionTelemetry(sessionId: string): Record<string, unknown> | null {
-    void sessionId;
-    return this.fallback.sessionTelemetry(sessionId);
+    try {
+      return this.fallback.sessionTelemetry(sessionId);
+    } catch {
+      return null;
+    }
   }
 
   presetsResource(): Record<string, unknown> {
@@ -293,7 +317,7 @@ export class RouterBackedBackend implements OctoBackend {
   }
 
   sessionResource(sessionId: string): Record<string, unknown> | null {
-    return this.fallback.sessionResource(sessionId);
+    return this.sessionTelemetry(sessionId);
   }
 }
 

@@ -2,7 +2,7 @@ import { Check, FileDiff } from "lucide-react";
 import { memo, useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 import { requestChangesFocus } from "../../lib/changesFocus";
 import { filesChanged } from "../../lib/v7/changes";
-import { useApp } from "../../state/app";
+import { useAppBridge } from "../../state/app";
 import { keepAllFiles, keptChangesSnapshot, subscribeKeptChanges } from "../../state/keptChanges";
 import { useProject } from "../../state/project";
 import { useSessionScope } from "../../state/session";
@@ -19,7 +19,7 @@ import { summarizePendingChanges } from "./pendingChanges";
  * hairline outline with `36px` (`h-strip`) height and concentric `6px` insets around the `24px` action buttons.
  */
 export const PendingChangesBar = memo(function PendingChangesBar() {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const { projectId, onEvent, reload } = useProject();
   const scope = useSessionScope();
   const ws = useOptionalWorkspace();

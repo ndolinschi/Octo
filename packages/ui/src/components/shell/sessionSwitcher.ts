@@ -3,7 +3,7 @@ import { Plus } from "lucide-react";
 import { useCallback, useEffect, useRef } from "react";
 import { sessionTitle } from "../../lib/sessions/tree";
 import { useActivity } from "../../state/activity";
-import { useApp } from "../../state/app";
+import { useAppBridge } from "../../state/app";
 import { useProject } from "../../state/project";
 import { useOptionalWorkspace } from "../../state/workspace/WorkspaceProvider";
 import type { MenuItem } from "../primitives/Menu";
@@ -15,7 +15,7 @@ export const MENU_SESSIONS_SHOWN = 5;
  * immediately after switching projects) and applies them to `state.sessions` before any session action runs.
  */
 export function useSyncProjectSessions(enabled: boolean): void {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const { projectId, state, applySession } = useProject();
   const asked = useRef<string | null>(null);
   useEffect(() => {
@@ -41,7 +41,7 @@ export function useSyncProjectSessions(enabled: boolean): void {
  * tab never shows a missing-session screen, and opens it either in `Chat` (`show`) or its own tab (`tab`).
  */
 export function useCreateProjectSession(): (target: "show" | "tab") => Promise<ProjectSession | null> {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const { projectId, state, applySession } = useProject();
   const activity = useActivity();
   const ws = useOptionalWorkspace();

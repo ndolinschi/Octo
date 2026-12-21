@@ -54,6 +54,22 @@ test("files are independent, and clearing a file forgets it (and notifies only i
   assert.equal(hub.get(A).status, null);
 });
 
+test("clear() removes the notice timer so a late tick cannot resurrect intel for a closed file", () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    const hub = new EditorIntel();
+    hub.notify(A, "gone when closed");
+    hub.clear(A);
+    let n = 0;
+    hub.subscribe(() => void (n += 1));
+    mock.timers.tick(4000);
+    assert.equal(n, 0);
+    assert.equal(hub.get(A).notice, null);
+  } finally {
+    mock.timers.reset();
+  }
+});
+
 test("a notice shows, then disappears after four seconds; a newer one restarts the clock", () => {
   mock.timers.enable({ apis: ["setTimeout"] });
   try {

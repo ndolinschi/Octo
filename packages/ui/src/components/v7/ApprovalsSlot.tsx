@@ -11,7 +11,7 @@ import {
   type ApprovalItem,
   type Resolution,
 } from "../../lib/v7/approval";
-import { useApp } from "../../state/app";
+import { useAppBridge } from "../../state/app";
 import { useProject } from "../../state/project";
 import { useSessionScope } from "../../state/session";
 import { ApprovalCard } from "./ApprovalCard";
@@ -203,7 +203,7 @@ export type ApprovalsSlotProps = {
  * nothing was asked. Mount at the end of the orchestrator's transcript.
  */
 export function ApprovalsSlot(props: ApprovalsSlotProps) {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const { projectId } = useProject();
   const scope = useSessionScope();
   if (!bridge.resolveApproval || !bridge.submitInput) return null;
@@ -211,7 +211,7 @@ export function ApprovalsSlot(props: ApprovalsSlotProps) {
 }
 
 function Live({ onOpenAgent }: ApprovalsSlotProps) {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const { projectId, project, synced, update, state } = useProject();
   const name = useCallback((label: string) => agentDisplayName(label, project?.name), [project?.name]);
   const orchestratorId = project?.orchestrator_agent_id;

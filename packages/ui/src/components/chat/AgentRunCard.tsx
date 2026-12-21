@@ -6,7 +6,7 @@ import { cn } from "../../lib/cn";
 import { errorMessage } from "../../lib/format";
 import { routeLine } from "../../lib/modelsMore";
 import { turnLine } from "../../lib/usage/turnLine";
-import { useApp } from "../../state/app";
+import { useAppBridge } from "../../state/app";
 import { useOptionalCode } from "../../state/code";
 import { useModelNames } from "../../state/modelNames";
 import { useAcpNames } from "../../state/models";
@@ -206,7 +206,7 @@ function Actions(p: {
   onOpen?: (() => void) | undefined;
   onNeeds?: (() => void) | undefined;
 }) {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const [stopping, setStopping] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const row = useRef<HTMLDivElement>(null);

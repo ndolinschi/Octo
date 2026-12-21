@@ -1,11 +1,16 @@
-use std::collections::HashMap;
-use std::sync::RwLock;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::collections::{HashMap, VecDeque};
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
+use tokio::sync::RwLock;
 
 use super::config::MlCompositionSettings;
-use super::layer1::{Layer1Router, MlRouterSignal, EFFORTS, EXEC_MODES, TIERS};
+use super::layer1::{Layer1Output, Layer1Router, MlRouterSignal, EFFORTS, EXEC_MODES, TIERS};
+use super::validate::{
+    MAX_REMAINING_TURNS, MAX_SESSIONS, RECENT_TURN_DELTAS_CAP, RUNG_HISTORY_CAP,
+};
+
+const SESSION_IDLE_TTL: Duration = Duration::from_secs(30 * 60);
 use super::layer2::{
     CircuitBreakerConfig, CompactionConfig, EscalationDecision, EscalationLadderStateMachine,
     StepTelemetry,
@@ -110,7 +115,7 @@ pub struct CompositionSession {
     turns_since_l3_action: u32,
     cache_hit_streak: u32,
     step_count: u32,
-    recent_turn_deltas: Vec<u32>,
+    recent_turn_deltas: VecDeque<u32>,
     economics: SessionEconomics,
     short_inputs: ShortSessionInputs,
     last_short_outcome: Option<ShortSessionOutcome>,
@@ -134,7 +139,7 @@ impl CompositionSession {
             turns_since_l3_action: 0,
             cache_hit_streak: 0,
             step_count: 0,
-            recent_turn_deltas: Vec::new(),
+            recent_turn_deltas: VecDeque::new(),
             economics: SessionEconomics {
                 cumulative_cost_usd: 0.0,
                 baseline_strong_cost_usd: 0.0,
@@ -173,14 +178,13 @@ impl CompositionSession {
         &mut self,
         engine: &MlCompositionEngine,
         input: &ComposeStepInput,
+        l1: &Layer1Output,
     ) -> ComposeStepDecision {
-        let prompt = &input.prompt;
         let tel = &input.telemetry;
-        let remaining_turns_est = input.remaining_turns_est;
+        let remaining_turns_est = input.remaining_turns_est.min(MAX_REMAINING_TURNS);
         let stale_turn_ratio = input.stale_turn_ratio;
         let topic_similarity_drop = input.topic_similarity_drop;
         let upcoming_tool_tokens = input.upcoming_tool_tokens;
-        let l1 = engine.layer1.route(prompt);
         let ml = l1.signal.clone();
         self.step_count += 1;
         let turn_index = self.step_count;
@@ -189,7 +193,7 @@ impl CompositionSession {
         let warm_cache = super::short_session::resolve_warm_cache_for_compose_step(
             self.cache_hit_streak,
             self.sm.active_main_tier,
-            self.sm.history.last().is_some_and(|h| h.cache_miss),
+            false,
         );
         let short_out = evaluate_octo_short_session_rule_v1(
             turn_index,
@@ -205,14 +209,13 @@ impl CompositionSession {
         let mut l3_force_subagent = false;
 
         if self.enable_layer3 {
+            let delta_count = self.recent_turn_deltas.len().max(1);
             let avg_delta = self
                 .recent_turn_deltas
                 .iter()
-                .rev()
-                .take(5)
                 .map(|v| *v as f64)
                 .sum::<f64>()
-                / self.recent_turn_deltas.len().max(1) as f64;
+                / delta_count as f64;
             let avg_delta = avg_delta.max(3_500.0) as u32;
             let cur_tier = self.sm.active_main_tier.unwrap_or(ml.tier);
             let (cur_in_r, cur_out_r) = STANDARD_3TIER_RATES[cur_tier.min(2) as usize];
@@ -255,7 +258,8 @@ impl CompositionSession {
             let (action, _) = policy.decide(&state);
             l3_action = action;
             if l3_action == ContextAction::Keep
-                && ctx_before_l3 + tel.tokens_in > (self.cliff_tokens as f64 * 0.95) as u32
+                && ctx_before_l3.saturating_add(tel.tokens_in)
+                    > (self.cliff_tokens as f64 * 0.95) as u32
             {
                 l3_action = ContextAction::CompactSummarize;
             }
@@ -300,10 +304,12 @@ impl CompositionSession {
                         self.turns_since_l3_action = 0;
                     } else {
                         l3_action = ContextAction::Keep;
-                        self.turns_since_l3_action += 1;
+                        self.turns_since_l3_action = self.turns_since_l3_action.saturating_add(1);
                     }
                 }
-                ContextAction::Keep => self.turns_since_l3_action += 1,
+                ContextAction::Keep => {
+                    self.turns_since_l3_action = self.turns_since_l3_action.saturating_add(1);
+                }
                 _ => {}
             }
         }
@@ -332,7 +338,7 @@ impl CompositionSession {
         let mut uncached_in = dec.uncached_input_tokens;
         let mut cache_miss = dec.cache_miss;
         if l3_cache_invalidated && !dec.use_subagent && !dec.cache_miss {
-            uncached_in = ctx_after_l3 + tel.tokens_in;
+            uncached_in = ctx_after_l3.saturating_add(tel.tokens_in);
             cached_pref = 0;
             cache_miss = true;
         }
@@ -387,19 +393,27 @@ impl CompositionSession {
 
         if !dec.use_subagent {
             let added_tool = (tel.tokens_in as f64 * 0.78) as u32;
-            self.maskable_tool_tokens += (self.tool_output_tokens as f64 * 0.30) as u32;
-            self.tool_output_tokens =
-                (self.tool_output_tokens + added_tool).min(dec.live_context_after);
+            self.maskable_tool_tokens = self
+                .maskable_tool_tokens
+                .saturating_add((self.tool_output_tokens as f64 * 0.30) as u32);
+            self.tool_output_tokens = self
+                .tool_output_tokens
+                .saturating_add(added_tool)
+                .min(dec.live_context_after);
             self.maskable_tool_tokens = self
                 .maskable_tool_tokens
                 .min((self.tool_output_tokens as f64 * 0.80) as u32);
-            self.recent_turn_deltas.push(tel.tokens_in + tel.tokens_out);
+            self.recent_turn_deltas
+                .push_back(tel.tokens_in.saturating_add(tel.tokens_out));
+            while self.recent_turn_deltas.len() > RECENT_TURN_DELTAS_CAP {
+                self.recent_turn_deltas.pop_front();
+            }
             if !cache_miss {
-                self.cache_hit_streak += 1;
-                self.economics.cache_hits += 1;
+                self.cache_hit_streak = self.cache_hit_streak.saturating_add(1);
+                self.economics.cache_hits = self.economics.cache_hits.saturating_add(1);
             } else {
                 self.cache_hit_streak = 0;
-                self.economics.cache_misses += 1;
+                self.economics.cache_misses = self.economics.cache_misses.saturating_add(1);
             }
         }
         self.economics.step_count = self.step_count;
@@ -411,13 +425,17 @@ impl CompositionSession {
                 * 100.0;
         }
         if crossed_cliff {
-            self.economics.cliff_crossings += 1;
+            self.economics.cliff_crossings = self.economics.cliff_crossings.saturating_add(1);
         }
         self.economics.rung_history.push(format!("{:?}", dec.rung));
+        if self.economics.rung_history.len() > RUNG_HISTORY_CAP {
+            let overflow = self.economics.rung_history.len() - RUNG_HISTORY_CAP;
+            self.economics.rung_history.drain(0..overflow);
+        }
 
         ComposeStepDecision {
             step_idx: tel.step_idx,
-            l1_model_used: l1.model_used,
+            l1_model_used: l1.model_used.clone(),
             l1_lang_hint: l1.lang_hint,
             l1_tier: TIERS[ml.tier.min(2) as usize].to_string(),
             l1_effort: EFFORTS[ml.effort.min(2) as usize].to_string(),
@@ -442,7 +460,7 @@ impl CompositionSession {
             uncached_input_tokens: uncached_in,
             output_tokens: dec.output_tokens,
             reasoning_tokens: dec.reasoning_tokens,
-            total_input_tokens: cached_pref + uncached_in,
+            total_input_tokens: cached_pref.saturating_add(uncached_in),
             crossed_200k_cliff: crossed_cliff,
             step_cost_usd: total_step_usd,
             live_context_after: dec.live_context_after,
@@ -476,7 +494,7 @@ fn passthrough_l2(tel: &StepTelemetry, ml: &MlRouterSignal) -> EscalationDecisio
         compacted_to_tokens: 0,
         cache_miss: false,
         live_context_before: tel.tokens_in,
-        live_context_after: tel.tokens_in + tel.tokens_out,
+        live_context_after: tel.tokens_in.saturating_add(tel.tokens_out),
         cached_prefix_tokens: 0,
         uncached_input_tokens: tel.tokens_in,
         output_tokens: tel.tokens_out,
@@ -488,18 +506,45 @@ fn passthrough_l2(tel: &StepTelemetry, ml: &MlRouterSignal) -> EscalationDecisio
     }
 }
 
-#[derive(Default)]
+struct SessionEntry {
+    session: CompositionSession,
+    last_access: Instant,
+}
+
 pub struct SessionRegistry {
-    inner: RwLock<HashMap<String, CompositionSession>>,
+    inner: RwLock<HashMap<String, SessionEntry>>,
+}
+
+impl Default for SessionRegistry {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl SessionRegistry {
     pub fn new() -> Self {
-        Self::default()
+        Self {
+            inner: RwLock::new(HashMap::new()),
+        }
+    }
+
+    fn evict_idle_and_lru(map: &mut HashMap<String, SessionEntry>) {
+        let now = Instant::now();
+        map.retain(|_, entry| now.duration_since(entry.last_access) < SESSION_IDLE_TTL);
+        while map.len() >= MAX_SESSIONS {
+            let Some(oldest_key) = map
+                .iter()
+                .min_by_key(|(_, entry)| entry.last_access)
+                .map(|(k, _)| k.clone())
+            else {
+                break;
+            };
+            map.remove(&oldest_key);
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub fn with_session<F, R>(
+    pub async fn with_session<F, R>(
         &self,
         session_id: &str,
         settings: &MlCompositionSettings,
@@ -512,44 +557,55 @@ impl SessionRegistry {
     where
         F: FnOnce(&mut CompositionSession) -> R,
     {
-        let mut guard = self.inner.write().expect("session registry lock");
-        let session = guard.entry(session_id.to_string()).or_insert_with(|| {
-            CompositionSession::new(session_id.to_string(), settings, initial_context)
-        });
+        let mut guard = self.inner.write().await;
+        if !guard.contains_key(session_id) {
+            Self::evict_idle_and_lru(&mut guard);
+        }
+        let entry = guard
+            .entry(session_id.to_string())
+            .or_insert_with(|| SessionEntry {
+                session: CompositionSession::new(session_id.to_string(), settings, initial_context),
+                last_access: Instant::now(),
+            });
+        entry.last_access = Instant::now();
         if let Some(v) = enable_layer2 {
-            session.enable_layer2 = v;
+            entry.session.enable_layer2 = v;
         }
         if let Some(v) = enable_layer3 {
-            session.enable_layer3 = v;
+            entry.session.enable_layer3 = v;
         }
         if let Some(patch) = short_patch {
-            session.apply_short_session_patch(&patch)?;
+            entry.session.apply_short_session_patch(&patch)?;
         }
-        Ok(f(session))
+        Ok(f(&mut entry.session))
     }
 
-    pub fn economics_snapshot(&self, session_id: &str) -> Option<SessionEconomics> {
-        let guard = self.inner.read().ok()?;
-        guard.get(session_id).map(|s| s.economics.clone())
+    pub async fn session_count(&self) -> usize {
+        self.inner.read().await.len()
     }
 
-    pub fn live_context(&self, session_id: &str) -> Option<u32> {
-        let guard = self.inner.read().ok()?;
-        guard.get(session_id).map(|s| s.sm.live_context_tokens)
+    pub async fn snapshot(&self, session_id: &str) -> Option<(SessionEconomics, u32)> {
+        let guard = self.inner.read().await;
+        let entry = guard.get(session_id)?;
+        if entry.last_access.elapsed() >= SESSION_IDLE_TTL {
+            return None;
+        }
+        Some((
+            entry.session.economics.clone(),
+            entry.session.sm.live_context_tokens,
+        ))
     }
 
-    pub fn last_short_outcome(&self, session_id: &str) -> Option<ShortSessionOutcome> {
-        let guard = self.inner.read().ok()?;
-        guard.get(session_id).and_then(|s| s.last_short_outcome)
+    pub async fn last_short_outcome(&self, session_id: &str) -> Option<ShortSessionOutcome> {
+        let guard = self.inner.read().await;
+        guard
+            .get(session_id)
+            .and_then(|entry| entry.session.last_short_outcome)
     }
 }
 
 pub fn new_session_id() -> String {
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    format!("compose-{nanos}")
+    format!("compose-{}", uuid::Uuid::new_v4())
 }
 
 #[derive(Clone, Debug)]

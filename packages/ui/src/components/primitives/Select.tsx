@@ -156,7 +156,7 @@ export const Select = forwardRef<HTMLButtonElement, SelectProps>(function Select
         onKeyDown={onTriggerKey}
         className={cn(
           FIELD,
-          "touch-hit flex w-full min-w-0 items-center justify-between gap-2 px-3 text-left disabled:opacity-50 touch:h-ctl-lg",
+          "touch-hit flex w-full min-w-0 items-center justify-between gap-2 px-3 text-left disabled:text-fg-3 disabled:opacity-100 touch:h-ctl-lg",
           open && "border-fg",
           CONTROL[size].h,
           props.className,

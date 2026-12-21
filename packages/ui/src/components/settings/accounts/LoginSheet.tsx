@@ -13,7 +13,7 @@ import { monoFont } from "../../../lib/monoFont";
 import { refreshProviders } from "../../../lib/providers";
 import { estimateGrid, measureCell, XTERM_SCROLLBAR } from "../../../lib/terminal/grid";
 import { readXtermTheme } from "../../../lib/terminal/xtermTheme";
-import { useApp } from "../../../state/app";
+import { useAppBridge } from "../../../state/app";
 import { Button } from "../../primitives/Button";
 import { CommandLine } from "../../primitives/CommandLine";
 import { Dialog } from "../../primitives/Dialog";
@@ -38,7 +38,7 @@ type Phase = { kind: "starting" } | { kind: "running" } | { kind: "exited" } | {
  */
 export function LoginSheet(props: { provider: Provider; method?: string | undefined; onClose(): void }) {
   const { provider, method, onClose } = props;
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const host = useRef<HTMLDivElement>(null);
   const [phase, setPhase] = useState<Phase>({ kind: "starting" });
   // What the started session runs (it knows the chosen method); until then, and when it cannot start, the agent's own command.

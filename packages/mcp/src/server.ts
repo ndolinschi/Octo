@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { Request, Response } from "express";
+import type { Express, Request, Response } from "express";
 
 import { McpServer, ResourceTemplate } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
@@ -9,7 +9,32 @@ import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
 import * as z from "zod/v4";
 
 import { createBackend, type OctoBackend } from "./backend.js";
-import { cascadeModeSchema, mlSignalSchema, sessionStateSchema, shortSessionFieldsSchema, stepTelemetrySchema } from "./schemas.js";
+import {
+  assertAuthForNonLoopbackBind,
+  createBearerAuthMiddleware,
+  createOriginGuardMiddleware,
+  isLoopbackHost,
+  loopbackAllowedHostnames,
+  parseAllowedHostsEnv,
+  readMaxSessions,
+  readSessionIdleMs,
+} from "./http-security.js";
+import {
+  cascadeModeSchema,
+  mlSignalSchema,
+  remainingTurnsEstSchema,
+  sessionStateSchema,
+  shortSessionFieldsSchema,
+  stepTelemetrySchema,
+} from "./schemas.js";
+import { getSharedBackend } from "./shared-backend.js";
+
+const MCP_VERSION = "0.2.0";
+
+export type McpHttpSession = {
+  transport: StreamableHTTPServerTransport;
+  lastActive: number;
+};
 
 function jsonResult(data: unknown) {
   return {
@@ -20,7 +45,7 @@ function jsonResult(data: unknown) {
 
 export function createOctoMcpServer(backend?: OctoBackend): McpServer {
   const api = backend ?? createBackend();
-  const server = new McpServer({ name: "octo-mcp", version: "0.1.0" }, { capabilities: { resources: {} } });
+  const server = new McpServer({ name: "octo-mcp", version: MCP_VERSION }, { capabilities: { resources: {} } });
 
   server.registerTool(
     "octo_route_request",
@@ -138,7 +163,7 @@ export function createOctoMcpServer(backend?: OctoBackend): McpServer {
         session_id: z.string().optional(),
         prompt: z.string(),
         telemetry: stepTelemetrySchema,
-        remaining_turns_est: z.number().int().positive().optional(),
+        remaining_turns_est: remainingTurnsEstSchema.optional(),
         stale_turn_ratio: z.number().min(0).max(1).optional(),
         topic_similarity_drop: z.number().min(0).max(1).optional(),
         upcoming_tool_tokens: z.number().int().nonnegative().optional(),
@@ -248,14 +273,64 @@ export function createOctoMcpServer(backend?: OctoBackend): McpServer {
 }
 
 export async function runStdioServer(routerUrl?: string): Promise<void> {
-  const server = createOctoMcpServer(createBackend(routerUrl));
+  const server = createOctoMcpServer(getSharedBackend(routerUrl));
   const transport = new StdioServerTransport();
   await server.connect(transport);
 }
 
-export async function runSseServer(host: string, port: number, routerUrl?: string): Promise<void> {
-  const app = createMcpExpressApp();
-  const sessions = new Map<string, { transport: StreamableHTTPServerTransport; open: number; lastActive: number }>();
+export interface McpHttpServerOptions {
+  host: string;
+  port: number;
+  routerUrl?: string;
+  maxSessions?: number;
+  sessionIdleMs?: number;
+  authToken?: string;
+}
+
+export function createMcpHttpApp(options: McpHttpServerOptions): {
+  app: Express;
+  sessions: Map<string, McpHttpSession>;
+  sweepTimer: ReturnType<typeof setInterval>;
+} {
+  const { host, port, routerUrl } = options;
+  const maxSessions = options.maxSessions ?? readMaxSessions();
+  const sessionIdleMs = options.sessionIdleMs ?? readSessionIdleMs();
+  const authToken = options.authToken?.trim() || process.env.OCTO_MCP_AUTH_TOKEN?.trim();
+  assertAuthForNonLoopbackBind(host, authToken);
+  const allowedHosts = parseAllowedHostsEnv() ?? (isLoopbackHost(host) ? loopbackAllowedHostnames() : undefined);
+
+  const app = createMcpExpressApp(allowedHosts ? { host, allowedHosts } : { host });
+
+  app.use(createOriginGuardMiddleware(host, port));
+  app.use(createBearerAuthMiddleware(authToken));
+
+  const sharedBackend = getSharedBackend(routerUrl);
+  const sessions = new Map<string, McpHttpSession>();
+  let inFlightInits = 0;
+
+  const sweepTimer = setInterval(
+    () => {
+      const now = Date.now();
+      for (const [sid, entry] of sessions) {
+        if (now - entry.lastActive > sessionIdleMs) {
+          void entry.transport.close().catch(() => {});
+          sessions.delete(sid);
+        }
+      }
+    },
+    Math.min(sessionIdleMs, 60_000),
+  );
+  sweepTimer.unref();
+
+  async function closeSession(sessionId: string): Promise<boolean> {
+    const entry = sessions.get(sessionId);
+    if (!entry) {
+      return false;
+    }
+    await entry.transport.close().catch(() => {});
+    sessions.delete(sessionId);
+    return true;
+  }
 
   app.post("/mcp", async (req: Request, res: Response) => {
     try {
@@ -264,15 +339,25 @@ export async function runSseServer(host: string, port: number, routerUrl?: strin
       const existing = sessionId ? sessions.get(sessionId) : undefined;
 
       if (existing) {
+        existing.lastActive = Date.now();
         await existing.transport.handleRequest(req, res, req.body);
         return;
       }
       if (!sessionId && isInitializeRequest(req.body)) {
+        if (sessions.size + inFlightInits >= maxSessions) {
+          res.status(503).json({
+            jsonrpc: "2.0",
+            error: { code: -32000, message: "MCP session capacity reached" },
+            id: null,
+          });
+          return;
+        }
+        inFlightInits += 1;
         const transport = new StreamableHTTPServerTransport({
           sessionIdGenerator: () => randomUUID(),
           enableJsonResponse: true,
           onsessioninitialized: (sid) => {
-            sessions.set(sid, { transport, open: 0, lastActive: Date.now() });
+            sessions.set(sid, { transport, lastActive: Date.now() });
           },
         });
         transport.onclose = () => {
@@ -281,9 +366,16 @@ export async function runSseServer(host: string, port: number, routerUrl?: strin
             sessions.delete(sid);
           }
         };
-        const server = createOctoMcpServer(createBackend(routerUrl));
-        await server.connect(transport);
-        await transport.handleRequest(req, res, req.body);
+        try {
+          const server = createOctoMcpServer(sharedBackend);
+          await server.connect(transport);
+          await transport.handleRequest(req, res, req.body);
+        } catch (initErr) {
+          await transport.close().catch(() => {});
+          throw initErr;
+        } finally {
+          inFlightInits -= 1;
+        }
         return;
       }
       res.status(400).json({
@@ -292,6 +384,7 @@ export async function runSseServer(host: string, port: number, routerUrl?: strin
         id: null,
       });
     } catch (err) {
+      process.stderr.write(`${err instanceof Error ? (err.stack ?? err.message) : String(err)}\n`);
       if (!res.headersSent) {
         res.status(500).json({
           jsonrpc: "2.0",
@@ -299,14 +392,56 @@ export async function runSseServer(host: string, port: number, routerUrl?: strin
           id: null,
         });
       }
-      throw err;
+    }
+  });
+
+  app.delete("/mcp", async (req: Request, res: Response) => {
+    try {
+      const sessionIdHeader = req.headers["mcp-session-id"];
+      const sessionId = Array.isArray(sessionIdHeader) ? sessionIdHeader[0] : sessionIdHeader;
+      if (!sessionId || typeof sessionId !== "string") {
+        res.status(400).json({
+          jsonrpc: "2.0",
+          error: { code: -32000, message: "Missing mcp-session-id" },
+          id: null,
+        });
+        return;
+      }
+      const closed = await closeSession(sessionId);
+      if (!closed) {
+        res.status(404).json({
+          jsonrpc: "2.0",
+          error: { code: -32000, message: "Session not found" },
+          id: null,
+        });
+        return;
+      }
+      res.status(200).json({ ok: true });
+    } catch (err) {
+      process.stderr.write(`${err instanceof Error ? (err.stack ?? err.message) : String(err)}\n`);
+      if (!res.headersSent) {
+        res.status(500).json({
+          jsonrpc: "2.0",
+          error: { code: -32603, message: "Internal server error" },
+          id: null,
+        });
+      }
     }
   });
 
   app.get("/mcp", (_req: Request, res: Response) => {
-    res.status(405).set("Allow", "POST").send("Method Not Allowed");
+    res.status(405).set("Allow", "POST, DELETE").send("Method Not Allowed");
   });
 
+  return { app, sessions, sweepTimer };
+}
+
+export async function runSseServer(host: string, port: number, routerUrl?: string): Promise<void> {
+  const opts: McpHttpServerOptions = { host, port };
+  if (routerUrl !== undefined) {
+    opts.routerUrl = routerUrl;
+  }
+  const { app } = createMcpHttpApp(opts);
   await new Promise<void>((resolve) => {
     app.listen(port, host, () => {
       process.stderr.write(`octo-mcp SSE/HTTP listening on http://${host}:${port}/mcp\n`);

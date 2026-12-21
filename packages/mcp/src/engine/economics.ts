@@ -69,6 +69,15 @@ export const PROFILES: Record<string, PricingProfile> = {
   },
 };
 
+export const MAX_REMAINING_TURNS = 1000;
+
+export function clampRemainingTurns(n: number): number {
+  if (!Number.isFinite(n)) {
+    return 0;
+  }
+  return Math.min(MAX_REMAINING_TURNS, Math.max(0, Math.floor(n)));
+}
+
 export function effectiveRates(totalInputTokens: number, p: PricingProfile): { rIn: number; rOut: number } {
   if (totalInputTokens > p.c_cliff) {
     return { rIn: p.p_in * p.cliff_in_mult, rOut: p.p_out * p.cliff_out_mult };
@@ -121,7 +130,8 @@ export function compactionCallCost(
 export function futureCostKeep(contextTokens: number, remainingTurns: number, avgNew: number, avgOut: number, p: PricingProfile): number {
   let total = 0;
   let c = contextTokens;
-  for (let i = 0; i < Math.max(0, remainingTurns); i += 1) {
+  const turns = clampRemainingTurns(remainingTurns);
+  for (let i = 0; i < turns; i += 1) {
     total += turnCost(c, avgNew, avgOut, p);
     c += avgNew;
   }
@@ -136,7 +146,8 @@ export function futureCostCompact(
   p: PricingProfile,
   cacheSafeFork = true,
 ): number {
-  if (remainingTurns <= 0) {
+  const turns = clampRemainingTurns(remainingTurns);
+  if (turns <= 0) {
     return 0;
   }
   const [cCost, cNew] = compactionCallCost(contextTokens, p, 0.15, cacheSafeFork);
@@ -144,7 +155,7 @@ export function futureCostCompact(
   const summaryBody = Math.max(0, cNew - p.static_sys_tokens);
   total += turnCost(p.static_sys_tokens, summaryBody + avgNew, avgOut, p);
   let c = cNew + avgNew;
-  for (let i = 1; i < remainingTurns; i += 1) {
+  for (let i = 1; i < turns; i += 1) {
     total += turnCost(c, avgNew, avgOut, p);
     c += avgNew;
   }
@@ -159,14 +170,15 @@ export function futureCostMaskObservations(
   avgOut: number,
   p: PricingProfile,
 ): number {
-  if (remainingTurns <= 0) {
+  const turns = clampRemainingTurns(remainingTurns);
+  if (turns <= 0) {
     return 0;
   }
   const cNew = Math.max(p.static_sys_tokens + 2_000, contextTokens - Math.max(0, maskableToolTokens));
   const dynamicBody = Math.max(0, cNew - p.static_sys_tokens);
   let total = turnCost(p.static_sys_tokens, dynamicBody + avgNew, avgOut, p);
   let c = cNew + avgNew;
-  for (let i = 1; i < remainingTurns; i += 1) {
+  for (let i = 1; i < turns; i += 1) {
     total += turnCost(c, avgNew, avgOut, p);
     c += avgNew;
   }
@@ -182,13 +194,14 @@ export function futureCostBranchSubagent(
   p: PricingProfile,
   subagentSummaryTokens = 800,
 ): number {
-  if (remainingTurns <= 0) {
+  const turns = clampRemainingTurns(remainingTurns);
+  if (turns <= 0) {
     return 0;
   }
   const subIn = p.static_sys_tokens + noisyTurnInputTokens;
   const subCost = (p.subagent_p_in / 1e6) * subIn + (p.subagent_p_out / 1e6) * subagentSummaryTokens;
   const mainTurn1 = turnCost(contextTokens, subagentSummaryTokens + 400, avgOut, p);
-  const rest = futureCostKeep(contextTokens + subagentSummaryTokens + 400, remainingTurns - 1, avgNew, avgOut, p);
+  const rest = futureCostKeep(contextTokens + subagentSummaryTokens + 400, turns - 1, avgNew, avgOut, p);
   return subCost + mainTurn1 + rest;
 }
 

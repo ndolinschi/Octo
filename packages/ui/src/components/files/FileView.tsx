@@ -35,7 +35,7 @@ import { useCopy, useDelayedLoading } from "../../lib/hooksMore";
 import { usePhone } from "../../lib/phone";
 import { useQuietOpen } from "../../lib/quietFocus";
 import { sessionWorkspaceLabel } from "../../lib/sessions/current";
-import { useApp } from "../../state/app";
+import { useApp, useAppBridge } from "../../state/app";
 import { useCode, type OpenFile } from "../../state/code";
 import { useFileFilter, useFileView } from "../../state/fileView";
 import { useHost } from "../../state/host";
@@ -878,7 +878,7 @@ function Message({
 }
 
 function OpenErrorCover({ file, name, fullPath, onReveal }: { file: OpenFile; name: string; fullPath: string; onReveal(): void }) {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const code = useCode();
   const ws = useWorkspace();
   const projectCtx = useProject();

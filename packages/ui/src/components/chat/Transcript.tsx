@@ -17,7 +17,7 @@ import { compactionSlots, keepsEmptyTurn, stepState, turnDurationMs, turnFailure
 import type { StoredEndingLookup } from "../../lib/storedEndings";
 import { useStopping } from "../../lib/stopping";
 import { hasLongWord } from "../../lib/composerInput";
-import { useApp } from "../../state/app";
+import { useAppBridge } from "../../state/app";
 import { useSessionScope } from "../../state/session";
 import { useProject } from "../../state/project";
 import { useAgentHasStreaming, useAgentHasThinking, useAgentStreaming, useAgentThinking } from "../../state/streamStore";
@@ -74,24 +74,12 @@ function itemMessageId(key: string): number {
   return Number(dot < 0 ? key : key.slice(0, dot));
 }
 
-const promptLineHeights: { regular: number | null; compact: number | null; listening: boolean } = {
+const promptLineHeights: { regular: number | null; compact: number | null } = {
   regular: null,
   compact: null,
-  listening: false,
 };
 
 function promptLineHeight(el: HTMLElement, compact: boolean): number {
-  if (!promptLineHeights.listening && typeof window !== "undefined") {
-    promptLineHeights.listening = true;
-    const reset = () => {
-      promptLineHeights.regular = null;
-      promptLineHeights.compact = null;
-    };
-    window.addEventListener("resize", reset);
-    if ("fonts" in document && typeof document.fonts.addEventListener === "function") {
-      document.fonts.addEventListener("loadingdone", reset);
-    }
-  }
   const key = compact ? "compact" : "regular";
   const cached = promptLineHeights[key];
   if (cached !== null) return cached;
@@ -126,6 +114,22 @@ export const Transcript = memo(function Transcript(props: {
   const { agent, messages, now } = props;
   const loaded = props.loaded ?? true;
   const viewMode = useTranscriptView();
+  useEffect(() => {
+    const reset = () => {
+      promptLineHeights.regular = null;
+      promptLineHeights.compact = null;
+    };
+    window.addEventListener("resize", reset);
+    if ("fonts" in document && typeof document.fonts.addEventListener === "function") {
+      document.fonts.addEventListener("loadingdone", reset);
+    }
+    return () => {
+      window.removeEventListener("resize", reset);
+      if ("fonts" in document && typeof document.fonts.removeEventListener === "function") {
+        document.fonts.removeEventListener("loadingdone", reset);
+      }
+    };
+  }, []);
   useEffect(() => {
     if (!props.watched) return;
     const onKey = (e: KeyboardEvent) => {
@@ -257,7 +261,7 @@ export const Transcript = memo(function Transcript(props: {
           : null;
   const usageLine = useTurnLine(agent, isOrchestrator, running);
   const login = useLoginHint(isOrchestrator && failure ? agent.model : null);
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const recheck = useCallback(async () => {
     const id = providerIdOf(agent.model);
     // "Check again" loads its module on the first press.
@@ -833,7 +837,7 @@ const NO_ENDINGS: StoredEndingLookup = () => undefined;
  * (`lib/storedEndings`) is its own chunk, fetched with the session.
  */
 function useStoredEndings(enabled: boolean, refresh: string, messageSessions: string): { lookup: StoredEndingLookup; settled: boolean } {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const { projectId, state, kept } = useProject();
   // The conversation's own session (decision 96), else the project's default one.
   const sessionId = useSessionScope()?.sessionId ?? state.sessions.currentId;

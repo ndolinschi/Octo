@@ -28,8 +28,10 @@ node packages/ui/scripts/frame-colours.mjs --url http://localhost:1420   # decis
 node packages/ui/scripts/scroll-on-send.mjs --url http://localhost:1420   # rule: sending scrolls to the sent message and re-pins to the bottom
 node packages/ui/scripts/slash-commands.mjs --url http://localhost:1420   # every Octo slash command (typed, with an argument, from the menu, by click; `--phone`): the result is checked; must print "slash-commands: ok"
 node packages/ui/scripts/stick-on-open.mjs --url http://localhost:1420   # a long conversation opens at its end and lets go only when the reader scrolls (wheel, keys, stream)
+node packages/ui/scripts/memory-cycle-benchmark.mjs --url http://localhost:1420 [--cycles 20] [--label before|after]   # 20-cycle lap through Home, chat, Review, Files, Memory, Settings, palette; reports CDP heap, DOM nodes, scroll cost
 node packages/ui/scripts/composer-fit.mjs --url http://localhost:1420   # the composer grows a line at a time, then scrolls; also with the script fallback (no field-sizing)
 node packages/ui/scripts/scroll-anchor.mjs --url http://localhost:1420   # 30 steps up the Stress test: the text under the eyes never jumps (native and manual anchoring)
+node packages/ui/scripts/render-perf.mjs --url http://localhost:1420   # Stress test: typing/tab-switch/scroll latency, long tasks, TBT, and React profiler commits with `?bench=renders` (`--no-profiler` for latency only)
 node packages/ui/scripts/editor-context-menu.mjs --url http://localhost:1420 --browser webkit --ua-macos   # the editor's context menu stays open (WebKit with a macOS user agent)
 node packages/ui/scripts/ui-tour.mjs --url http://localhost:1420 --out /tmp/tour   # (then `python3 packages/ui/scripts/tour-sheets.py /tmp/tour` for one contact sheet per group and theme) every screen in dark and light at four sizes (PNG + INDEX.md + MISSING.txt); `--only chat`, `--theme dark`, `--small`
 ```

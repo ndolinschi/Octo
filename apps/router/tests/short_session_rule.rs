@@ -24,8 +24,8 @@ fn adjust_rung_bounded_for_high_target_tier() {
     assert_eq!(down.spec().0, 0);
 }
 
-#[test]
-fn short_session_patch_merges_without_reset() {
+#[tokio::test]
+async fn short_session_patch_merges_without_reset() {
     let registry = SessionRegistry::new();
     let settings = MlCompositionSettings::default();
     let first = ShortSessionInputsPatch {
@@ -44,6 +44,7 @@ fn short_session_patch_merges_without_reset() {
             Some(first),
             |_| (),
         )
+        .await
         .expect("first patch");
     let second = ShortSessionInputsPatch {
         min_cache_prefix_tokens: Some(2048),
@@ -65,6 +66,7 @@ fn short_session_patch_merges_without_reset() {
                 assert_eq!(inputs.min_cache_prefix_tokens, 2048);
             },
         )
+        .await
         .expect("second patch");
 }
 

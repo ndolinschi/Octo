@@ -1,16 +1,21 @@
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
 
+use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 
 use super::config::{CascadeMode, MlCompositionSettings, ModelConfig, OodGateConfig};
 use super::language::detect_non_english;
+use super::validate::{logits_finite, validate_sidecar_url, SIDECAR_RESPONSE_MAX_BYTES};
 
 pub const LEARNED_VERSION: &str = "learned-ml-v1";
 
 pub const TIERS: [&str; 3] = ["low", "mid", "high"];
 pub const EFFORTS: [&str; 3] = ["low", "medium", "high"];
 pub const EXEC_MODES: [&str; 3] = ["direct", "subagent", "swarm"];
+
+const SIDECAR_TIMEOUT: Duration = Duration::from_millis(500);
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct MlRouterSignal {
@@ -39,51 +44,57 @@ pub struct RawMlOutputs {
     pub exec_logits: [f64; 3],
 }
 
+#[async_trait]
 pub trait MlRouterBackend: Send + Sync {
-    fn infer(&self, prompt: &str, config: &ModelConfig) -> RawMlOutputs;
+    async fn infer(&self, prompt: &str, config: &ModelConfig) -> RawMlOutputs;
     fn name(&self) -> &'static str;
 }
 
 pub struct CalibratedFallbackBackend;
 
+#[async_trait]
 impl MlRouterBackend for CalibratedFallbackBackend {
     fn name(&self) -> &'static str {
         "calibrated_fallback"
     }
 
-    fn infer(&self, prompt: &str, _config: &ModelConfig) -> RawMlOutputs {
-        let mut hash = 0xcbf29ce484222325u64;
-        for byte in prompt.as_bytes() {
-            hash ^= u64::from(*byte);
-            hash = hash.wrapping_mul(0x100000001b3);
-        }
-        let len = prompt.chars().count() as f64;
-        let words = prompt.split_whitespace().count() as f64;
-        let hard_kw = prompt.to_ascii_lowercase().contains("refactor")
-            || prompt.contains("architecture")
-            || prompt.contains("debug");
-        let tier_base = (hash % 1000) as f64 / 1000.0;
-        let tier_logits = [
-            0.4 + tier_base * 0.5 - words * 0.01,
-            0.2 + (len / 500.0).min(1.0) * 0.3,
-            if hard_kw { 0.85 } else { 0.1 + tier_base * 0.2 },
-        ];
-        let effort_logits = [
-            -0.2,
-            0.3 + (words / 80.0).min(0.8),
-            if hard_kw { 0.9 } else { -0.1 },
-        ];
-        let exec_logits = [
-            0.5,
-            if words > 40.0 { 0.6 } else { -0.2 },
-            if hard_kw && words > 60.0 { 0.7 } else { -0.5 },
-        ];
-        RawMlOutputs {
-            tier_logits,
-            delta_probs: [0.15 + tier_base * 0.2, 0.08 + tier_base * 0.1],
-            effort_logits,
-            exec_logits,
-        }
+    async fn infer(&self, prompt: &str, _config: &ModelConfig) -> RawMlOutputs {
+        sync_fallback_infer(prompt)
+    }
+}
+
+fn sync_fallback_infer(prompt: &str) -> RawMlOutputs {
+    let mut hash = 0xcbf29ce484222325u64;
+    for byte in prompt.as_bytes() {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    let len = prompt.chars().count() as f64;
+    let words = prompt.split_whitespace().count() as f64;
+    let hard_kw = prompt.to_ascii_lowercase().contains("refactor")
+        || prompt.contains("architecture")
+        || prompt.contains("debug");
+    let tier_base = (hash % 1000) as f64 / 1000.0;
+    let tier_logits = [
+        0.4 + tier_base * 0.5 - words * 0.01,
+        0.2 + (len / 500.0).min(1.0) * 0.3,
+        if hard_kw { 0.85 } else { 0.1 + tier_base * 0.2 },
+    ];
+    let effort_logits = [
+        -0.2,
+        0.3 + (words / 80.0).min(0.8),
+        if hard_kw { 0.9 } else { -0.1 },
+    ];
+    let exec_logits = [
+        0.5,
+        if words > 40.0 { 0.6 } else { -0.2 },
+        if hard_kw && words > 60.0 { 0.7 } else { -0.5 },
+    ];
+    RawMlOutputs {
+        tier_logits,
+        delta_probs: [0.15 + tier_base * 0.2, 0.08 + tier_base * 0.1],
+        effort_logits,
+        exec_logits,
     }
 }
 
@@ -93,13 +104,14 @@ pub mod onnx {
 
     pub struct OnnxRouterBackend;
 
+    #[async_trait]
     impl MlRouterBackend for OnnxRouterBackend {
         fn name(&self) -> &'static str {
             "onnx_native"
         }
 
-        fn infer(&self, _prompt: &str, _config: &ModelConfig) -> RawMlOutputs {
-            CalibratedFallbackBackend.infer(_prompt, _config)
+        async fn infer(&self, prompt: &str, config: &ModelConfig) -> RawMlOutputs {
+            CalibratedFallbackBackend.infer(prompt, config).await
         }
     }
 }
@@ -107,15 +119,19 @@ pub mod onnx {
 #[derive(Clone)]
 pub struct HttpSidecarBackend {
     pub base_url: String,
-    client: reqwest::blocking::Client,
+    client: reqwest::Client,
 }
 
 impl HttpSidecarBackend {
-    pub fn new(base_url: String) -> Self {
-        Self {
-            base_url,
-            client: reqwest::blocking::Client::new(),
-        }
+    pub fn new(base_url: String) -> Result<Self, String> {
+        let base_url = validate_sidecar_url(&base_url)?;
+        let client = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .no_proxy()
+            .timeout(SIDECAR_TIMEOUT)
+            .build()
+            .map_err(|e| format!("sidecar http client: {e}"))?;
+        Ok(Self { base_url, client })
     }
 }
 
@@ -127,33 +143,69 @@ struct SidecarResponse {
     exec_logits: Vec<f64>,
 }
 
+#[async_trait]
 impl MlRouterBackend for HttpSidecarBackend {
     fn name(&self) -> &'static str {
         "http_sidecar"
     }
 
-    fn infer(&self, prompt: &str, _config: &ModelConfig) -> RawMlOutputs {
+    async fn infer(&self, prompt: &str, config: &ModelConfig) -> RawMlOutputs {
         let url = format!("{}/infer", self.base_url.trim_end_matches('/'));
         let body = serde_json::json!({ "prompt": prompt });
-        let Ok(resp) = self
-            .client
-            .post(url)
-            .json(&body)
-            .timeout(std::time::Duration::from_millis(500))
-            .send()
-        else {
-            return CalibratedFallbackBackend.infer(prompt, _config);
+        let Ok(resp) = self.client.post(&url).json(&body).send().await else {
+            return CalibratedFallbackBackend.infer(prompt, config).await;
         };
-        let Ok(parsed) = resp.json::<SidecarResponse>() else {
-            return CalibratedFallbackBackend.infer(prompt, _config);
-        };
-        RawMlOutputs {
-            tier_logits: three(&parsed.tier_logits, [0.0, 0.0, 0.0]),
-            delta_probs: two(&parsed.delta_probs, [0.1, 0.05]),
-            effort_logits: three(&parsed.effort_logits, [0.0, 0.0, 0.0]),
-            exec_logits: three(&parsed.exec_logits, [0.0, 0.0, 0.0]),
+        if !resp.status().is_success() {
+            return CalibratedFallbackBackend.infer(prompt, config).await;
         }
+        let Some(bytes) = read_capped_sidecar_body(resp).await else {
+            return CalibratedFallbackBackend.infer(prompt, config).await;
+        };
+        let Ok(parsed) = serde_json::from_slice::<SidecarResponse>(&bytes) else {
+            return CalibratedFallbackBackend.infer(prompt, config).await;
+        };
+        let tier_logits = three(&parsed.tier_logits, [0.0, 0.0, 0.0]);
+        let delta_probs = two(&parsed.delta_probs, [0.1, 0.05]);
+        let effort_logits = three(&parsed.effort_logits, [0.0, 0.0, 0.0]);
+        let exec_logits = three(&parsed.exec_logits, [0.0, 0.0, 0.0]);
+        let all = [
+            tier_logits.as_slice(),
+            delta_probs.as_slice(),
+            effort_logits.as_slice(),
+            exec_logits.as_slice(),
+        ];
+        if all.iter().all(|s| logits_finite(s)) {
+            return RawMlOutputs {
+                tier_logits,
+                delta_probs,
+                effort_logits,
+                exec_logits,
+            };
+        }
+        CalibratedFallbackBackend.infer(prompt, config).await
     }
+}
+
+async fn read_capped_sidecar_body(mut resp: reqwest::Response) -> Option<Vec<u8>> {
+    if resp
+        .content_length()
+        .is_some_and(|n| n > SIDECAR_RESPONSE_MAX_BYTES as u64)
+    {
+        return None;
+    }
+    let mut buf = Vec::new();
+    loop {
+        let chunk = match resp.chunk().await {
+            Ok(Some(c)) => c,
+            Ok(None) => break,
+            Err(_) => return None,
+        };
+        if buf.len().saturating_add(chunk.len()) > SIDECAR_RESPONSE_MAX_BYTES {
+            return None;
+        }
+        buf.extend_from_slice(&chunk);
+    }
+    Some(buf)
 }
 
 fn three(src: &[f64], default: [f64; 3]) -> [f64; 3] {
@@ -215,7 +267,7 @@ impl Layer1Router {
             None
         };
         let backend: Arc<dyn MlRouterBackend> = if !settings.sidecar_url.is_empty() {
-            Arc::new(HttpSidecarBackend::new(settings.sidecar_url.clone()))
+            Arc::new(HttpSidecarBackend::new(settings.sidecar_url.clone())?)
         } else {
             #[cfg(feature = "ml-onnx")]
             {
@@ -237,7 +289,7 @@ impl Layer1Router {
         })
     }
 
-    pub fn route(&self, prompt: &str) -> Layer1Output {
+    pub async fn route(&self, prompt: &str) -> Layer1Output {
         let (non_en, lang_hint) = detect_non_english(prompt);
         let (config, model_used) = if non_en {
             if let Some(v8) = &self.v8 {
@@ -254,7 +306,7 @@ impl Layer1Router {
         } else {
             (&self.v7, "v7_en".to_string())
         };
-        let raw = self.backend.infer(prompt, config);
+        let raw = self.backend.infer(prompt, config).await;
         let probs = blend_probs(&raw.tier_logits, &raw.delta_probs, &config.temperatures);
         let effort_idx = argmax3(&raw.effort_logits);
         let exec_idx = argmax3(&raw.exec_logits);

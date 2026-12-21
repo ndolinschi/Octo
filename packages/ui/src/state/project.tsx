@@ -18,7 +18,7 @@ import {
 import { rewoundLabel } from "../lib/compact";
 import { withDeadline } from "../lib/deadline";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { useApp } from "./app";
+import { useAppActions, useAppState } from "./app";
 import { useActivity } from "./activity";
 import { projectReducer } from "./projectReducer";
 import { transcriptSession } from "../lib/sessions/current";
@@ -152,7 +152,8 @@ function listed(doc: NoteDocument): Note {
 }
 
 export function ProjectProvider({ projectId, children }: { projectId: string; children: ReactNode }) {
-  const { bridge, refreshProjects, refreshConfig, projects, probe } = useApp();
+  const { bridge, refreshProjects, refreshConfig, probe } = useAppActions();
+  const { projects } = useAppState();
   // A project read before starts from what was known then (decision 99): its conversation paints complete in the first frame,
   // and `syncAll` below reads everything again, as after a reopened stream (A11).
   const [kept] = useState(() => projectSnapshots(bridge).get(projectId));

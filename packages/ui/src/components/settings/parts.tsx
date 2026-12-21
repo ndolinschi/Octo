@@ -39,7 +39,7 @@ export const LEADING_SPACER = <span aria-hidden className="block size-8 shrink-0
 
 /** U1/S9: scope text at the right of a group caption (muted, not uppercase). */
 export function SectionScopeMeta({ children }: { children: ReactNode }) {
-  return <span className="shrink-0 text-xs text-fg-3/70 tabular-nums">{children}</span>;
+  return <span className="shrink-0 text-xs text-fg-3 tabular-nums">{children}</span>;
 }
 
 /**

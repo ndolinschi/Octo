@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react"
 import { cn } from "../../lib/cn";
 import { contextRingView, contextView, type ContextView } from "../../lib/contextView";
 import { MOD_LABEL } from "../../lib/keys";
-import { useApp } from "../../state/app";
+import { useAppBridge } from "../../state/app";
 import { useProject } from "../../state/project";
 import { Button } from "../primitives/Button";
 import { Presence } from "../primitives/Presence";
@@ -35,7 +35,7 @@ export function ContextRing(props: { used: number | null | undefined; size: numb
     setOpen(false);
     setDetails(true);
   }, []);
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const { projectId, onEvent } = useProject();
   const [fetched, setFetched] = useState<{ projectId: string; view: ContextView } | null>(null);
   const mounted = useRef(true);
