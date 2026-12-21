@@ -3,7 +3,7 @@ import { errorMessage } from "../../lib/format";
 import { parseAcp } from "../../lib/models";
 import { accountSwitchOffer, chipLabel, modelsPatchForAccountSwitch, refreshProviders, useProviders } from "../../lib/providers";
 import { mayChangeProject, ON_YOUR_COMPUTER } from "../../lib/remoteDevice";
-import { useApp } from "../../state/app";
+import { useAppBridge } from "../../state/app";
 import { useHost } from "../../state/host";
 import { useProject } from "../../state/project";
 import { Button } from "../primitives/Button";
@@ -24,7 +24,7 @@ const ModelPickerPanel = lazy(() => import("../shared/ModelPickerPanel").then((m
  * note appears above the action buttons. On a paired device the project cannot be changed, so the row says where to do it and Retry stays.
  */
 export function LimitChooser(props: { failedId: string | undefined; onRetry?: (() => Promise<void>) | undefined }) {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const { project, update } = useProject();
   const device = useHost().remoteDevice;
   const providers = useProviders(bridge);

@@ -8,6 +8,7 @@ const DEFAULT_FILE_KEY = "default-file";
 const DEFAULT_FOLDER_KEY = "default-folder";
 const DEFAULT_FOLDER_OPEN_KEY = "default-folder-opened";
 
+const MAX_SVG_CACHE = 4096;
 const svgCache = new Map<string, string>();
 
 function toKey(svgName: string | undefined, fallback: string): string {
@@ -29,6 +30,7 @@ function svgUrl(key: string, fallback: string): string {
   const h = data.height ?? DEFAULT_SIZE;
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">${data.body}</svg>`;
   const url = `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+  if (svgCache.size >= MAX_SVG_CACHE) svgCache.clear();
   svgCache.set(key, url);
   return url;
 }

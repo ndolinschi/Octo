@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { errorMessage } from "../../lib/format";
-import { useApp } from "../../state/app";
+import { useAppBridge } from "../../state/app";
 import { useProject } from "../../state/project";
 
 export type { ImageChip } from "./addImages";
@@ -11,7 +11,7 @@ import type { ImageChip } from "./addImages";
  * thumbnail and its size, and uploaded in the background (`uploadAttachment`); sending carries the ids of the ready ones.
  */
 export function useImages() {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const { projectId } = useProject();
   const [images, setImages] = useState<ImageChip[]>([]);
   const [note, setNote] = useState<string | null>(null);

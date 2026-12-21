@@ -14,7 +14,9 @@ use super::classifier::{DelegationClassifier, Verdict, VerdictStatus, JEV_VERSIO
 use super::policy::{
     api_swap, estimate_usd, select, select_after_budget, How, RoutePolicy, Selection,
 };
-use super::types::{Alternative, ApiTier, Band, Candidate, RouteRequest, RouteResponse};
+use super::types::{
+    Alternative, ApiTier, Band, Candidate, MlRouterMetadata, RouteRequest, RouteResponse,
+};
 
 pub struct RouteInput<'a> {
     pub auto: &'a Auto,
@@ -22,6 +24,7 @@ pub struct RouteInput<'a> {
     pub client: &'a Client,
     pub decisions_url: &'a str,
     pub api_key: &'a str,
+    pub ml_composition: &'a crate::auto::MlCompositionState,
 }
 
 #[derive(Debug)]
@@ -222,6 +225,7 @@ pub async fn route(
         request_id,
         classifier: verdict.decided_by,
         attempt,
+        ml_router: verdict.ml_meta.clone(),
     })
 }
 
@@ -311,6 +315,41 @@ fn task_text(request: &RouteRequest) -> String {
     }
 }
 
+async fn learned_verdict(
+    ml: &crate::auto::MlCompositionState,
+    model_path: &str,
+    text: &str,
+    heuristic_input: &HeuristicInput<'_>,
+) -> Verdict {
+    if let Some(why) = DelegationClassifier::learned_setup_error(model_path) {
+        return Verdict::heuristic(heuristic_input, "learned", VerdictStatus::Fallback(why));
+    }
+    let l1 = ml.engine.layer1.route(text).await;
+    let signal = &l1.signal;
+    Verdict {
+        band: crate::auto::ml_composition::tier_to_band(signal.tier),
+        requested: "learned",
+        decided_by: "learned",
+        version: crate::auto::ml_composition::LEARNED_VERSION,
+        status: VerdictStatus::Used,
+        probabilities: Some(l1.probabilities),
+        ml_meta: Some(MlRouterMetadata {
+            tier: crate::auto::ml_composition::TIERS[signal.tier.min(2) as usize].to_string(),
+            effort: crate::auto::ml_composition::EFFORTS[signal.effort.min(2) as usize].to_string(),
+            execution_mode: crate::auto::ml_composition::EXEC_MODES
+                [signal.exec_mode.min(2) as usize]
+                .to_string(),
+            probabilities: l1.probabilities,
+            model_used: l1.model_used,
+            lang_hint: l1.lang_hint.to_string(),
+        }),
+        cost_micros: 0,
+        cost_source: "estimated",
+        input_tokens: 0,
+        output_tokens: 0,
+    }
+}
+
 async fn classify(
     input: &RouteInput<'_>,
     request: &RouteRequest,
@@ -322,11 +361,9 @@ async fn classify(
         DelegationClassifier::Heuristic => {
             Verdict::heuristic(heuristic_input, "heuristic", VerdictStatus::Used)
         }
-        DelegationClassifier::Learned { model_path } => Verdict::heuristic(
-            heuristic_input,
-            "learned",
-            VerdictStatus::Fallback(DelegationClassifier::learned_unavailable(model_path)),
-        ),
+        DelegationClassifier::Learned { model_path } => {
+            learned_verdict(input.ml_composition, model_path, text, heuristic_input).await
+        }
         DelegationClassifier::Jev => {
             jev_verdict(input, request, text, facts, heuristic_input).await
         }
@@ -401,6 +438,7 @@ async fn jev_verdict(
         version: JEV_VERSION,
         status: VerdictStatus::Used,
         probabilities: None,
+        ml_meta: None,
         cost_micros,
         cost_source: recorded.cost_source,
         input_tokens: usage.input_tokens.map_or(0, |t| t.0),

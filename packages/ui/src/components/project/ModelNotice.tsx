@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useApp } from "../../state/app";
+import { useAppBridge } from "../../state/app";
 import type { NotReady } from "../../lib/errors/modelReadiness";
 import { recheckAgent } from "../../lib/providers/recheck";
 import { Button } from "../primitives/Button";
@@ -10,7 +10,7 @@ import { Notice } from "../primitives/Notice";
  * again" and "Choose another model". Never an error and never a block: "Create project" stays on (decision 2026-11-15).
  */
 export function ModelNotice(props: { issue: NotReady; onChoose(): void }) {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const { issue } = props;
   const [checking, setChecking] = useState(false);
   const [still, setStill] = useState(false);

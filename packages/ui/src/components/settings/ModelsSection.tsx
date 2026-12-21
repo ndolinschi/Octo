@@ -2,7 +2,7 @@ import type { ProviderList } from "@octo/agent-client";
 import { useId, useMemo, useState } from "react";
 import { modelsPatchForSessionChoice } from "../../lib/models";
 import { useHiddenModels, useProviders } from "../../lib/providers";
-import { useApp } from "../../state/app";
+import { useAppBridge } from "../../state/app";
 import { Select } from "../primitives/Select";
 import { SkeletonList } from "../primitives/Skeleton";
 import { useHarnessSettings } from "./harnessSettings";
@@ -25,7 +25,7 @@ const DEFAULTS = "__defaults__";
  * from the defaults until changed. The menu is only offered while a project exists.
  */
 export function ModelsSection(props: { projectId?: string | null }) {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const providers = useProviders(bridge);
   const harness = useHarnessSettings();
   const { details, update } = useProjectDetails();

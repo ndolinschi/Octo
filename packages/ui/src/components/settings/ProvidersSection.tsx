@@ -11,7 +11,7 @@ import {
   stateTone,
   useProviders,
 } from "../../lib/providers";
-import { useApp } from "../../state/app";
+import { useAppBridge } from "../../state/app";
 import { Button } from "../primitives/Button";
 import { Notice } from "../primitives/Notice";
 import { LeadingTile } from "../primitives/LeadingTile";
@@ -30,7 +30,7 @@ const EMPTY_PROVIDERS: readonly Provider[] = [];
  * full-width grouped surfaces (`Connected`, `Needs attention`, `Not set up`, `Router`), each provider row expandable inline.
  */
 export function ProvidersSection() {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const providers = useProviders(bridge);
   const harness = useHarnessSettings();
   const list = providers.status === "loading" ? null : providers.list;

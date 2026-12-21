@@ -2,7 +2,7 @@ import type { Provider } from "@octo/agent-client";
 import { useEffect, useRef, useState } from "react";
 import { accountStatus, refreshProviders, stateTone } from "../../../lib/providers";
 import { errorMessage, structuredError } from "../../../lib/format";
-import { useApp } from "../../../state/app";
+import { useAppBridge } from "../../../state/app";
 import { Button } from "../../primitives/Button";
 import { Notice } from "../../primitives/Notice";
 import { TextField } from "../../primitives/TextField";
@@ -15,7 +15,7 @@ import { LoginButton } from "./AgentLogin";
  * names its default login).
  */
 export function AccountRow({ name, folder, provider, onOpen }: { name: string; folder: string; provider: Provider; onOpen?: (() => void) | undefined }) {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const [draft, setDraft] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");

@@ -5,7 +5,7 @@ import { browserTimeZone, buildTimezoneOptions, formatBotBytes, isUnattendedPoli
 import { errorMessage } from "../../lib/format";
 import { chipLabel, useProviders } from "../../lib/providers";
 import { navigateToBot } from "../../lib/route";
-import { useApp } from "../../state/app";
+import { useAppBridge } from "../../state/app";
 import { botGlyphState, useOptionalBots } from "../../state/bots";
 import { useNav } from "../../state/nav";
 import type { BotTabSection } from "../../state/workspace/layout";
@@ -117,7 +117,7 @@ function BotRosterRow(props: {
 
 /** Settings → Bots (`#/settings/bots`): bots roster, defaults, shared workspace, and reusable skills. */
 export function BotsSection() {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const nav = useNav();
   const providersLoad = useProviders(bridge);
   const providers = providersLoad.status === "ready" || providersLoad.status === "error" ? providersLoad.list : null;

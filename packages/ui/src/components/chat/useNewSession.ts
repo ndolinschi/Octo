@@ -2,7 +2,7 @@ import { useCallback } from "react";
 import { errorMessage } from "../../lib/format";
 import { hrefFor, navigate } from "../../lib/route";
 import { useActivity } from "../../state/activity";
-import { useApp } from "../../state/app";
+import { useAppBridge } from "../../state/app";
 import { useProject } from "../../state/project";
 import { sessionTab } from "../../state/workspace/layout";
 import { useOptionalWorkspace } from "../../state/workspace/WorkspaceProvider";
@@ -18,7 +18,7 @@ export type StartedSession = { title: string; href: string; waiting: boolean };
  * created opens the new session with the text in its box.
  */
 export function useNewSession() {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const { projectId } = useProject();
   const activity = useActivity();
   const ws = useOptionalWorkspace();

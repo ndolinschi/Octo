@@ -23,7 +23,7 @@ import { orchestratorGlyph, type GlyphState } from "../../lib/stateGlyph";
 import { jsonCodec, PREFS, usePersistentState } from "../../lib/storage";
 import { togglePinnedProject, usePinnedProjects } from "../../lib/pinnedProjectsPref";
 import { useActivity } from "../../state/activity";
-import { useApp } from "../../state/app";
+import { useAppBridge, useAppState } from "../../state/app";
 import { useHost, type ConnectedComputer } from "../../state/host";
 import { useAcpNames } from "../../state/models";
 import { useNav } from "../../state/nav";
@@ -87,15 +87,16 @@ type MenuAt = (
  * grouped section per computer (e.g. `Sessions · Mac`, `Sessions · Mac 2` or `Projects · Mac`, `Projects · Mac 2`).
  */
 export function SessionTree(props: SessionTreeProps) {
-  const { projects, health, bridge } = useApp();
+  const bridge = useAppBridge();
+  const { projects, health } = useAppState();
   const host = useHost();
   const device = host.remoteDevice !== undefined;
   const computers = host.computers;
   const hasComputers = computers !== undefined && computers.length > 0;
   const activity = useActivity();
   const nav = useNav();
-  const now = useNow(true, CLOCK_SIDEBAR_MS);
   const index = useSessionIndex(projects);
+  const now = useNow(true, CLOCK_SIDEBAR_MS);
   const orchestrators = useOrchestrators(props.mode === "tree" ? projects : null);
   const acp = useAcpNames();
   const pinnedProjectIds = usePinnedProjects();
@@ -836,7 +837,7 @@ function rowId(kind: "p" | "s" | "m", id: string): string {
  */
 function GroupCaption(props: { first?: boolean; children: string }) {
   return (
-    <li role="none" data-group-caption className={cn("flex h-5 items-center pl-2 text-xs text-fg-3", props.first ? "mt-2 mb-1" : "mt-3 mb-1")}>
+    <li role="none" data-group-caption className={cn("flex h-5 items-center pl-2 text-xs font-medium text-fg-2", props.first ? "mt-2 mb-1" : "mt-3 mb-1")}>
       <span aria-hidden>{props.children}</span>
     </li>
   );

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { errorMessage } from "../../lib/format";
 import { OCTO_FALLBACK } from "../../lib/slashCommands";
-import { useApp } from "../../state/app";
+import { useAppBridge } from "../../state/app";
 import { useProject } from "../../state/project";
 import { useTabFlags } from "../../state/tabFlags";
 import { Button } from "../primitives/Button";
@@ -67,7 +67,7 @@ function Note({ note }: { note: InlineNote }) {
 
 /** "Remembered: …" with Undo (`forgetFact`); quiet, one line. */
 function Remembered({ note }: { note: Extract<InlineNote, { kind: "remembered" }> }) {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const { projectId } = useProject();
   const api = useInlineNotes();
   const [busy, setBusy] = useState(false);

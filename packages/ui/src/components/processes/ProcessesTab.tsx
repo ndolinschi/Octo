@@ -31,7 +31,7 @@ import {
 import { useQuietOpen } from "../../lib/quietFocus";
 import { deviceMayWorkspace } from "../../lib/remoteDevice";
 import { sessionWorkspaceLabel } from "../../lib/sessions/current";
-import { useApp } from "../../state/app";
+import { useAppBridge } from "../../state/app";
 import { useOptionalCode } from "../../state/code";
 import { useHost } from "../../state/host";
 import { useProject } from "../../state/project";
@@ -59,7 +59,7 @@ import { StartProcessDialog } from "./StartProcessDialog";
  * Restart (spawning a fresh PID), Open in Browser, and "+ New process".
  */
 export default function ProcessesTab() {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const { project, projectId, state: projectState } = useProject();
   const code = useOptionalCode();
   const activeWorkspaceId = code?.workspaceId;

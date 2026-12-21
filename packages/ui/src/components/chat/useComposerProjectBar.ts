@@ -6,7 +6,7 @@ import { errorMessage } from "../../lib/format";
 import { navigate } from "../../lib/route";
 import { canMoveToWorktree, isDefaultSession, sessionWorkspaceLabel } from "../../lib/sessions/current";
 import { useActivity } from "../../state/activity";
-import { useApp } from "../../state/app";
+import { useAppBridge } from "../../state/app";
 import { useProject } from "../../state/project";
 import { useSessionScope } from "../../state/session";
 import { sessionTab } from "../../state/workspace/layout";
@@ -22,7 +22,7 @@ export function useComposerProjectBar(props: {
   draft: ComposerDraft | undefined;
   onOverlay?: ((open: boolean) => void) | undefined;
 }) {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const activity = useActivity();
   const { state, applySession } = useProject();
   const scope = useSessionScope();

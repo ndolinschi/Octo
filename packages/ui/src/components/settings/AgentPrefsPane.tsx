@@ -2,7 +2,7 @@ import type { Provider, ProviderRoles } from "@octo/agent-client";
 import { useEffect, useId, useRef, useState } from "react";
 import { cleanModelName, customModelsCodec, preferredModel, roleModel, selectOptions, useAgentPrefs } from "../../lib/providers";
 import { PREFS, usePersistentState } from "../../lib/storage";
-import { useApp } from "../../state/app";
+import { useAppBridge } from "../../state/app";
 import { FieldRow } from "../primitives/FieldRow";
 import { Select } from "../primitives/Select";
 import { TextField } from "../primitives/TextField";
@@ -23,7 +23,7 @@ const OTHER = "__other__";
  * (Fast · Balanced · Deep side by side, stacked when the pane is narrow) with the explanation under the whole row.
  */
 export function AgentPrefs({ agent }: { agent: Provider }) {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const { local, save } = useAgentPrefs(bridge);
   const [typed] = usePersistentState(PREFS.customModels, customModelsCodec, { persistInitial: false });
   // S2: each group says "Saved" at its caption's right, so a save never adds a line under the fields.
