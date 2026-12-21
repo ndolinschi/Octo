@@ -31,7 +31,7 @@ AppImages require FUSE2 (`libfuse2t64` on Ubuntu 24.04+ or `libfuse2` on older D
 APPIMAGE_EXTRACT_AND_RUN=1 ./Octo-<version>-linux-x86_64.AppImage
 ```
 
-### macOS (Apple Silicon, ad-hoc signed — not verified on a real Mac)
+### macOS (Apple Silicon, ad-hoc signed: not verified on a real Mac)
 
 **Not verified on a real Mac.** The bundle is **ad-hoc signed only** (no Apple Developer ID certificate or notarization; Intel Macs are not built by `.github/workflows/release.yml`). After downloading `Octo-<version>-macos-aarch64.tar.gz` and its checksum file:
 

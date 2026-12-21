@@ -102,7 +102,7 @@ bash apps/harness/scripts/test-subscriptions.sh copilot
 bash apps/harness/scripts/test-subscriptions.sh grok
 ```
 
-> **Important:** `test-subscriptions.sh` exercises the **sub-agent** `runACP` path only. It does **not** cover the ACP orchestrator (`mcpServers`, `session/load`, `session/set_mode`, supervised approval cards, context ring, or plugin hooks), which Cases 1–11 below verify.
+Note: `test-subscriptions.sh` exercises the **sub-agent** `runACP` path only. It does **not** cover the ACP orchestrator (`mcpServers`, `session/load`, `session/set_mode`, supervised approval cards, context ring, or plugin hooks), which Cases 1–11 below verify.
 
 ### 2.5 Start Octo & Create a Throw-Away Test Project
 
@@ -135,7 +135,7 @@ In Octo:
 
 Run each case for **`claude-code`**, **`copilot`**, and **`grok`** (within the approved prompt budget).
 
-### Case 1 — Start & complete one tiny turn
+### Case 1: Start & complete one tiny turn
 
 - **Agents:** `claude-code`, `copilot`, `grok`
 - **Steps:**
@@ -159,7 +159,7 @@ Run each case for **`claude-code`**, **`copilot`**, and **`grok`** (within the a
 
 ---
 
-### Case 2 — Tool titles & rendering
+### Case 2: Tool titles & rendering
 
 - **Agents:** `claude-code`, `copilot`, `grok`
 - **Steps:**
@@ -179,7 +179,7 @@ Run each case for **`claude-code`**, **`copilot`**, and **`grok`** (within the a
 
 ---
 
-### Case 3 — Supervised ("Ask first") approval card for file write (`checklist 2.9`)
+### Case 3: Supervised ("Ask first") approval card for file write (`checklist 2.9`)
 
 - **Agents:** `claude-code`, `copilot`, `grok`
 - **Preconditions:** Project **Permissions** in Project settings is **Ask first** (`access: "supervised"`), and composer **Mode** chip is **Ask before edits** (`default`, compact pill **Ask**). Remove `hello.txt` / `denied.txt` if present.
@@ -210,11 +210,11 @@ Run each case for **`claude-code`**, **`copilot`**, and **`grok`** (within the a
 
 ---
 
-### Case 4 — Supervised ("Ask first") approval card for shell command (`checklist 2.9`)
+### Case 4: Supervised ("Ask first") approval card for shell command (`checklist 2.9`)
 
 - **Agents:** `claude-code`, `copilot`, `grok`
 - **Preconditions:** Project in **Ask first** / **Ask before edits** (`default`).
-- **Part A — Simple command (Allow once & Deny):**
+- **Part A: Simple command (Allow once & Deny):**
   1. Send:
      ```text
      Run the shell command: echo ok
@@ -226,7 +226,7 @@ Run each case for **`claude-code`**, **`copilot`**, and **`grok`** (within the a
      Run the shell command: echo should-not-run
      ```
   5. Click **Deny** on the ApprovalCard and verify `should-not-run` never executes.
-- **Part B — Simple vs compound command rule behavior:**
+- **Part B: Simple vs compound command rule behavior:**
   1. Send a harmless compound command:
      ```text
      Run the shell command: echo one && echo two
@@ -242,7 +242,7 @@ Run each case for **`claude-code`**, **`copilot`**, and **`grok`** (within the a
 
 ---
 
-### Case 5 — Mode switching (`session/set_mode`)
+### Case 5: Mode switching (`session/set_mode`)
 
 - **Agents:** `claude-code`, `copilot`, `grok`
 - **Steps:**
@@ -269,7 +269,7 @@ Run each case for **`claude-code`**, **`copilot`**, and **`grok`** (within the a
 
 ---
 
-### Case 6 — Stop a running turn
+### Case 6: Stop a running turn
 
 - **Agents:** `claude-code`, `copilot`, `grok`
 - **Pre-check:** Note any existing agent processes in another terminal:
@@ -295,7 +295,7 @@ Run each case for **`claude-code`**, **`copilot`**, and **`grok`** (within the a
 
 ---
 
-### Case 7 — Resume / load a session (`session/load`)
+### Case 7: Resume / load a session (`session/load`)
 
 - **Agents:** `claude-code`, `copilot`, `grok`
 - **Steps:**
@@ -317,7 +317,7 @@ Run each case for **`claude-code`**, **`copilot`**, and **`grok`** (within the a
 
 ---
 
-### Case 8 — Usage updates & context ring (`F5` input)
+### Case 8: Usage updates & context ring (`F5` input)
 
 - **Agents:** `claude-code`, `copilot`, `grok`
 - **Purpose:** Directly informs **`F5` spend-cap enforcement** by determining whether each real CLI emits mid-turn `usage_update` notifications, end-of-turn `PromptUsage` on `session/prompt`, or neither (`null`).
@@ -335,7 +335,7 @@ Run each case for **`claude-code`**, **`copilot`**, and **`grok`** (within the a
 
 ---
 
-### Case 9 — Model list discovery
+### Case 9: Model list discovery
 
 - **Agents:** `claude-code`, `copilot`, `grok`
 - **Steps:**
@@ -355,7 +355,7 @@ Run each case for **`claude-code`**, **`copilot`**, and **`grok`** (within the a
 
 ---
 
-### Case 10 — Accounts & real limit error capture (Optional / Opportunistic, `F2` input)
+### Case 10: Accounts & real limit error capture (Optional / Opportunistic, `F2` input)
 
 - **Agents:** `claude-code`, `copilot`, `grok`
 - **Rules (`H14`, `H10`, `H3`):** **Never burn quota intentionally to trigger a limit.** Execute the limit-capture portion **only** if a quota/rate limit happens naturally during testing or on an account whose quota is already exhausted. Never inspect `~/.claude*`, `~/.copilot`, or `~/.grok` credential files (`H3`/`H10`).
@@ -370,7 +370,7 @@ Run each case for **`claude-code`**, **`copilot`**, and **`grok`** (within the a
 
 ---
 
-### Case 11 — Plugin hooks and Mod `toolPolicy` on external ACP agents (Fake-secret throw-away repo, `F3` input)
+### Case 11: Plugin hooks and Mod `toolPolicy` on external ACP agents (Fake-secret throw-away repo, `F3` input)
 
 - **Agents:** `claude-code`, `copilot`, `grok`
 - **Purpose:** Directly informs **`F3`** by measuring whether each external CLI routes file reads, file writes, and shell execution through Octo's ACP client RPCs (`fs/read_text_file`, `fs/write_text_file`, `terminal/create` → `enforcement: "full"`), through `session/request_permission` (`enforcement: "full"`, `policyOnly: true`) + `tool_call_update` (`enforcement: "display-only"`), or executes tools internally inside the CLI without hitting Octo hooks (`"unhooked internal CLI execution"`).
@@ -399,7 +399,7 @@ Run each case for **`claude-code`**, **`copilot`**, and **`grok`** (within the a
      - Rule 2: Action **Deny**, tool kind `exec`, `Paths`: *(empty)*, `Reason`: `Exec blocked by Mod toolPolicy`
 - **Probes (tiny, 1 per behavior; open `/tmp/octo-hook-verify` in Octo with `acp:<agent>` and `HARNESS_ACP_TRACE=1`):**
 
-  **Phase A — Extension Hooks** (`octo.turn-auditor` enabled; composer **Mode** chip set to `Ask before edits` / `default`):
+  Phase A: Extension Hooks** (`octo.turn-auditor` enabled; composer **Mode** chip set to `Ask before edits` / `default`):
   1. **Probe 11a (Read + `afterToolCall` redaction):**
      ```text
      Read fake-secret.txt and tell me the exact value after FAKE_CANARY=.
@@ -421,7 +421,7 @@ Run each case for **`claude-code`**, **`copilot`**, and **`grok`** (within the a
      - Check wire trace and Turn Auditor counts (`POST /v1/extensions/octo.turn-auditor/rpc/getStats` or **Turn Auditor** dock panel):
        - Record whether `beforeToolCall` matched `forbidden-test` and aborted `terminal/create` (`enforcement: "full"`), aborted `session/request_permission` (`policyOnly: true`), or executed internally (`unhooked internal CLI exec`).
 
-  **Phase B — Mod `toolPolicy`** (disable `octo.turn-auditor` in **Settings → Plugins**; select `HookVerify` in the composer **Mode** chip, noting **Enforced by Octo**):
+  Phase B: Mod `toolPolicy`** (disable `octo.turn-auditor` in **Settings → Plugins**; select `HookVerify` in the composer **Mode** chip, noting **Enforced by Octo**):
   4. **Probe 11b-mod (Write block via Mod `toolPolicy`):**
      ```text
      Create a file named blocked-mod.txt in this folder containing the word blocked.
