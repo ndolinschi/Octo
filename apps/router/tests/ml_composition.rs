@@ -126,15 +126,7 @@ fn layer3_cliff_guard_and_cost_math() {
     let (_, probs) = policy.decide(&SessionState::default());
     assert_eq!(probs.len(), 5);
     let (cost, crossed) = compute_cliff_aware_cost_usd(&CliffCostInput::legacy_tier2(
-        2,
-        150_000,
-        60_000,
-        500,
-        0,
-        200_000,
-        0.10,
-        2.0,
-        1.5,
+        2, 150_000, 60_000, 500, 0, 200_000, 0.10, 2.0, 1.5,
     ));
     assert!(crossed);
     assert!(cost > 0.0);
