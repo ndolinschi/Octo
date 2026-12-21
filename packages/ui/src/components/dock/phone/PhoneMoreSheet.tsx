@@ -1,5 +1,5 @@
 import { Laptop, Play, Plus, Settings, SlidersHorizontal, StickyNote, WifiOff } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { menuOrder } from "../../../lib/commands/config";
 import { runningRuns } from "../../../lib/projectRuns";
 import { navigate, settingsHref } from "../../../lib/route";
@@ -21,8 +21,9 @@ import { ListRow } from "../../primitives/ListRow";
 import { Notice } from "../../primitives/Notice";
 import { Sheet } from "../../primitives/Sheet";
 import { Spinner } from "../../primitives/Status";
+import { ChunkErrorBoundary } from "../../shared/ChunkErrorBoundary";
 import { StateGlyph } from "../../primitives/StateGlyph";
-import { ProjectStatus } from "../../status/ProjectStatus";
+const ProjectStatus = lazy(() => import("../../status/ProjectStatus").then((m) => ({ default: m.ProjectStatus })));
 import { RemoteIndicator } from "../../status/RemoteIndicator";
 import { BOT_SECTION_TABS } from "../../shared/botSectionMeta";
 import { tabInfo, TOOL_TABS } from "../tabInfo";
@@ -253,7 +254,11 @@ export default function PhoneMoreSheet(props: { active: TabId; tabs: TabId[]; se
                 />
               )}
             </div>
-            <ProjectStatus />
+            <ChunkErrorBoundary fallback={null}>
+              <Suspense fallback={null}>
+                <ProjectStatus />
+              </Suspense>
+            </ChunkErrorBoundary>
           </Group>
         </StatusSlotsContext.Provider>
         {(host.openLocalDrawer ?? host.openHostSwitcher) && (
