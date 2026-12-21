@@ -315,7 +315,7 @@ fn task_text(request: &RouteRequest) -> String {
     }
 }
 
-fn learned_verdict(
+async fn learned_verdict(
     ml: &crate::auto::MlCompositionState,
     model_path: &str,
     text: &str,
@@ -324,7 +324,7 @@ fn learned_verdict(
     if let Some(why) = DelegationClassifier::learned_setup_error(model_path) {
         return Verdict::heuristic(heuristic_input, "learned", VerdictStatus::Fallback(why));
     }
-    let l1 = ml.engine.layer1.route(text);
+    let l1 = ml.engine.layer1.route(text).await;
     let signal = &l1.signal;
     Verdict {
         band: crate::auto::ml_composition::tier_to_band(signal.tier),
@@ -362,7 +362,7 @@ async fn classify(
             Verdict::heuristic(heuristic_input, "heuristic", VerdictStatus::Used)
         }
         DelegationClassifier::Learned { model_path } => {
-            learned_verdict(input.ml_composition, model_path, text, heuristic_input)
+            learned_verdict(input.ml_composition, model_path, text, heuristic_input).await
         }
         DelegationClassifier::Jev => {
             jev_verdict(input, request, text, facts, heuristic_input).await

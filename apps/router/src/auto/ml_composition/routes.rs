@@ -1,5 +1,6 @@
 use axum::{
-    extract::{Path, State},
+    body::to_bytes,
+    extract::{Path, Request, State},
     http::StatusCode,
     Json,
 };
@@ -11,6 +12,7 @@ use super::layer3::profile;
 use super::session::{
     new_session_id, ComposeStepRequest, ComposeStepResponse, ContextEvalRequest, SessionEconomics,
 };
+use super::validate::{validate_remaining_turns, validate_session_id};
 
 #[derive(Serialize)]
 pub struct ContextEvalResponse {
@@ -26,44 +28,80 @@ pub struct SessionSnapshotResponse {
     pub live_context_tokens: Option<u32>,
 }
 
+fn bad_request(msg: impl Into<String>) -> (StatusCode, String) {
+    (StatusCode::BAD_REQUEST, msg.into())
+}
+
+fn map_body_limit_error(err: axum::Error) -> (StatusCode, String) {
+    let msg = err.to_string();
+    if msg.contains("length limit") {
+        (StatusCode::PAYLOAD_TOO_LARGE, msg)
+    } else {
+        (
+            StatusCode::BAD_REQUEST,
+            format!("request body unreadable: {msg}"),
+        )
+    }
+}
+
 pub async fn compose_step(
     State(state): State<AppState>,
-    Json(body): Json<ComposeStepRequest>,
+    request: Request,
 ) -> Result<Json<ComposeStepResponse>, (StatusCode, String)> {
+    let max_body = state.config.max_body_bytes;
+    let bytes = to_bytes(request.into_body(), max_body)
+        .await
+        .map_err(map_body_limit_error)?;
+    let body: ComposeStepRequest = serde_json::from_slice(&bytes)
+        .map_err(|err| bad_request(format!("invalid compose step request: {err}")))?;
+
+    validate_remaining_turns(body.remaining_turns_est)
+        .map_err(|msg| bad_request(msg.to_string()))?;
+
+    let session_id = match body.session_id.as_deref() {
+        None | Some("") => new_session_id(),
+        Some(id) => {
+            validate_session_id(id).map_err(|msg| bad_request(msg.to_string()))?;
+            id.to_string()
+        }
+    };
+
     let engine = &state.ml_composition.engine;
     let settings = &engine.settings;
-    let session_id = body
-        .session_id
-        .clone()
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(new_session_id);
     let initial = if body.initial_context_tokens > 0 {
         body.initial_context_tokens
     } else {
         3_500
     };
-    let (decision, economics) = state.ml_composition.sessions.with_session(
-        &session_id,
-        settings,
-        initial,
-        body.enable_layer2,
-        body.enable_layer3,
-        |session| {
-            let decision = session.step(
-                engine,
-                &super::session::ComposeStepInput {
-                    prompt: body.prompt.clone(),
-                    telemetry: body.telemetry.clone(),
-                    remaining_turns_est: body.remaining_turns_est,
-                    stale_turn_ratio: body.stale_turn_ratio,
-                    topic_similarity_drop: body.topic_similarity_drop,
-                    upcoming_tool_tokens: body.upcoming_tool_tokens,
-                },
-            );
-            let economics = session.economics().clone();
-            (decision, economics)
-        },
-    );
+
+    let l1 = engine.layer1.route(&body.prompt).await;
+
+    let step_input = super::session::ComposeStepInput {
+        prompt: body.prompt,
+        telemetry: body.telemetry,
+        remaining_turns_est: body.remaining_turns_est,
+        stale_turn_ratio: body.stale_turn_ratio,
+        topic_similarity_drop: body.topic_similarity_drop,
+        upcoming_tool_tokens: body.upcoming_tool_tokens,
+    };
+
+    let (decision, economics) = state
+        .ml_composition
+        .sessions
+        .with_session(
+            &session_id,
+            settings,
+            initial,
+            body.enable_layer2,
+            body.enable_layer3,
+            |session| {
+                let decision = session.step(engine, &step_input, &l1);
+                let economics = session.economics().clone();
+                (decision, economics)
+            },
+        )
+        .await;
+
     Ok(Json(ComposeStepResponse {
         session_id,
         decision,
@@ -73,8 +111,18 @@ pub async fn compose_step(
 
 pub async fn compose_context(
     State(state): State<AppState>,
-    Json(body): Json<ContextEvalRequest>,
-) -> Json<ContextEvalResponse> {
+    request: Request,
+) -> Result<Json<ContextEvalResponse>, (StatusCode, String)> {
+    let max_body = state.config.max_body_bytes;
+    let bytes = to_bytes(request.into_body(), max_body)
+        .await
+        .map_err(map_body_limit_error)?;
+    let mut body: ContextEvalRequest = serde_json::from_slice(&bytes)
+        .map_err(|err| bad_request(format!("invalid context eval request: {err}")))?;
+    validate_remaining_turns(body.state.estimated_remaining_turns)
+        .map_err(|msg| bad_request(msg.to_string()))?;
+    body.state.normalize();
+
     let profile_name = if body.pricing_profile.is_empty() {
         "frontier_200k_cliff"
     } else {
@@ -83,26 +131,27 @@ pub async fn compose_context(
     let mut policy = state.ml_composition.engine.context_policy.clone();
     policy.pricing = profile(profile_name);
     let (action, probs) = policy.decide(&body.state);
-    Json(ContextEvalResponse {
+    Ok(Json(ContextEvalResponse {
         action: action.as_str(),
         probabilities: probs,
         pricing_profile: profile_name.to_string(),
-    })
+    }))
 }
 
 pub async fn compose_session(
     State(state): State<AppState>,
     Path(session_id): Path<String>,
 ) -> Result<Json<SessionSnapshotResponse>, StatusCode> {
-    let economics = state
+    validate_session_id(&session_id).map_err(|_| StatusCode::BAD_REQUEST)?;
+    let (economics, live_context_tokens) = state
         .ml_composition
         .sessions
-        .economics_snapshot(&session_id)
+        .snapshot(&session_id)
+        .await
         .ok_or(StatusCode::NOT_FOUND)?;
-    let live_context_tokens = state.ml_composition.sessions.live_context(&session_id);
     Ok(Json(SessionSnapshotResponse {
         session_id,
         economics,
-        live_context_tokens,
+        live_context_tokens: Some(live_context_tokens),
     }))
 }
