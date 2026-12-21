@@ -74,24 +74,12 @@ function itemMessageId(key: string): number {
   return Number(dot < 0 ? key : key.slice(0, dot));
 }
 
-const promptLineHeights: { regular: number | null; compact: number | null; listening: boolean } = {
+const promptLineHeights: { regular: number | null; compact: number | null } = {
   regular: null,
   compact: null,
-  listening: false,
 };
 
 function promptLineHeight(el: HTMLElement, compact: boolean): number {
-  if (!promptLineHeights.listening && typeof window !== "undefined") {
-    promptLineHeights.listening = true;
-    const reset = () => {
-      promptLineHeights.regular = null;
-      promptLineHeights.compact = null;
-    };
-    window.addEventListener("resize", reset);
-    if ("fonts" in document && typeof document.fonts.addEventListener === "function") {
-      document.fonts.addEventListener("loadingdone", reset);
-    }
-  }
   const key = compact ? "compact" : "regular";
   const cached = promptLineHeights[key];
   if (cached !== null) return cached;
@@ -126,6 +114,22 @@ export const Transcript = memo(function Transcript(props: {
   const { agent, messages, now } = props;
   const loaded = props.loaded ?? true;
   const viewMode = useTranscriptView();
+  useEffect(() => {
+    const reset = () => {
+      promptLineHeights.regular = null;
+      promptLineHeights.compact = null;
+    };
+    window.addEventListener("resize", reset);
+    if ("fonts" in document && typeof document.fonts.addEventListener === "function") {
+      document.fonts.addEventListener("loadingdone", reset);
+    }
+    return () => {
+      window.removeEventListener("resize", reset);
+      if ("fonts" in document && typeof document.fonts.removeEventListener === "function") {
+        document.fonts.removeEventListener("loadingdone", reset);
+      }
+    };
+  }, []);
   useEffect(() => {
     if (!props.watched) return;
     const onKey = (e: KeyboardEvent) => {

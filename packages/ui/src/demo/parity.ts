@@ -184,7 +184,12 @@ export function withDemoParity(base: Bridge, records: Map<string, ProjectRecord>
   /** A plan-mode turn ends with a plan once its script is done. */
   const planWhenDone = (id: string, turnId: number) => {
     const { rec, d } = demo(id);
+    let ticks = 0;
     const poll = setInterval(() => {
+      if (++ticks > 40) {
+        clearInterval(poll);
+        return;
+      }
       if (rec.turn) return;
       clearInterval(poll);
       const made: Plan = { id: newId("plan"), turn_id: turnId, text: PLAN_TEXT, status: "pending", created_at: iso(), approved_at: null };

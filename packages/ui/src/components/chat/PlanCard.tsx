@@ -138,11 +138,16 @@ function PlanCard(props: { plan: Plan; onPlan(plan: Plan): void; onRefresh(): Pr
 
 /** The newest plan, asked once for all the cards that look (one request per project/session within a second). */
 const latest = new Map<string, { at: number; plan: Promise<Plan | null> }>();
+const MAX_LATEST_PLAN = 64;
 const latestKey = (projectId: string, sessionId: string | null) => (sessionId ? `${projectId}:${sessionId}` : projectId);
 function latestPlan(bridge: Bridge, projectId: string, sessionId: string | null): Promise<Plan | null> {
   const key = latestKey(projectId, sessionId);
   const hit = latest.get(key);
   if (hit && Date.now() - hit.at < 1000) return hit.plan;
+  if (latest.size >= MAX_LATEST_PLAN && !latest.has(key)) {
+    const drop = latest.keys().next().value;
+    if (drop !== undefined) latest.delete(drop);
+  }
   // null: no plan turn yet. Any failure: plans still arrive as events, and a reload asks again.
   const fetch =
     sessionId && bridge.getSessionLatestPlan ? bridge.getSessionLatestPlan(projectId, sessionId) : (bridge.getLatestPlan?.(projectId) ?? Promise.resolve(null));

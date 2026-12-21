@@ -220,7 +220,12 @@ function liveScript(rec: ProjectRecord, v: V7): void {
 function helperApproval(rec: ProjectRecord, v: V7, role = "Command runner", command = "pnpm db:check"): void {
   const turn = rec.messages.filter((m) => m.agent_id === orchestratorOf(rec).id && m.role === "user").at(-1)?.id ?? 0;
   let once = false;
+  let ticks = 0;
   const timer = setInterval(() => {
+    if (++ticks > 120) {
+      clearInterval(timer);
+      return;
+    }
     const helper = rec.agents.find((a) => a.parent_id !== null && a.status === "running" && a.role === role);
     const asked = v.approvals.find((a) => a.agent_label === role);
     if (helper && !asked && !once) {

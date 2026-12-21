@@ -11,6 +11,22 @@ export const STICK_TOP = 8;
 const TURN = "[data-turn-id]";
 const PROMPT = "[data-prompt]";
 
+/** Clears jump-to-turn prompt flash state (`useTurnRequests`). */
+export function clearTurnPromptFlash(flashTimer: { current: number }, flashTarget: { current: HTMLElement | null }): void {
+  window.clearTimeout(flashTimer.current);
+  flashTimer.current = 0;
+  flashTarget.current?.removeAttribute("data-flash");
+  flashTarget.current = null;
+}
+
+/** Cancels the double-rAF scroll scheduling used by `useTurnRequests`. */
+export function cancelTurnScrollFrames(raf1: { current: number }, raf2: { current: number }): void {
+  if (raf1.current) cancelAnimationFrame(raf1.current);
+  if (raf2.current) cancelAnimationFrame(raf2.current);
+  raf1.current = 0;
+  raf2.current = 0;
+}
+
 function turnsIn(root: HTMLElement): HTMLElement[] {
   return [...root.querySelectorAll<HTMLElement>(TURN)];
 }
@@ -212,12 +228,20 @@ export function useTurnRequests(opts: {
   const nav = useNav();
   const { root, projectId, enabled, loaded, release } = opts;
   const revealRef = useLatest(opts.reveal);
+  const flashTimer = useRef(0);
+  const flashTarget = useRef<HTMLElement | null>(null);
+  const raf1 = useRef(0);
+  const raf2 = useRef(0);
+
+  const clearFlash = useCallback(() => clearTurnPromptFlash(flashTimer, flashTarget), []);
+  const cancelScrollFrames = useCallback(() => cancelTurnScrollFrames(raf1, raf2), []);
 
   const scrollTo = useCallback(
     (messageId: number) => {
       const el = root.current;
       const turn = el?.querySelector<HTMLElement>(`[data-turn-id="${messageId}"]`);
       if (!el || !turn) return;
+      clearFlash();
       // A far turn is an empty section until mounted (stress P1-6): mount it first, then measure its prompt.
       revealTurn(turn);
       const prompt = turn.querySelector<HTMLElement>(PROMPT) ?? turn;
@@ -229,25 +253,37 @@ export function useTurnRequests(opts: {
       // Glide over short distances only: further than two screens, jump (a long glide reads as lag).
       const far = Math.abs(top - el.scrollTop) > 2 * el.clientHeight;
       el.scrollTo({ top, behavior: reduced || far ? "auto" : "smooth" });
+      flashTarget.current = prompt;
       prompt.setAttribute("data-flash", "");
-      window.setTimeout(() => prompt.removeAttribute("data-flash"), PROMPT_FLASH_MS);
+      flashTimer.current = window.setTimeout(() => {
+        prompt.removeAttribute("data-flash");
+        if (flashTarget.current === prompt) flashTarget.current = null;
+      }, PROMPT_FLASH_MS);
     },
-    [root, release],
+    [root, release, clearFlash],
   );
 
   useEffect(() => {
     if (!enabled || !loaded) return;
     // A hidden tab has no layout to scroll: show it, then scroll once it has been laid out.
     const go = (messageId: number) => {
+      cancelScrollFrames();
       revealRef.current?.();
-      requestAnimationFrame(() => requestAnimationFrame(() => scrollTo(messageId)));
+      raf1.current = requestAnimationFrame(() => {
+        raf2.current = requestAnimationFrame(() => scrollTo(messageId));
+      });
     };
     const pending = nav.takePendingTurn(projectId);
     if (pending) go(pending.messageId);
-    return nav.onTurnRequest((turn) => {
+    const off = nav.onTurnRequest((turn) => {
       if (turn.projectId !== projectId) return;
       nav.takePendingTurn(projectId);
       go(turn.messageId);
     });
-  }, [enabled, loaded, nav, projectId, scrollTo, revealRef]);
+    return () => {
+      off();
+      cancelScrollFrames();
+      clearFlash();
+    };
+  }, [enabled, loaded, nav, projectId, scrollTo, revealRef, cancelScrollFrames, clearFlash]);
 }
