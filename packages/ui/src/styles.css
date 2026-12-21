@@ -924,6 +924,11 @@
 [data-switching="true"] .octo-fade-late {
   animation: none;
 }
+/* Cold start: show the shell skeleton immediately (CLS on phone/tablet). */
+html[data-app-boot] .octo-fade-late {
+  animation: none;
+  opacity: 1;
+}
 .octo-fade-late {
   animation: octo-fade-in var(--motion-fast) ease-out 300ms both;
 }

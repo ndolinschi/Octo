@@ -415,7 +415,7 @@ function Picker(props: {
                 {/* B2: with reviews in progress listed, "nothing open" says so above them (it is about the pull requests). */}
                 {available && shown.length === 0 && !typed && resume.length > 0 && <p className="px-2 pb-2 text-sm text-fg-3">{emptyText}</p>}
                 {/* R7: the rows are one Tab stop; ↑/↓/Home/End move between them. Rows span the panel width so timestamps and counts share one right rail with the header actions and search field. */}
-                <div ref={list} className="flex flex-col gap-1.5">
+                <div ref={list} className="flex flex-col gap-1.5 pb-3">
                   {typed && available && (
                     <ListRow
                       size="md"
@@ -499,7 +499,7 @@ const PullRow = memo(function PullRow({
       meta={timeAgo(r.updated_at, now)}
       description={
         <span className="flex min-w-0 items-baseline gap-2">
-          <span className="min-w-0 flex-1 truncate">
+          <span className="min-w-0 flex-1 truncate text-fg-2">
             {state && <span className={cn(tone, state.tone === "strong" && "font-medium")}>{state.text} · </span>}
             {parts.join(" · ")}
           </span>

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { cn } from "../lib/cn";
 const NOOP_LOST = () => undefined;
 import { loadPref, PREFS, sidebarViewCodec } from "../lib/storage";
@@ -268,6 +268,15 @@ function Shell() {
 
   // The drawer closes on navigation and whenever the window grows out of drawer mode.
   useEffect(() => setDrawerOpen(false), [route.projectId, route.agentId, route.sessionId, botRouteKey, drawerMode]);
+  // First paint: skip the 300ms skeleton delay so phone/tablet boot does not shift when projects arrive.
+  useLayoutEffect(() => {
+    if (projects === null) {
+      document.documentElement.setAttribute("data-app-boot", "");
+      return () => document.documentElement.removeAttribute("data-app-boot");
+    }
+    document.documentElement.removeAttribute("data-app-boot");
+    return undefined;
+  }, [projects === null]);
   useEscape(drawerMode && drawerOpen && !palette, () => setDrawerOpen(false));
 
   // Warming after the first paint (`app/warmApp`, its own chunk): the chunks the first minutes need (Markdown, the transcript,

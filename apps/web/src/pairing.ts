@@ -154,11 +154,42 @@ export const NOTICE_DENIED = "Your computer did not allow this phone. Ask it for
  * The first phase from what is stored and what the harness says about it. A stored token the harness does not know any
  * more (revoked, expired, or a new quick-tunnel URL that lost the storage) leads to the pairing screen with the notice.
  */
-export async function startPhase(fetch: FetchFn, base: string, storage: StorageLike | null, hashCode: string | null): Promise<Phase> {
-  const token = loadToken(storage);
-  if (!token) return { kind: "pair", code: hashCode ?? "", notice: null };
+/** How long the client waits for GET /health while deciding the first pairing screen. */
+export const PROBE_TIMEOUT_MS = 7000;
+
+/** True when the harness answers GET /health on the same origin (remote tunnel root). */
+export async function probeHarness(fetch: FetchFn, base: string, signal?: AbortSignal): Promise<boolean> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), PROBE_TIMEOUT_MS);
+  const onParentAbort = () => ctrl.abort();
+  signal?.addEventListener("abort", onParentAbort);
   try {
-    const me = await whoAmI(fetch, base, token);
+    const res = await fetch(`${base}/health`, { signal: ctrl.signal });
+    return res.ok;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", onParentAbort);
+  }
+}
+
+export async function startPhase(fetch: FetchFn, base: string, storage: StorageLike | null, hashCode: string | null, signal?: AbortSignal): Promise<Phase> {
+  if (signal?.aborted) return { kind: "pair", code: hashCode ?? "", notice: null };
+  const token = loadToken(storage);
+  if (!token) {
+    const up = await probeHarness(fetch, base, signal);
+    if (!up) {
+      return {
+        kind: "pair",
+        code: hashCode ?? "",
+        notice: "Cannot reach Octo on this computer. Open Octo there, turn on Remote access (Settings), then try again.",
+      };
+    }
+    return { kind: "pair", code: hashCode ?? "", notice: null };
+  }
+  try {
+    const me = await whoAmI(fetch, base, token, signal);
     return me.status === "active" ? { kind: "ready", token, me } : { kind: "waiting", token, name: me.name };
   } catch (e) {
     if (e instanceof PairingError && isDeviceGone(e.status, e.code)) {

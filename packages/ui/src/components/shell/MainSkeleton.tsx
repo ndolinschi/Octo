@@ -8,7 +8,7 @@ import { Skeleton, SkeletonList } from "../primitives/Skeleton";
  */
 export function MainSkeleton() {
   return (
-    <div aria-busy className="octo-fade-late mx-auto flex w-full max-w-measure flex-col gap-6 px-6 pt-10 max-drawer:px-4">
+    <div aria-busy className="octo-fade-late mx-auto flex min-h-[min(100dvh,720px)] w-full max-w-measure flex-col gap-6 px-6 pt-10 max-drawer:px-4">
       <div className="flex flex-col gap-2">
         <Skeleton width="10rem" className="h-3" />
         <Skeleton width="16rem" />

@@ -55,9 +55,20 @@ export function PairingScreen({
         </header>
 
         {phase.kind === "checking" && (
-          <p role="status" className="text-center text-sm text-fg-2">
-            Checking this phone…
-          </p>
+          <section role="status" aria-live="polite" className="flex flex-col gap-3 rounded-xl border border-panel-edge bg-panel p-card shadow-panel">
+            <p className="text-heading text-fg">Connecting…</p>
+            <p className="text-sm text-fg-2">Looking for Octo on this computer.</p>
+            <div className="flex flex-col gap-2" aria-hidden>
+              <p className="h-3 w-32 animate-pulse rounded bg-raised" />
+              <p className="h-10 w-full animate-pulse rounded-md bg-raised" />
+              <p className="h-10 w-full animate-pulse rounded-md bg-raised" />
+            </div>
+            {onRetry && (
+              <button type="button" className="mt-1 text-sm text-fg-2 underline" onClick={onRetry}>
+                Retry
+              </button>
+            )}
+          </section>
         )}
 
         {phase.kind === "waiting" && (
