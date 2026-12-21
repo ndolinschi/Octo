@@ -52,10 +52,7 @@ function writeStdioRpc(requests: object[]): Promise<{ code: number | null; lines
 }
 
 function assertDistBuilt(): void {
-  assert.ok(
-    existsSync(cli),
-    "missing packages/mcp/dist/cli.js — run `pnpm --filter @octo/mcp run build` before tests (CI runs build then test)",
-  );
+  assert.ok(existsSync(cli), "missing packages/mcp/dist/cli.js — run `pnpm --filter @octo/mcp run build` before tests (CI runs build then test)");
 }
 
 describe("compiled dist/cli.js smoke", () => {
