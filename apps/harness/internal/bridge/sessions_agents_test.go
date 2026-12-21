@@ -231,7 +231,6 @@ func TestRunningAgentSessionsSteerAndStop(t *testing.T) {
 	}
 }
 
-
 func (e *acpEnv) newSession(t *testing.T, p projectJSON) orchestrator.SessionView {
 	t.Helper()
 	var out sessionOne

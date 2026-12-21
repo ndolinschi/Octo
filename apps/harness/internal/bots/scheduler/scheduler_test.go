@@ -320,7 +320,6 @@ func TestWebhookSecretsAndUntrustedWrapper(t *testing.T) {
 	}
 }
 
-
 type fakeStore struct {
 	mu               sync.Mutex
 	recoveredCount   int
