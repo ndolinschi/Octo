@@ -61,7 +61,7 @@ func TestInteractivePTYResizeReplayAndExit(t *testing.T) {
 		t.Fatalf("expected interactive TTY in output, got %q", out)
 	}
 
-	// PTY SIGWINCH can lag on macOS CI; poll until stty reports the new geometry (re-issue ioctl while waiting).
+	// PTY SIGWINCH can lag on macOS CI; re-issue winsize and poll until stty reports the new geometry.
 	wantSize := "43 132"
 	resizeWait := 5 * time.Second
 	if runtime.GOOS == "darwin" {
@@ -76,14 +76,14 @@ func TestInteractivePTYResizeReplayAndExit(t *testing.T) {
 		if err := sess.WriteInput(ctx, []byte("stty size; echo S\"\"IZE_DONE\n")); err != nil {
 			t.Fatalf("WriteInput stty: %v", err)
 		}
-		sizeOut = readUntil(t, ch, "SIZE_DONE", 2*time.Second)
+		sizeOut = readUntil(t, ch, "SIZE_DONE", 3*time.Second)
 		if strings.Contains(sizeOut, wantSize) {
 			break
 		}
 		select {
 		case <-deadline:
 			t.Fatalf("expected resized dimensions %q in stty output, got %q", wantSize, sizeOut)
-		case <-time.After(50 * time.Millisecond):
+		case <-time.After(100 * time.Millisecond):
 		}
 	}
 

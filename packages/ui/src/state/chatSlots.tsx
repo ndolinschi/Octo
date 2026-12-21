@@ -10,6 +10,8 @@ export type ChatSlots = {
   approvals?(props: { onOpenAgent?: ((agentId: string) => void) | undefined }): ReactNode;
   queue?(props: { onCount(count: number): void }): ReactNode;
   badge?(count: number): ReactNode;
+  /** Tool Guard indicator and blocked-call log (composer control row). */
+  toolGuard?(): ReactNode;
 };
 
 export const { Provider: ChatSlotsProvider, useOptional: useChatSlots } = createRequiredContext<ChatSlots>("useChatSlots");

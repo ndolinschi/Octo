@@ -54,6 +54,7 @@ import { withDemoReview } from "./review";
 import { withDemoParity } from "./parity";
 import { withDemoV7 } from "./v7";
 import { withDemoSlash } from "./slash";
+import { withDemoToolGuard } from "./toolGuard";
 import { manyProjectNames, requestsHistory, stressHistory } from "./stress";
 import { acpOrchestratorHistory, routeAgents, tablesTurn } from "./routed";
 import { act, Interrupted, say, sleep, turn, type Ctx } from "./runtime";
@@ -1071,5 +1072,5 @@ export function createDemoBridge(options: DemoOptions = {}): Bridge {
     readFileBytes,
     extensions: createDemoExtensions(pluginsOn, delay),
   };
-  return withBytes;
+  return withDemoToolGuard(withBytes, atlasId, () => delay().then(() => undefined));
 }

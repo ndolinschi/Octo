@@ -28,6 +28,7 @@ import (
 	"github.com/ndolinschi/Octo/apps/harness/internal/projectstore"
 	"github.com/ndolinschi/Octo/apps/harness/internal/router"
 	"github.com/ndolinschi/Octo/apps/harness/internal/secrets"
+	"github.com/ndolinschi/Octo/apps/harness/internal/toolguard"
 	"github.com/ndolinschi/Octo/apps/harness/internal/tools"
 	"github.com/ndolinschi/Octo/apps/harness/internal/usererr"
 )
@@ -139,8 +140,10 @@ type Options struct {
 	// with extra tools, prompt sections, and memory write confinement.
 	SessionExt SessionExtension
 	// EventBus receives typed domain events (session.created, harness.turn.*,
-	// harness.stream.chunk, harness.tool.executed).
+	// harness.stream.chunk, harness.tool.executed, harness.tool.blocked).
 	EventBus *eventbus.Bus
+	// ToolGuard records blocked tool calls for GET /v1/tool-guard/blocked.
+	ToolGuard *toolguard.Store
 	// Middleware executes harness turn and tool interceptor hooks.
 	Middleware *middleware.Pipeline
 	// Modes holds user-created local Mods ({dataDir}/mods.json).

@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { readyLazy } from "../lib/readyLazy";
 import { sessionTitle } from "../lib/sessions/title";
 import { usePhone } from "../lib/phone";
 import { windowTitle } from "../lib/statusBar";
@@ -12,9 +13,9 @@ import { allTabs, fileTab, focusedGroup, parseTab } from "../state/workspace/lay
 import { useWorkspace, WorkspaceProvider } from "../state/workspace/WorkspaceProvider";
 import { Dock } from "../components/dock/Dock";
 import { ChatSlotsProvider, type ChatSlots } from "../state/chatSlots";
+import { ToolGuardProvider } from "../state/toolGuard";
 import { Panel } from "../components/shell/Panel";
 import { MainSkeleton } from "../components/shell/MainSkeleton";
-import { readyLazy } from "../lib/readyLazy";
 
 /** The status bar's project items load after first paint (its own chunk; the row itself is always there, so nothing shifts). */
 const ProjectStatus = lazy(() => import("../components/status/ProjectStatus").then((m) => ({ default: m.ProjectStatus })));
@@ -37,6 +38,8 @@ export const queuePart = readyLazy(() => import("../components/v7/QueueSlot").th
 const ApprovalsSlot = approvalsPart.Component;
 const QueueSlot = queuePart.Component;
 const QueueBadge = lazy(() => import("../components/v7/QueueBadge").then((m) => ({ default: m.QueueBadge })));
+const toolGuardChip = readyLazy(() => import("../components/toolGuard/ToolGuardChip").then((m) => m.ToolGuardChip));
+const ToolGuardChip = toolGuardChip.Component;
 const CHAT_SLOTS: ChatSlots = {
   approvals: ({ onOpenAgent }) => (
     <Suspense fallback={null}>
@@ -54,6 +57,11 @@ const CHAT_SLOTS: ChatSlots = {
         <QueueBadge count={count} />
       </Suspense>
     ) : null,
+  toolGuard: () => (
+    <Suspense fallback={null}>
+      <ToolGuardChip />
+    </Suspense>
+  ),
 };
 
 /** One project: header row, then the dock of tab groups. */
@@ -84,29 +92,31 @@ function ProjectWorkspaceInner(props: { agentId: string | null; sessionId?: stri
     // The file-view state sits above the workspace: the dock's width floors read each group's tree column (decision 94a).
     <FileViewProvider projectId={projectId}>
       <WorkspaceProvider routeAgentId={props.agentId} routeSessionId={props.sessionId ?? null} onSettings={openSettings}>
-        <Files>
-          <ChatSlotsProvider value={CHAT_SLOTS}>
-            <Suspense fallback={null}>
-              {!phone && <ProjectStatus />}
-              <ProjectRunsFeed />
-            </Suspense>
-            {phone && (
+        <ToolGuardProvider projectId={projectId} sessionId={props.sessionId ?? null}>
+          <Files>
+            <ChatSlotsProvider value={CHAT_SLOTS}>
               <Suspense fallback={null}>
-                <PhoneHeader />
+                {!phone && <ProjectStatus />}
+                <ProjectRunsFeed />
+              </Suspense>
+              {phone && (
+                <Suspense fallback={null}>
+                  <PhoneHeader />
+                </Suspense>
+              )}
+              <WorkspaceTitle phone={phone} />
+              <Body />
+            </ChatSlotsProvider>
+            {settings !== null && (
+              <Suspense fallback={null}>
+                <SettingsDialog show={settings} onClose={() => setSettings(false)} />
               </Suspense>
             )}
-            <WorkspaceTitle phone={phone} />
-            <Body />
-          </ChatSlotsProvider>
-          {settings !== null && (
             <Suspense fallback={null}>
-              <SettingsDialog show={settings} onClose={() => setSettings(false)} />
+              <CloseDialog />
             </Suspense>
-          )}
-          <Suspense fallback={null}>
-            <CloseDialog />
-          </Suspense>
-        </Files>
+          </Files>
+        </ToolGuardProvider>
       </WorkspaceProvider>
     </FileViewProvider>
   );

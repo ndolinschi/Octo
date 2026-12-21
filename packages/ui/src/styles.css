@@ -2301,6 +2301,42 @@
 /* round 3: narrow — the composer's control row sheds by the composer's own width (container queries, not the window): the
    model chip's label truncates first (it shrinks), then goes icon-only; the mode chip goes icon-only before it. "+", the
    context ring and Send / Stop never shrink. The accessible names keep the labels. */
+/* Composer mode pill: high-contrast accents per active mode (Shift+Tab); stable min width set inline. */
+[data-composer-row] [data-chip="mode"].octo-mode-accent-ask {
+  color: var(--octo-fg);
+  background: color-mix(in srgb, var(--octo-ok) 14%, var(--octo-seg-track));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--octo-ok) 42%, var(--octo-line));
+}
+[data-composer-row] [data-chip="mode"].octo-mode-accent-edits {
+  color: var(--octo-fg);
+  background: color-mix(in srgb, var(--octo-primary) 22%, var(--octo-seg-track));
+  box-shadow: inset 0 0 0 1px var(--octo-line-strong);
+}
+[data-composer-row] [data-chip="mode"].octo-mode-accent-plan {
+  color: var(--octo-fg);
+  background: color-mix(in srgb, var(--octo-warn) 16%, var(--octo-seg-track));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--octo-warn) 45%, var(--octo-line));
+}
+[data-composer-row] [data-chip="mode"].octo-mode-accent-auto {
+  color: var(--octo-fg);
+  background: color-mix(in srgb, var(--octo-fg-2) 12%, var(--octo-seg-track));
+  box-shadow: inset 0 0 0 1px var(--octo-line-strong);
+}
+[data-composer-row] [data-chip="mode"].octo-mode-accent-bypass {
+  color: var(--octo-warn);
+  background: color-mix(in srgb, var(--octo-warn) 12%, var(--octo-seg-track));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--octo-warn) 55%, var(--octo-line));
+}
+[data-composer-row] [data-chip="mode"].octo-mode-accent-mod {
+  color: var(--octo-fg);
+  background: color-mix(in srgb, var(--octo-fg-2) 10%, var(--octo-seg-track));
+  box-shadow: inset 0 0 0 1px var(--octo-line-strong);
+}
+[data-composer-row] [data-chip="mode"]:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--octo-fg) 55%, transparent);
+  outline-offset: 2px;
+}
+
 [data-composer-row] [data-model-picker] {
   flex-shrink: 1;
 }

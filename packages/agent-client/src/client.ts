@@ -4,6 +4,7 @@ import { watchStream } from "./streamWatch";
 import type { BotsApi } from "./bots";
 import type { ExtensionsApi } from "./typesExtensions";
 import type { ModesApi, SessionModesResponse, SetSessionModeInput, SetSessionModeResult } from "./typesModes";
+import type { ToolGuardApi } from "./typesToolGuard";
 import type { RemoteAccessApi } from "./remoteAccess";
 import type { AdhocCommandInput, CommandRun, CommandSuggestion, StartedCommandRun, WorkerProcess } from "./commands";
 import type {
@@ -411,6 +412,8 @@ export interface Bridge {
   readonly extensions?: ExtensionsApi;
   /** Local Mods CRUD and plugin `.zip` export (`/v1/modes`), loaded on first use. Optional. */
   readonly modes?: ModesApi;
+  /** Blocked tool call history (`GET /v1/tool-guard/blocked`); optional on older harnesses. */
+  readonly toolGuard?: ToolGuardApi;
   /**
    * Decision 53: every provider (API key, router, agent CLIs) with its state and models. Optional: a harness that
    * predates `GET /v1/providers` answers 404, and the UI then derives the list from the config and the plugins.
@@ -1071,6 +1074,19 @@ export function createHttpBridge(options: HttpBridgeOptions): HttpBridge {
     },
   });
 
+  let toolGuardMod: Promise<ToolGuardApi> | undefined;
+  const loadToolGuard = () => {
+    toolGuardMod ??= import("./toolGuardClient").then((m) => m.createToolGuardApi({ request }));
+    toolGuardMod.catch(() => (toolGuardMod = undefined));
+    return toolGuardMod;
+  };
+  const toolGuard = new Proxy({} as ToolGuardApi, {
+    get(_target, prop) {
+      if (typeof prop !== "string" || prop === "then" || prop === "toJSON") return undefined;
+      return (...args: never[]) => loadToolGuard().then((api) => (api[prop as keyof ToolGuardApi] as Forward)(...args));
+    },
+  });
+
   return {
     // The keys come from RARE_METHODS and `createRareMethods` returns exactly that Pick, so each forwarder has its method's type.
     ...(forwarded as Pick<Bridge, RareMethod> &
@@ -1136,6 +1152,7 @@ export function createHttpBridge(options: HttpBridgeOptions): HttpBridge {
     bots,
     extensions,
     modes,
+    toolGuard,
     // Only the editor and terminal tab open SSE sessions: each session module is its own lazy chunk.
     openLanguageServer: async (id, serverId, opts) => (await import("./lspSession")).openLspSession(sessionDeps(), p(id), serverId, opts),
     openTerminal: async (id, opts) => (await import("./terminalSession")).openTerminalSession(sessionDeps(), p(id), opts),

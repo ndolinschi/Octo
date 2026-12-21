@@ -11,4 +11,5 @@ export type { RemoteAccessApi, RemoteDevice, RemoteLanStatus, RemoteProblem, Rem
 export * from "./readDeadline";
 export * from "./bots";
 export * from "./typesExtensions";
+export * from "./typesToolGuard";
 export * from "./typesModes";

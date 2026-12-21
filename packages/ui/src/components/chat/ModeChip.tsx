@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { MODE_DETAIL, MODE_LABEL, modeChipLabel } from "../../lib/modeLabels";
+import { modeAccentClass, MODE_CHIP_MIN_WIDTH_CH } from "../../lib/modeVisual";
 import { DEFAULT_SESSION_MODES, MODES, enforcementBadge, findSessionMode, requiresModeConfirmation } from "../../lib/modes";
 import { settingsHref } from "../../lib/route";
 import { Button } from "../primitives/Button";
@@ -100,7 +101,6 @@ export function ModeChip(
   const label = modeChipLabel(props.value, activeOption);
   const isBypass = requiresModeConfirmation(activeOption, props.value);
   const icon = iconForMode(props.value, activeOption);
-
   const selectMode = (option: SessionModeInfo) => {
     if (requiresModeConfirmation(option, option.id)) {
       setConfirmError(null);
@@ -189,6 +189,9 @@ export function ModeChip(
 
   return (
     <>
+      <span className="sr-only" aria-live="polite" aria-atomic="true">
+        {`Mode ${label}. Shift+Tab cycles modes.`}
+      </span>
       <Chip
         ref={ref}
         icon={icon}
@@ -205,6 +208,8 @@ export function ModeChip(
         data-chip="mode"
         data-mode-id={activeOption?.id ?? props.value}
         data-mode-enforcement={activeEnforcement}
+        className={modeAccentClass(props.value)}
+        style={props.bare ? undefined : { width: `${MODE_CHIP_MIN_WIDTH_CH}ch`, justifyContent: "flex-start" }}
         onClick={() => setOpen(!open)}
       />
       <Presence show={pos !== null}>
