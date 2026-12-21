@@ -2,7 +2,7 @@ import { errorFieldsOf, type Agent } from "@octo/agent-client";
 import { Suspense } from "react";
 import { recheckAgent } from "../../lib/providers/recheck";
 import { startFailureOf } from "../../lib/startFailure";
-import { useApp } from "../../state/app";
+import { useAppBridge } from "../../state/app";
 import { useProject } from "../../state/project";
 import { useAgentName } from "./agentName";
 import { providerIdOf, useLoginHint } from "./loginHint";
@@ -17,7 +17,7 @@ export function StartFailure({ agent }: { agent: Agent }) {
   const failed = startFailureOf(state.lastTurn, agent);
   const login = useLoginHint(failed !== undefined ? agent.model : null);
   const agentName = useAgentName(agent.model);
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const fromTurn = state.lastTurn?.status === "failed" ? errorFieldsOf(state.lastTurn) : agent.error_hint ? { hint: agent.error_hint } : {};
   const recheck = async () => {
     const id = providerIdOf(agent.model);

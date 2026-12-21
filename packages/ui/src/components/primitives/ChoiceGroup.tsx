@@ -64,7 +64,7 @@ export const ChoiceGroup = forwardRef<
       aria-required={required || undefined}
       aria-disabled={disabled || undefined}
       onKeyDown={onKeyDown}
-      className={cn("flex flex-col gap-2", disabled && "pointer-events-none opacity-60", className)}
+      className={cn("flex flex-col gap-2", disabled && "pointer-events-none opacity-100", className)}
     >
       {options.map((o) => {
         const on = o.id === value;
@@ -80,14 +80,16 @@ export const ChoiceGroup = forwardRef<
             onClick={() => !disabled && onChange(o.id)}
             className={cn(
               "touch-hit flex min-h-ctl-md w-full items-center gap-2 rounded-md border px-3 py-1.5 text-left text-sm press-row focus-inset transition-[background-color,border-color,color] duration-fast phone:min-h-ctl-lg phone:text-input-touch",
-              on
-                ? cn(
-                    invalid ? "border-err" : "border-input-border",
-                    "bg-active font-medium text-fg forced-colors:bg-[Highlight] forced-colors:text-[HighlightText] forced-colors:forced-color-adjust-none",
-                  )
-                : invalid
-                  ? "border-err bg-panel text-fg-2 hover:bg-hover hover:text-fg"
-                  : "border-field-edge bg-panel text-fg-2 hover:bg-hover hover:text-fg",
+              disabled
+                ? cn(invalid ? "border-err" : "border-field-edge", "bg-panel text-fg-3")
+                : on
+                  ? cn(
+                      invalid ? "border-err" : "border-input-border",
+                      "bg-active font-medium text-fg forced-colors:bg-[Highlight] forced-colors:text-[HighlightText] forced-colors:forced-color-adjust-none",
+                    )
+                  : invalid
+                    ? "border-err bg-panel text-fg-2 hover:bg-hover hover:text-fg"
+                    : "border-field-edge bg-panel text-fg-2 hover:bg-hover hover:text-fg",
             )}
           >
             <span

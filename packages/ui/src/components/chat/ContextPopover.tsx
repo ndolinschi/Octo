@@ -16,7 +16,7 @@ import {
   type ContextView,
 } from "../../lib/contextView";
 import { errorCode, errorMessage } from "../../lib/format";
-import { useApp } from "../../state/app";
+import { useAppBridge } from "../../state/app";
 import { useProject } from "../../state/project";
 import { Button } from "../primitives/Button";
 import { Popover } from "../primitives/Popover";
@@ -31,7 +31,7 @@ export function ContextPopover(props: {
   onOpenDetails(): void;
   onClose(): void;
 }) {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const { projectId, onEvent } = useProject();
   const [view, setView] = useState<ContextView>(() => props.initialView ?? lastTurnView(props.used, props.size));
   const [loading, setLoading] = useState(() => !props.initialView && Boolean(bridge.getContextOverview));

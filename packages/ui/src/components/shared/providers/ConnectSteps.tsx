@@ -12,7 +12,7 @@ import {
   isReady,
   refreshProviders,
 } from "../../../lib/providers";
-import { useApp } from "../../../state/app";
+import { useAppBridge } from "../../../state/app";
 import { useHost } from "../../../state/host";
 import { Button } from "../../primitives/Button";
 import { CommandLine } from "../../primitives/CommandLine";
@@ -26,7 +26,7 @@ export const ROUTER_UPSTREAM = "router-upstream";
 type SettingsLoad = { status: "loading" } | { status: "unavailable" } | { status: "error"; message: string } | { status: "ready"; view: SettingsView };
 
 function useSettingsView() {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const [load, setLoad] = useState<SettingsLoad>(() => (bridge.getSettings ? { status: "loading" } : { status: "unavailable" }));
   useEffect(() => {
     if (!bridge.getSettings) return;

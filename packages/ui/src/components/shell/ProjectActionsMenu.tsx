@@ -7,7 +7,7 @@ import { mayChangeProject, ON_YOUR_COMPUTER } from "../../lib/remoteDevice";
 import { settingsHref } from "../../lib/route";
 import { sessionChoices } from "../../lib/sessions/picker";
 import { isTabEnabled } from "../../lib/tabFlags";
-import { useApp } from "../../state/app";
+import { useAppBridge } from "../../state/app";
 import { useHost } from "../../state/host";
 import { useProject } from "../../state/project";
 import { useTabFlags } from "../../state/tabFlags";
@@ -37,7 +37,7 @@ export default function ProjectActionsMenu(props: {
 }) {
   const { project, state } = useProject();
   const { openProjectInEditor, remoteDevice } = useHost();
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const tabFlags = useTabFlags();
   const ws = useOptionalWorkspace();
   const createSession = useCreateProjectSession();

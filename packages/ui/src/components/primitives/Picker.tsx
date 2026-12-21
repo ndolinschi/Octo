@@ -140,7 +140,7 @@ export function Picker(props: {
             props.onQuery?.(e.target.value);
           }}
           onKeyDown={onKeyDown}
-          className="h-full min-w-0 flex-1 bg-transparent text-sm text-fg placeholder:text-fg-3 focus:outline-none focus-visible:shadow-none touch:text-input-touch"
+          className="h-full min-w-0 flex-1 bg-transparent text-sm text-fg placeholder:text-placeholder focus:outline-none focus-visible:shadow-none touch:text-input-touch"
         />
       </div>
       <PopupList

@@ -19,7 +19,7 @@ import {
 import { createPortal } from "react-dom";
 import { splitKey } from "../../lib/files";
 import type { KeyedProblem } from "../../lsp/hub";
-import { useApp } from "../../state/app";
+import { useAppBridge } from "../../state/app";
 import { useOptionalCode } from "../../state/code";
 import { useOptionalProject } from "../../state/project";
 import { loadTurnChanges, turnChangesEntry } from "../../state/turnChanges";
@@ -105,7 +105,7 @@ export const ComposerMenu = forwardRef<
     sendTo?: readonly { id: string; label: string; icon: LucideIcon; run(): void }[];
   }
 >(function ComposerMenu(props, handle) {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const code = useOptionalCode();
   const proj = useOptionalProject();
   const ws = useOptionalWorkspace();

@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState, type RefObject } from "react";
 import { errorMessage, formatTokens } from "../../lib/format";
 import { isNotFound, type Load } from "../../lib/memory/load";
 import { blockColor, countText, receiptView } from "../../lib/memory/receipt";
-import { useApp } from "../../state/app";
+import { useAppBridge } from "../../state/app";
 import { ListRow } from "../primitives/ListRow";
 import { Popover } from "../primitives/Popover";
 import { SkeletonText } from "../primitives/SkeletonText";
@@ -13,7 +13,7 @@ type ReceiptLoad = Load<ContextReceipt> | { status: "none" };
 type Settled = { key: string; load: ReceiptLoad };
 
 function useReceipt(projectId: string, turnId: number): ReceiptLoad {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const key = `${projectId}|${turnId}`;
   const [settled, setSettled] = useState<Settled | null>(null);
   const get = bridge.getTurnContext;

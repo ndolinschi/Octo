@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { errorMessage } from "../../lib/format";
 import { dedupeHits, groupHits, noteHits, searchable, toUiHit, type HitGroup, type UiHit } from "../../lib/memory/search";
-import { useApp } from "../../state/app";
+import { useAppBridge } from "../../state/app";
 
 export type SearchState =
   | { status: "idle" }
@@ -19,7 +19,7 @@ const DEBOUNCE_MS = 200;
  * characters on. A slow answer for an older query never replaces a newer one (the state is keyed by its query).
  */
 export function useMemorySearch(projectId: string, query: string): SearchState {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const q = query.trim();
   const [settled, setSettled] = useState<Settled | null>(null);
   const search = bridge.searchMemory;

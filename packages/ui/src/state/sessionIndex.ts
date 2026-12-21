@@ -1,7 +1,7 @@
 import { retryDelay, type GlobalSession, type ProjectSummary } from "@octo/agent-client";
 import { withDeadline } from "../lib/deadline";
 import { useEffect, useMemo, useState } from "react";
-import { useApp } from "./app";
+import { useAppBridge } from "./app";
 import { useActivity, useSessionsVersion, type ActivityStore } from "./activity";
 
 /** The shared `listAllSessions` state per activity store (sidebar, Home, palette), notifying every mounted caller. */
@@ -66,7 +66,7 @@ function needsRefresh(entry: StoreEntry, store: ActivityStore, projects: readonl
  * open project's rows are its live list (`setLiveSessions`), so turns finishing in the active project do not refetch the global list.
  */
 export function useSessionIndex(projects: readonly ProjectSummary[] | null): SessionIndex {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const store = useActivity();
   const version = useSessionsVersion(store);
   const [tick, setTick] = useState(0);

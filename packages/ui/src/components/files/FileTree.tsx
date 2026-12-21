@@ -22,7 +22,7 @@ import { fileKey, fileName, parentPath } from "../../lib/files";
 import { useCompactFolders } from "../../lib/compactFoldersPref";
 import { useFileIconTheme } from "../../lib/fileIconsPref";
 import { TreeScrollController } from "../../lib/treeScroll";
-import { useApp } from "../../state/app";
+import { useAppBridge } from "../../state/app";
 import { useCode } from "../../state/code";
 import { useOptionalProject } from "../../state/project";
 import { useOptionalWorkspace } from "../../state/workspace/WorkspaceProvider";
@@ -272,7 +272,7 @@ export const FileTree = forwardRef<
     label?: string;
   }
 >(function FileTree({ folders, filter = "", onOpenFile, onExitTop, label = "Project files" }, handle) {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const code = useCode();
   const counts = useOptionalComments()?.counts;
   const { dirs, isExpanded, ensureDir, selectedKey, revealTick, loadedFiles } = code;
@@ -729,7 +729,7 @@ function rowMenu(row: NodeRow, caps: RowMenuCaps, onAction: (action: FileTreeAct
 
 /** Readable recovery card for a root folder that failed to load (missing folder, vanished worktree, permission denied). */
 function RootErrorCard({ row, onRetry }: { row: StateRow; onRetry(): void }) {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const ws = useOptionalWorkspace();
   const projectCtx = useOptionalProject();
   const [detailsOpen, setDetailsOpen] = useState(false);
