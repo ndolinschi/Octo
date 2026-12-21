@@ -12,14 +12,17 @@ import {
 } from "./economics.js";
 import type { ContextAction, ContextManageResult, SessionStateInput } from "./types.js";
 
+let defaultPolicy: OctoHybridContextPolicy | undefined;
+
 export class OctoHybridContextPolicy {
   constructor(
     readonly classifier: FastMultinomialClassifier,
-    public p: PricingProfile = PROFILES.frontier_200k_cliff!,
+    readonly defaultProfile: PricingProfile = PROFILES.frontier_200k_cliff!,
   ) {}
 
-  decide(s: SessionStateInput): [ContextAction, Record<string, number>] {
-    const features = sessionToFeatures(s, this.p);
+  decide(s: SessionStateInput, profile?: PricingProfile): [ContextAction, Record<string, number>] {
+    const p = profile ?? this.defaultProfile;
+    const features = sessionToFeatures(s, p);
     const probs = this.classifier.predictProba(features);
 
     if (s.topic_similarity_drop >= 0.65 && s.context_tokens >= 25_000 && s.stale_turn_ratio >= 0.25) {
@@ -30,9 +33,8 @@ export class OctoHybridContextPolicy {
       const r = Math.max(2, s.estimated_remaining_turns);
       const avgNew = s.avg_new_tokens_per_turn ?? 4500;
       const avgOut = s.avg_out_tokens_per_turn ?? 900;
-      const cSub = futureCostBranchSubagent(s.context_tokens, s.upcoming_tool_tokens, r, avgNew, avgOut, this.p);
-      const cDirect =
-        futureCostKeep(s.context_tokens + s.upcoming_tool_tokens, r - 1, avgNew, avgOut, this.p) + (this.p.p_in / 1e6) * this.p.beta * s.upcoming_tool_tokens;
+      const cSub = futureCostBranchSubagent(s.context_tokens, s.upcoming_tool_tokens, r, avgNew, avgOut, p);
+      const cDirect = futureCostKeep(s.context_tokens + s.upcoming_tool_tokens, r - 1, avgNew, avgOut, p) + (p.p_in / 1e6) * p.beta * s.upcoming_tool_tokens;
       if (cSub < cDirect) {
         return ["branch_fresh_subagent", { reason_code: 2.0, p_sub: probs[3] ?? 0 }];
       }
@@ -41,17 +43,17 @@ export class OctoHybridContextPolicy {
     const r = Math.max(1, s.estimated_remaining_turns);
     const avgNew = s.avg_new_tokens_per_turn ?? 4500;
     const avgOut = s.avg_out_tokens_per_turn ?? 900;
-    const cKeep = futureCostKeep(s.context_tokens, r, avgNew, avgOut, this.p);
+    const cKeep = futureCostKeep(s.context_tokens, r, avgNew, avgOut, p);
 
-    const approachingCliff = s.context_tokens + avgNew * 2 >= Math.floor(0.88 * this.p.c_cliff);
+    const approachingCliff = s.context_tokens + avgNew * 2 >= Math.floor(0.88 * p.c_cliff);
     const rotNow = contextRotRetention(s.context_tokens, s.stale_turn_ratio, s.tool_output_tokens / Math.max(1, s.context_tokens));
     const turnsSince = s.turns_since_last_action ?? 0;
 
     const canMask = s.maskable_tool_tokens >= 18_000 && (turnsSince >= 5 || approachingCliff) && r >= 4;
-    const cMask = canMask ? futureCostMaskObservations(s.context_tokens, s.maskable_tool_tokens, r, avgNew, avgOut, this.p) : Number.POSITIVE_INFINITY;
+    const cMask = canMask ? futureCostMaskObservations(s.context_tokens, s.maskable_tool_tokens, r, avgNew, avgOut, p) : Number.POSITIVE_INFINITY;
 
     const canCompact = s.context_tokens >= 60_000 && (turnsSince >= 6 || approachingCliff || rotNow < 0.78) && (r >= 5 || approachingCliff);
-    const cComp = canCompact ? futureCostCompact(s.context_tokens, r, avgNew, avgOut, this.p, true) : Number.POSITIVE_INFINITY;
+    const cComp = canCompact ? futureCostCompact(s.context_tokens, r, avgNew, avgOut, p, true) : Number.POSITIVE_INFINITY;
 
     const rotAfterKeep = contextRotRetention(
       s.context_tokens + Math.floor(0.5 * r * avgNew),
@@ -68,7 +70,7 @@ export class OctoHybridContextPolicy {
     const scoreComp = cComp + qCostComp - 0.03 * (probs[2] ?? 0);
 
     if (approachingCliff && r >= 3) {
-      if (canMask && s.context_tokens - s.maskable_tool_tokens < Math.floor(0.75 * this.p.c_cliff) && scoreMask <= scoreComp + 0.05) {
+      if (canMask && s.context_tokens - s.maskable_tool_tokens < Math.floor(0.75 * p.c_cliff) && scoreMask <= scoreComp + 0.05) {
         return ["mask_old_tool_outputs", { reason_code: 3.0, savings_est: cKeep - cMask }];
       }
       if (canCompact) {
@@ -94,14 +96,26 @@ export function createDefaultContextPolicy(profileName = "frontier_200k_cliff"):
   return new OctoHybridContextPolicy(clf, profile);
 }
 
+export function getDefaultContextPolicy(): OctoHybridContextPolicy {
+  if (!defaultPolicy) {
+    defaultPolicy = createDefaultContextPolicy();
+  }
+  return defaultPolicy;
+}
+
+export function clearDefaultContextPolicyForTests(): void {
+  defaultPolicy = undefined;
+}
+
 export function manageContext(state: SessionStateInput, profileName = "frontier_200k_cliff", nextStepTokensIn = 0): ContextManageResult {
-  const policy = createDefaultContextPolicy(profileName);
-  const [action, meta] = policy.decide(state);
-  const features = sessionToFeatures(state, policy.p);
+  const profile = PROFILES[profileName] ?? PROFILES.frontier_200k_cliff!;
+  const policy = getDefaultContextPolicy();
+  const [action, meta] = policy.decide(state, profile);
+  const features = sessionToFeatures(state, profile);
 
   let cliffGuard = false;
   let actionFinal = action;
-  if (action === "keep" && state.context_tokens + nextStepTokensIn > Math.floor(0.95 * policy.p.c_cliff)) {
+  if (action === "keep" && state.context_tokens + nextStepTokensIn > Math.floor(0.95 * profile.c_cliff)) {
     actionFinal = "compact_summarize";
     cliffGuard = true;
   }
@@ -111,12 +125,12 @@ export function manageContext(state: SessionStateInput, profileName = "frontier_
     Math.max(1, state.estimated_remaining_turns),
     state.avg_new_tokens_per_turn ?? 4500,
     state.avg_out_tokens_per_turn ?? 900,
-    policy.p,
+    profile,
   );
   let compactionCost = 0;
   let cNew = state.context_tokens;
   if (actionFinal === "compact_summarize") {
-    [compactionCost, cNew] = compactionCallCost(state.context_tokens, policy.p, 0.15, true);
+    [compactionCost, cNew] = compactionCallCost(state.context_tokens, profile, 0.15, true);
   }
   const cAfter =
     actionFinal === "compact_summarize"
@@ -125,7 +139,7 @@ export function manageContext(state: SessionStateInput, profileName = "frontier_
           Math.max(1, state.estimated_remaining_turns),
           state.avg_new_tokens_per_turn ?? 4500,
           state.avg_out_tokens_per_turn ?? 900,
-          policy.p,
+          profile,
           true,
         )
       : cKeep;
