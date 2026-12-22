@@ -25,7 +25,7 @@
     "@types/express": "^5.0.6",
     "@types/node": "^22.19.3",
     "tsx": "^4.20.5",
-    "typescript": "~6.0.3"
+    "typescript": "~7.1.2"
   },
   "optionalDependencies": {
     "onnxruntime-node": "^1.23.2"
