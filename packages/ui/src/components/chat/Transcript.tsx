@@ -259,6 +259,15 @@ export const Transcript = memo(function Transcript(props: {
         : !lastTurn && (storedLast?.status === "cancelled" || storedLast?.status === "failed")
           ? withOwnReason({ status: storedLast.status, error: storedLast.error ?? null, ...storedLast.fields })
           : null;
+  // A stop inside the first second (or with no known time) leaves the turn without its "Stopped after 8s" head.
+  const lastStart = lastPrompt?.created_at ?? (turns.length === 1 ? agent.started_at : null);
+  const lastMs = turnDurationMs(lastStart ? Date.parse(lastStart) : null, {
+    live: false,
+    lastAt: lastTurnItems?.lastAt ?? null,
+    finishedAt: agent.finished_at,
+    stored: storedLast,
+  });
+  const headless = !(lastMs !== null && lastMs >= 1000);
   const usageLine = useTurnLine(agent, isOrchestrator, running);
   const login = useLoginHint(isOrchestrator && failure ? agent.model : null);
   const bridge = useAppBridge();
@@ -452,10 +461,10 @@ export const Transcript = memo(function Transcript(props: {
           </div>
         )}
         {failure?.status === "cancelled" && !running && (
-          // C5: the head already says "Stopped after 8s"; the notice keeps only what to do next.
+          // C5: the head already says "Stopped after 8s"; the notice keeps only what to do next (and "Stopped" without one).
           // UX-26: a status line (glyph, 12px, role=status), not body text that reads like part of the answer.
           <div data-turn-outcome="cancelled" className="octo-fade">
-            <Notice tone="info">Send a message to continue.</Notice>
+            <Notice tone="info">{headless ? "Stopped. " : ""}Send a message to continue.</Notice>
           </div>
         )}
         {failure?.status === "failed" && !running && (
