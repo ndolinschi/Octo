@@ -156,7 +156,7 @@ export function Projects({
             </p>
           )}
           {groups.map((g) => (
-            <div key={g.triage} role="group" aria-label={TRIAGE_LABEL[g.triage]} className="flex flex-col">
+            <div key={g.triage} role="group" aria-label={TRIAGE_LABEL[g.triage]} className="flex flex-col gap-1">
               <SectionHeader inset as="h2">
                 {TRIAGE_LABEL[g.triage]}
               </SectionHeader>

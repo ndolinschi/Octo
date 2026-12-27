@@ -10,8 +10,7 @@ import { useSessionIndex } from "../../state/sessionIndex";
 import type { SessionItem } from "./HomeProjects";
 import { useApp } from "../../state/app";
 import { useBotsNeedingYou } from "../../state/botTabs";
-import { Card } from "../primitives/Card";
-import { ListRow } from "../primitives/ListRow";
+import { FigureTile } from "../primitives/FigureTile";
 import { StateGlyph } from "../primitives/StateGlyph";
 import { StreakLayer } from "../primitives/StreakLayer";
 import { TeamCard } from "./HomeCards";
@@ -78,14 +77,13 @@ export function Home({ onNewProject, unseen }: { onNewProject(): void; unseen: S
         data-start-scroll
         className="relative min-h-0 flex-1 scroll-py-6 overflow-x-hidden overflow-y-auto overscroll-none fade-y"
       >
-        <div className="mx-auto flex w-full max-w-home flex-col gap-4 px-6 pt-2 pb-8 max-sm:px-4">
-          <div className="flex flex-col gap-3">
+        <div className="mx-auto flex w-full max-w-home flex-col gap-6 px-6 pt-2 pb-8 max-sm:px-4">
+          <div className="flex flex-col gap-6">
             {/* Decision 28: one sentence in two tones — the lead-in muted, the statement in fg. */}
-            {/* Polish step 2 (F5): one left edge at 16px inside the column — the heading's text, the tiles' glyphs, the cards'
-                captions and glyphs (card 8 + row 8) — instead of a centred heading over left-aligned rows. */}
-            <h1 id="home-title" data-page-title tabIndex={-1} className="px-4 text-display text-fg focus-visible:shadow-none">
+            {/* Decision 101: the title stands on the column's own edge, the cards' outer edge. */}
+            <h1 id="home-title" data-page-title tabIndex={-1} className="flex flex-col gap-1 text-display text-fg focus-visible:shadow-none">
               {count > 0 && (
-                <span className="octo-lead block tabular-nums">
+                <span className="octo-lead text-sm font-normal tracking-normal tabular-nums">
                   {count === 1 ? "1 project" : `${count} projects`}
                   {active > 0 ? ` · ${active} active ${active === 1 ? "session" : "sessions"}` : ""}
                 </span>
@@ -111,7 +109,7 @@ export function Home({ onNewProject, unseen }: { onNewProject(): void; unseen: S
 const TRIAGE_GLYPH: Record<Triage, GlyphState> = { needs: "needs", working: "working", review: "unseen", idle: "idle" };
 
 /**
- * Decision 26's triage row: four one-row `Card` tiles (two rows of two under 640px) — Needs you, Working, Ready to review,
+ * Decision 26's triage row: four `Card` tiles, a figure over its name (two rows of two under 640px) — Needs you, Working, Ready to review,
  * Idle — each a toggle that filters the list (one at a time; again to clear). A zero tile stays, quiet. The glyphs are still
  * (decision 76): a tile counts, it is not itself working. With sessions (`bySession`) the first three count sessions and
  * Idle counts projects, so that tile says so; else all four count projects.
@@ -121,7 +119,7 @@ function TriageRow(props: { items: { triage: Triage }[]; bySession: boolean; loa
     <div
       role="group"
       aria-label={props.bySession ? "Filter sessions by state" : "Filter projects by state"}
-      className="grid grid-cols-4 gap-2 @max-[640px]/home:grid-cols-2"
+      className="grid grid-cols-4 gap-3 @max-[640px]/home:grid-cols-2"
     >
       {TRIAGE_ORDER.map((t) => {
         const n = props.items.filter((x) => x.triage === t).length;
@@ -130,21 +128,14 @@ function TriageRow(props: { items: { triage: Triage }[]; bySession: boolean; loa
         const label = t === "idle" && props.bySession ? "Idle projects" : TRIAGE_LABEL[t];
         return (
           <div key={t} data-triage={t} className="min-w-0">
-            <Card padding="none">
-              <ListRow
-                size="lg"
-                inset="lg"
-                className="[&>button]:@max-[420px]/home:gap-1.5 [&>button]:@max-[420px]/home:px-3"
-                selected={on}
-                // Polish step 2 (F5): a tile with nothing in it is wholly quiet — words, count and glyph.
-                tone={quiet ? "quiet" : "default"}
-                onClick={() => props.onChange(on ? null : t)}
-                leading={<StateGlyph state={TRIAGE_GLYPH[t]} size={14} box={16} quiet={quiet} className={STILL} />}
-                title={<span className="@max-[420px]/home:text-xs">{label}</span>}
-                meta={<span className={cn("tabular-nums", quiet ? "text-fg-3" : "text-fg")}>{props.loading ? "–" : n}</span>}
-                tip={`${label}: ${props.loading ? "loading" : n}`}
-              />
-            </Card>
+            <FigureTile
+              figure={props.loading ? "–" : n}
+              label={label}
+              glyph={<StateGlyph state={TRIAGE_GLYPH[t]} size={14} box={16} quiet={quiet} className={STILL} />}
+              quiet={quiet}
+              pressed={on}
+              onClick={() => props.onChange(on ? null : t)}
+            />
           </div>
         );
       })}

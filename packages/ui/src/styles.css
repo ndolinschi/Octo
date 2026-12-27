@@ -13,6 +13,8 @@
   --octo-window: #090909;
   --octo-panel: #121212;
   --octo-raised: #1a1a1a;
+  /* A card is its own material (decision 101): lit from above, a hairline ring and a soft drop, never a flat outlined box. */
+  --octo-card: var(--octo-raised);
   --octo-overlay: #222222;
   --octo-code-bg: #0e0e0e;
   --octo-hover: rgb(255 255 255 / 0.045);
@@ -29,7 +31,7 @@
   --octo-input-border: #858585; /* ≥ 3.2:1 on raised and on selected rows across all dark themes */
   /* A text field's edge at rest has the 3:1 of a control's boundary (WCAG 1.4.11; was a 13% hairline, 1.4:1); focus turns
      it `fg` (decision 90c). One declaration for every theme: `var` resolves against that theme's `input-border`. */
-  --octo-field-edge: var(--octo-input-border);
+  --octo-field-edge: color-mix(in srgb, var(--octo-input-border) 80%, #000);
   /* Polish step 3, C4: a segmented control reads as a control at rest: a recessed track (a tint, no outline) and the chosen
      segment one step up. */
   --octo-seg-track: rgb(255 255 255 / 0.055);
@@ -51,8 +53,12 @@
   --octo-focus: rgb(255 255 255 / 0.52);
   --octo-scrim: rgb(0 0 0 / 0.68);
   --octo-shadow-btn: inset 0 1px 0 rgb(255 255 255 / 0.07), 0 1px 2px rgb(0 0 0 / 0.28);
-  --octo-shadow-btn-primary: inset 0 1px 0 rgb(255 255 255 / 0.3), 0 1px 2px rgb(0 0 0 / 0.45);
-  --octo-shadow-card: inset 0 0 0 1px rgb(255 255 255 / 0.07);
+  --octo-shadow-btn-primary: inset 0 1px 0 rgb(255 255 255 / 0.6), 0 1px 2px rgb(0 0 0 / 0.5), 0 4px 12px -4px rgb(0 0 0 / 0.5);
+  --octo-sheen-btn-primary: linear-gradient(rgb(0 0 0 / 0), rgb(0 0 0 / 0.1));
+  --octo-shadow-card:
+    inset 0 0 0 1px rgb(255 255 255 / 0.06), inset 0 1px 0 rgb(255 255 255 / 0.05), 0 1px 2px rgb(0 0 0 / 0.3), 0 12px 24px -16px rgb(0 0 0 / 0.7);
+  --octo-sheen-card: linear-gradient(rgb(255 255 255 / 0.02), rgb(255 255 255 / 0) 96px);
+  --octo-shadow-composer: inset 0 1px 0 rgb(255 255 255 / 0.05), 0 2px 4px rgb(0 0 0 / 0.3), 0 16px 40px -16px rgb(0 0 0 / 0.8);
   --octo-shadow-pop:
     0 0 0 1px rgb(255 255 255 / 0.12), inset 0 1px 0 rgb(255 255 255 / 0.045), 0 20px 48px -12px rgb(0 0 0 / 0.88), 0 4px 12px -2px rgb(0 0 0 / 0.6);
   --octo-shadow-panel: inset 0 1px 0 var(--octo-panel-highlight);
@@ -109,7 +115,6 @@
   --octo-primary: #fcfcfc;
   --octo-primary-fg: #0b0a09;
   --octo-focus: rgb(255 250 245 / 0.54);
-  --octo-shadow-card: inset 0 0 0 1px rgb(255 250 245 / 0.075);
   --octo-shadow-pop:
     0 0 0 1px rgb(255 250 245 / 0.13), inset 0 1px 0 rgb(255 250 245 / 0.05), 0 20px 48px -12px rgb(0 0 0 / 0.88), 0 4px 12px -2px rgb(0 0 0 / 0.6);
   --octo-shadow-float: 0 0 0 1px rgb(255 250 245 / 0.12), inset 0 1px 0 rgb(255 250 245 / 0.045), 0 10px 28px -8px rgb(0 0 0 / 0.86);
@@ -286,10 +291,12 @@
 
 :root[data-theme="light"] {
   color-scheme: light;
-  /* T4: a light, clean ground (was #ececec) under white panels. A card is a faint tint with its own neutral edge (shadow-card), which carries it on both #f5f5f5 and #ffffff. */
+  /* T4: a light, clean ground (was #ececec) under white panels. A card is white and lifts off the panel by its ring and soft drop
+     (shadow-card, decision 101); `raised` stays the faint tint for chips, bubbles and boxes inside a card. */
   --octo-window: #f5f5f5;
   --octo-panel: #ffffff;
   --octo-raised: #f6f6f6;
+  --octo-card: #ffffff;
   --octo-overlay: #ffffff;
   --octo-code-bg: #e9e9e9;
   --octo-hover: rgb(0 0 0 / 0.035);
@@ -304,6 +311,7 @@
   --octo-panel-edge: rgb(0 0 0 / 0.1);
   --octo-panel-highlight: rgb(255 255 255 / 0);
   --octo-input-border: #828282; /* ≥ 3.3:1 on white panels and on selected rows (#eeeeee) */
+  --octo-field-edge: #929292; /* fields sit on white: 3.1:1, one step lighter than a checkbox, so a form is not a set of heavy boxes */
   --octo-seg-track: rgb(0 0 0 / 0.05);
   --octo-seg-on: #ffffff;
   --octo-fg: #1a1a1a;
@@ -322,8 +330,11 @@
   --octo-focus: rgb(0 0 0 / 0.55);
   --octo-scrim: rgb(0 0 0 / 0.36);
   --octo-shadow-btn: 0 1px 2px rgb(0 0 0 / 0.05);
-  --octo-shadow-btn-primary: inset 0 1px 0 rgb(255 255 255 / 0.16), 0 1px 2px rgb(0 0 0 / 0.16);
-  --octo-shadow-card: inset 0 0 0 1px rgb(0 0 0 / 0.08);
+  --octo-shadow-btn-primary: inset 0 1px 0 rgb(255 255 255 / 0.2), 0 1px 2px rgb(0 0 0 / 0.2), 0 4px 10px -4px rgb(0 0 0 / 0.28);
+  --octo-sheen-btn-primary: linear-gradient(rgb(255 255 255 / 0.14), rgb(255 255 255 / 0));
+  --octo-shadow-card: inset 0 0 0 1px rgb(0 0 0 / 0.07), 0 1px 2px rgb(0 0 0 / 0.04), 0 8px 24px -12px rgb(0 0 0 / 0.1);
+  --octo-sheen-card: none;
+  --octo-shadow-composer: 0 1px 2px rgb(0 0 0 / 0.04), 0 12px 32px -12px rgb(0 0 0 / 0.14);
   --octo-shadow-pop: 0 0 0 1px rgb(0 0 0 / 0.06), 0 2px 4px rgb(0 0 0 / 0.04), 0 16px 40px -12px rgb(0 0 0 / 0.18);
   --octo-shadow-panel: 0 1px 2px rgb(0 0 0 / 0.05);
   --octo-shadow-float: 0 0 0 1px rgb(0 0 0 / 0.08), 0 8px 24px -8px rgb(0 0 0 / 0.18);
@@ -391,6 +402,7 @@
   --color-window: var(--octo-window);
   --color-panel: var(--octo-panel);
   --color-raised: var(--octo-raised);
+  --color-card: var(--octo-card);
   --color-overlay: var(--octo-overlay);
   --color-code-bg: var(--octo-code-bg);
   --color-hover: var(--octo-hover);
@@ -450,11 +462,13 @@
   --text-title--line-height: 20px;
   --text-title--font-weight: 600;
   /* Home only: the page title and the cards' figures. */
-  --text-display: 20px;
-  --text-display--line-height: 28px;
+  --text-display: 28px;
+  --text-display--line-height: 36px;
+  --text-display--letter-spacing: -0.022em;
   --text-display--font-weight: 600;
   --text-figure: 24px;
   --text-figure--line-height: 32px;
+  --text-figure--letter-spacing: -0.02em;
   --text-figure--font-weight: 600;
   --text-heading: 14px;
   --text-heading--line-height: 20px;
@@ -462,18 +476,19 @@
   /* Inputs on touch screens stay at 16px so iOS does not zoom. */
   --text-input-touch: 16px;
   --text-input-touch--line-height: 20px;
-  /* Radius scale (retest3 evenness): 6 · 8 · 12 + pill, plus 2 and 4 for tiny marks only. Concentric: a child at
+  /* Radius scale (retest3 evenness): 6 · 8 · 12 · 16 + pill, plus 2 and 4 for tiny marks only. Concentric: a child at
      inset i inside radius R takes R − i.
      2xs 2 kbd hints, composer marks · xs 4 inline code, focus marks, delegation rows (card 8 − 4) ·
      sm 6 chips, segments, tiny buttons (a segment sits 2px inside the 8px track) ·
-     md 8 fields, buttons, every selectable row (a row sits 4px inside a 12px overlay), cards, code blocks ·
-     xl 12 surfaces: panels, grouped-list cards, overlays (menu, popover, palette, dialog), composer.
+     md 8 fields, buttons, every selectable row (a row sits 4px inside a 12px overlay), code blocks ·
+     xl 12 surfaces: panels, cards, overlays (menu, popover, palette, dialog) · 2xl 16 the composer and dialogs.
      There is no 10: `--radius-lg` was removed, `rounded-lg` now falls back to Tailwind's 8px. Pill is `rounded-full`. */
   --radius-2xs: 2px;
   --radius-xs: 4px;
   --radius-sm: 6px;
   --radius-md: 8px;
   --radius-xl: 12px;
+  --radius-2xl: 16px;
   /* One rendered stroke for every lucide icon at every size (12 14 16 20): see "retest3: evenness" below. */
   --icon-stroke: 1.5px;
   /* Semantic spacing (all on the scale). */
@@ -609,6 +624,13 @@
   }
 }
 
+/* The filled button's surface: lit from above (decision 101). A disabled one is flat. */
+@utility btn-sheen {
+  &:not(:disabled) {
+    background-image: var(--octo-sheen-btn-primary);
+  }
+}
+
 /* Pressed state for rows and tabs: the hover tint layered over whatever fill the row has. */
 @utility press-row {
   transition-property: background-color, color;
@@ -714,9 +736,19 @@
 /* Polish trial T3: inside a raised card (primitives/Card) a code block and a field are recessed to the panel's tone, so
    a block in a card is told apart by tone, never by an outline of its own. */
 .octo-in-card {
+  background-image: var(--octo-sheen-card);
   --octo-code-bg: var(--octo-panel);
   /* Polish step 3, C4: on a raised card the page's hover tint was too faint to say "button"; one step stronger here. */
   --octo-hover: var(--octo-hover-in-card);
+}
+:root[data-theme="light"] .octo-in-card {
+  --octo-code-bg: var(--octo-window);
+}
+/* A card in a card does not lift twice: a flat tint with a hairline. */
+.octo-in-card .octo-in-card {
+  --octo-card: var(--octo-raised);
+  --octo-shadow-card: inset 0 0 0 1px var(--octo-line);
+  background-image: none;
 }
 /* The one code surface (a Markdown fence, a tool body, an approval's command or diff, a command line): 8px radius, the code
    tone and a hairline. Inside a card the card is the outline and the tone tells the block apart, so the hairline goes: one
@@ -1583,12 +1615,15 @@
   visibility: hidden;
 }
 
-/* composer — decision 62: one container (radius 14, raised, a hairline that brightens on focus), 15px text. */
+/* composer — decisions 62 and 101: the one object of a conversation. A card with a 16px radius and a soft drop; the hairline
+   strengthens on focus. */
 .octo-composer {
-  border-radius: var(--radius-xl);
+  border-radius: var(--radius-2xl);
+  background-color: var(--octo-card);
+  background-image: var(--octo-sheen-card);
   outline: 1px solid var(--octo-line-strong);
   outline-offset: -1px;
-  box-shadow: var(--octo-shadow-panel);
+  box-shadow: var(--octo-shadow-composer);
   transition: outline-color var(--motion-fast);
 }
 .octo-composer:not([data-floating]):hover:not(:focus-within) {
@@ -1599,7 +1634,7 @@
 }
 /* Empty-session composer shell: outer rounded frame holding the inline project selector above the raised composer card. */
 .octo-composer-shell {
-  border-radius: calc(var(--radius-xl) + 2px);
+  border-radius: calc(var(--radius-2xl) + 2px);
   background-color: color-mix(in srgb, var(--octo-window) 75%, var(--octo-panel));
   outline: 1px solid var(--octo-line);
   outline-offset: -1px;
@@ -2177,6 +2212,10 @@
 :root [data-quiet-focus]:focus-visible,
 :root [data-quiet-root] :focus-visible {
   box-shadow: none;
+}
+/* A card that took focus by itself keeps its lift. */
+:root .octo-in-card[data-quiet-focus]:focus-visible {
+  box-shadow: var(--octo-shadow-card);
 }
 /* A framed field (FIELD_FRAME) darkens its edge while focused: not for that programmatic focus either. */
 :root [data-quiet-root] :has(> input:focus-visible),
