@@ -125,8 +125,8 @@ export function SettingsRow(props: {
   /** Keep compact controls (such as `Switch`) on the title line under the settings breakpoint (General-style). */
   inlineControl?: boolean;
   /**
-   * S1: identity rows (bots, providers, commands, mods, integrations): a three-column grid with the tile top-aligned to the
-   * title, truncated subline, and trailing actions that never wrap to a third line under the settings breakpoint.
+   * S1: identity rows (bots, providers, commands, mods, integrations): a three-column grid with the tile centred in the row
+   * (top-aligned to the title under the settings breakpoint), truncated subline, and trailing actions that never wrap to a third line under the settings breakpoint.
    */
   actionRow?: boolean;
   /** S1/S2: the row opens something; the title block is a button (controls keep their own hit targets). */
@@ -233,11 +233,14 @@ function ActionSettingsRow(props: {
       )}
     >
       {hasLeading && (
-        <span className="flex h-5 shrink-0 items-center self-start max-settings:col-start-1 max-settings:row-span-2 max-settings:h-auto max-settings:items-start">
+        <span className={cn("flex shrink-0 self-center max-settings:col-start-1 max-settings:row-span-2", !one && "max-settings:self-start")}>
           {props.leading}
         </span>
       )}
-      <div className={cn("min-w-0 flex-1", hasLeading ? "max-settings:col-start-2" : "max-settings:col-start-1")}>{body}</div>
+      {/* A one-line row (the add rows) centres its title on the tile. */}
+      <div className={cn("min-w-0 flex-1", one && "self-center max-settings:row-span-2", hasLeading ? "max-settings:col-start-2" : "max-settings:col-start-1")}>
+        {body}
+      </div>
       {(props.control || trailStatus) && (
         <div
           data-settings-control
@@ -286,7 +289,7 @@ function ClassicSettingsRow(props: {
           one ? (inline ? "items-center" : "items-center max-settings:items-start") : "items-start",
         )}
       >
-        {props.leading && <span className="flex h-5 shrink-0 items-center">{props.leading}</span>}
+        {props.leading && <span className="flex shrink-0 self-center max-settings:self-start">{props.leading}</span>}
         <div
           className={cn(
             "flex min-w-0 flex-1 gap-4",
