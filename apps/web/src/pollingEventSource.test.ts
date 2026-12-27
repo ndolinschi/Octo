@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { FetchFn } from "./pairing";
-import { pollingEventSource, pollUrlOf } from "./pollingEventSource";
+import { pollingEventSource, pollUrlOf, terminalUrlOf } from "./pollingEventSource";
 
 test("the poll URL comes from the event stream URL, without its token", () => {
   assert.equal(pollUrlOf("https://x.trycloudflare.com/v1/projects/p1/events?token=abc"), "https://x.trycloudflare.com/v1/projects/p1/events/poll");
@@ -190,4 +190,29 @@ test("mobile resume aborts a stale in-flight poll and reopens without backoff", 
   assert.equal(es.readyState, 1, "reopened immediately after aborting stale poll");
   assert.deepEqual(pauses, [], "no backoff sleep on wake-triggered reopen");
   es.close();
+});
+
+test("a terminal's stream is read over fetch, with the token in the header only", async () => {
+  assert.equal(terminalUrlOf("/v1/projects/p1/events"), null);
+  const seen: { url: string; auth: string | undefined }[] = [];
+  const bytes = (s: string) => new TextEncoder().encode(s);
+  const f = ((url: string, init?: { headers?: Record<string, string> }) => {
+    seen.push({ url, auth: init?.headers?.Authorization });
+    const body = new ReadableStream<Uint8Array>({
+      start(c) {
+        // split mid-frame, as a network does
+        c.enqueue(bytes(': connected\n\nevent: output\ndata: {"da'));
+        c.enqueue(bytes('ta":"aGk="}\n\n: ping\n\nevent: exit\ndata: {"code":0}\n\n'));
+      },
+    });
+    return Promise.resolve({ ok: true, status: 200, body, json: () => Promise.resolve(null) });
+  }) as unknown as FetchFn;
+  const Ctor = pollingEventSource({ token: "t", fetch: f });
+  const es = new Ctor("http://h/v1/projects/p1/terminals/t1/events?token=t");
+  const got: string[] = [];
+  es.addEventListener("output", (ev) => got.push(String(ev.data)));
+  await new Promise<void>((done) => es.addEventListener("exit", () => done()));
+  es.close();
+  assert.deepEqual(got, ['{"data":"aGk="}']);
+  assert.deepEqual(seen, [{ url: "http://h/v1/projects/p1/terminals/t1/events", auth: "Bearer t" }]);
 });
