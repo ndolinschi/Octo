@@ -188,7 +188,7 @@ export function FloatingComposer({ onHeight, rest = false }: { onHeight?(px: num
                 size="xs"
                 className="tabular-nums"
                 data-needs={needs || undefined}
-                onClick={ws.focusChat}
+                onClick={needs && sessionId ? () => ws.showSession(sessionId) : ws.focusChat}
                 title={needs ? "Show what waits for you" : "Show the conversation"}
               >
                 {turn}
