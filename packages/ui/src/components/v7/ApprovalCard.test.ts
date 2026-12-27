@@ -4,6 +4,7 @@ import { createElement, Fragment } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Approval } from "@octo/agent-client";
 import { useAnswers } from "./ApprovalCard";
+import { useApprovalCard } from "./useApprovalCard";
 
 const base: Approval = {
   id: "a",
@@ -50,4 +51,47 @@ test("an agent's own options follow the same rule", () => {
   };
   assert.deepEqual(filled(buttons("", acp)), ["Yes"]);
   assert.deepEqual(filled(buttons("not that file", acp)), ["No with note"]);
+});
+
+/** What Enter on the card itself sends while the note field holds `note`. */
+function enter(note: string, approval: Approval): unknown {
+  // The key handler asks whether its target is a field; Node has no DOM.
+  Object.assign(globalThis, { HTMLElement: class {} });
+  const card = {} as HTMLElement;
+  const sent: unknown[] = [];
+  function Probe() {
+    const c = useApprovalCard({
+      approval,
+      card: { current: card },
+      focusOnArrival: false,
+      onResolve: (_id, answer) => {
+        sent.push(answer);
+        return Promise.resolve();
+      },
+      onResolved: () => undefined,
+    });
+    // A server render applies a state set while rendering, so the handler below sees the note.
+    if (c.note !== note) c.setNote(note);
+    else c.onKeyDown({ key: "Enter", target: card, preventDefault: () => undefined } as unknown as Parameters<typeof c.onKeyDown>[0]);
+    return null;
+  }
+  renderToStaticMarkup(createElement(Probe));
+  return sent[0];
+}
+
+test("Enter on the card never allows while the note says something", () => {
+  const acp: Approval = {
+    ...base,
+    kind: "acp",
+    detail: {
+      options: [
+        { id: "y", label: "Always allow", kind: "allow_always" },
+        { id: "n", label: "Reject", kind: "reject_once" },
+      ],
+    },
+  };
+  assert.deepEqual(enter("  ", base), { decision: "allow" });
+  assert.deepEqual(enter("do not run that", base), { decision: "deny", note: "do not run that" });
+  assert.deepEqual(enter("", acp), { decision: "allow", option_id: "y" });
+  assert.deepEqual(enter("do not run that", acp), { decision: "deny", option_id: "n", note: "do not run that" });
 });
