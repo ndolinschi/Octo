@@ -135,7 +135,7 @@ export function Projects({
     ...(!device
       ? [
           { id: "sep", separator: true as const },
-          { id: "delete", label: "Delete project…", run: () => setDeletingProject(project) },
+          { id: "delete", label: "Delete project…", danger: true, run: () => setDeletingProject(project) },
         ]
       : []),
   ];

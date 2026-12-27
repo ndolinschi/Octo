@@ -43,7 +43,7 @@ export function SessionHeader(props: {
   if (props.canArchive !== false) {
     items.push({ id: "archive", label: s.archived ? "Unarchive" : "Archive", run: () => props.onArchive(!s.archived) });
   }
-  if (props.canDelete) items.push({ id: "sep", separator: true }, { id: "delete", label: "Delete", run: props.onDelete });
+  if (props.canDelete) items.push({ id: "sep", separator: true }, { id: "delete", label: "Delete", danger: true, run: props.onDelete });
   const working = s.state === "working" || s.state === "waiting";
   return (
     <DetailHeader
