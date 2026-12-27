@@ -552,6 +552,7 @@ func (o *Orchestrator) defaultChanged(ctx context.Context, db *projectstore.DB, 
 		o.publishSession(ctx, db, prev, false)
 	}
 	o.publishSession(ctx, db, sid, false)
+	o.publishAttention(pid) // a cleared session's plan stops or starts waiting with the default
 	o.hub.Publish(pid, events.ContextUpdated, map[string]any{"project_id": pid, "session_id": sid})
 	o.hub.Publish(pid, events.SlashCommandsUpdated, map[string]any{"project_id": pid})
 	o.mu.Lock()

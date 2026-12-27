@@ -97,6 +97,11 @@ func (d *DB) AddPlan(ctx context.Context, turnID int64, text string) (Plan, erro
 	_ = d.sql.QueryRowContext(ctx, `SELECT session_id FROM messages WHERE id = ?`, turnID).Scan(&p.SessionID)
 	_, err := d.sql.ExecContext(ctx, `INSERT INTO plans (id, turn_id, text, status, created_at, session_id) VALUES (?, ?, ?, ?, ?, ?)`,
 		p.ID, p.TurnID, p.Text, p.Status, p.CreatedAt, p.SessionID)
+	if err != nil {
+		return p, err
+	}
+	// A cleared session that plans again is in use: its plan waits (PlanWaiting).
+	_, err = d.sql.ExecContext(ctx, `UPDATE sessions SET closed = 0 WHERE id = ? AND reason = 'clear'`, p.SessionID)
 	return p, err
 }
 
@@ -167,11 +172,12 @@ func (d *DB) LatestSessionPlan(ctx context.Context, sid string) (Plan, error) {
 }
 
 // PlanWaiting lists the main sessions (not archived) whose plan waits for the person: a pending plan with no later
-// request in the session. active says whether a session has a turn now; while a later one runs the plan no longer
-// waits (the turn that made it has no exchange yet while it finishes, so that one still counts).
+// request in the session. A session /clear replaced (closed for it) does not count. active says whether a session
+// has a turn now; while a later one runs the plan no longer waits (the turn that made it has no exchange yet while
+// it finishes, so that one still counts).
 func (d *DB) PlanWaiting(ctx context.Context, active func(sid string) bool) (map[string]bool, error) {
 	rows, err := d.ro().QueryContext(ctx, `SELECT p.session_id, EXISTS(SELECT 1 FROM exchanges x WHERE x.turn_id = p.turn_id)
-		FROM plans p JOIN sessions s ON s.id = p.session_id AND s.kind = 'main' AND s.archived = 0
+		FROM plans p JOIN sessions s ON s.id = p.session_id AND s.kind = 'main' AND s.archived = 0 AND NOT (s.closed = 1 AND s.reason = 'clear')
 		WHERE p.status = ? AND NOT EXISTS(SELECT 1 FROM exchanges x
 			WHERE x.session_id = p.session_id AND x.turn_id > p.turn_id AND x.removed = 0)`, PlanPending)
 	if err != nil {

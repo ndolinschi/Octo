@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 )
 
 func TestPlansAndManualCompaction(t *testing.T) {
@@ -206,5 +207,26 @@ func TestPlanWaitingUntilALaterRequest(t *testing.T) {
 	ended(request())
 	if waits(false) {
 		t.Fatal("a later request supersedes the plan")
+	}
+
+	// /clear replaces the session: its plan stops waiting, until a new plan is made in it.
+	turn = request()
+	if _, err := db.AddPlan(ctx, turn, "plan"); err != nil {
+		t.Fatal(err)
+	}
+	ended(turn)
+	if _, _, err := db.StartNewSession(ctx, "clear", "sum", "stored", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if waits(false) {
+		t.Fatal("the plan of a cleared session does not wait")
+	}
+	turn = request() // orch is the cleared session's root
+	if _, err := db.AddPlan(ctx, turn, "another"); err != nil {
+		t.Fatal(err)
+	}
+	ended(turn)
+	if !waits(false) {
+		t.Fatal("a plan made in the cleared session afterwards waits")
 	}
 }

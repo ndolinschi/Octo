@@ -47,7 +47,8 @@ published then. `GET /agents` lists every root; `GET /agents/{aid}/messages` wor
   `model`: the session's chosen orchestrator model, else the model of its newest exchange or of its root.
 - `queued` / `queue_paused`: the session's own queue. `needs_you`, `pending_approvals`, `pending_inputs`: what waits for the
   person in this session. `needs_you` is also true, with both counts 0, while a plan waits to be approved: a pending plan
-  with no later request in the session. It does not change `state` (no turn is waiting).
+  with no later request in the session, unless `/clear` replaced the session (a plan made in it afterwards, or making it the
+  default again, counts). It does not change `state` (no turn is waiting).
 - `can_message` / `message_blocked {code, message}`: a main session can always take a message unless the built-in loop it needs is
   unavailable (`builtin_loop_unavailable`); `not_current` is no longer produced. Agent session: true while a built-in agent runs
   (steer) or when a finished agent can continue; otherwise `steer_unsupported`, `not_running`, `not_continuable`,
