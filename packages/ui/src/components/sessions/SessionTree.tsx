@@ -112,10 +112,14 @@ export function SessionTree(props: SessionTreeProps) {
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [archived, setArchived] = useState<{ session: GlobalSession; replacementId: string | null; wasOpen: boolean } | null>(null);
+  const undoLine = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!archived) return;
-    const timer = window.setTimeout(() => setArchived(null), UNDO_MS);
-    return () => window.clearTimeout(timer);
+    // Never pulled from under focus or the pointer: the line then gets another round.
+    const timer = window.setInterval(() => {
+      if (!undoLine.current?.matches(":hover, :focus-within")) setArchived(null);
+    }, UNDO_MS);
+    return () => window.clearInterval(timer);
   }, [archived]);
   const list = useRef<HTMLUListElement>(null);
   useScrollFade(list, "y");
@@ -647,17 +651,19 @@ export function SessionTree(props: SessionTreeProps) {
       </ul>
       {archived && (
         // Under the list, so no row moves when it appears.
-        <Notice
-          tone="success"
-          className="shrink-0 px-2 py-1"
-          action={
-            <Button variant="link" size="xs" onClick={() => undoArchive(archived)}>
-              Undo
-            </Button>
-          }
-        >
-          Archived
-        </Notice>
+        <div ref={undoLine} className="shrink-0">
+          <Notice
+            tone="success"
+            className="px-2 py-1"
+            action={
+              <Button variant="link" size="xs" onClick={() => undoArchive(archived)}>
+                Undo
+              </Button>
+            }
+          >
+            Archived
+          </Notice>
+        </div>
       )}
       <Presence show={menu !== null}>
         {menu && (
