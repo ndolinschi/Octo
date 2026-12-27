@@ -12,6 +12,7 @@ import { CHAT } from "../../state/workspace/layout";
 import { FloatingBlockContext } from "../../state/workspace/useFloatingHere";
 import { useWorkspace } from "../../state/workspace/WorkspaceProvider";
 import { Spinner } from "../primitives/Status";
+import { StateGlyph } from "../primitives/StateGlyph";
 import { RunningDot } from "../primitives/statusMore";
 import { CommentsControl } from "./CommentsControlLazy";
 import { Composer } from "./Composer";
@@ -23,6 +24,8 @@ import { useOrchestratorComposer } from "./useOrchestratorComposer";
  * status chips 8px above it — the turn ("Working… 12s", "Worked for 23s", "Turn failed"), running
  * agents and pending comments. A chip focuses Chat (the comments chip opens its list). It shares the
  * Chat composer's draft, model and send path; `onHeight` reports the room it takes (chips included).
+ *
+ * A request waiting for the person replaces the turn chip with "Needs you", in the resting form too (it can time out).
  *
  * P9 (polish step 5): over a tool tab (Sessions, Memory, Notes, Usage, Agents, Details, Changes, side question) it rests in
  * its one-line form, the text line and send, so the panel under it stays readable; the status chips, the queue and the
@@ -58,7 +61,7 @@ export function FloatingComposer({ onHeight, rest = false }: { onHeight?(px: num
   }, []);
   const onFocus = (e: FocusEvent<HTMLDivElement>) => {
     // The send button keeps its place when pressed in the one-line form (expanding would move it from under the pointer).
-    if (e.target instanceof HTMLElement && e.target.closest("[data-composer-row] [data-action]")) return;
+    if (e.target instanceof HTMLElement && e.target.closest("[data-composer-row] [data-action], [data-needs]")) return;
     if (document.documentElement.dataset.input === "pointer" || Date.now() - tabAt.current < OWN_FOCUS_MS) setFocused(true);
   };
   const onBlur = (e: FocusEvent<HTMLDivElement>) => {
@@ -120,8 +123,17 @@ export function FloatingComposer({ onHeight, rest = false }: { onHeight?(px: num
     [totalComments],
   );
 
+  // The session's own requests (the state is session-scoped): they outrank the turn, which still "works" while it waits.
+  const needs = state.approvals.length > 0 || state.inputs.length > 0;
   let turn: React.ReactNode = null;
-  if (last?.state === "working") {
+  if (needs) {
+    turn = (
+      <>
+        <StateGlyph state="needs" />
+        Needs you
+      </>
+    );
+  } else if (last?.state === "working") {
     turn = (
       <>
         <Spinner size="md" className="text-accent" />
@@ -143,7 +155,7 @@ export function FloatingComposer({ onHeight, rest = false }: { onHeight?(px: num
       </>
     );
   }
-  const chips = turn !== null || agentsRunning > 0;
+  const chips = collapsed ? needs : turn !== null || agentsRunning > 0;
 
   return (
     <div
@@ -159,17 +171,27 @@ export function FloatingComposer({ onHeight, rest = false }: { onHeight?(px: num
         onFocus={onFocus}
         onBlur={onBlur}
         onKeyDown={() => setFocused(true)}
-        onPointerDown={() => setFocused(true)}
+        // Opening on a press of "Needs you" would move it from under the pointer before the click.
+        onPointerDown={(e) => {
+          if (!(e.target instanceof Element && e.target.closest("[data-needs]"))) setFocused(true);
+        }}
         className="pointer-events-auto w-full max-w-float"
       >
-        {chips && !collapsed && (
+        {chips && (
           <div className="mb-2 flex flex-wrap items-center gap-2">
             {turn && (
-              <Button variant="float" size="xs" className="tabular-nums" onClick={ws.focusChat} title="Show the conversation">
+              <Button
+                variant="float"
+                size="xs"
+                className="tabular-nums"
+                data-needs={needs || undefined}
+                onClick={ws.focusChat}
+                title={needs ? "Show what waits for you" : "Show the conversation"}
+              >
                 {turn}
               </Button>
             )}
-            {agentsRunning > 0 && (
+            {agentsRunning > 0 && !collapsed && (
               <Button variant="float" size="xs" className="tabular-nums" onClick={ws.focusChat} title="Show the conversation">
                 <RunningDot />
                 {agentsRunning}&nbsp;{agentsRunning === 1 ? "agent" : "agents"} running
@@ -179,7 +201,7 @@ export function FloatingComposer({ onHeight, rest = false }: { onHeight?(px: num
         )}
         {/* State changes only (not the ticking timer) are announced. */}
         <p role="status" className="sr-only">
-          {last?.state === "working" ? "Working" : last?.state === "failed" ? "Request failed" : last?.state === "done" ? "Done" : ""}
+          {needs ? "Needs you" : last?.state === "working" ? "Working" : last?.state === "failed" ? "Request failed" : last?.state === "done" ? "Done" : ""}
         </p>
         <Composer {...composer} floating comments={comments} />
       </div>
