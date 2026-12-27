@@ -36,7 +36,7 @@ diff. Changes made by shell commands and by an external agent's own tools are re
 
 - **Revert** undoes one file or a whole request ("Revert turn"), after a confirmation. A reverted file shows "Reverted".
 - A revert is **refused** if the file is no longer what the agent left ("file changed since") or if the original was not kept
-  (too large, or older than 30 days). Nothing is half done.
+  (binary, too large, or older than 30 days); such a file's diff shows no Revert button. Nothing is half done.
 - To undo a request **and its conversation**, use [Rewind](working-with-an-agent.md#rewind).
 
 ## Review

@@ -55,6 +55,9 @@ export const DiffPanel = memo(function DiffPanel(props: {
   const loading = useDelayedLoading(props.diff.status === "loading");
   const { onOpenFile } = props;
   const canOpen = onOpenFile !== undefined && file.kind !== "deleted";
+  // No Revert button where the harness would refuse it (`revert_unavailable`).
+  const noRevert = props.diff.status === "ready" && "unavailable" in props.diff && !props.diff.revertable;
+  const onRevert = noRevert ? undefined : props.onRevert;
   const onGoToLine = useCallback((line: number) => onOpenFile?.(line), [onOpenFile]);
 
   const hasReady = props.diff.status === "ready" && "before" in props.diff;
@@ -74,7 +77,8 @@ export const DiffPanel = memo(function DiffPanel(props: {
     if (props.diff.status === "ready" && "unavailable" in props.diff) {
       cover = (
         <EmptyState title={props.diff.unavailable}>
-          Only line counts are shown{props.onRevert ? ", but revert still works because the earlier content was kept" : ""}.
+          {/* `props.onRevert` is absent on a device that may not revert: then neither sentence. */}
+          {props.onRevert && (noRevert ? `Octo cannot revert it.${canOpen ? " Open the file to undo it by hand." : ""}` : "Revert still works.")}
         </EmptyState>
       );
     } else if (props.diff.status === "error") {
@@ -127,14 +131,14 @@ export const DiffPanel = memo(function DiffPanel(props: {
         <LineCounts added={file.added} removed={file.removed} className="ml-2 shrink-0 @max-[520px]/diff:hidden" />
         <span className="hidden shrink-0 items-center gap-1 @max-[480px]/diff:flex">
           <IconMenu label="More actions for this file" items={moreItems} />
-          {props.onRevert && (
+          {onRevert && (
             <IconButton
               icon={Undo2}
               size="sm"
               label={reverted ? "Reverted" : "Revert"}
               disabled={reverted || reverting}
               aria-busy={reverting}
-              onClick={props.onRevert}
+              onClick={onRevert}
             />
           )}
         </span>
@@ -169,7 +173,7 @@ export const DiffPanel = memo(function DiffPanel(props: {
               </span>
             </>
           )}
-          {props.onRevert && (
+          {onRevert && (
             <>
               <span className="contents @max-[620px]/diff:hidden">
                 <Button
@@ -179,19 +183,13 @@ export const DiffPanel = memo(function DiffPanel(props: {
                   title={reverted ? "Reverted" : "Revert"}
                   disabled={reverted || reverting}
                   loading={reverting}
-                  onClick={props.onRevert}
+                  onClick={onRevert}
                 >
                   {reverted ? "Reverted" : "Revert"}
                 </Button>
               </span>
               <span className="hidden @max-[620px]/diff:contents">
-                <IconButton
-                  icon={Undo2}
-                  label={reverted ? "Reverted" : "Revert"}
-                  disabled={reverted || reverting}
-                  aria-busy={reverting}
-                  onClick={props.onRevert}
-                />
+                <IconButton icon={Undo2} label={reverted ? "Reverted" : "Revert"} disabled={reverted || reverting} aria-busy={reverting} onClick={onRevert} />
               </span>
             </>
           )}

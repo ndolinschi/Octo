@@ -157,7 +157,20 @@ test("changes: revert newest first, net diff from first before to last after", (
   assert.deepEqual(netDiff({ kind: "created", note: "" }, detail({ before: null }), detail({ after: "x" })), { before: "", after: "x" });
   assert.deepEqual(netDiff({ kind: "modified", note: "too_large" }, detail({ diff_available: false }), detail({})), {
     unavailable: "Too large to diff (over 2 MB).",
+    revertable: true,
   });
+});
+
+test("changes: without a diff, revert is offered only where the earlier content was kept (or the file is new)", () => {
+  const gone = detail({ before: null, after: null, diff_available: false });
+  const revertable = (kind: "modified" | "created", note: "binary" | "too_large" | "no_preimage" | "pruned", first = gone) => {
+    const d = netDiff({ kind, note }, first, first);
+    return "revertable" in d && d.revertable;
+  };
+  for (const note of ["binary", "too_large", "no_preimage", "pruned"] as const) assert.equal(revertable("modified", note), false, note);
+  // A text file that became binary: the earlier text was kept.
+  assert.equal(revertable("modified", "binary", detail({ before: "text", after: null, diff_available: false })), true);
+  assert.equal(revertable("created", "binary"), true);
 });
 
 test("changes: 409s become a next step; sources and layout", () => {
