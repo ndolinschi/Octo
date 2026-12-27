@@ -27,9 +27,9 @@
   --octo-panel-edge: rgb(255 255 255 / 0.08);
   --octo-panel-highlight: rgb(255 255 255 / 0.04);
   --octo-input-border: #858585; /* ≥ 3.2:1 on raised and on selected rows across all dark themes */
-  /* T3: a text field's edge at rest is a hairline no brighter than a card's; focus turns it `fg` (decision 90c).
-     `input-border` stays for the small boxes that need a strong edge to be seen (checkbox) and the composer's focus. */
-  --octo-field-edge: rgb(255 255 255 / 0.13);
+  /* A text field's edge at rest has the 3:1 of a control's boundary (WCAG 1.4.11; was a 13% hairline, 1.4:1); focus turns
+     it `fg` (decision 90c). One declaration for every theme: `var` resolves against that theme's `input-border`. */
+  --octo-field-edge: var(--octo-input-border);
   /* Polish step 3, C4: a segmented control reads as a control at rest: a recessed track (a tint, no outline) and the chosen
      segment one step up. */
   --octo-seg-track: rgb(255 255 255 / 0.055);
@@ -97,7 +97,6 @@
   --octo-line-hover: rgb(255 250 245 / 0.22);
   --octo-panel-edge: rgb(255 250 245 / 0.08);
   --octo-panel-highlight: rgb(255 250 245 / 0.04);
-  --octo-field-edge: rgb(255 250 245 / 0.13);
   --octo-input-border: #8a8680;
   --octo-fg: #fcfcfc;
   --octo-fg-2: #bcb8b2;
@@ -133,7 +132,6 @@
   --octo-line-hover: rgb(255 255 255 / 0.22);
   --octo-panel-edge: rgb(255 255 255 / 0.08);
   --octo-panel-highlight: rgb(255 255 255 / 0.04);
-  --octo-field-edge: rgb(255 255 255 / 0.13);
   --octo-input-border: #878582;
   --octo-fg: #fcfcfc;
   --octo-fg-2: #b9b6b2;
@@ -165,7 +163,6 @@
   --octo-line-hover: rgb(255 255 255 / 0.22);
   --octo-panel-edge: rgb(255 255 255 / 0.08);
   --octo-panel-highlight: rgb(255 255 255 / 0.04);
-  --octo-field-edge: rgb(255 255 255 / 0.13);
   --octo-input-border: #858585;
   --octo-fg: #f0f0f0;
   --octo-fg-2: #bababa;
@@ -200,7 +197,6 @@
   --octo-line-hover: rgb(255 242 225 / 0.22);
   --octo-panel-edge: rgb(255 242 225 / 0.08);
   --octo-panel-highlight: rgb(255 242 225 / 0.04);
-  --octo-field-edge: rgb(255 242 225 / 0.13);
   --octo-input-border: #8c857b;
   --octo-fg: #f2efe9;
   --octo-fg-2: #c6bfb4;
@@ -234,7 +230,6 @@
   --octo-line-hover: rgb(235 245 240 / 0.22);
   --octo-panel-edge: rgb(235 245 240 / 0.08);
   --octo-panel-highlight: rgb(235 245 240 / 0.04);
-  --octo-field-edge: rgb(235 245 240 / 0.13);
   --octo-input-border: #848d89;
   --octo-fg: #f0f2f1;
   --octo-fg-2: #b9c1bd;
@@ -268,7 +263,6 @@
   --octo-line-hover: rgb(240 238 255 / 0.22);
   --octo-panel-edge: rgb(240 238 255 / 0.08);
   --octo-panel-highlight: rgb(240 238 255 / 0.04);
-  --octo-field-edge: rgb(240 238 255 / 0.13);
   --octo-input-border: #858594;
   --octo-fg: #f0f0f5;
   --octo-fg-2: #bcbcc8;
@@ -310,7 +304,6 @@
   --octo-panel-edge: rgb(0 0 0 / 0.1);
   --octo-panel-highlight: rgb(255 255 255 / 0);
   --octo-input-border: #828282; /* ≥ 3.3:1 on white panels and on selected rows (#eeeeee) */
-  --octo-field-edge: rgb(0 0 0 / 0.14);
   --octo-seg-track: rgb(0 0 0 / 0.05);
   --octo-seg-on: #ffffff;
   --octo-fg: #1a1a1a;
