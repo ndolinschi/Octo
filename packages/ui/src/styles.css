@@ -3034,6 +3034,11 @@ svg.lucide :where(path, circle, rect, line, polyline, polygon, ellipse) {
 [data-phone] [data-review] .monaco-diff-editor:not(.side-by-side) .editor.modified .margin-view-overlays .line-numbers {
   padding-left: 5px;
 }
+/* A file's bar and the review's header are one touch row (44px): a 44px text button filled it from hairline to hairline.
+   32px here; `touch-hit`'s ::after keeps the 44px target. */
+[data-phone] :is([data-file-bar], [data-review-header]) button.touch-hit:where(.h-ctl-xs, .h-ctl-sm, .h-ctl-md) {
+  height: var(--spacing-ctl-md);
+}
 /* A7.2: on the phone a diff line wraps instead of scrolling sideways (the change of a long line was cut off at 390): the gutter
    keeps its column for the whole wrapped row, and a continuation hangs 2ch past the line's own indentation (`--diff-lead`, set
    per line by DiffPreview; at most 16ch, so deep code keeps its width). */

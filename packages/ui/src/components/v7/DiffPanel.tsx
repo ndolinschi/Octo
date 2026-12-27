@@ -2,6 +2,7 @@ import { ArrowLeft, Check, ChevronDown, ChevronUp, ExternalLink, Undo2 } from "l
 import { memo, useCallback, useState, type ReactNode } from "react";
 import { cn } from "../../lib/cn";
 import { useDelayedLoading } from "../../lib/hooksMore";
+import { usePhone } from "../../lib/phone";
 import { kindLabel, kindLetter, splitPath, type DiffLayout } from "../../lib/v7/changes";
 import { Button } from "../primitives/Button";
 import { EmptyState } from "../primitives/EmptyState";
@@ -53,6 +54,8 @@ export const DiffPanel = memo(function DiffPanel(props: {
   const reverting = props.row !== undefined && "reverting" in props.row;
   const problem = props.row !== undefined && "problem" in props.row ? props.row.problem : null;
   const loading = useDelayedLoading(props.diff.status === "loading");
+  // On the phone the screen's header already has a Back that returns to the list (ChangesView's history layer).
+  const phone = usePhone();
   const { onOpenFile } = props;
   const canOpen = onOpenFile !== undefined && file.kind !== "deleted";
   // No Revert button where the harness would refuse it (`revert_unavailable`).
@@ -119,7 +122,7 @@ export const DiffPanel = memo(function DiffPanel(props: {
   return (
     <div className="@container/diff flex min-h-0 min-w-0 flex-1 flex-col">
       <div className="flex h-ctl-lg shrink-0 items-center gap-1 px-pane shadow-[inset_0_-1px_0_var(--octo-line)] touch:h-auto touch:min-h-ctl-lg touch:py-1">
-        {props.onBack && <IconButton icon={ArrowLeft} label="Back to the list" onClick={props.onBack} />}
+        {props.onBack && !phone && <IconButton icon={ArrowLeft} label="Back to the list" onClick={props.onBack} />}
         <span className={cn("w-4 shrink-0 text-center font-mono text-xs font-medium", KIND_TONE[letter])}>
           <span aria-hidden>{letter}</span>
           <span className="sr-only">{kindLabel(file.kind)}</span>
