@@ -2,6 +2,7 @@ import type { Plan } from "@octo/agent-client";
 import { Check } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CLOCK_MINUTE_MS } from "../../lib/constants";
+import { copyText } from "../../lib/hooksMore";
 import { errorCode, errorMessage, timeAgo } from "../../lib/format";
 import { useLatest, useNow } from "../../lib/hooks";
 import { planError } from "../../lib/modeLabels";
@@ -236,20 +237,15 @@ export function PlansPane() {
   );
 
   const handleCopy = useCallback((plan: Plan) => {
-    void navigator.clipboard
-      .writeText(plan.text)
-      .then(() => {
-        if (!mountedRef.current) return;
-        setCopiedId(plan.id);
-        if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
-        copyTimerRef.current = window.setTimeout(() => {
-          copyTimerRef.current = null;
-          setCopiedId((cur) => (cur === plan.id ? null : cur));
-        }, COPY_FEEDBACK_MS);
-      })
-      .catch(() => {
-        // Clipboard may be unavailable in restricted contexts; leave the Copy button ready to retry.
-      });
+    void copyText(plan.text).then((ok) => {
+      if (!ok || !mountedRef.current) return;
+      setCopiedId(plan.id);
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = window.setTimeout(() => {
+        copyTimerRef.current = null;
+        setCopiedId((cur) => (cur === plan.id ? null : cur));
+      }, COPY_FEEDBACK_MS);
+    });
   }, []);
 
   const handleOpenInTab = useCallback(

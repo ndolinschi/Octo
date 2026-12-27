@@ -51,7 +51,8 @@ export function pressTab(e: React.PointerEvent, ws: WorkspaceValue, tab: TabId, 
  * `pointercancel`). A ref on the tab, not a listener added at press time: a browser decides whether a touch may be
  * blocked when it starts.
  */
-export function holdTouch(el: HTMLElement) {
+export function holdTouch(el: HTMLElement | null) {
+  if (!el) return;
   let since = 0;
   const start = (e: TouchEvent) => {
     since = e.timeStamp;

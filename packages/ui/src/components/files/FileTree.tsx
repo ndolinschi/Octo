@@ -35,7 +35,7 @@ import { Highlight } from "../primitives/Highlight";
 import { MiddleText } from "../primitives/MiddleText";
 import { distinctSplit } from "../../lib/distinctSplit";
 import { useLatest, useMediaQuery } from "../../lib/hooks";
-import { useDelayedLoading } from "../../lib/hooksMore";
+import { copyText, useDelayedLoading } from "../../lib/hooksMore";
 import { usePhone } from "../../lib/phone";
 import { Spinner } from "../primitives/Status";
 import { Menu, type MenuItem } from "../primitives/Menu";
@@ -710,18 +710,18 @@ function rowMenu(row: NodeRow, caps: RowMenuCaps, onAction: (action: FileTreeAct
     items.push({
       id: "path",
       label: "Copy path",
-      run: () => void navigator.clipboard.writeText(row.path),
+      run: () => void copyText(row.path),
     });
     items.push({
       id: "filename",
       label: "Copy filename",
-      run: () => void navigator.clipboard.writeText(fileName(row.path)),
+      run: () => void copyText(fileName(row.path)),
     });
   } else {
     items.push({
       id: "path",
       label: "Copy folder name",
-      run: () => void navigator.clipboard.writeText(row.folder),
+      run: () => void copyText(row.folder),
     });
   }
   return items;
