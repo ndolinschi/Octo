@@ -98,9 +98,12 @@ function Asks({ approval, label, onOpenAgent }: { approval: Approval; label: str
 }
 
 /** The three answers in the one order of decision 91c: primary, quiet alternatives, deny last. */
-function useAnswers(approval: Approval, label: string, c: ReturnType<typeof useApprovalCard>, compact = false) {
+export function useAnswers(approval: Approval, label: string, c: ReturnType<typeof useApprovalCard>, compact = false) {
   // While the "Always allow" panel is open its "Save rule and allow" is the primary; the plain allow steps back.
   const quiet = compact || c.alwaysOpen;
+  // A note is sent with a denial only (D17): while it says something, the denial is the filled button.
+  const noted = c.note.trim() !== "";
+  const filledAllow = !quiet && !noted;
   // A paired phone answers once (the harness refuses more): no "for this request", no agent "always" option.
   const once = !mayGrantBeyondOnce(useHost().remoteDevice);
   const options = (approval.detail.options ?? []).filter((o) => !once || !o.kind.endsWith("_always"));
@@ -110,14 +113,37 @@ function useAnswers(approval: Approval, label: string, c: ReturnType<typeof useA
     const allows = options.filter(isAllowOption);
     const others = options.filter((o) => !isAllowOption(o));
     return {
-      primary: allows[0] ? <OptionButton option={allows[0]} primary={!quiet} busy={c.busy} onClick={() => c.choose(allows[0] as ApprovalOption)} /> : null,
-      alternatives: allows.slice(1).map((o) => <OptionButton key={o.id} option={o} primary={false} busy={c.busy} onClick={() => c.choose(o)} />),
-      destructive: others.map((o) => <OptionButton key={o.id} option={o} primary={false} busy={c.busy} onClick={() => c.choose(o)} />),
+      primary: allows[0] ? (
+        <OptionButton
+          option={allows[0]}
+          variant={filledAllow ? "primary" : noted ? "secondary" : "quiet"}
+          busy={c.busy}
+          onClick={() => c.choose(allows[0] as ApprovalOption)}
+        />
+      ) : null,
+      alternatives: allows.slice(1).map((o) => <OptionButton key={o.id} option={o} variant="quiet" busy={c.busy} onClick={() => c.choose(o)} />),
+      destructive: others.map((o, i) => (
+        <OptionButton
+          key={o.id}
+          option={o}
+          variant={noted && i === 0 ? "primary" : "danger"}
+          label={noted ? `${o.label} with note` : o.label}
+          busy={c.busy}
+          onClick={() => c.choose(o)}
+        />
+      )),
     };
   }
   return {
     primary: (
-      <ActionButton variant={quiet ? "secondary" : "primary"} busy={c.busy} action="allow" disabled={disabled} onClick={() => c.act("allow")} shortcut="A">
+      <ActionButton
+        variant={filledAllow ? "primary" : "secondary"}
+        busy={c.busy}
+        action="allow"
+        disabled={disabled}
+        onClick={() => c.act("allow")}
+        shortcut="A"
+      >
         Allow once
       </ActionButton>
     ),
@@ -135,8 +161,8 @@ function useAnswers(approval: Approval, label: string, c: ReturnType<typeof useA
       </ActionButton>
     ) : null,
     destructive: (
-      <ActionButton variant="danger" busy={c.busy} action="deny" disabled={disabled} onClick={() => c.act("deny")} shortcut="D">
-        Deny
+      <ActionButton variant={noted ? "primary" : "danger"} busy={c.busy} action="deny" disabled={disabled} onClick={() => c.act("deny")} shortcut="D">
+        {noted ? "Deny with note" : "Deny"}
       </ActionButton>
     ),
   };
@@ -196,7 +222,7 @@ function PendingApproval(props: ApprovalCardProps & { left: number | null }) {
             className="max-w-full min-w-0"
             onClick={() => c.setNoteOpen(!c.noteOpen)}
           >
-            <span className="min-w-0 truncate">{c.noteOpen ? "No note" : "Add note"}</span>
+            <span className="min-w-0 truncate">{c.noteOpen ? "Hide note" : c.note.trim() ? "Edit note" : "Add note"}</span>
           </Button>
         </>
       }
@@ -529,20 +555,20 @@ function ActionButton(props: {
   );
 }
 
-function OptionButton({ option, primary, busy, onClick }: { option: ApprovalOption; primary: boolean; busy: Busy; onClick(): void }) {
-  const mine = busy === `option:${option.id}`;
-  const allow = isAllowOption(option);
+function OptionButton(props: { option: ApprovalOption; variant: "primary" | "secondary" | "quiet" | "danger"; label?: string; busy: Busy; onClick(): void }) {
+  const { option, busy } = props;
+  const label = props.label ?? option.label;
   return (
     <Button
-      variant={primary ? "primary" : allow ? "quiet" : "danger"}
+      variant={props.variant}
       size="sm"
       disabled={busy !== null}
-      loading={mine}
-      title={option.label}
+      loading={busy === `option:${option.id}`}
+      title={label}
       className="max-w-full min-w-0"
-      onClick={onClick}
+      onClick={props.onClick}
     >
-      <span className="min-w-0 truncate">{option.label}</span>
+      <span className="min-w-0 truncate">{label}</span>
     </Button>
   );
 }

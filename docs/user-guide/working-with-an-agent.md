@@ -44,7 +44,7 @@ what is asked (the file and a diff, the command, the host) and the actions **All
 | **Allow once** | This one request |
 | **Scope button**: "Allow edits for this request", "Allow `echo` commands for this request", "Allow fetches from example.com for this request", "Allow commands for this request" | The same kind of request from the same agent for the rest of this request (the turn). For commands it is the same **program** (first word), and only for a **simple command**: no `;`, `&`, `|`, redirection, `$` or backtick expansion, subshell, line break or leading `VAR=`. A compound command such as `ls; curl … \| sh` never gets this button and is never remembered |
 | **Always** | Saves a rule for this project and allows the request. For commands the rule is the first words (two for programs with subcommands, such as `git status` or `pnpm test`; the whole command for launchers such as `npx`, `go run` or `bash -c`); for files the exact path; for fetches the host. A compound command cannot be saved. Remove rules under Project settings → **Always allowed**; a removed rule stops applying at once |
-| **Deny** | Refuses it. A note you add reaches a built-in agent ("Denied by the user: …"); an external agent only learns it was refused |
+| **Deny** | Refuses it. A note is sent only with a denial: while it has text, the filled button is **Deny with note**. A note you add reaches a built-in agent ("Denied by the user: …"); an external agent only learns it was refused |
 | **Allow all until this request ends** (on a group such as "3 approvals", with the agents' names) | Allows every waiting request and every further request of this turn, from any agent and of any kind |
 | **Deny all** (on the same group) | Refuses the waiting requests; later ones still ask |
 
