@@ -285,6 +285,13 @@ async function openTool(page, label) {
   await settle(page, 900);
 }
 
+async function openProjectSettings(page, ctx) {
+  await openProject(page, ctx, "Docs site");
+  await waitChat(page);
+  await page.getByRole("button", { name: "Project actions" }).first().click({ timeout: T });
+  await page.getByRole("menuitem", { name: "Project settings" }).click({ timeout: T });
+}
+
 async function openMemoryTab(page, ctx) {
   await openProject(page, ctx, "Atlas API");
   await openTool(page, "memory");
@@ -876,17 +883,30 @@ const STATES = [
     },
   },
   {
+    // The dialog with its folded section open.
+    id: "project-settings-budget",
+    viewports: WIDE,
+    async run(page, ctx) {
+      await openProjectSettings(page, ctx);
+      try {
+        await page.getByRole("dialog").getByRole("button", { name: "Budget and agent depth" }).click({ timeout: T });
+      } catch {
+        skip("project settings did not open");
+      }
+      await settle(page, 500);
+    },
+  },
+  {
+    // A project's models are set in Settings: the dialog's link opens them for this project.
     id: "project-settings-models",
     viewports: WIDE,
     async run(page, ctx) {
-      await openProject(page, ctx, "Docs site");
-      await waitChat(page);
-      await page.getByRole("button", { name: "Project actions" }).first().click({ timeout: T });
-      await page.getByRole("menuitem", { name: "Project settings" }).click({ timeout: T });
+      await openProjectSettings(page, ctx);
       try {
-        await page.getByRole("button", { name: /Models and (delegation|agents)/ }).click({ timeout: T });
+        await page.getByRole("dialog").getByRole("button", { name: "Models and Code Mode in Settings" }).click({ timeout: T });
+        await page.locator("[data-settings]").waitFor({ timeout: T });
       } catch {
-        skip("project settings did not open");
+        skip("the project's models did not open in Settings");
       }
       await settle(page, 500);
     },

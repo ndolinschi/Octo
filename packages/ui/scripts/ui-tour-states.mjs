@@ -1255,7 +1255,7 @@ export const GROUPS = {
     })),
     {
       name: "project-settings-dialog",
-      text: "Atlas API: the project settings dialog (name, instructions, folders, models, budget).",
+      text: "Atlas API: the project settings dialog (name, instructions, folders, a link to the models, budget).",
       sizes: "one",
       run: async (page, env) => {
         await boot(page, env);

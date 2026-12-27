@@ -115,7 +115,7 @@ export function settingsHref(section: string): string {
   return `#/settings/${encodeURIComponent(section)}`;
 }
 
-/** Set by project settings' "Models and agents in Settings": Models then opens on the open project, not on the defaults. */
+/** Set by project settings' "Models and Code Mode in Settings": Models then opens on the open project, not on the defaults. */
 export const modelsScopeRequest = { project: false };
 
 export function openProjectModels(): void {
