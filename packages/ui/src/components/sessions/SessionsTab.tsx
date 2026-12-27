@@ -166,6 +166,7 @@ export function SessionsTab(props: { renderTranscript: TranscriptSlot; onOpenInT
           <ListDetail
             label="Sessions"
             listLabel="Sessions"
+            shellBack
             listSemantics="own"
             detailClassName="px-pane"
             placeholder="Choose a session to read its conversation."

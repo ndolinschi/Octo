@@ -96,7 +96,7 @@ export function Panel(props: {
 /** The filter row: `FilterTabs` (with `bare`) first, then a search, 8px apart, centred in 36px. */
 export function PanelFilters(props: { children: ReactNode; /** Inside a scroller that already has the 8px inset. */ flush?: boolean; className?: string }) {
   return (
-    <div data-panel-filters className={cn("flex min-h-strip shrink-0 items-center gap-2 touch:min-h-ctl-lg", !props.flush && "px-pane", props.className)}>
+    <div data-panel-filters className={cn("flex min-h-strip shrink-0 items-center gap-2 touch:min-h-ctl-lg touch:py-1", !props.flush && "px-pane", props.className)}>
       {props.children}
     </div>
   );
@@ -172,25 +172,30 @@ export const DetailBackContext = createContext<{ back(): void; label: string } |
 
 /**
  * The one detail header: Back (one column only) · title · a dim meta line · actions at the right, the "⋯" last. The title
- * wraps; the first line and the actions share one 28px line, so a button sits on the title's baseline. Inside `ListDetail`
- * it replaces the Back row `ListDetail` draws on its own.
+ * wraps; the first line and the actions share one 28px line, so a button sits on the title's baseline. On the phone the title
+ * keeps at least 160px: actions that would squeeze it take their own line under the meta. Inside `ListDetail` it replaces
+ * the Back row `ListDetail` draws on its own.
  */
 export function DetailHeader(props: { title: ReactNode; meta?: ReactNode; actions?: ReactNode; className?: string }) {
   const back = useContext(DetailBackContext);
   return (
-    <header data-detail-header className={cn("flex min-w-0 items-start gap-2 pt-2 pb-2", props.className)}>
+    <header data-detail-header className={cn("flex min-w-0 items-start gap-2 pt-2 pb-2 phone:flex-wrap", props.className)}>
       {back && (
         <span className="flex h-ctl-sm shrink-0 items-center @min-[640px]/ld:hidden phone:h-ctl-lg">
           <IconButton icon={ArrowLeft} label={`Back to ${back.label}`} size="sm" onClick={back.back} />
         </span>
       )}
-      <div className="min-w-0 flex-1 px-2">
+      <div className="min-w-0 flex-1 px-2 phone:basis-40">
         <div className="flex min-h-ctl-sm items-center">
           <h2 className="min-w-0 text-heading break-words text-fg">{props.title}</h2>
         </div>
-        {props.meta !== undefined && <p className="truncate text-xs text-fg-3 tabular-nums">{props.meta}</p>}
+        {props.meta !== undefined && <p className="truncate text-xs text-fg-3 tabular-nums phone:line-clamp-2 phone:whitespace-normal">{props.meta}</p>}
       </div>
-      {props.actions !== undefined && <div className="flex h-ctl-sm shrink-0 items-center gap-1 phone:min-h-ctl-lg">{props.actions}</div>}
+      {props.actions !== undefined && (
+        <div className="flex h-ctl-sm shrink-0 items-center gap-1 empty:hidden phone:min-h-ctl-lg phone:pl-2">
+          {props.actions}
+        </div>
+      )}
     </header>
   );
 }

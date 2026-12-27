@@ -3112,10 +3112,6 @@ svg.lucide :where(path, circle, rect, line, polyline, polygon, ellipse) {
 [data-phone] [data-panel-bar]:not(:has([data-panel-header] > :not(:empty))) {
   display: none;
 }
-/* PanelFilters holds 44px touch fields on phone: keep the same 4px vertical breathing room as desktop's 28px-in-36px row. */
-[data-phone] [data-panel-filters] {
-  padding-block: 4px;
-}
 /* Memory RememberedHeader reserves a 24px slot for desktop's xs `+`; match the 44px touch button so it aligns with the rows' `—¯` column. */
 [data-phone] [data-memory] span.size-6:has(> button.touch-hit) {
   width: var(--spacing-ctl-lg);

@@ -270,6 +270,7 @@ export default function ProcessesTab() {
           <ListDetail
             label="Processes"
             listLabel="Processes"
+            shellBack
             listSemantics="own"
             placeholder="Choose a process to inspect its output."
             selected={picked?.key ?? null}

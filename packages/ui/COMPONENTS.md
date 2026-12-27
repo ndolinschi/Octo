@@ -284,6 +284,8 @@ Every dock tool tab (Sessions, Memory, Notes, Usage, Agents, Details, Changes, P
 | Empty state | One block centred at about 42% of the height                                 | `PanelEmpty` / `EmptyState` | Never a sentence at the top of an empty page                                                                                                                  |
 | Footer      | One dim line                                                                 |                             |                                                                                                                                                               |
 
+On the phone the detail header's title keeps at least 160px (actions that would squeeze it wrap under the meta), and a `ListDetail` whose owner holds a history layer for the selection passes `shellBack`: the shell's Back is the one way back to the list.
+
 `scripts/spacing-audit.mjs` checks the frame through the `data-panel` markers ("panel-frame");
 `scripts/panel-measure.mjs` measures and screenshots every tab.
 
