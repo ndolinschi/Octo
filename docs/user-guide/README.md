@@ -25,7 +25,7 @@ agents. The only traffic that leaves your computer is the calls to the model or 
 | [The tool tabs](tool-tabs.md) | Files, Changes, Review, Terminal, Browser, Processes, side question. |
 | [Bots](bots.md) | Hub-and-Spoke always-on teammates, routines (cron/webhook/event), Library, and the shared Bot's computer workspace. |
 | [Settings worth knowing](settings.md) | The settings that change how Octo behaves. |
-| [Remote access](remote-access.md) | Using Octo from a phone, what it exposes, and what a paired phone may not do. |
+| [Remote access](remote-access.md) | Using Octo from a phone or iPad, what it exposes, and what a paired device may not do. |
 | [Privacy and data](privacy-and-data.md) | Where data lives, what is stored, what leaves your computer, how to delete it. |
 | [Troubleshooting](troubleshooting.md) | `harness doctor`, logs, and the common errors with their fixes. |
 | [Keyboard shortcuts](keyboard-shortcuts.md) | The shortcut sheet, as a table. |
