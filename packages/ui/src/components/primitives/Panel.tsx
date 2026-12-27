@@ -96,7 +96,10 @@ export function Panel(props: {
 /** The filter row: `FilterTabs` (with `bare`) first, then a search, 8px apart, centred in 36px. */
 export function PanelFilters(props: { children: ReactNode; /** Inside a scroller that already has the 8px inset. */ flush?: boolean; className?: string }) {
   return (
-    <div data-panel-filters className={cn("flex min-h-strip shrink-0 items-center gap-2 touch:min-h-ctl-lg touch:py-1", !props.flush && "px-pane", props.className)}>
+    <div
+      data-panel-filters
+      className={cn("flex min-h-strip shrink-0 items-center gap-2 touch:min-h-ctl-lg touch:py-1", !props.flush && "px-pane", props.className)}
+    >
       {props.children}
     </div>
   );
@@ -192,9 +195,7 @@ export function DetailHeader(props: { title: ReactNode; meta?: ReactNode; action
         {props.meta !== undefined && <p className="truncate text-xs text-fg-3 tabular-nums phone:line-clamp-2 phone:whitespace-normal">{props.meta}</p>}
       </div>
       {props.actions !== undefined && (
-        <div className="flex h-ctl-sm shrink-0 items-center gap-1 empty:hidden phone:min-h-ctl-lg phone:pl-2">
-          {props.actions}
-        </div>
+        <div className="flex h-ctl-sm shrink-0 items-center gap-1 empty:hidden phone:min-h-ctl-lg phone:pl-2">{props.actions}</div>
       )}
     </header>
   );
