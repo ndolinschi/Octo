@@ -240,3 +240,22 @@ test("Undo reopens the archived session only if it was on screen and the person 
   assert.equal(reopensOnUndo(true, "next", "other"), false);
   assert.equal(reopensOnUndo(true, null, null), false);
 });
+
+test("a refused archive or delete of the default session gives the default back", async () => {
+  const s1 = { id: "s1", kind: "main" as const, state: "idle" as const, default: true, archived: false };
+  const s2 = { id: "s2", kind: "main" as const, state: "idle" as const, default: false, archived: false };
+  const defaults: string[] = [];
+  const refuse = async () => {
+    throw new Error("403");
+  };
+  const bridge = {
+    listSessions: async () => [s1, s2],
+    setDefaultSession: async (_pid: string, sid: string) => void defaults.push(sid),
+    patchSession: refuse,
+    deleteSession: refuse,
+  } as unknown as Bridge;
+
+  await assert.rejects(archiveSessionCleanly(bridge, "p1", s1), () => true);
+  await assert.rejects(deleteSessionCleanly(bridge, "p1", s1), () => true);
+  assert.deepEqual(defaults, ["s2", "s1", "s2", "s1"]);
+});

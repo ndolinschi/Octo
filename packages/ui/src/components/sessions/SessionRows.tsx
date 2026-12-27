@@ -26,6 +26,8 @@ type RowMenu = {
   onMoveToWorktree?(session: ProjectSession): void;
   onArchive(session: ProjectSession, archived: boolean): void;
   onDelete(session: ProjectSession): void;
+  /** A paired device without the full workspace: no move, archive or delete. */
+  locked?: boolean;
 };
 
 function sameAgentMeta(a: AgentRowMeta | undefined, b: AgentRowMeta | undefined): boolean {
@@ -58,18 +60,18 @@ const SessionRowItem = memo(
     const items: MenuItem[] = [];
     if (menu) {
       if (s.kind === "main") items.push({ id: "open", label: "Open", run: () => menu.onResume(s) });
-      if (menu.onMoveToWorktree && canMoveToWorktree(s)) {
+      if (!menu.locked && menu.onMoveToWorktree && canMoveToWorktree(s)) {
         const move = menu.onMoveToWorktree;
         items.push({ id: "worktree", label: "Move to worktree…", run: () => move(s) });
       }
-      if (s.archived || canArchiveSession(s, menu.list)) {
+      if (!menu.locked && (s.archived || canArchiveSession(s, menu.list))) {
         items.push({
           id: "archive",
           label: s.archived ? "Unarchive" : "Archive",
           run: () => menu.onArchive(s, !s.archived),
         });
       }
-      items.push({ id: "delete", label: "Delete", danger: true, run: () => menu.onDelete(s) });
+      if (!menu.locked) items.push({ id: "delete", label: "Delete", danger: true, run: () => menu.onDelete(s) });
     }
     return (
       <ListRow

@@ -78,18 +78,28 @@ export async function deleteSessionCleanly(
     await promoteReplacement();
   }
 
-  try {
-    await del.call(bridge, projectId, target.id);
-  } catch (err) {
-    if (err instanceof BridgeError && err.code === "current_session" && target.kind === "main") {
-      await promoteReplacement();
+  const remove = async () => {
+    try {
       await del.call(bridge, projectId, target.id);
-    } else if (err instanceof BridgeError && err.code === "session_running") {
-      await stopActive(await loadAll());
-      await del.call(bridge, projectId, target.id);
-    } else {
-      throw err;
+    } catch (err) {
+      if (err instanceof BridgeError && err.code === "current_session" && target.kind === "main") {
+        await promoteReplacement();
+        await del.call(bridge, projectId, target.id);
+      } else if (err instanceof BridgeError && err.code === "session_running") {
+        await stopActive(await loadAll());
+        await del.call(bridge, projectId, target.id);
+      } else {
+        throw err;
+      }
     }
+  };
+
+  try {
+    await remove();
+  } catch (err) {
+    // The session stays (a paired device's 403, for one), so it stays the default too.
+    if (replacementId !== null) await bridge.setDefaultSession(projectId, target.id).catch(() => undefined);
+    throw err;
   }
 
   return { replacementId, createdSession };
@@ -156,17 +166,24 @@ export async function archiveSessionCleanly(
     await promoteReplacement();
   }
 
-  let session: ProjectSession;
-  try {
-    session = await patch.call(bridge, projectId, target.id, { archived: true });
-  } catch (err) {
-    if (err instanceof BridgeError && err.code === "current_session" && target.kind === "main") {
-      const promoted = await promoteReplacement();
-      if (!promoted) throw err;
-      session = await patch.call(bridge, projectId, target.id, { archived: true });
-    } else {
+  const archive = async (): Promise<ProjectSession> => {
+    try {
+      return await patch.call(bridge, projectId, target.id, { archived: true });
+    } catch (err) {
+      if (err instanceof BridgeError && err.code === "current_session" && target.kind === "main" && (await promoteReplacement())) {
+        return patch.call(bridge, projectId, target.id, { archived: true });
+      }
       throw err;
     }
+  };
+
+  let session: ProjectSession;
+  try {
+    session = await archive();
+  } catch (err) {
+    // As in the delete above: a refused archive gives the default back.
+    if (replacementId !== null) await bridge.setDefaultSession(projectId, target.id).catch(() => undefined);
+    throw err;
   }
 
   return { session, replacementId };

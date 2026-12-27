@@ -9,6 +9,7 @@ import { useLatest, useNow, useScrollFade } from "../../lib/hooks";
 import type { AcpName } from "../../lib/models";
 import { sessionAgentName } from "../../lib/sessionAgent";
 import type { OrchestratorState } from "../../lib/orchestrator";
+import { deviceMayWorkspace, ON_YOUR_COMPUTER } from "../../lib/remoteDevice";
 import { projectRowLines } from "../../lib/orchestratorMore";
 import { hrefFor, navigate } from "../../lib/route";
 import { useRovingRows } from "../../lib/rovingRows";
@@ -199,14 +200,18 @@ export function SessionTree(props: SessionTreeProps) {
   };
   const menuItems = (s: GlobalSession): MenuItem[] => {
     const projectSessions = index.byProject.get(s.project_id) ?? [];
-    const items: MenuItem[] = [{ id: "rename", label: "Rename", run: () => setRenaming(sessionItemKey(s.project_id, s.id)) }];
+    // Rename, move, archive and delete are full-workspace routes: a device without it is told where they are.
+    const mayChange = deviceMayWorkspace(host.remoteDevice);
+    const items: MenuItem[] = mayChange
+      ? [{ id: "rename", label: "Rename", run: () => setRenaming(sessionItemKey(s.project_id, s.id)) }]
+      : [{ id: "locked", caption: ON_YOUR_COMPUTER }];
     if (s.project_id === props.activeProjectId) items.push({ id: "tab", label: "Open in new tab", run: () => nav.workspace()?.openSession(s.id) });
-    if (bridge.moveSessionToWorktree && canMoveToWorktree(s)) {
+    if (mayChange && bridge.moveSessionToWorktree && canMoveToWorktree(s)) {
       items.push({ id: "worktree", label: "Move to worktree…", run: () => setMoving(s) });
     }
     if (s.state === "working" || s.state === "waiting")
       items.push({ id: "stop", label: "Stop", run: () => void act(() => bridge.stopSession(s.project_id, s.id)) });
-    if (bridge.patchSession && canArchiveSession(s, projectSessions)) {
+    if (mayChange && bridge.patchSession && canArchiveSession(s, projectSessions)) {
       items.push({
         id: "archive",
         label: "Archive",
@@ -220,7 +225,8 @@ export function SessionTree(props: SessionTreeProps) {
       });
     }
     // No project action here (D23): deleting a project is on the project's own row, Home and its settings.
-    if (bridge.deleteSession) items.push({ id: "sep", separator: true }, { id: "delete", label: "Delete session…", danger: true, run: () => setDeleting(s) });
+    if (mayChange && bridge.deleteSession)
+      items.push({ id: "sep", separator: true }, { id: "delete", label: "Delete session…", danger: true, run: () => setDeleting(s) });
     return items;
   };
   const menuPoint = (e: MouseEvent | KeyboardEvent, el?: HTMLElement | null) => {
