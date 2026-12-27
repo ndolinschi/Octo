@@ -55,6 +55,7 @@ export async function deleteSessionCleanly(
 
   let replacementId: string | null = null;
   let createdSession: ProjectSession | null = null;
+  const defaultMoved = () => replacementId !== null;
 
   const promoteReplacement = async () => {
     all = await loadAll();
@@ -98,7 +99,7 @@ export async function deleteSessionCleanly(
     await remove();
   } catch (err) {
     // The session stays (a paired device's 403, for one), so it stays the default too.
-    if (replacementId !== null) await bridge.setDefaultSession(projectId, target.id).catch(() => undefined);
+    if (defaultMoved()) await bridge.setDefaultSession(projectId, target.id).catch(() => undefined);
     throw err;
   }
 
@@ -152,6 +153,7 @@ export async function archiveSessionCleanly(
   };
 
   let replacementId: string | null = null;
+  const defaultMoved = () => replacementId !== null;
 
   const promoteReplacement = async (): Promise<boolean> => {
     const all = await loadAll();
@@ -182,7 +184,7 @@ export async function archiveSessionCleanly(
     session = await archive();
   } catch (err) {
     // As in the delete above: a refused archive gives the default back.
-    if (replacementId !== null) await bridge.setDefaultSession(projectId, target.id).catch(() => undefined);
+    if (defaultMoved()) await bridge.setDefaultSession(projectId, target.id).catch(() => undefined);
     throw err;
   }
 
