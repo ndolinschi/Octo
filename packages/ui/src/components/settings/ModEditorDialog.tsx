@@ -120,8 +120,8 @@ export function ModEditorDialog(props: { initial?: ModeSpec; onClose(): void; on
         </div>
 
         {baseMode === "bypass" && (
-          <Notice tone="warn" form="block" title="Bypass base mode">
-            Switching a session into a bypass-based mode always requires explicit user confirmation.
+          <Notice tone="warn" form="block" title="Based on Bypass permissions">
+            Switching a session into this mode always asks for confirmation.
           </Notice>
         )}
 

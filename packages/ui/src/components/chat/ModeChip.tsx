@@ -225,7 +225,7 @@ export function ModeChip(
         {confirmTarget && (
           <Dialog
             title={`Switch to ${confirmTarget.label}?`}
-            description="Bypass mode skips approval prompts for file edits and shell commands in this session."
+            description="Bypass permissions skips approval prompts for file edits and shell commands in this session."
             width="sm"
             onClose={() => {
               if (!confirmBusy) setConfirmTarget(null);

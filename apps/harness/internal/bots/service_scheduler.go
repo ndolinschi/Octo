@@ -209,7 +209,7 @@ func buildRoutinePrompt(routine scheduler.RoutineRecord, run scheduler.RunRecord
 		b.WriteString("You are running an unattended routine under DRAFT ONLY policy, in read-only mode: you cannot write files, run commands that change anything, or message or delegate to other bots. ")
 		b.WriteString("Investigate with read-only tools and write your draft as your reply; you may publish it with publish_library_item.\n\n")
 	case UnattendedSupervised:
-		// Supervised runs in Agent mode with approvals forced on (Ask first), whatever the bot's access mode.
+		// Supervised runs in Agent mode with approvals forced on (Ask before edits), whatever the bot's access mode.
 		mode = projectstore.ModeAgent
 		b.WriteString(supervisedPolicyHeader + "\n")
 		b.WriteString("You are running an unattended routine under SUPERVISED policy. Every write and command waits for the owner's approval card.\n\n")
