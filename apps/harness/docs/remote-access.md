@@ -45,6 +45,8 @@ bridge's route table and fails for a `/v1` route that no rule names, so a new ro
 
 **Bypass permissions** (and any mode based on it) cannot be turned on by a device, on either transport: every route whose body names a mode (`mode`: messages, sessions, session patch, `PUT …/mode`, bot messages; `next_mode`: plan approval) answers `403 bypass_remote_denied`. One check in `bridge.NewAPI` covers them; the computer's own requests are unchanged.
 
+**Secret files** (`.env*` except the examples, private keys, certificates, credential files and directories; `bridge.SecretFile`): a device gets none of their content, on either transport. `GET …/files/content`, `GET …/changes/{cid}` and a review's `GET …/files/{path}` (diff and `?raw=`, also under a renamed file's new name) answer `403 remote_forbidden`; a content search leaves their lines out; an approval to write one comes without `detail.patch` (list, stream and long poll). The conversation itself (messages, tool output, export) is not filtered.
+
 Over a public Cloudflare tunnel (`TransportTunnel`), an approval answer is for that one request only: `allow_always`, `allow_for_turn`, `allow_all_for_turn`, or an unreadable body returns `403 remote_decision_forbidden`. When connected directly on LAN with `full_workspace: true` (and `read_only: false`), all approval decisions including saved rules and ACP options are unlocked. A read-only device (`403 remote_read_only`) gets the read class only (even if `full_workspace` is true). `HARNESS_REMOTE_ALLOW` removes a class for every device.
 
 ### Local Wi-Fi / LAN listener (native iPadOS & LAN devices)
