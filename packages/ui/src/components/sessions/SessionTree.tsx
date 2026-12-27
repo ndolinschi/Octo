@@ -540,7 +540,8 @@ export function SessionTree(props: SessionTreeProps) {
                   line="sidebar"
                   className={idx === 0 ? "mt-4 mb-1 shrink-0" : "mt-3 mb-1 shrink-0"}
                   aside={
-                    <span className="flex shrink-0 items-center">
+                    // 24px buttons with 40px touch zones: a 40px pitch keeps the zones apart (the phone's buttons are 44px).
+                    <span className="flex shrink-0 items-center touch:mr-1 touch:gap-4 phone:mr-0 phone:gap-0">
                       {(comp.status === "offline" || comp.status === "auth_error") && host.reconnectComputer && (
                         <IconButton icon={RefreshCw} size="xs" label={`Reconnect ${comp.name}`} onClick={() => host.reconnectComputer?.(comp.id)} />
                       )}
