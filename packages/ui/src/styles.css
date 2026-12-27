@@ -3002,7 +3002,7 @@ svg.lucide :where(path, circle, rect, line, polyline, polygon, ellipse) {
   font-size: var(--text-title);
   line-height: 24px;
 }
-[data-phone] [data-home] [aria-label="Filter projects by state"] {
+[data-phone] [data-home] [aria-label$="by state"] {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 /* Diffs: a compact gutter (the new line's number and the sign; the old number goes), so code gets the width. */

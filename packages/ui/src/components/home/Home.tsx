@@ -62,6 +62,8 @@ export function Home({ onNewProject, unseen }: { onNewProject(): void; unseen: S
   );
   const bots = useBotsNeedingYou();
   const count = data.projects?.length ?? 0;
+  // A bot that waits is a session too, so the headline adds up with the tiles.
+  const active = sessions ? sessions.length + bots.length : 0;
   return (
     // Decision 50: the streak is fixed to the panel (outside the scroller); only the content scrolls, never rubber-bands.
     <section aria-labelledby="home-title" data-home className="@container/home relative flex h-full flex-col overflow-hidden">
@@ -77,13 +79,14 @@ export function Home({ onNewProject, unseen }: { onNewProject(): void; unseen: S
               {count > 0 && (
                 <span className="octo-lead block tabular-nums">
                   {count === 1 ? "1 project" : `${count} projects`}
-                  {sessions && sessions.length > 0 ? ` · ${sessions.length} active ${sessions.length === 1 ? "session" : "sessions"}` : ""}
+                  {active > 0 ? ` · ${active} active ${active === 1 ? "session" : "sessions"}` : ""}
                 </span>
               )}
               What should we work on?
             </h1>
             <TriageRow
               items={[...triaged, ...(sessions ?? []), ...bots.map(() => ({ triage: "needs" as const }))]}
+              bySession={sessions !== null}
               loading={data.projects === null}
               value={filter}
               onChange={setFilter}
@@ -101,16 +104,22 @@ const TRIAGE_GLYPH: Record<Triage, GlyphState> = { needs: "needs", working: "wor
 
 /**
  * Decision 26's triage row: four one-row `Card` tiles (two rows of two under 640px) — Needs you, Working, Ready to review,
- * Idle — each a toggle that filters the project list (one at a time; again to clear). A zero tile stays, quiet. The glyphs
- * are still (decision 76): a tile counts projects, it is not itself working.
+ * Idle — each a toggle that filters the list (one at a time; again to clear). A zero tile stays, quiet. The glyphs are still
+ * (decision 76): a tile counts, it is not itself working. With sessions (`bySession`) the first three count sessions and
+ * Idle counts projects, so that tile says so; else all four count projects.
  */
-function TriageRow(props: { items: { triage: Triage }[]; loading: boolean; value: Triage | null; onChange(t: Triage | null): void }) {
+function TriageRow(props: { items: { triage: Triage }[]; bySession: boolean; loading: boolean; value: Triage | null; onChange(t: Triage | null): void }) {
   return (
-    <div role="group" aria-label="Filter projects by state" className="grid grid-cols-4 gap-2 @max-[640px]/home:grid-cols-2">
+    <div
+      role="group"
+      aria-label={props.bySession ? "Filter sessions by state" : "Filter projects by state"}
+      className="grid grid-cols-4 gap-2 @max-[640px]/home:grid-cols-2"
+    >
       {TRIAGE_ORDER.map((t) => {
         const n = props.items.filter((x) => x.triage === t).length;
         const on = props.value === t;
         const quiet = props.loading || n === 0;
+        const label = t === "idle" && props.bySession ? "Idle projects" : TRIAGE_LABEL[t];
         return (
           <div key={t} data-triage={t} className="min-w-0">
             <Card padding="none">
@@ -123,9 +132,9 @@ function TriageRow(props: { items: { triage: Triage }[]; loading: boolean; value
                 tone={quiet ? "quiet" : "default"}
                 onClick={() => props.onChange(on ? null : t)}
                 leading={<StateGlyph state={TRIAGE_GLYPH[t]} size={14} box={16} quiet={quiet} className={STILL} />}
-                title={<span className="@max-[420px]/home:text-xs">{TRIAGE_LABEL[t]}</span>}
+                title={<span className="@max-[420px]/home:text-xs">{label}</span>}
                 meta={<span className={cn("tabular-nums", quiet ? "text-fg-3" : "text-fg")}>{props.loading ? "–" : n}</span>}
-                tip={`${TRIAGE_LABEL[t]}: ${props.loading ? "loading" : n}`}
+                tip={`${label}: ${props.loading ? "loading" : n}`}
               />
             </Card>
           </div>
