@@ -172,7 +172,7 @@ export const SETTINGS_INDEX: readonly IndexedRow[] = [
   {
     section: "modes",
     id: "modes-local",
-    title: "Local mods",
+    title: "Local modes",
     description: "Create, edit, delete, and export custom modes as plugin .zip bundles",
     keywords: "modes mods custom reviewer docs prompt tool policy export zip",
   },

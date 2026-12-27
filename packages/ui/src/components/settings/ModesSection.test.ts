@@ -81,7 +81,7 @@ test("ModesSection renders built-in modes, local mods section, and plugin mods s
   assert.match(html, />Default</);
   assert.match(html, /title="accept_edits"/);
   assert.doesNotMatch(html, /confirmation required/);
-  assert.match(html, /Local mods/);
+  assert.match(html, /Local modes/);
   assert.match(html, /New mode/);
-  assert.match(html, /Plugin mods/);
+  assert.match(html, /Plugin modes/);
 });

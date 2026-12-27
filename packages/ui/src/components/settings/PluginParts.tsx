@@ -136,7 +136,7 @@ function summarizeCapabilities(record: ExtensionRecord): string[] {
   if (slots.length > 0) parts.push(`${slots.length} ${slots.length === 1 ? "slot" : "slots"}`);
   if (panels.length > 0) parts.push(`${panels.length} ${panels.length === 1 ? "panel" : "panels"}`);
   if (events.length > 0) parts.push(`${events.length} ${events.length === 1 ? "event" : "events"}`);
-  if (modes.length > 0) parts.push(`${modes.length} ${modes.length === 1 ? "mod" : "mods"}`);
+  if (modes.length > 0) parts.push(`${modes.length} ${modes.length === 1 ? "mode" : "modes"}`);
   if (tools.length > 0) parts.push(`${tools.length} ${tools.length === 1 ? "tool" : "tools"}`);
   if (record.manifest.backend) parts.push(`Backend: ${record.manifest.backend.runtime}`);
   return parts;

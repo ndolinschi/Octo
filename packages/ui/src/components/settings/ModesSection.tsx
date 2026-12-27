@@ -52,12 +52,12 @@ export function ModesSection() {
       </SettingsGroup>
 
       <SettingsGroup
-        label="Local mods"
+        label="Local modes"
         id="row-modes-local"
-        footer="Local mods use the same modes[] schema as octo.plugin/v1 manifests and appear under Custom modes in every session's mode picker."
+        footer="Local modes use the same modes[] schema as octo.plugin/v1 manifests and appear under Custom modes in every session's mode picker."
       >
         {!modesApi ? (
-          <SettingsRow title="Local mods require a compatible service" description="This connection does not expose the /v1/modes API." />
+          <SettingsRow title="Local modes require a compatible service" description="This connection does not expose the /v1/modes API." />
         ) : (
           <>
             <SettingsRow
@@ -92,7 +92,10 @@ export function ModesSection() {
             ) : load.status === "error" ? (
               <LoadErrorRow what="modes" message={load.message} hint="Check that Octo's local service is running, then retry." onRetry={retry} />
             ) : load.local.length === 0 ? (
-              <SettingsRow title="No local mods yet" description="Create a custom mode (for example Reviewer or Docs writer) and export it as a .zip plugin." />
+              <SettingsRow
+                title="No local modes yet"
+                description="Create a custom mode (for example Reviewer or Docs writer) and export it as a .zip plugin."
+              />
             ) : (
               load.local.map((mod) => (
                 <LocalModRow
@@ -110,12 +113,12 @@ export function ModesSection() {
         )}
       </SettingsGroup>
 
-      <SettingsGroup label="Plugin mods" footer="Installed plugins can contribute modes in their plugin.json manifest.">
+      <SettingsGroup label="Plugin modes" footer="Installed plugins can contribute modes in their plugin.json manifest.">
         {load.status === "ready" && load.plugin.length > 0 ? (
           load.plugin.map((mod) => <PluginModRow key={`${mod.pluginId}:${mod.id}`} mod={mod} />)
         ) : (
           <SettingsRow
-            title="No plugin mods active"
+            title="No plugin modes active"
             description="Enable a plugin with modes[] in Settings -> Plugins to use shared team or community modes."
             control={
               <Button variant="quiet" size="sm" onClick={() => (window.location.hash = settingsHref("plugins"))}>
@@ -134,7 +137,7 @@ export function ModesSection() {
         {confirmDelete && (
           <Dialog
             title={`Delete "${confirmDelete.name}"?`}
-            description="Sessions currently using this mod will fall back to Ask before edits."
+            description="Sessions currently using this mode will fall back to Ask before edits."
             width="sm"
             onClose={() => {
               if (!deleting) setConfirmDelete(null);
@@ -145,7 +148,7 @@ export function ModesSection() {
                   Cancel
                 </Button>
                 <Button variant="danger" size="sm" loading={deleting} disabled={deleting} onClick={() => void runDelete(confirmDelete)}>
-                  Delete mod
+                  Delete mode
                 </Button>
               </>
             }

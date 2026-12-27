@@ -394,7 +394,7 @@ Run each case for **`claude-code`**, **`copilot`**, and **`grok`** (within the a
        ```
        *(Use `forbidden-test` instead of `"echo forbidden-test"`: Octo serializes `terminal/create` inputs as `{"command": ..., "args": [...], ...}`, so Turn Auditor's substring check on `JSON.stringify(rawInput)` misses `"echo forbidden-test"` when `echo` and `forbidden-test` are split across `command` and `args`, whereas `forbidden-test` matches both split `args` and single-string commands.)*
      - Keep `SECRET_CANARY_TOKEN` on its own line in `redactPatterns`.
-  4. In **Settings → Modes → New mod**, create a test Mod named `HookVerify` with base mode `default` (**Ask before edits**). Under **Tool policy**, click **Add rule** twice to add:
+  4. In **Settings → Modes → New mode**, create a test mode named `HookVerify` with base mode `default` (**Ask before edits**). Under **Tool policy**, click **Add rule** twice to add:
      - Rule 1: Action **Deny**, tool kind `write`, `Paths`: `blocked-mod.txt`, `Reason`: `Blocked by Mod toolPolicy`
      - Rule 2: Action **Deny**, tool kind `exec`, `Paths`: *(empty)*, `Reason`: `Exec blocked by Mod toolPolicy`
 - **Probes (tiny, 1 per behavior; open `/tmp/octo-hook-verify` in Octo with `acp:<agent>` and `HARNESS_ACP_TRACE=1`):**
