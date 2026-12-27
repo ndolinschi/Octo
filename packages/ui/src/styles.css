@@ -3022,6 +3022,11 @@ svg.lucide :where(path, circle, rect, line, polyline, polygon, ellipse) {
 [data-phone] .octo-diff[data-numbered] .octo-diff-gutter > .octo-diff-num:first-child {
   display: none;
 }
+/* The Review diff's inline mode on the phone draws the old and new numbers edge to edge ("5" "16" read as "516"): the new
+   ones move into the +/− lane, which ReviewDiff widens for it. */
+[data-phone] [data-review] .monaco-diff-editor:not(.side-by-side) .editor.modified .margin-view-overlays .line-numbers {
+  padding-left: 5px;
+}
 /* A7.2: on the phone a diff line wraps instead of scrolling sideways (the change of a long line was cut off at 390): the gutter
    keeps its column for the whole wrapped row, and a continuation hangs 2ch past the line's own indentation (`--diff-lead`, set
    per line by DiffPreview; at most 16ch, so deep code keeps its width). */

@@ -142,9 +142,10 @@ export const ReviewDiff = memo(function ReviewDiff(props: {
   }, [mod, props.theme]);
 
   // Item 5 (polish pass F3): on a phone the gutters took 76 of 390px. No comment lane (the "+" is a hover affordance; a tap
-  // selects lines and the bar's actions comment), numbers two digits wide before they grow.
+  // selects lines and the bar's actions comment), numbers two digits wide before they grow. The lane is 4px wider there: inline
+  // mode draws the old and new numbers edge to edge, so styles.css moves the new ones 5px into it.
   useEffect(() => {
-    editor?.updateOptions({ glyphMargin: !phone, lineNumbersMinChars: phone ? 2 : 3 });
+    editor?.updateOptions({ glyphMargin: !phone, lineNumbersMinChars: phone ? 2 : 3, lineDecorationsWidth: phone ? 30 : 26 });
   }, [editor, phone]);
 
   useEffect(() => {
