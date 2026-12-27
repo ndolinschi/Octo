@@ -28,7 +28,7 @@ func SessionRefused(code, why, details string) *Error {
 	case "mode_confirmation_required":
 		e.Message, e.Hint = "Bypass permissions needs explicit confirmation.", "Confirm switching to Bypass permissions before applying it."
 	case "mode_not_found":
-		e.Message, e.Hint = "That mode is not available in this session.", "Pick an available built-in mode, native agent mode, or mod."
+		e.Message, e.Hint = "That mode is not available in this session.", "Pick an available built-in mode, native agent mode, or custom mode."
 	case "bypass_remote_denied":
 		e.Message, e.Hint = "Bypass permissions can only be turned on on the computer.", "Switch to it in the Octo app on the computer."
 	default:

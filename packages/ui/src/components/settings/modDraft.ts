@@ -72,7 +72,7 @@ export function ruleRowsToPolicy(rows: readonly PolicyRuleRow[]): ModeToolPolicy
 export function validateModDraft(spec: ModeSpec): string | null {
   if (!spec.name.trim()) return "Enter a mode name.";
   if (spec.name.trim().length > 60) return "Mode name must be 60 characters or fewer.";
-  if (!MOD_ID_RE.test(spec.id.trim())) return "Mod ID must start with a lowercase letter or digit and use only a-z, 0-9, '.', '_' or '-'.";
+  if (!MOD_ID_RE.test(spec.id.trim())) return "Mode ID must start with a lowercase letter or digit and use only a-z, 0-9, '.', '_' or '-'.";
   if (spec.description && spec.description.length > 240) return "Description must be 240 characters or fewer.";
   return null;
 }
