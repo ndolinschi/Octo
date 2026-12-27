@@ -452,13 +452,14 @@ export function withDemoSessions(bridge: Bridge, records: Map<string, ProjectRec
     const rec = recOf(id);
     const e = entryOf(id);
     const def = isDefault(rec, m);
-    const base = def && bridge.listApprovals ? (await bridge.listApprovals(id)).filter((a) => !a.session_id) : [];
+    const [asked, inputs] = def ? await Promise.all([bridge.listApprovals?.(id), bridge.listInputs?.(id)]) : [];
+    const base = (asked ?? []).filter((a) => !a.session_id);
     const approvals = m.approvals.length + base.length;
-    const forms = def && bridge.listInputs ? (await bridge.listInputs(id)).filter((i) => !i.session_id).length : 0;
+    const forms = (inputs ?? []).filter((i) => !i.session_id).length;
     const own = rec.messages.filter((x) => x.agent_id === m.root);
     const users = own.filter((x) => x.role === "user" && x.command === undefined && textOf(x).trim() !== "").length;
     const subAgents = rec.agents.filter((a) => a.parent_id !== null && rootSession(rec, e, a)?.id === m.id).length;
-    const planWaiting = def && (await planWaits(id));
+    const planWaiting = def && planWaits(id);
     return {
       id: m.id,
       kind: "main",
@@ -493,17 +494,17 @@ export function withDemoSessions(bridge: Bridge, records: Map<string, ProjectRec
       .flatMap((m) => (m.seed?.agents ?? []).filter((agent) => !e.deleted.has(`ses_${id}_${agent.id}`)).map((agent) => ({ main: m, agent })));
 
   /** As the harness (`projectstore.PlanWaiting`): a pending plan with no later request. Demo plans are the default session's. */
-  const planWaits = async (id: string): Promise<boolean> => {
-    const plan = await bridge.getLatestPlan?.(id);
-    if (plan?.status !== "pending") return false;
+  const planWaits = (id: string): boolean => {
     const rec = recOf(id);
+    const plan = rec.plans?.[0];
+    if (plan?.status !== "pending") return false;
     const root = defaultOf(id).root;
     // A request has text: tool results are "user" messages too.
     return rec.messages.findLast((m) => m.agent_id === root && m.role === "user" && m.command === undefined && textOf(m).trim() !== "")?.id === plan.turn_id;
   };
 
   /** As `project/dto.go`: a plan to approve marks the project too. */
-  const withPlan = async <T extends ProjectSummary>(p: T): Promise<T> => ((await planWaits(p.id)) ? { ...p, needs_you: true, attention: "needs_you" } : p);
+  const withPlan = <T extends ProjectSummary>(p: T): T => (planWaits(p.id) ? { ...p, needs_you: true, attention: "needs_you" } : p);
 
   const snapshot = async (id: string): Promise<ProjectSession[]> => {
     const rec = recOf(id);
@@ -873,7 +874,7 @@ export function withDemoSessions(bridge: Bridge, records: Map<string, ProjectRec
 
   return {
     ...bridge,
-    listProjects: async () => Promise.all((await bridge.listProjects()).map(withPlan)),
+    listProjects: async () => (await bridge.listProjects()).map(withPlan),
     getProject: async (id) => withPlan(await bridge.getProject(id)),
     listSessions: async (id, params?: SessionsParams) => {
       await delay();
