@@ -824,6 +824,10 @@
   [data-tree-row]:not([data-phone] *) :has(> [data-tree-meta]) {
     display: none;
   }
+  /* The hidden name must not keep its 64px from the title (`metaYields`). */
+  [data-tree-row]:not([data-phone] *) [data-meta-yields] > :first-child {
+    max-width: 100%;
+  }
   [data-tree-project] [data-row] {
     padding-right: 80px;
   }
