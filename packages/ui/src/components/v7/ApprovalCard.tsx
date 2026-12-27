@@ -381,7 +381,6 @@ function MemoryApprovalCard(props: ApprovalCardProps & { left: number | null }) 
             size="sm"
             disabled={disabled}
             loading={modeBusy === "blocked"}
-            className="px-2"
             onClick={() => void setAndResolve("blocked", { decision: "deny", note: "Memory is disabled for this project." }, { decision: "deny", by: "you" })}
           >
             Block
@@ -522,8 +521,7 @@ function ActionButton(props: {
       loading={mine}
       aria-keyshortcuts={props.shortcut}
       title={props.hint ?? (props.shortcut ? `${props.children} (${props.shortcut})` : props.children)}
-      // Match quiet buttons' horizontal padding in the single action row so gaps stay even.
-      className={cn("max-w-full min-w-0", props.variant === "danger" && "px-2")}
+      className="max-w-full min-w-0"
       onClick={props.onClick}
     >
       <span className="min-w-0 truncate">{props.children}</span>
@@ -541,7 +539,7 @@ function OptionButton({ option, primary, busy, onClick }: { option: ApprovalOpti
       disabled={busy !== null}
       loading={mine}
       title={option.label}
-      className={cn("max-w-full min-w-0", !primary && !allow && "px-2")}
+      className="max-w-full min-w-0"
       onClick={onClick}
     >
       <span className="min-w-0 truncate">{option.label}</span>
