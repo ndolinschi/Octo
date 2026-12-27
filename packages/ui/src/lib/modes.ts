@@ -124,7 +124,7 @@ export function sessionModeNote(modeId: string, option?: SessionModeInfo): strin
   if (canonical === "autopilot") return "Autopilot: a tool-less judge answers questions and continues until done.";
   if (option?.group === "mod") {
     const suffix = option.description ? ` — ${option.description}` : "";
-    return `Mod active: ${option.label}${suffix}`;
+    return `Custom mode: ${option.label}${suffix}`;
   }
   if (option?.group === "native" && option.description) {
     return `${option.label}: ${option.description}`;

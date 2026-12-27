@@ -544,9 +544,7 @@ export function ProjectDialog(props: { project?: Project; onClose(): void; onSub
               <label htmlFor={`${id}-code-mode`} className="text-sm font-medium text-fg">
                 Code Mode
               </label>
-              <p className="text-xs text-fg-3">
-                Expose a single sandboxed <code className="font-mono text-fg-2">run_code</code> TypeScript tool instead of individual tool definitions.
-              </p>
+              <p className="text-xs text-fg-3">Agents write one script instead of many tool calls. Uses fewer tokens.</p>
             </div>
             <Switch id={`${id}-code-mode`} label="Code Mode" checked={codeMode} onChange={setCodeMode} />
           </div>

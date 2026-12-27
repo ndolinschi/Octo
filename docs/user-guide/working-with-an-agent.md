@@ -7,7 +7,7 @@ agent and its model, never an id). A chip that is too narrow loses its label fir
 
 The mode pill in the composer controls what the agent may do for the current session (persisted per session). Press **Shift+Tab** in the box to cycle safe modes (**Default** → **Accept edits** → **Plan**), pick a mode from the menu, or use `/mode`.
 
-![Composer mode picker showing built-in modes, native ACP agent modes, and custom Mods](./assets/modes/01-mode-picker.png)
+![Composer mode picker showing built-in modes, native ACP agent modes, and custom modes](./assets/modes/01-mode-picker.png)
 
 | Mode | What the agent can do |
 | --- | --- |
@@ -15,9 +15,9 @@ The mode pill in the composer controls what the agent may do for the current ses
 | **Accept edits** | Auto-approves edits and writes inside project folders; still asks before shell commands and network fetches |
 | **Plan** | Read-only investigation; the answer is saved as a **plan** card with **Approve, ask before edits** and **Approve, accept edits** actions to switch modes and carry out the plan (the filled one matches the project's access setting) |
 | **Bypass permissions** | Auto-approves all actions in the session; never the default, skipped by **Shift+Tab**, and requires an explicit confirmation dialog (unavailable from paired remote devices) |
-| **Mods** | Custom modes configured in **Settings → Modes** or installed via plugins (`modes[]` in `plugin.json`) with custom instructions and `toolPolicy` allow/ask/deny rules per `toolKind` and path glob |
+| **Custom modes** | Modes configured in **Settings → Modes** or installed via plugins (`modes[]` in `plugin.json`) with custom instructions and `toolPolicy` allow/ask/deny rules per `toolKind` and path glob |
 
-Each entry in the mode picker indicates whether it is **Native** (synced directly with an external ACP agent's own mode via `session/set_mode` and `current_mode_update`) or **Enforced by Octo** (enforced by Octo's normalized tool-call pipeline, used for the built-in loop, Mods, and ACP agents without matching native modes; ACP native mode sync was verified with the scripted agent).
+The mode picker says **Enforced by Octo** once, under the heading it applies to, and marks the exceptions **Native** (synced directly with an external ACP agent's own mode via `session/set_mode` and `current_mode_update`). Enforced by Octo means enforced by Octo's normalized tool-call pipeline, used for the built-in loop, custom modes, and ACP agents without matching native modes (ACP native mode sync was verified with the scripted agent).
 
 ## Permission levels: Ask before edits, Accept edits, Bypass permissions
 

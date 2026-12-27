@@ -62,7 +62,7 @@ function ProjectCodeModeRow(props: { project: Project; update(id: string, patch:
       rowId="project-code-mode"
       title="Code Mode"
       htmlFor={id}
-      description="Replace individual tool schemas with a single sandboxed run_code TypeScript tool for this project."
+      description="Agents write one script instead of many tool calls. Uses fewer tokens."
       status={<SaveStatus state={saved} />}
       inlineControl
       control={

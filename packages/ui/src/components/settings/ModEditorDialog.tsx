@@ -59,8 +59,8 @@ export function ModEditorDialog(props: { initial?: ModeSpec; onClose(): void; on
 
   return (
     <Dialog
-      title={editing ? `Edit ${props.initial?.name ?? "mod"}` : "New mod"}
-      description="Mods share the exact manifest modes[] schema and can be exported as a plugin .zip."
+      title={editing ? `Edit ${props.initial?.name ?? "mode"}` : "New custom mode"}
+      description="A base mode with your own instructions and tool rules. You can export it as a plugin .zip."
       width="lg"
       onClose={() => {
         if (!busy) props.onClose();
@@ -71,7 +71,7 @@ export function ModEditorDialog(props: { initial?: ModeSpec; onClose(): void; on
             Cancel
           </Button>
           <Button variant="primary" size="sm" type="submit" form={id} loading={busy} disabled={busy}>
-            {editing ? "Save mod" : "Create mod"}
+            {editing ? "Save mode" : "Create mode"}
           </Button>
         </>
       }
@@ -112,22 +112,16 @@ export function ModEditorDialog(props: { initial?: ModeSpec; onClose(): void; on
 
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Base mode" htmlFor={`${id}-base`}>
-            <Select
-              id={`${id}-base`}
-              label="Base mode"
-              value={baseMode}
-              options={BASE_MODE_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
-              onChange={(v) => setBaseMode(v as BaseModeId)}
-            />
+            <Select id={`${id}-base`} label="Base mode" value={baseMode} options={BASE_MODE_OPTIONS} onChange={(v) => setBaseMode(v as BaseModeId)} />
           </Field>
           <Field label="Icon" htmlFor={`${id}-icon`} optional>
-            <Select id={`${id}-icon`} label="Icon" value={icon} options={ICON_OPTIONS.map((o) => ({ value: o.value, label: o.label }))} onChange={setIcon} />
+            <Select id={`${id}-icon`} label="Icon" value={icon} options={ICON_OPTIONS} onChange={setIcon} />
           </Field>
         </div>
 
         {baseMode === "bypass" && (
           <Notice tone="warn" form="block" title="Bypass base mode">
-            Switching a session into a bypass-based mod always requires explicit user confirmation.
+            Switching a session into a bypass-based mode always requires explicit user confirmation.
           </Notice>
         )}
 
@@ -136,7 +130,7 @@ export function ModEditorDialog(props: { initial?: ModeSpec; onClose(): void; on
             id={`${id}-prompt`}
             rows={3}
             value={systemPrompt}
-            placeholder="Instructions injected into the system prompt whenever this mod is active."
+            placeholder="Instructions injected into the system prompt whenever this mode is active."
             onChange={(e) => setSystemPrompt(e.target.value)}
           />
         </Field>

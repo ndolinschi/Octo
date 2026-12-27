@@ -54,7 +54,7 @@ export function ModesSection() {
       <SettingsGroup
         label="Local mods"
         id="row-modes-local"
-        footer="Local mods use the same modes[] schema as octo.plugin/v1 manifests and appear under Mods in every session's mode picker."
+        footer="Local mods use the same modes[] schema as octo.plugin/v1 manifests and appear under Custom modes in every session's mode picker."
       >
         {!modesApi ? (
           <SettingsRow title="Local mods require a compatible service" description="This connection does not expose the /v1/modes API." />
@@ -66,12 +66,12 @@ export function ModesSection() {
               description="Bundle a base permission mode, system prompt, and path-aware tool policy rules."
               control={
                 <Button variant="primary" size="sm" icon={Plus} disabled={health !== "online"} onClick={() => setEditor({ mode: "create" })}>
-                  New mod
+                  New mode
                 </Button>
               }
             />
             {health === "online" && (
-              <SettingsAddRow className="hidden max-settings:block" label="New mod" icon={Plus} onClick={() => setEditor({ mode: "create" })} />
+              <SettingsAddRow className="hidden max-settings:block" label="New mode" icon={Plus} onClick={() => setEditor({ mode: "create" })} />
             )}
             {actionNotice && (
               <div className="px-settings-inset py-2">
