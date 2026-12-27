@@ -17,7 +17,7 @@ The mode pill in the composer controls what the agent may do for the current ses
 | **Bypass permissions** | Auto-approves all actions in the session; never the default, skipped by **Shift+Tab**, and requires an explicit confirmation dialog (unavailable from paired remote devices) |
 | **Custom modes** | Modes configured in **Settings → Modes** or installed via plugins (`modes[]` in `plugin.json`) with custom instructions and `toolPolicy` allow/ask/deny rules per `toolKind` and path glob |
 
-The mode picker says **Enforced by Octo** once, under the heading it applies to, and marks the exceptions **Native** (synced directly with an external ACP agent's own mode via `session/set_mode` and `current_mode_update`). Enforced by Octo means enforced by Octo's normalized tool-call pipeline, used for the built-in loop, custom modes, and ACP agents without matching native modes (ACP native mode sync was verified with the scripted agent).
+The mode picker says **Enforced by Octo** once, under the heading it applies to, and marks the exceptions **Native**; when every built-in mode is the agent's own it says **Enforced by the agent** once instead. A native mode is synced directly with an external ACP agent's own mode via `session/set_mode` and `current_mode_update`. Enforced by Octo means enforced by Octo's normalized tool-call pipeline, used for the built-in loop, custom modes, and ACP agents without matching native modes (ACP native mode sync was verified with the scripted agent).
 
 ## Permission levels: Ask before edits, Accept edits, Bypass permissions
 

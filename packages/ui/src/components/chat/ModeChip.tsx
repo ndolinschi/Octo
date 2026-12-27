@@ -76,7 +76,7 @@ function detailForOption(m: SessionModeInfo): string | undefined {
 /**
  * Claude Code-style Mode pill & picker in the composer control row.
  * Displays built-in modes (Ask before edits, Accept edits, Plan, Bypass), native ACP modes, and custom
- * modes ("Enforced by Octo" once; `"Native"` marks the exceptions), and gates Bypass behind a confirmation dialog.
+ * modes ("Enforced by Octo" once, or "Enforced by the agent" when every built-in is native; `"Native"` marks the exceptions), and gates Bypass behind a confirmation dialog.
  */
 export function ModeChip(
   props: ChipProps & {
@@ -153,7 +153,7 @@ export function ModeChip(
     const natives = list.filter((m) => m.group === "native");
     const mods = list.filter((m) => m.group === "mod");
     const toRow = (m: SessionModeInfo): MenuItem => {
-      const detail = detailForOption(m);
+      const detail = builtinsByAgent && m.group === "builtin" ? undefined : detailForOption(m);
       return {
         id: m.id,
         label: m.label,
@@ -167,10 +167,13 @@ export function ModeChip(
     };
 
     const items: MenuItem[] = [{ id: "cap-modes", caption: "Modes", shortcut: "Shift+Tab" }];
-    // Said once, under the first heading it is true of; a row Octo does not enforce is marked "Native".
+    // Said once, under the first heading it is true of. All built-ins the agent's own: one line says so; else a row Octo does not
+    // enforce is marked "Native".
     const octoNote: MenuItem = { id: "cap-octo", caption: enforcementBadge("octo") };
     const builtinsByOcto = builtins.some((m) => m.enforcement === "octo");
+    const builtinsByAgent = builtins.length > 0 && builtins.every((m) => m.enforcement === "native");
     if (builtinsByOcto) items.push(octoNote);
+    if (builtinsByAgent) items.push({ id: "cap-agent", caption: "Enforced by the agent" });
     items.push(...builtins.map(toRow));
     if (natives.length > 0) {
       items.push({ id: "sep-native", separator: true }, { id: "cap-native", caption: "Agent modes" }, ...natives.map(toRow));

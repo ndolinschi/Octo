@@ -350,7 +350,7 @@ export const ComposerMenu = forwardRef<
     if (r && b) {
       const width = Math.min(b.width, window.innerWidth - 16);
       const gap = props.anchor.current === props.box.current ? GAP : CHIP_GAP;
-      const left = Math.max(8, Math.min(r.left, window.innerWidth - width - 8));
+      const left = Math.max(8, Math.min(b.left, window.innerWidth - width - 8));
       const below = r.top < 140 && window.innerHeight - r.bottom > r.top;
       const maxHeight = Math.max(120, below ? window.innerHeight - r.bottom - 14 : r.top - 14);
       setPos(below ? { left, top: r.bottom + gap, width, maxHeight } : { left, bottom: window.innerHeight - r.top + gap, width, maxHeight });
