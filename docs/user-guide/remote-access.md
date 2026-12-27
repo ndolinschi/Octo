@@ -55,7 +55,7 @@ Apple signing team: see [`apps/ios/README.md`](../../apps/ios/README.md).
 | | Tunnel, or Wi-Fi without Full workspace | Wi-Fi with Full workspace (LAN) |
 | --- | --- | --- |
 | Read projects, conversations, usage, sessions, search and the **contents of your project files** (not files that hold secrets, such as `.env` or private keys) | Yes | Yes |
-| Send messages, attach files, ask side questions, edit the queue, start and message sessions, change the mode | Yes | Yes |
+| Send messages, attach files, ask side questions, edit the queue, start and message sessions, change the mode (**Bypass permissions** can be turned on only on the computer) | Yes | Yes |
 | Answer a form, approve a plan, stop a running turn | Yes | Yes |
 | Answer an approval | **Allow or Deny, one request at a time** | Also **Always**, "for this request" and "Allow all" |
 | Edit, create, rename and delete files; revert changes | No | Yes |
