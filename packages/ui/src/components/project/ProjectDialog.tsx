@@ -117,6 +117,8 @@ export function ProjectDialog(props: { project?: Project; onClose(): void; onSub
   // Editing: models and Code Mode are set on the Models settings page only (it saves at once), so there is one place.
   const edited = JSON.stringify([name, description, instructions, folders.map((x) => x.path), access, maxDepth, budget, policy]);
   const [unedited] = useState(edited);
+  /** While editing with unsaved changes, anything that leaves for Settings says that it saves them. */
+  const saveFirst = editing && edited !== unedited ? "Save, then set models and Code Mode" : undefined;
   /** Leaving for Settings with unsaved changes saves them first. */
   const thenModels = useRef(false);
   const showModels = () => {
@@ -514,7 +516,7 @@ export function ProjectDialog(props: { project?: Project; onClose(): void; onSub
         </div>
         {editing && (
           <Button variant="quiet" iconEnd={ArrowRight} disabled={busy} className="-mt-3 -ml-3 w-fit" onClick={toModels}>
-            {edited === unedited ? "Models and Code Mode in Settings" : "Save, then set models and Code Mode"}
+            {saveFirst ?? "Models and Code Mode in Settings"}
           </Button>
         )}
         <Field
@@ -555,6 +557,7 @@ export function ProjectDialog(props: { project?: Project; onClose(): void; onSub
           <ModelNotice
             key={issue.text}
             issue={issue}
+            chooseLabel={saveFirst}
             onChoose={() => {
               if (editing) return toModels();
               setAdvanced(true);
