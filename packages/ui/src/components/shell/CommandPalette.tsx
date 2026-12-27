@@ -1,13 +1,13 @@
 import type { Agent, FileSearchMatch, GlobalSession } from "@octo/agent-client";
-import { CornerDownLeft, FolderGit2, X } from "lucide-react";
+import { CornerDownLeft, FolderGit2, House, Plus, X, type LucideIcon } from "lucide-react";
 import { useCallback, useDeferredValue, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
-import { sessionTriageOf } from "../../lib/triage";
+import { sessionTriageOf, TRIAGE_LABEL } from "../../lib/triage";
 import { formatRelative } from "../../lib/format";
 import { fieldScore, rankMatches } from "../../lib/match";
 import { openShortcuts } from "../../lib/openShortcuts";
 import { rankGroups } from "../../lib/matchMore";
-import { navigate, settingsHref } from "../../lib/route";
+import { navigate, navigateToBot, settingsHref } from "../../lib/route";
 import { focusSoon } from "../../lib/focus";
 import { cn } from "../../lib/cn";
 import { useMediaQuery, useScrollFade } from "../../lib/hooks";
@@ -17,6 +17,7 @@ import { palette as paletteGate } from "../../lib/typeahead";
 import { computerNameForProject } from "../../lib/sessions/computers";
 import { archivedSessions } from "../../lib/sessions/flat";
 import { useApp } from "../../state/app";
+import { useBotsNeedingYou } from "../../state/botTabs";
 import { useHost } from "../../state/host";
 import { useNav } from "../../state/nav";
 import { workspaceActions, workspaceTabs } from "../../state/workspace/paletteCommands";
@@ -27,17 +28,17 @@ import { useRequestSearch } from "../../state/requestSearch";
 import { Button } from "../primitives/Button";
 import { fileIcon } from "../primitives/fileIcons";
 import { Glyph } from "../primitives/Glyph";
+import { GLYPH } from "../primitives/glyphs";
 import { Highlight } from "../primitives/Highlight";
 import { IconButton } from "../primitives/IconButton";
 import { KeyHint } from "../primitives/KeyHint";
 import { usePresence } from "../primitives/Presence";
 import { SearchField } from "../primitives/SearchField";
 import { SectionHeader } from "../primitives/SectionHeader";
-import { Skeleton } from "../primitives/Skeleton";
 import { StateGlyph } from "../primitives/StateGlyph";
-import { agentGlyph, orchestratorGlyph, type GlyphState } from "../../lib/stateGlyph";
+import { agentGlyph, type GlyphState } from "../../lib/stateGlyph";
 import { projectRowLines } from "../../lib/orchestratorMore";
-import { isPending, useOrchestrators } from "../../state/orchestrators";
+import { useOrchestrators } from "../../state/orchestrators";
 import { useSessionIndex } from "../../state/sessionIndex";
 import { mainSessions, sessionGlyph, sessionMeta, sessionsBesideTabs, sessionTitle } from "../../lib/sessions/tree";
 import { useModal } from "../primitives/useModal";
@@ -72,8 +73,8 @@ type Item = {
   shortcut?: string | undefined;
   glyph?: GlyphState;
   filePath?: string;
-  isProject?: true;
-  pending?: true;
+  /** The row's kind (a tool's icon in the tab picker, a project); it takes the place of a state glyph. */
+  icon?: LucideIcon | undefined;
   run(): void;
 };
 type Group = { title: string; items: Item[] };
@@ -105,6 +106,10 @@ function recentProjects<P extends { id: string; updated_at: string }>(projects: 
     .slice(0, RECENT);
 }
 
+/** The icons of the app's own actions, as the sidebar draws them; the tool rows take the tab picker's (`GLYPH`). */
+const ACTION_ICON: Record<string, LucideIcon> = { home: House, new: Plus, settings: GLYPH.settings };
+const toolIcon = (id: string) => (id.startsWith("tool-") ? GLYPH[(id === "tool-plans" ? "plan" : id.slice(5)) as keyof typeof GLYPH] : undefined);
+
 /** Opens a settings section and, for a row, scrolls to it and focuses its control once the page has it. */
 function openSetting(section: string, row?: string) {
   window.location.hash = settingsHref(section);
@@ -121,7 +126,7 @@ function openSetting(section: string, row?: string) {
 
 /**
  * Ctrl/Cmd+K: one search modal over sessions, projects, files, tabs, requests, agents, settings, and actions,
- * with category filter tabs (←/→ or Tab), Needs attention + Recents empty-query sections, and keyboard hints footer.
+ * with category filter tabs (←/→ or Tab), Needs you + Recents empty-query sections, and keyboard hints footer.
  */
 export function CommandPalette(props: {
   /** NEW-7: which open this palette is (`lib/typeahead`): it takes only the keys held for it. */
@@ -156,6 +161,7 @@ export function CommandPalette(props: {
   const openProject = projects?.find((p) => p.id === props.openProjectId);
   const orchestrators = useOrchestrators(filesOnly ? null : projects);
   const sessionIndex = useSessionIndex(filesOnly ? null : projects);
+  const bots = useBotsNeedingYou();
   const [archivedRead, setArchivedRead] = useState<GlobalSession[]>([]);
   useEffect(() => {
     if (filesOnly) return;
@@ -341,10 +347,23 @@ export function CommandPalette(props: {
         : []),
     ];
     const actions: Item[] = [
-      ...(workspace?.actions ?? []).map((a) => ({ ...a, id: `w:${a.id}`, ...(phone ? { shortcut: undefined } : {}), run: go(a.run) })),
+      ...(workspace?.actions ?? []).map((a) => ({
+        ...a,
+        id: `w:${a.id}`,
+        icon: toolIcon(a.id),
+        ...(phone ? { shortcut: undefined } : {}),
+        run: go(a.run),
+      })),
       ...props.actions
         .filter((a) => !(phone && KEYBOARD_ONLY.has(`x:${a.id}`)))
-        .map((a) => ({ id: `x:${a.id}`, label: a.label, detail: a.hint, shortcut: phone ? undefined : a.shortcut, run: go(a.run) })),
+        .map((a) => ({
+          id: `x:${a.id}`,
+          label: a.label,
+          detail: a.hint,
+          shortcut: phone ? undefined : a.shortcut,
+          icon: ACTION_ICON[a.id],
+          run: go(a.run),
+        })),
       ...own,
     ];
     // Settings: each section, then the rows of the settings search (description and keywords are searched, not shown).
@@ -354,7 +373,8 @@ export function CommandPalette(props: {
       ...SECTIONS.filter((s) => !SETTINGS_INDEX.some((r) => r.title === s.label)).map((s) => ({
         id: `s:${s.id}`,
         label: s.label,
-        detail: "Settings",
+        // No detail: "Settings" (the group's title) is not a text to search.
+        icon: GLYPH.settings,
         run: go(() => openSetting(s.id)),
       })),
       ...SETTINGS_INDEX.filter((r) => r.id !== "shortcuts").map((r) => ({
@@ -362,6 +382,7 @@ export function CommandPalette(props: {
         label: r.title,
         detail: sectionLabel(r.section),
         search: `${r.description} ${r.keywords ?? ""} ${sectionLabel(r.section)}`,
+        icon: GLYPH.settings,
         run: go(() => openSetting(r.section, r.id)),
       })),
     ];
@@ -392,12 +413,9 @@ export function CommandPalette(props: {
       return {
         id: `p:${p.id}`,
         label: p.name,
-        isProject: true as const,
+        icon: FolderGit2,
         detail,
         ...(comp ? { search: comp } : {}),
-        ...(isPending(orchestrators.get(p.id) ?? { kind: "new" })
-          ? { pending: true as const }
-          : { glyph: orchestratorGlyph((orchestrators.get(p.id) ?? { kind: "idle" as const }).kind) }),
         run: go(() => navigate(p.id)),
       };
     });
@@ -432,20 +450,29 @@ export function CommandPalette(props: {
         run: go(() => navigate(s.project_id, null, s.id)),
       };
     });
-    const needsAttentionRows: Item[] = allMains
-      .filter((s) => sessionTriageOf(s, false, false) === "needs")
-      .slice(0, 4)
-      .map((s) => {
-        const comp = hostTag(s.project_id);
-        return {
-          id: `attn:${s.project_id}:${s.id}`,
-          label: sessionTitle(s),
-          detail: [comp, s.project_name].filter(Boolean).join(" · "),
-          ...(comp ? { search: comp } : {}),
-          glyph: sessionGlyph(s),
-          run: go(() => navigate(s.project_id, null, s.id)),
-        };
-      });
+    // "Needs you" lists what Home's tile and the status bar count, uncut: the sessions, the projects that need the person with
+    // no session in another group to say so, and the bots.
+    const active = sessionIndex.all.filter((s) => !s.archived && sessionTriageOf(s, false, false) !== "idle");
+    const needsRows: Item[] = [
+      ...allMains
+        .filter((s) => sessionTriageOf(s, false, false) === "needs")
+        .map((s) => {
+          const comp = hostTag(s.project_id);
+          return {
+            id: `attn:${s.project_id}:${s.id}`,
+            label: sessionTitle(s),
+            detail: [comp, s.project_name].filter(Boolean).join(" · "),
+            ...(comp ? { search: comp } : {}),
+            glyph: sessionGlyph(s),
+            run: go(() => navigate(s.project_id, null, s.id)),
+          };
+        }),
+      ...projectRows.filter((r) => {
+        const id = r.id.slice(2);
+        return orchestrators.get(id)?.kind === "needs" && !active.some((s) => s.project_id === id);
+      }),
+      ...bots.map((b) => ({ id: `bot:${b.id}`, label: b.name, detail: "Bot", glyph: b.glyph, run: go(() => navigateToBot(b.id)) })),
+    ];
     const recentSessionRows: Item[] = allMains
       .filter((s) => sessionTriageOf(s, false, false) !== "needs")
       .slice(0, 4)
@@ -468,6 +495,7 @@ export function CommandPalette(props: {
         return {
           id: `n:${p.id}`,
           label: `New session in ${p.name}`,
+          icon: Plus,
           ...(comp ? { detail: comp } : {}),
           search: `new session start conversation ${p.name} ${comp ?? ""}`,
           run: go(() => {
@@ -515,11 +543,10 @@ export function CommandPalette(props: {
 
     // Category-filtered views
     if (effectiveCategory === "sessions") {
-      const list = q ? rank(sessionRows, 20) : sessionRows.slice(0, 16);
-      const out: Group[] = [
-        ...(!q && needsAttentionRows.length > 0 ? [{ title: "Needs attention", items: needsAttentionRows }] : []),
-        { title: "Sessions", items: list },
-      ];
+      // With no query a session is listed once: the ones under "Needs you" leave "Sessions".
+      const above = new Set(needsRows.map((r) => r.id.replace("attn:", "ses:")));
+      const list = q ? rank(sessionRows, 20) : sessionRows.filter((r) => !above.has(r.id)).slice(0, 16);
+      const out: Group[] = [...(q ? [] : [{ title: TRIAGE_LABEL.needs, items: needsRows }]), { title: "Sessions", items: list }];
       return out.filter((g) => g.items.length);
     }
     if (effectiveCategory === "projects") {
@@ -550,13 +577,13 @@ export function CommandPalette(props: {
           { title: "Agents", items: rank(agentRows) },
         ]
       : [
-          { title: "Needs attention", items: needsAttentionRows },
+          { title: TRIAGE_LABEL.needs, items: needsRows },
           {
             title: "Recents",
-            items: [...recentSessionRows, ...recentProjects(projects ?? [], pid).flatMap((p) => projectRows.find((r) => r.id === `p:${p.id}`) ?? [])].slice(
-              0,
-              6,
-            ),
+            items: [
+              ...recentSessionRows,
+              ...recentProjects(projects ?? [], pid).flatMap((p) => projectRows.find((r) => r.id === `p:${p.id}` && !needsRows.includes(r)) ?? []),
+            ].slice(0, 6),
           },
           { title: "Actions", items: [...newSessionRows.slice(0, 1), ...SUGGESTED.flatMap((id) => actions.find((a) => a.id === id) ?? [])].slice(0, 5) },
         ];
@@ -568,6 +595,7 @@ export function CommandPalette(props: {
   }, [
     deferredQuery,
     effectiveCategory,
+    bots,
     projects,
     orchestrators,
     requests,
@@ -762,7 +790,7 @@ export function CommandPalette(props: {
                 {g.items.map((item, ii) => {
                   const i = offset + ii;
                   const isSelected = i === current;
-                  const FileIcon = item.filePath ? fileIcon(item.filePath) : null;
+                  const icon = item.filePath ? fileIcon(item.filePath) : item.icon;
                   const metaText = item.shortcut ?? item.detail;
                   return (
                     <div
@@ -793,17 +821,7 @@ export function CommandPalette(props: {
                       )}
                     >
                       <span className="grid size-4 shrink-0 place-items-center text-fg-3">
-                        {FileIcon ? (
-                          <Glyph icon={FileIcon} size={14} className="text-fg-3" />
-                        ) : item.isProject ? (
-                          <Glyph icon={FolderGit2} size={14} className="text-fg-3" />
-                        ) : item.glyph ? (
-                          <StateGlyph state={item.glyph} box={16} />
-                        ) : item.pending ? (
-                          <Skeleton shape="circle" className="size-3" />
-                        ) : (
-                          <span />
-                        )}
+                        {icon ? <Glyph icon={icon} size={14} /> : item.glyph ? <StateGlyph state={item.glyph} box={16} /> : null}
                       </span>
                       <span className="min-w-0 flex-1 truncate">
                         <Highlight text={item.label} query={highlightQuery} />
