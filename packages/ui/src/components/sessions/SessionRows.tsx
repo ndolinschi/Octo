@@ -69,7 +69,7 @@ const SessionRowItem = memo(
           run: () => menu.onArchive(s, !s.archived),
         });
       }
-      items.push({ id: "delete", label: "Delete", run: () => menu.onDelete(s) });
+      items.push({ id: "delete", label: "Delete", danger: true, run: () => menu.onDelete(s) });
     }
     return (
       <ListRow

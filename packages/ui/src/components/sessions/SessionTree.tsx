@@ -180,7 +180,6 @@ export function SessionTree(props: SessionTreeProps) {
     });
   };
   const menuItems = (s: GlobalSession): MenuItem[] => {
-    const project = props.mode === "sessions" && !device ? ordered?.find((p) => p.id === s.project_id) : undefined;
     const projectSessions = index.byProject.get(s.project_id) ?? [];
     const items: MenuItem[] = [{ id: "rename", label: "Rename", run: () => setRenaming(sessionItemKey(s.project_id, s.id)) }];
     if (s.project_id === props.activeProjectId) items.push({ id: "tab", label: "Open in new tab", run: () => nav.workspace()?.openSession(s.id) });
@@ -201,9 +200,8 @@ export function SessionTree(props: SessionTreeProps) {
           }),
       });
     }
-    if (bridge.deleteSession || project) items.push({ id: "sep", separator: true });
-    if (bridge.deleteSession) items.push({ id: "delete", label: project ? "Delete session…" : "Delete…", run: () => setDeleting(s) });
-    if (project) items.push({ id: "delete-project", label: "Delete project…", sub: project.name, run: () => setDeletingProject(project) });
+    // No project action here (D23): deleting a project is on the project's own row, Home and its settings.
+    if (bridge.deleteSession) items.push({ id: "sep", separator: true }, { id: "delete", label: "Delete session…", danger: true, run: () => setDeleting(s) });
     return items;
   };
   const menuPoint = (e: MouseEvent | KeyboardEvent, el?: HTMLElement | null) => {
@@ -250,7 +248,7 @@ export function SessionTree(props: SessionTreeProps) {
     ...(!device
       ? [
           { id: "sep-del", separator: true as const },
-          { id: "delete", label: "Delete project…", run: () => setDeletingProject(m.project) },
+          { id: "delete", label: "Delete project…", danger: true, run: () => setDeletingProject(m.project) },
         ]
       : []),
   ];
