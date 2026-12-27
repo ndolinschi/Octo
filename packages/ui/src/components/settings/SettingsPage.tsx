@@ -344,7 +344,16 @@ function Results({
                 {results
                   .filter((r) => r.section === s.id)
                   .map((r) => (
-                    <ListRow key={r.id} size="lg" inset="md" title={r.title} description={r.description} onClick={() => onOpen(r)} />
+                    <ListRow
+                      key={r.id}
+                      size="lg"
+                      inset="md"
+                      title={r.title}
+                      description={r.description}
+                      onClick={() => onOpen(r)}
+                      // A result is as tall as the settings row it leads to (min-height, not padding: the whole row is the button).
+                      className="min-h-settings-row"
+                    />
                   ))}
               </ListFrame>
             </section>

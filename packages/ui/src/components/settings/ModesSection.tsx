@@ -54,25 +54,12 @@ export function ModesSection() {
       <SettingsGroup
         label="Local modes"
         id="row-modes-local"
-        footer="Local modes use the same modes[] schema as octo.plugin/v1 manifests and appear under Custom modes in every session's mode picker."
+        footer="Your modes appear under Custom modes in the mode menu. Export one as a plugin to share it."
       >
         {!modesApi ? (
           <SettingsRow title="Local modes require a compatible service" description="This connection does not expose the /v1/modes API." />
         ) : (
           <>
-            <SettingsRow
-              className="max-settings:hidden"
-              title="Custom modes"
-              description="Bundle a base permission mode, system prompt, and path-aware tool policy rules."
-              control={
-                <Button variant="primary" size="sm" icon={Plus} disabled={health !== "online"} onClick={() => setEditor({ mode: "create" })}>
-                  New mode
-                </Button>
-              }
-            />
-            {health === "online" && (
-              <SettingsAddRow className="hidden max-settings:block" label="New mode" icon={Plus} onClick={() => setEditor({ mode: "create" })} />
-            )}
             {actionNotice && (
               <div className="px-settings-inset py-2">
                 <Notice tone={actionNotice.tone}>{actionNotice.text}</Notice>
@@ -109,17 +96,18 @@ export function ModesSection() {
                 />
               ))
             )}
+            {health === "online" && <SettingsAddRow label="New mode" icon={Plus} onClick={() => setEditor({ mode: "create" })} />}
           </>
         )}
       </SettingsGroup>
 
-      <SettingsGroup label="Plugin modes" footer="Installed plugins can contribute modes in their plugin.json manifest.">
+      <SettingsGroup label="Plugin modes" footer="Modes that come with your plugins.">
         {load.status === "ready" && load.plugin.length > 0 ? (
           load.plugin.map((mod) => <PluginModRow key={`${mod.pluginId}:${mod.id}`} mod={mod} />)
         ) : (
           <SettingsRow
             title="No plugin modes active"
-            description="Enable a plugin with modes[] in Settings -> Plugins to use shared team or community modes."
+            description="Turn on a plugin that has modes in Plugins."
             control={
               <Button variant="quiet" size="sm" onClick={() => (window.location.hash = settingsHref("plugins"))}>
                 Open Plugins
@@ -144,17 +132,15 @@ export function ModesSection() {
             }}
             footer={
               <>
-                <Button variant="quiet" size="sm" disabled={deleting} onClick={() => setConfirmDelete(null)}>
+                <Button variant="quiet" disabled={deleting} onClick={() => setConfirmDelete(null)}>
                   Cancel
                 </Button>
-                <Button variant="danger" size="sm" loading={deleting} disabled={deleting} onClick={() => void runDelete(confirmDelete)}>
+                <Button variant="danger" loading={deleting} disabled={deleting} onClick={() => void runDelete(confirmDelete)}>
                   Delete mode
                 </Button>
               </>
             }
-          >
-            <p className="font-mono text-xs text-fg-3">{confirmDelete.id}</p>
-          </Dialog>
+          />
         )}
       </Presence>
     </div>

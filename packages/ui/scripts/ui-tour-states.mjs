@@ -95,7 +95,7 @@ async function chooseMode(page, mode) {
 async function openProvider(page, label) {
   const more = page.getByText(/more providers? can be added/).filter({ visible: true });
   if (await more.count()) {
-    await page.getByRole("button", { name: "Show", exact: true }).filter({ visible: true }).first().click();
+    await page.getByRole("button", { name: "Show more providers", exact: true }).filter({ visible: true }).first().click();
     await page.waitForTimeout(400);
   }
   const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

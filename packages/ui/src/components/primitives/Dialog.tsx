@@ -22,7 +22,7 @@ export type DialogProps = {
   title: string;
   description?: string;
   onClose(): void;
-  children: ReactNode;
+  children?: ReactNode;
   footer?: ReactNode;
   /** `xl`: 720px, a two-column reference whose rows must stay on one line (the shortcut list). */
   width?: "sm" | "md" | "lg" | "xl";
@@ -101,7 +101,7 @@ export function DialogFrame(
         {props.footer && (
           <div
             className={cn(
-              "flex shrink-0 flex-wrap items-center justify-end gap-2 px-4 pt-3 pb-4 max-[420px]:flex-col-reverse max-[420px]:flex-nowrap max-[420px]:items-stretch sm:px-5 sm:pb-5",
+              "mt-auto flex shrink-0 flex-wrap items-center justify-end gap-2 px-4 pt-3 pb-4 max-[420px]:flex-col-reverse max-[420px]:flex-nowrap max-[420px]:items-stretch sm:px-5 sm:pb-5",
               edges.bottom && "shadow-[inset_0_1px_0_var(--octo-line)]",
             )}
           >

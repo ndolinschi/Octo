@@ -736,7 +736,7 @@ const STATES = [
       try {
         await page.locator("#row-provider-claude-code").waitFor({ timeout: T });
         const notSetUp = page.getByRole("region", { name: "Not set up" });
-        const folded = notSetUp.getByRole("button", { name: "Show" });
+        const folded = notSetUp.getByRole("button", { name: "Show more providers" });
         if (await folded.count()) await folded.click({ timeout: T });
         await page.locator("#row-provider-api").getByRole("button", { name: /^Show/ }).click({ timeout: T });
       } catch {
@@ -903,7 +903,11 @@ const STATES = [
     async run(page, ctx) {
       await openProjectSettings(page, ctx);
       try {
-        await page.getByRole("dialog").getByRole("button", { name: /^(Models and Code Mode in Settings|Choose another model)$/ }).first().click({ timeout: T });
+        await page
+          .getByRole("dialog")
+          .getByRole("button", { name: /^(Models and Code Mode in Settings|Choose another model)$/ })
+          .first()
+          .click({ timeout: T });
         await page.locator("[data-settings]").waitFor({ timeout: T });
       } catch {
         skip("the project's models did not open in Settings");
