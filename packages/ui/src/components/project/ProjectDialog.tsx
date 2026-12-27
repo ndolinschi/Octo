@@ -122,6 +122,7 @@ export function ProjectDialog(props: { project?: Project; onClose(): void; onSub
   const saveFirst = editing && edited !== unedited ? "Save, then set models and Code Mode" : undefined;
   /** Leaving for Settings with unsaved changes saves them first. */
   const thenModels = useRef(false);
+  const formRef = useRef<HTMLFormElement>(null);
   const showModels = () => {
     props.onClose();
     openProjectModels();
@@ -129,7 +130,7 @@ export function ProjectDialog(props: { project?: Project; onClose(): void; onSub
   const toModels = () => {
     if (edited === unedited) return showModels();
     thenModels.current = true;
-    document.querySelector<HTMLFormElement>(`[id="${id}"]`)?.requestSubmit();
+    formRef.current?.requestSubmit();
   };
   const live = useRef<Draft>({ name, nameTouched, description, instructions, folders });
   live.current = { name, nameTouched, description, instructions, folders };
@@ -297,7 +298,7 @@ export function ProjectDialog(props: { project?: Project; onClose(): void; onSub
         )
       }
     >
-      <form id={id} onSubmit={submit} noValidate className="@container flex flex-col gap-6">
+      <form ref={formRef} id={id} onSubmit={submit} noValidate className="@container flex flex-col gap-6">
         {hadDraft && (
           <p className="-mb-3 flex flex-wrap items-center gap-1.5 text-xs text-fg-3">
             Your earlier draft is back.
