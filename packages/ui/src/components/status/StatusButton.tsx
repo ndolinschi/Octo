@@ -9,14 +9,9 @@ export function StatusButton({ warning, className, ...rest }: Omit<ButtonProps, 
   return (
     <Button
       data-status-item
-      variant="quiet"
+      variant={warning === "err" ? "danger" : (warning ?? "quiet")}
       size="xs"
-      className={cn(
-        "min-w-0 tabular-nums touch:h-ctl-lg",
-        warning === "warn" && "text-warn hover:text-warn",
-        warning === "err" && "text-err hover:text-err",
-        className,
-      )}
+      className={cn("min-w-0 tabular-nums touch:h-ctl-lg", className)}
       {...rest}
     />
   );
