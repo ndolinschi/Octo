@@ -93,13 +93,15 @@ export function netIds(file: Pick<FileChangeSummary, "change_ids">): { first: nu
   return first === undefined || last === undefined ? null : { first, last };
 }
 
-/** `revertable`: without a diff, whether the harness still holds what a revert needs (a created file needs nothing). */
+/** `revertable`: without a diff, whether the harness still holds what a revert needs (a change that created the file needs nothing). */
 export type NetDiff = { before: string; after: string } | { unavailable: string; revertable: boolean };
 
 /** First before → last after; a created file diffs against nothing, a deleted one to nothing. */
 export function netDiff(file: Pick<FileChangeSummary, "kind" | "note">, first: ChangeDetail, last: ChangeDetail): NetDiff {
   const why = noteText(file.note) ?? noteText(first.note) ?? noteText(last.note);
-  const none = { unavailable: why ?? "No diff is available for this change.", revertable: file.kind === "created" || first.before !== null };
+  // A revert undoes the changes newest first, so the later one needs its earlier content even when the row says "created".
+  const kept = (c: ChangeDetail) => c.kind === "created" || c.before !== null;
+  const none = { unavailable: why ?? "No diff is available for this change.", revertable: kept(first) && kept(last) };
   if (!first.diff_available || !last.diff_available) return none;
   const before = file.kind === "created" ? "" : first.before;
   const after = file.kind === "deleted" ? "" : last.after;

@@ -170,7 +170,18 @@ test("changes: without a diff, revert is offered only where the earlier content 
   for (const note of ["binary", "too_large", "no_preimage", "pruned"] as const) assert.equal(revertable("modified", note), false, note);
   // A text file that became binary: the earlier text was kept.
   assert.equal(revertable("modified", "binary", detail({ before: "text", after: null, diff_available: false })), true);
-  assert.equal(revertable("created", "binary"), true);
+  assert.equal(revertable("created", "binary", detail({ ...gone, kind: "created" })), true);
+});
+
+test("changes: a binary file created and then changed in one request cannot be reverted; one created change can", () => {
+  const gone = { before: null, after: null, diff_available: false };
+  const created = detail({ ...gone, kind: "created", note: "binary" });
+  const revertable = (last: typeof created) => {
+    const d = netDiff({ kind: "created", note: "binary" }, created, last);
+    return "revertable" in d && d.revertable;
+  };
+  assert.equal(revertable(detail({ ...gone, note: "no_preimage" })), false);
+  assert.equal(revertable(created), true);
 });
 
 test("changes: 409s become a next step; sources and layout", () => {
