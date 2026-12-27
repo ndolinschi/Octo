@@ -32,7 +32,7 @@ const DEFAULT_REVIEW: ReviewConfig = { commands: [], mechanical_globs: [], prefe
  * (decisions 74, 78): one project at a time; the harness validates, the form says why before it saves.
  */
 export function CommandsSection({ projectId }: { projectId: string | null }) {
-  const { details, update, retry } = useProjectDetails();
+  const { details, update, retry } = useProjectDetails(projectId);
   // B10: the same scope menu as Models, Memory and Budget (hooks before the early returns).
   const { sorted, project, choose } = useProjectScope(details.status === "ready" ? details.projects : [], projectId);
   return (

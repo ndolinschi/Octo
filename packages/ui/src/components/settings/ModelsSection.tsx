@@ -28,7 +28,7 @@ export function ModelsSection(props: { projectId?: string | null }) {
   const bridge = useAppBridge();
   const providers = useProviders(bridge);
   const harness = useHarnessSettings();
-  const { details, update } = useProjectDetails();
+  const { details, update } = useProjectDetails(props.projectId ?? null);
   const [scope, setScope] = useState<Scope>(() => (modelsScopeRequest.project ? "project" : "defaults"));
   useEffect(() => {
     modelsScopeRequest.project = false;

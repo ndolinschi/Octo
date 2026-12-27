@@ -33,7 +33,7 @@ const BUDGET_FOOTER =
  * 2. `API rate limits` (shared `LimitsList` with humanized provider names, 4px meters, live countdowns, and Stale badges).
  */
 export function UsageSection({ projectId }: { projectId: string | null }) {
-  const { details, update, retry } = useProjectDetails();
+  const { details, update, retry } = useProjectDetails(projectId);
   const [allTimeCost, setAllTimeCost] = useState<Record<string, number | null>>({});
   // Re-test 4 (CLS 0.30 at 640px): the table's rows, the limits and the budget arrive at different times. Everything under
   // the table waits (mounted, hidden) until all three have answered, then appears at once, so nothing on screen moves;
