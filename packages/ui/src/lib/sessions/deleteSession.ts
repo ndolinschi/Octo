@@ -172,6 +172,11 @@ export async function archiveSessionCleanly(
   return { session, replacementId };
 }
 
+/** Whether "Undo" goes back to the archived session: only if it was on screen and the person is still where the archive put them. */
+export function reopensOnUndo(wasOpen: boolean, replacementId: string | null, currentSession: string | null): boolean {
+  return wasOpen && replacementId !== null && currentSession === replacementId;
+}
+
 /** The "Undo" of an archive: unarchives, then gives back the default the archive passed on to another session. */
 export async function unarchiveSession(bridge: Bridge, projectId: string, sessionId: string, wasDefault: boolean): Promise<void> {
   await bridge.patchSession?.(projectId, sessionId, { archived: false });

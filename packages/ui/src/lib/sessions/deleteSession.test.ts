@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { BridgeError, type Bridge, type ProjectSession } from "@octo/agent-client";
-import { archiveSessionCleanly, canArchiveSession, deleteSessionCleanly, unarchiveSession } from "./deleteSession";
+import { archiveSessionCleanly, canArchiveSession, deleteSessionCleanly, reopensOnUndo, unarchiveSession } from "./deleteSession";
 
 function makeSession(overrides: Partial<ProjectSession> & { id: string }): ProjectSession {
   return {
@@ -232,4 +232,11 @@ test("unarchiveSession restores the default only when the archive had passed it 
   await unarchiveSession(bridge, "p", "a", false);
   await unarchiveSession(bridge, "p", "b", true);
   assert.deepEqual(calls, ["patch a false", "patch b false", "default b"]);
+});
+
+test("Undo reopens the archived session only if it was on screen and the person has not moved", () => {
+  assert.equal(reopensOnUndo(true, "next", "next"), true);
+  assert.equal(reopensOnUndo(false, "next", "next"), false); // already on the replacement
+  assert.equal(reopensOnUndo(true, "next", "other"), false);
+  assert.equal(reopensOnUndo(true, null, null), false);
 });

@@ -14,7 +14,7 @@ import { hrefFor, navigate } from "../../lib/route";
 import { useRovingRows } from "../../lib/rovingRows";
 import { computerSectionLabel, groupByComputer, parseClosedComputers, sessionItemKey } from "../../lib/sessions/computers";
 import { createAndOpenSession } from "../../lib/sessions/createSession";
-import { archiveSessionCleanly, canArchiveSession, deleteSessionCleanly, unarchiveSession } from "../../lib/sessions/deleteSession";
+import { archiveSessionCleanly, canArchiveSession, deleteSessionCleanly, reopensOnUndo, unarchiveSession } from "../../lib/sessions/deleteSession";
 import { canMoveToWorktree, deleteCopy, failureText, sessionWorkspaceLabel } from "../../lib/sessions/model";
 import { hasSessionMessages, isLive, sessionGlyph, sessionMeta, sessionTitle } from "../../lib/sessions/tree";
 import { isOpen, parseOpen, projectSummary, treeKey, TREE_ALL, type KeyRow } from "../../lib/sessions/treeRows";
@@ -111,7 +111,7 @@ export function SessionTree(props: SessionTreeProps) {
   const [error, setError] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [archived, setArchived] = useState<{ session: GlobalSession; replacementId: string | null } | null>(null);
+  const [archived, setArchived] = useState<{ session: GlobalSession; replacementId: string | null; wasOpen: boolean } | null>(null);
   useEffect(() => {
     if (!archived) return;
     const timer = window.setTimeout(() => setArchived(null), UNDO_MS);
@@ -171,12 +171,11 @@ export function SessionTree(props: SessionTreeProps) {
     if (ws?.showSession) ws.showSession(sessionId);
     else navigate(projectId, null, sessionId);
   };
-  const undoArchive = ({ session: s, replacementId }: NonNullable<typeof archived>) => {
+  const undoArchive = ({ session: s, replacementId, wasOpen }: NonNullable<typeof archived>) => {
     setArchived(null);
     void act(async () => {
       await unarchiveSession(bridge, s.project_id, s.id, replacementId !== null);
-      // Back to it only if the person is still where the archive put them.
-      if (replacementId !== null && s.project_id === props.activeProjectId && currentSession === replacementId) showSession(s.project_id, s.id);
+      if (s.project_id === props.activeProjectId && reopensOnUndo(wasOpen, replacementId, currentSession)) showSession(s.project_id, s.id);
     });
   };
   const menuItems = (s: GlobalSession): MenuItem[] => {
@@ -194,9 +193,10 @@ export function SessionTree(props: SessionTreeProps) {
         label: "Archive",
         run: () =>
           void act(async () => {
+            const wasOpen = s.project_id === props.activeProjectId && s.id === currentSession;
             const res = await archiveSessionCleanly(bridge, s.project_id, s, projectSessions);
-            setArchived({ session: s, replacementId: res.replacementId });
-            if (s.project_id === props.activeProjectId && s.id === currentSession && res.replacementId) showSession(s.project_id, res.replacementId);
+            setArchived({ session: s, replacementId: res.replacementId, wasOpen });
+            if (wasOpen && res.replacementId) showSession(s.project_id, res.replacementId);
           }),
       });
     }
