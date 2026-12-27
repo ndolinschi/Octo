@@ -126,7 +126,7 @@ export function SettingsRow(props: {
   inlineControl?: boolean;
   /**
    * S1: identity rows (bots, providers, commands, mods, integrations): a three-column grid with the tile centred in the row
-   * (top-aligned to the title under the settings breakpoint), truncated subline, and trailing actions that never wrap to a third line under the settings breakpoint.
+   * (top-aligned to the title under the settings breakpoint), truncated subline, and trailing actions centred on the same line, that never wrap to a third line under the settings breakpoint.
    */
   actionRow?: boolean;
   /** S1/S2: the row opens something; the title block is a button (controls keep their own hit targets). */
@@ -134,7 +134,7 @@ export function SettingsRow(props: {
   activateLabel?: string;
   /** S2: hide the explanation under the settings breakpoint (add rows). */
   hideDescriptionOnNarrow?: boolean;
-  /** S3: draw `status` on the title line (trailing chip) instead of beside the control on narrow widths. */
+  /** S3: under the settings breakpoint draw an `actionRow`'s `status` on the title line instead of beside the control. */
   statusOnTitle?: boolean;
   /** A long explanation behind a "?" (decision 59). */
   help?: string | undefined;
@@ -206,7 +206,7 @@ function ActionSettingsRow(props: {
         ) : (
           <div className="min-w-0 flex-1">{titleInner}</div>
         )}
-        {titleStatus && <span className="flex shrink-0 items-center empty:hidden">{titleStatus}</span>}
+        {titleStatus && <span className="flex shrink-0 items-center empty:hidden settings:hidden">{titleStatus}</span>}
       </div>
       {!one && (
         <div
@@ -241,14 +241,16 @@ function ActionSettingsRow(props: {
       <div className={cn("min-w-0 flex-1", one && "self-center max-settings:row-span-2", hasLeading ? "max-settings:col-start-2" : "max-settings:col-start-1")}>
         {body}
       </div>
-      {(props.control || trailStatus) && (
+      {(props.control || props.status) && (
         <div
           data-settings-control
           className={cn(
-            "flex shrink-0 flex-nowrap items-center justify-end gap-1.5 self-start",
+            "flex shrink-0 flex-nowrap items-center justify-end gap-1.5 self-center max-settings:self-start",
             hasLeading ? "max-settings:col-start-3 max-settings:row-start-1" : "max-settings:col-start-2 max-settings:row-start-1",
           )}
         >
+          {/* From the breakpoint up a title-line status sits here, on the row's middle line with the control. */}
+          {titleStatus && <span className="flex shrink-0 items-center empty:hidden max-settings:hidden">{titleStatus}</span>}
           {props.statusOrder === "before" && trailStatus}
           {props.control}
           {props.statusOrder !== "before" && trailStatus}
