@@ -2,7 +2,7 @@ import type { GlobalSession } from "@octo/agent-client";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { sessionItemKey } from "./computers";
-import { archivedSessions, byProject, flatSessions, pinNeedsYou, treeSessions, withOpenSession } from "./flat";
+import { archivedSessions, flatSessions, pinNeedsYou, treeSessions, withOpenSession } from "./flat";
 
 test("pinNeedsYou puts waiting and failed sessions first, each group in the list's order", () => {
   const list = [
@@ -115,13 +115,5 @@ test("flatSessions orders by start, not activity, so rows do not swap as session
   assert.deepEqual(
     flatSessions([older, tieB, newer, tieA], null).map((s) => s.id),
     ["new", "t-a", "t-b", "old"],
-  );
-});
-
-test("byProject keeps a project's rows together, projects by their newest session, order inside unchanged (decision 102)", () => {
-  const list = [g("a1", "a", 4), g("b1", "b", 3), g("a2", "a", 2), g("b2", "b", 1)];
-  assert.deepEqual(
-    byProject(list).map((s) => s.id),
-    ["a1", "a2", "b1", "b2"],
   );
 });

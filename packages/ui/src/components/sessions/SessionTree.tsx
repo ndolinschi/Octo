@@ -1,6 +1,6 @@
 import type { GlobalSession, ProjectSummary } from "@octo/agent-client";
 import { ChevronRight, Ellipsis, GitBranch, Plus, RefreshCw } from "lucide-react";
-import { Fragment, lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { cn } from "../../lib/cn";
 import { usePhone } from "../../lib/phone";
 import { CLOCK_SIDEBAR_MS } from "../../lib/constants";
@@ -414,7 +414,7 @@ export function SessionTree(props: SessionTreeProps) {
     [toggle, onPickRef],
   );
 
-  const renderSessionRow = (s: GlobalSession, inTree: boolean, pinned = false) => {
+  const renderSessionRow = (s: GlobalSession, inTree: boolean) => {
     const sk = sessionItemKey(s.project_id, s.id);
     return (
       <TreeSessionRow
@@ -422,9 +422,8 @@ export function SessionTree(props: SessionTreeProps) {
         rowKey={sk}
         session={s}
         inTree={inTree}
-        // Decision 102: a title takes its whole row; the project is the group's caption (and the tooltip). A "New session" pinned
-        // on top names it: its title says nothing.
-        showProject={!inTree && pinned && sessionTitle(s) === "New session"}
+        // The open project's name is already on screen: its rows give that room to the title. A "New session" keeps it.
+        showProject={!inTree && (s.project_id !== props.activeProjectId || !hasSessionMessages(s))}
         selected={s.project_id === props.activeProjectId && s.id === currentSession}
         renaming={renaming === sk}
         now={now}
@@ -483,25 +482,17 @@ export function SessionTree(props: SessionTreeProps) {
       </li>
     ));
 
-  const renderFlatSessions = (sectionPinned: { needs: GlobalSession[]; rest: GlobalSession[] }, canCreateHere: boolean) => (
+  const renderFlatSessions = (sectionPinned: { needs: GlobalSession[]; rest: GlobalSession[] }, sectionFlat: GlobalSession[]) => (
     <>
       {sectionPinned.needs.length > 0 && (
         <>
           {/* Decision F3: Home's "Needs you" pinned on top, captioned like the section; no caption when nothing needs you. */}
           <GroupCaption first>Needs you</GroupCaption>
-          {sectionPinned.needs.map((s) => renderSessionRow(s, false, true))}
+          {sectionPinned.needs.map((s) => renderSessionRow(s, false))}
+          {sectionPinned.rest.length > 0 && <GroupCaption>Other sessions</GroupCaption>}
         </>
       )}
-      {sectionPinned.rest.map((s, i) => (
-        <Fragment key={sessionItemKey(s.project_id, s.id)}>
-          {sectionPinned.rest[i - 1]?.project_id !== s.project_id && (
-            <GroupCaption first={i === 0 && sectionPinned.needs.length === 0} onNew={canCreateHere ? () => createSession(s.project_id) : undefined}>
-              {s.project_name || "Project"}
-            </GroupCaption>
-          )}
-          {renderSessionRow(s, false)}
-        </Fragment>
-      ))}
+      {(sectionPinned.needs.length > 0 ? sectionPinned.rest : sectionFlat).map((s) => renderSessionRow(s, false))}
     </>
   );
 
@@ -642,7 +633,7 @@ export function SessionTree(props: SessionTreeProps) {
                           </li>
                         ) : props.mode === "sessions" ? (
                           <>
-                            {!sessionsLoading && renderFlatSessions(sec.pinned, canCreateHere)}
+                            {!sessionsLoading && renderFlatSessions(sec.pinned, sec.flat)}
                             {!loading && !sessionsLoading && index.loaded && sec.flat.length === 0 && (
                               <li role="none" data-sessions-empty className="flex h-ctl-sm items-center px-2 text-xs text-fg-3">
                                 {sec.projects.length === 0 ? "No projects yet" : "No sessions yet"}
@@ -668,7 +659,7 @@ export function SessionTree(props: SessionTreeProps) {
           })
         ) : props.mode === "sessions" ? (
           <>
-            {!sessionsLoading && renderFlatSessions(pinned, props.canCreate)}
+            {!sessionsLoading && renderFlatSessions(pinned, flat)}
             {!loading && !sessionsLoading && index.loaded && (projects?.length ?? 0) > 0 && flat.length === 0 && (
               <li role="none" data-sessions-empty className="flex h-ctl-sm items-center px-2 text-xs text-fg-3">
                 No sessions yet
@@ -859,28 +850,10 @@ function rowId(kind: "p" | "s" | "m", id: string): string {
  * on the rows' glyph column. Every caption
  * sits 12px under what is above it: the first one 8px plus the section caption's own 4px bottom margin (flex margins do not collapse).
  */
-function GroupCaption(props: { first?: boolean; onNew?: (() => void) | undefined; children: string }) {
+function GroupCaption(props: { first?: boolean; children: string }) {
   return (
-    <li
-      role="none"
-      data-group-caption
-      className={cn("group/cap flex h-ctl-xs items-center gap-2 pr-1 pl-2 text-xs text-fg-3", props.first ? "mt-1 mb-1" : "mt-2 mb-1")}
-    >
-      <span aria-hidden className="min-w-0 flex-1 truncate">
-        {props.children}
-      </span>
-      {/* The pointer's way, as a tree row's "+" (the keyboard's: "New session" in the section's header, or the composer's project). */}
-      {props.onNew && (
-        <IconButton
-          icon={Plus}
-          size="xs"
-          tabIndex={-1}
-          aria-hidden="true"
-          label={`New session in ${props.children}`}
-          className="opacity-0 transition-opacity duration-fast group-hover/cap:opacity-100 touch:opacity-100"
-          onClick={props.onNew}
-        />
-      )}
+    <li role="none" data-group-caption className={cn("flex h-5 items-center pl-2 text-xs text-fg-3", props.first ? "mt-2 mb-1" : "mt-3 mb-1")}>
+      <span aria-hidden>{props.children}</span>
     </li>
   );
 }

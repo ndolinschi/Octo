@@ -25,11 +25,11 @@ the reason and the path of any backup; Octo leaves the file untouched ([Troubles
 A **session** is one conversation with an agent in a project. A project has as many as you like.
 
 - **Every session is open and can run at the same time.** The sidebar is a tree of projects and their sessions (Settings →
-  General → "Sidebar shows" switches to projects only, or a list of sessions under their project's name). A session that waits for you or failed is
+  General → "Sidebar shows" switches to projects only, or a flat list of sessions). A session that waits for you or failed is
   listed first in the flat view.
 - **From Home**: type what you want under "What should we work on?", pick the project next to it and press Enter. Octo starts a
   new session there with that request and opens it.
-- **New session** makes an empty one. In the list of sessions, point at a project's name and press **+** to start one there. A session's title comes from its first request; "New session" is the title until then.
+- **New session** makes an empty one. A session's title comes from its first request; "New session" is the title until then.
 - **Running limits.** A project runs at most 3 turns at once and Octo at most 6 across all projects
   (`HARNESS_MAX_RUNNING_SESSIONS`). A further message waits in its session's queue and says "Waiting for a free slot".
 - **Default session.** The default is where a message goes when no session is named. **Make default** (the session's menu)
