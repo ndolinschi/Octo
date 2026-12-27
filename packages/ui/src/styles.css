@@ -2937,7 +2937,7 @@ svg.lucide :where(path, circle, rect, line, polyline, polygon, ellipse) {
   padding-block: 8px;
 }
 [data-phone] :is([data-v7-approval], [data-v7-approval-group]) h3 {
-  flex: 1 1 8rem;
+  flex: 1 1 4rem;
   min-width: 8ch;
   white-space: normal;
   overflow: visible;
