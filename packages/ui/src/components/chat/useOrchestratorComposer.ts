@@ -19,7 +19,7 @@ import { slot, type TabMemory } from "../../state/workspace/tabMemory";
 import type { TabId } from "../../state/workspace/layout";
 import { useSessionScope } from "../../state/session";
 import { useHost } from "../../state/host";
-import { deviceMay } from "../../lib/remoteDevice";
+import { deviceMay, deviceMayWorkspace } from "../../lib/remoteDevice";
 import { getStagedDesignNotes, setStagedDesignNotes, useStagedDesignNotesCount } from "../../state/designNotes";
 import { useSessionModes } from "./useSessionModes";
 
@@ -239,7 +239,7 @@ export function useOrchestratorComposer(tab: TabId): Omit<ComposerProps, "commen
       isDefault: isDef,
       branch: sessionWorkspaceLabel(activeSession),
       ...(ws.toolEnabled("sessions") ? { onShowAll: () => ws.openTool("sessions") } : {}),
-      ...(bridge.moveSessionToWorktree && canMoveToWorktree(activeSession)
+      ...(deviceMayWorkspace(device) && bridge.moveSessionToWorktree && canMoveToWorktree(activeSession)
         ? {
             worktree: {
               projectId,
@@ -249,7 +249,7 @@ export function useOrchestratorComposer(tab: TabId): Omit<ComposerProps, "commen
           }
         : {}),
     };
-  }, [activeSession, ws, bridge, projectId, isBotsHost, applySession]);
+  }, [activeSession, ws, bridge, device, projectId, isBotsHost, applySession]);
   // One object while nothing it holds changes: the composer is memoised, and the conversation re-renders on every scroll past a
   // turn (the pinned prompt, the rail) and every project event, which re-rendered the whole composer with it.
   return useMemo(

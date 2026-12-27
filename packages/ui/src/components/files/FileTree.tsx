@@ -43,7 +43,7 @@ import { Presence } from "../primitives/Presence";
 import { chatMention } from "../../lib/chatMention";
 import { addToChat, canAddToChat } from "../../state/chatInsert";
 import type { FileTreeAction } from "./FileTreeActionsDialog";
-import { deviceMayWorkspace } from "../../lib/remoteDevice";
+import { deviceMayWorkspace, mayChangeProject } from "../../lib/remoteDevice";
 import { useHost } from "../../state/host";
 import type { VscodeIconsApi } from "./vscodeIcons";
 
@@ -736,6 +736,7 @@ function rowMenu(row: NodeRow, caps: RowMenuCaps, onAction: (action: FileTreeAct
 function RootErrorCard({ row, onRetry }: { row: StateRow; onRetry(): void }) {
   const bridge = useAppBridge();
   const ws = useOptionalWorkspace();
+  const mayChange = mayChangeProject(useHost().remoteDevice);
   const projectCtx = useOptionalProject();
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [startingSession, setStartingSession] = useState(false);
@@ -788,7 +789,7 @@ function RootErrorCard({ row, onRetry }: { row: StateRow; onRetry(): void }) {
           <Button size="xs" variant="secondary" onClick={onRetry}>
             Retry
           </Button>
-          {isFolderMissing && ws && (
+          {isFolderMissing && ws && mayChange && (
             <Button size="xs" variant="secondary" onClick={ws.openSettings}>
               Project settings
             </Button>

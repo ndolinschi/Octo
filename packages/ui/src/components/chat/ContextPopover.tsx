@@ -1,3 +1,5 @@
+import { useHost } from "../../state/host";
+import { deviceMayWorkspace } from "../../lib/remoteDevice";
 import type { ContextBreakdown, ContextOverview } from "@octo/agent-client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { cn } from "../../lib/cn";
@@ -69,7 +71,7 @@ export function ContextPopover(props: {
   const sourceNote = contextSourceNote(view);
   const meterRows = contextMeterRows(view);
   const cache = cacheLine(view);
-  const compact = bridge.compactNow;
+  const compact = deviceMayWorkspace(useHost().remoteDevice) ? bridge.compactNow : undefined;
   return (
     <Popover anchor={props.anchor} label="Context" side="top" align="end" onClose={props.onClose} className="w-[min(340px,calc(100vw-24px))]">
       <div className="flex min-h-0 flex-col gap-3 overflow-y-auto p-3 text-sm">

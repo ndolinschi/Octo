@@ -3,6 +3,7 @@ import { compactedLine } from "../../lib/compactNow";
 import { saveConversation } from "../../lib/download";
 import { errorCode, errorMessage, structuredError } from "../../lib/format";
 import { requiresModeConfirmation } from "../../lib/modes";
+import { ON_YOUR_COMPUTER, slashLocked, type RemoteDevice } from "../../lib/remoteDevice";
 import { findMode, modeChoices, modeNames } from "../../lib/slashCommands";
 import { queueSideQuestion } from "../../state/workspace/sideStart";
 import type { ComposerMode } from "./composerMode";
@@ -23,12 +24,18 @@ export type SlashDeps = {
   onCleared?: ((next: string) => void) | undefined;
   /** True when the project's auto-memory mode is blocked. */
   memoryBlocked?: boolean | undefined;
+  /** A paired device: what it may not do is answered here, without a request. */
+  device?: RemoteDevice | undefined;
 };
 
 /** Runs an Octo slash command: false when the name is not one it knows (the text is then sent as typed). */
 export async function runSlash(d: SlashDeps, name: string, args: string): Promise<boolean> {
   const { bridge, projectId, mode, openModel, push, rewindLast } = d;
   const fail = (e: unknown) => push?.({ kind: "error", raw: errorMessage(e), code: errorCode(e), fields: structuredError(e) });
+  if (slashLocked(d.device, name)) {
+    push?.({ kind: "info", text: `${ON_YOUR_COMPUTER}.` });
+    return true;
+  }
   try {
     switch (name) {
       case "compact": {

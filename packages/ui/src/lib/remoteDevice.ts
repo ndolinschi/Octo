@@ -71,5 +71,11 @@ export function deviceMayOpenTool(device: RemoteDevice | undefined, tool: string
   return true;
 }
 
+/** Whether an Octo slash command would only end in a refusal on this device. */
+export function slashLocked(device: RemoteDevice | undefined, name: string): boolean {
+  if (name === "settings") return !mayChangeProject(device);
+  return (name === "compact" || name === "clear" || name === "remember") && !deviceMayWorkspace(device);
+}
+
 /** Settings sections a paired device may still use (must stay in sync with {@link DEVICE_SECTIONS}). */
 export const DEVICE_OPEN_SECTION_COUNT = DEVICE_SECTIONS.size;

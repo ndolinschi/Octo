@@ -909,6 +909,7 @@ function OpenErrorCover({ file, name, fullPath, onReveal }: { file: OpenFile; na
   const projectCtx = useProject();
   const [, copy] = useCopy();
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const mayChange = mayChangeProject(useHost().remoteDevice);
   const [startingSession, setStartingSession] = useState(false);
 
   const detail = file.errorDetail;
@@ -953,7 +954,7 @@ function OpenErrorCover({ file, name, fullPath, onReveal }: { file: OpenFile; na
       <Button size="sm" variant="secondary" onClick={() => code.retryOpen(file.key)}>
         Retry
       </Button>
-      {isFolderMissing && (
+      {isFolderMissing && mayChange && (
         <Button size="sm" variant="secondary" onClick={ws.openSettings}>
           Project settings
         </Button>

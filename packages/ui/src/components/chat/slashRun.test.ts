@@ -134,3 +134,25 @@ test("runSlash /mode takes a name's start and answers with names, never ids", as
     [names, names],
   );
 });
+
+test("a device without the full workspace is answered without a request", async () => {
+  const notes: { kind: string; text?: string }[] = [];
+  const calls: string[] = [];
+  const bridge = { compactNow: async () => void calls.push("compact") } as unknown as Bridge;
+  const base = {
+    bridge,
+    projectId: "prj_1",
+    mode: null,
+    openModel: () => undefined,
+    openTool: () => undefined,
+    openSettings: () => calls.push("settings"),
+    push: (note: { kind: string; text?: string }) => notes.push(note),
+    rewindLast: undefined,
+    device: { readOnly: false, permissions: ["send", "answer", "stop"] },
+  };
+
+  for (const name of ["compact", "clear", "remember", "settings"]) assert.equal(await runSlash(base, name, "x"), true);
+  assert.deepEqual(calls, []);
+  assert.equal(notes.length, 4);
+  assert.match(notes[0]?.text ?? "", /on your computer/);
+});

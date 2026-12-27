@@ -1,3 +1,4 @@
+import { mayChangeProject } from "../../lib/remoteDevice";
 import type { Agent } from "@octo/agent-client";
 import { roleText } from "../../lib/orchestrator";
 import { FileSearch, Plus, SquareArrowOutUpRight } from "lucide-react";
@@ -82,7 +83,7 @@ export function TabPicker({ anchor, onClose }: { anchor: RefObject<HTMLElement |
   const files = useShowFiles();
   const { state, project, projectId } = useProject();
   const infoCtx = useTabInfoContext();
-  const { openProjectInEditor } = useHost();
+  const { openProjectInEditor, remoteDevice } = useHost();
   const createSession = useCreateProjectSession();
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -306,12 +307,14 @@ export function TabPicker({ anchor, onClose }: { anchor: RefObject<HTMLElement |
       isBotsHost
         ? []
         : [
-            { id: "settings", label: "Project settings", lead: <Glyph icon={GLYPH.settings} size={14} />, run: ws.openSettings },
+            ...(mayChangeProject(remoteDevice)
+              ? [{ id: "settings", label: "Project settings", lead: <Glyph icon={GLYPH.settings} size={14} />, run: ws.openSettings }]
+              : []),
             ...(openProjectInEditor && project && project.folders.length > 0
               ? [{ id: "editor", label: "Open in editor", lead: <Glyph icon={SquareArrowOutUpRight} size={14} />, run: () => openProjectInEditor(project.id) }]
               : []),
           ],
-    [isBotsHost, ws.openSettings, openProjectInEditor, project],
+    [isBotsHost, remoteDevice, ws.openSettings, openProjectInEditor, project],
   );
 
   const onQuery = useCallback(
