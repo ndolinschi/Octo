@@ -4,6 +4,7 @@ import { errorCode, errorMessage } from "../../lib/format";
 import { useCopy } from "../../lib/hooksMore";
 import { planError } from "../../lib/modeLabels";
 import { planTitle } from "../../lib/planTitle";
+import type { PlanNextMode } from "../../lib/v7/approval";
 import { useAppBridge } from "../../state/app";
 import { dropPlansFromTurn, setPlanTabState, usePlanTab } from "../../state/planTabs";
 import { useProject } from "../../state/project";
@@ -80,7 +81,7 @@ export function PlanTab(props: { planId: string }) {
     });
   }, [onEvent, projectId, sessionId]);
 
-  const approve = async (nextMode: "accept_edits" | "default") => {
+  const approve = async (nextMode: PlanNextMode) => {
     if (!plan || !bridge.approvePlan || busy) return;
     setBusy(true);
     setProblem(null);

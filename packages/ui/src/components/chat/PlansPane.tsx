@@ -7,6 +7,7 @@ import { errorCode, errorMessage, timeAgo } from "../../lib/format";
 import { useLatest, useNow } from "../../lib/hooks";
 import { planError } from "../../lib/modeLabels";
 import { planTitle } from "../../lib/planTitle";
+import type { PlanNextMode } from "../../lib/v7/approval";
 import { useAppBridge } from "../../state/app";
 import {
   dropPlansFromTurn,
@@ -208,7 +209,7 @@ export function PlansPane() {
   );
 
   const handleApprove = useCallback(
-    (plan: Plan, nextMode: "accept_edits" | "default") => {
+    (plan: Plan, nextMode: PlanNextMode) => {
       const approvePlan = bridge.approvePlan;
       if (!approvePlan || busyIdRef.current !== null) return;
       const reqScope = scopeKey;
