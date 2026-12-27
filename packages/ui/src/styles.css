@@ -2553,7 +2553,7 @@ svg.lucide :where(path, circle, rect, line, polyline, polygon, ellipse) {
 }
 :is(:root[data-ios], :root[data-touch]):not([data-phone]) {
   --octo-frame: 100vh;
-  --octo-status-h: var(--spacing-ctl-md);
+  --octo-status-h: var(--spacing-ctl-lg);
 }
 @supports (height: 100dvh) {
   :is(:root[data-ios], :root[data-touch]):not([data-phone]) {
