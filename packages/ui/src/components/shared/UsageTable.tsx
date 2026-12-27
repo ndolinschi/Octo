@@ -327,7 +327,7 @@ export function UsageTable({
             <Body r={r} nested={false} onToggle={onToggle} budget={budget} chevrons={chevrons} />
             {(r.expandable ? r.open : true) && r.nestedNote && (
               <tr className="h-ctl-sm text-fg-3">
-                <td colSpan={8} className="px-2 pl-6 text-xs">
+                <td colSpan={8} className="pr-2 pl-[calc(var(--spacing-ctl-xs)+2.375rem)] text-xs @max-md/utable:pl-[calc(var(--spacing-ctl-xs)+1.625rem)]">
                   {r.nestedNote}
                 </td>
               </tr>
