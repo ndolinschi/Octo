@@ -33,7 +33,7 @@ A **session** is one conversation with an agent in a project. A project has as m
 - **Default session.** The default is where a message goes when no session is named. **Make default** (the session's menu)
   changes it. You cannot archive or delete the default one, or one that is running.
 - **Rename, archive, delete.** Deleting a session removes its conversation from Octo; what you wrote to Memory about it stays.
-  Archiving only takes a session out of the sidebar: **Undo** right after, or find it in Ctrl+K (marked "Archived").
+  Archiving only takes a session out of the sidebar: **Undo** right after (in a narrow window or on a phone, open the menu again: it is at the bottom), or find it in Ctrl+K (marked "Archived").
   **Settings → Privacy and data → Delete all sessions** removes every session of every project.
 - **`/clear`** starts a new session that carries a short summary (at most about 600 tokens) of the old one. The old session is
   kept whole and can be opened and continued.

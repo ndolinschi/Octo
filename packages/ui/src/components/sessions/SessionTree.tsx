@@ -79,6 +79,20 @@ type MenuAt = (
   y: number;
 };
 
+type Archived = { session: GlobalSession; replacementId: string | null; wasOpen: boolean };
+
+/** Kept outside the tree: in a drawer layout, archiving the session on screen navigates, which unmounts it (D2). */
+let keptArchive: Archived | null = null;
+
+function useKeptArchive() {
+  const [archived, setState] = useState(keptArchive);
+  const setArchived = useCallback((next: Archived | null) => {
+    keptArchive = next;
+    setState(next);
+  }, []);
+  return [archived, setArchived] as const;
+}
+
 /**
  * The sidebar's main navigation (UI decision 96): "Projects and sessions" — a `role="tree"` of project rows (32px, the
  * decision-29 glyph summing up their sessions) and, under an open project, its sessions one step in — or "Sessions", a flat
@@ -111,7 +125,7 @@ export function SessionTree(props: SessionTreeProps) {
   const [error, setError] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [archived, setArchived] = useState<{ session: GlobalSession; replacementId: string | null; wasOpen: boolean } | null>(null);
+  const [archived, setArchived] = useKeptArchive();
   const undoLine = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!archived) return;
@@ -120,7 +134,7 @@ export function SessionTree(props: SessionTreeProps) {
       if (!undoLine.current?.matches(":hover, :focus-within")) setArchived(null);
     }, UNDO_MS);
     return () => window.clearInterval(timer);
-  }, [archived]);
+  }, [archived, setArchived]);
   const list = useRef<HTMLUListElement>(null);
   useScrollFade(list, "y");
   useRovingRows(list);
@@ -175,7 +189,7 @@ export function SessionTree(props: SessionTreeProps) {
     if (ws?.showSession) ws.showSession(sessionId);
     else navigate(projectId, null, sessionId);
   };
-  const undoArchive = ({ session: s, replacementId, wasOpen }: NonNullable<typeof archived>) => {
+  const undoArchive = ({ session: s, replacementId, wasOpen }: Archived) => {
     setArchived(null);
     void act(async () => {
       await unarchiveSession(bridge, s.project_id, s.id, replacementId !== null);
