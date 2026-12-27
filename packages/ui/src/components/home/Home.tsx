@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { CLOCK_MINUTE_MS } from "../../lib/constants";
 import { cn } from "../../lib/cn";
-import { useNow } from "../../lib/hooks";
+import { useNow, useScrollFade } from "../../lib/hooks";
 import type { GlyphState } from "../../lib/stateGlyph";
 import { STREAK_BAND } from "../../lib/streakPresets";
 import { sessionTriageOf, TRIAGE_LABEL, TRIAGE_ORDER, triageOf, type Triage } from "../../lib/triage";
@@ -32,6 +32,8 @@ export function Home({ onNewProject, unseen }: { onNewProject(): void; unseen: S
     document.title = "Home · Octo";
   }, []);
   const data = useOverview();
+  const scroller = useRef<HTMLDivElement>(null);
+  useScrollFade(scroller, "y");
   const now = useNow(true, CLOCK_MINUTE_MS);
   const [filter, setFilter] = useState<Triage | null>(null);
   // Decision 96 (criterion 36): needs you, working and ready to review list sessions with their project; Idle lists the projects
@@ -69,7 +71,13 @@ export function Home({ onNewProject, unseen }: { onNewProject(): void; unseen: S
     <section aria-labelledby="home-title" data-home className="@container/home relative flex h-full flex-col overflow-hidden">
       {backdrop !== "off" && <StreakLayer preset={STREAK_BAND} theme={theme} mono={backdrop === "mono"} />}
       <div aria-hidden className={cn("shrink-0", backdrop === "off" ? "h-6" : "h-(--octo-band-h)")} />
-      <div data-home-scroll data-start-scroll className="relative min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-none">
+      {/* The ends fade while there is more; `scroll-py-6` keeps a row the arrows bring into view clear of the 24px fade. */}
+      <div
+        ref={scroller}
+        data-home-scroll
+        data-start-scroll
+        className="relative min-h-0 flex-1 scroll-py-6 overflow-x-hidden overflow-y-auto overscroll-none fade-y"
+      >
         <div className="mx-auto flex w-full max-w-home flex-col gap-4 px-6 pt-2 pb-8 max-sm:px-4">
           <div className="flex flex-col gap-3">
             {/* Decision 28: one sentence in two tones — the lead-in muted, the statement in fg. */}

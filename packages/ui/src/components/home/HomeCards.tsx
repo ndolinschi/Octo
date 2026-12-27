@@ -32,16 +32,10 @@ export function TeamCard({ projects, agents }: { projects: ProjectSummary[] | nu
   useRowKeys(list);
   useRovingRows(list);
   const shown = running.slice(0, TEAM_ROWS);
-  const busy = (projects ?? []).filter((p) => p.status === "running").length;
   if (agents && running.length === 0) return null;
   return (
     <Card as="section" padding="sm">
-      <SectionHeader
-        inset
-        aside={busy > 0 ? <span className="shrink-0 text-xs text-fg-3 tabular-nums">{busy === 1 ? "1 project" : `${busy} projects`}</span> : undefined}
-      >
-        Agents at work
-      </SectionHeader>
+      <SectionHeader inset>Agents at work</SectionHeader>
       {!agents ? (
         <SkeletonList count={3} size="md" />
       ) : (
