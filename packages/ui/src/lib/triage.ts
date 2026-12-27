@@ -40,8 +40,7 @@ export function sessionTriageOf(
 
 /**
  * What the status bar counts, in Home's unit: the sessions that need the person, plus the projects that do with no session
- * of their own at work or waiting to say so (an unreadable project, a missing folder; all of them when `sessions` is empty,
- * as in the "Projects" view). Bots are counted apart (`state/botTabs`).
+ * of their own at work or waiting to say so (an unreadable project, a missing folder). Bots are counted apart (`state/botTabs`).
  */
 export function needsYouCount(
   sessions: readonly (Parameters<typeof sessionTriageOf>[0] & { project_id: string; archived?: boolean })[],

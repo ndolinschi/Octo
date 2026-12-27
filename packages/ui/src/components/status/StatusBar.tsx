@@ -1,10 +1,11 @@
 import { useMemo } from "react";
 import { connectionText, waitingText, workingCount, workingText } from "../../lib/statusBar";
-import { loadPref, PREFS, sidebarViewCodec } from "../../lib/storage";
+import { PREFS, sidebarViewCodec, usePref } from "../../lib/storage";
 import { needsYouCount } from "../../lib/triage";
 import { useApp } from "../../state/app";
 import { useBotsNeedingYou } from "../../state/botTabs";
 import { useHost } from "../../state/host";
+import { useOrchestrators } from "../../state/orchestrators";
 import { useSessionIndex } from "../../state/sessionIndex";
 import { navigate } from "../../lib/route";
 import { Spinner } from "../primitives/Status";
@@ -23,11 +24,14 @@ export function StatusBar(props: { home: boolean; startRef(el: HTMLElement | nul
   const host = useHost();
   const index = useSessionIndex(projects);
   const bots = useBotsNeedingYou().length;
+  // Each view counts what its Home tile does: the "Projects" view its projects' orchestrators, else sessions.
+  const byProjects = usePref(PREFS.sidebarView, sidebarViewCodec) === "projects";
+  const orchestrators = useOrchestrators(byProjects ? projects : null);
   // Nothing until the sessions are read: a count of projects would jump to the count of sessions a moment later.
-  const needs = useMemo(
-    () => (index.loaded ? needsYouCount(loadPref(PREFS.sidebarView, sidebarViewCodec) === "projects" ? [] : index.all, projects ?? []) : 0),
-    [index, projects],
-  );
+  const needs = useMemo(() => {
+    if (byProjects) return [...orchestrators.values()].filter((s) => s.kind === "needs").length;
+    return index.loaded ? needsYouCount(index.all, projects ?? []) : 0;
+  }, [byProjects, orchestrators, index, projects]);
   const busy = useMemo(() => workingCount(projects), [projects]);
   // Home lists them itself (its tiles): the items would only repeat it.
   const working = props.home ? null : workingText(busy);

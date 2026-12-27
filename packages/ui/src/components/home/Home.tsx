@@ -5,7 +5,7 @@ import { useNow } from "../../lib/hooks";
 import type { GlyphState } from "../../lib/stateGlyph";
 import { STREAK_BAND } from "../../lib/streakPresets";
 import { sessionTriageOf, TRIAGE_LABEL, TRIAGE_ORDER, triageOf, type Triage } from "../../lib/triage";
-import { loadPref, PREFS, sidebarViewCodec } from "../../lib/storage";
+import { PREFS, sidebarViewCodec, usePref } from "../../lib/storage";
 import { useSessionIndex } from "../../state/sessionIndex";
 import type { SessionItem } from "./HomeProjects";
 import { useApp } from "../../state/app";
@@ -37,7 +37,7 @@ export function Home({ onNewProject, unseen }: { onNewProject(): void; unseen: S
   // Decision 96 (criterion 36): needs you, working and ready to review list sessions with their project; Idle lists the projects
   // with nothing in those groups. In the "Projects" sidebar view Home stays as it was (projects only).
   const index = useSessionIndex(data.projects);
-  const [byProjects] = useState(() => loadPref(PREFS.sidebarView, sidebarViewCodec) === "projects");
+  const byProjects = usePref(PREFS.sidebarView, sidebarViewCodec) === "projects";
   const sessions = useMemo<SessionItem[] | null>(() => {
     if (byProjects || !index.loaded || index.all.length === 0) return null;
     const newest = new Map<string, string>();
