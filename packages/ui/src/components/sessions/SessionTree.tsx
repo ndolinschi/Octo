@@ -79,13 +79,14 @@ type MenuAt = (
   y: number;
 };
 
-type Archived = { session: GlobalSession; replacementId: string | null; wasOpen: boolean };
+type Archived = { session: GlobalSession; replacementId: string | null; wasOpen: boolean; expiresAt: number };
 
 /** Kept outside the tree: in a drawer layout, archiving the session on screen navigates, which unmounts it (D2). */
 let keptArchive: Archived | null = null;
 
 function useKeptArchive() {
-  const [archived, setState] = useState(keptArchive);
+  // No timer runs while no tree is mounted: an entry that ran out meanwhile is dropped here.
+  const [archived, setState] = useState(() => (keptArchive && keptArchive.expiresAt > Date.now() ? keptArchive : (keptArchive = null)));
   const setArchived = useCallback((next: Archived | null) => {
     keptArchive = next;
     setState(next);
@@ -130,10 +131,10 @@ export function SessionTree(props: SessionTreeProps) {
   useEffect(() => {
     if (!archived) return;
     // Never pulled from under focus or the pointer: the line then gets another round.
-    const timer = window.setInterval(() => {
-      if (!undoLine.current?.matches(":hover, :focus-within")) setArchived(null);
-    }, UNDO_MS);
-    return () => window.clearInterval(timer);
+    const timer = window.setTimeout(() => {
+      setArchived(undoLine.current?.matches(":hover, :focus-within") ? { ...archived, expiresAt: Date.now() + UNDO_MS } : null);
+    }, archived.expiresAt - Date.now());
+    return () => window.clearTimeout(timer);
   }, [archived, setArchived]);
   const list = useRef<HTMLUListElement>(null);
   useScrollFade(list, "y");
@@ -213,7 +214,7 @@ export function SessionTree(props: SessionTreeProps) {
           void act(async () => {
             const wasOpen = s.project_id === props.activeProjectId && s.id === currentSession;
             const res = await archiveSessionCleanly(bridge, s.project_id, s, projectSessions);
-            setArchived({ session: s, replacementId: res.replacementId, wasOpen });
+            setArchived({ session: s, replacementId: res.replacementId, wasOpen, expiresAt: Date.now() + UNDO_MS });
             if (wasOpen && res.replacementId) showSession(s.project_id, res.replacementId);
           }),
       });
