@@ -40,7 +40,7 @@ limited way, and the guide says so where it matters:
   including the whole interface of the last weeks.
 - **Not verified with a real agent or account:** the additions to accounts of an agent (the Log in button inside Octo, the usage-limit notice, renaming, removing with the folder, accounts of Devin and Gemini CLI);
 - **Not verified with a real agent:** GitHub Copilot, Grok, Codex, Cursor, OpenCode, Antigravity, Devin, Droid, omp, pi
-  (logged in), images sent to an agent, resuming an agent's own session, an agent asking for permission in "Ask first".
+  (logged in), images sent to an agent, resuming an agent's own session, an agent asking for permission in "Ask before edits".
 - Not verified on macOS in a release build, in Safari or WebKit, in the Tauri window, on Windows, with a real Ollama, or with a
   real tunnel and phone.
 

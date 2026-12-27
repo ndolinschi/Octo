@@ -3,15 +3,15 @@
 Under the message box of a session are three chips: the **mode**, the **permission level** and the **model** (which names the
 agent and its model, never an id). A chip that is too narrow loses its label first; its tooltip keeps the name.
 
-## Modes & Mods: Default, Accept edits, Plan, Bypass
+## Modes: Ask before edits, Accept edits, Plan, Bypass permissions
 
-The mode pill in the composer controls what the agent may do for the current session (persisted per session). Press **Shift+Tab** in the box to cycle safe modes (**Default** → **Accept edits** → **Plan**), pick a mode from the menu, or use `/mode`.
+The mode pill in the composer controls what the agent may do for the current session (persisted per session). Press **Shift+Tab** in the box to cycle safe modes (**Ask before edits** → **Accept edits** → **Plan**), pick a mode from the menu, or use `/mode`.
 
 ![Composer mode picker showing built-in modes, native ACP agent modes, and custom modes](./assets/modes/01-mode-picker.png)
 
 | Mode | What the agent can do |
 | --- | --- |
-| **Default (Ask before edits)** | Read and search freely; asks before edits, writes, and shell commands |
+| **Ask before edits** (the default) | Read and search freely; asks before edits, writes, and shell commands |
 | **Accept edits** | Auto-approves edits and writes inside project folders; still asks before shell commands and network fetches |
 | **Plan** | Read-only investigation; the answer is saved as a **plan** card with **Approve, ask before edits** and **Approve, accept edits** actions to switch modes and carry out the plan (the filled one matches the project's access setting) |
 | **Bypass permissions** | Auto-approves all actions in the session; never the default, skipped by **Shift+Tab**, and requires an explicit confirmation dialog (unavailable from paired remote devices) |
