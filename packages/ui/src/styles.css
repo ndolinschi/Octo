@@ -3129,8 +3129,13 @@ article:not(:has(> [data-turn-changes])) [data-restore] {
 article:not(:has(> [data-turn-changes])):is(:hover, :focus-within) [data-restore] {
   opacity: 1;
 }
-[data-phone] article:not(:has(> [data-turn-changes])):hover [data-restore]:not(:focus-visible) {
+/* Hidden means untappable: the phone keeps it hidden (the second rule); a tablet has no hover, so it is shown at rest. */
+[data-phone] article:not(:has(> [data-turn-changes])) [data-restore]:not(:focus-visible) {
   opacity: 0;
+  pointer-events: none;
+}
+:root[data-touch]:not([data-phone]) article:not(:has(> [data-turn-changes])) [data-restore] {
+  opacity: 1;
 }
 
 /* ── R2, owner's addition 10: the request bubble (design study A, variant V1) ─────────────────────────────────────────────
