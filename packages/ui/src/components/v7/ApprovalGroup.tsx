@@ -103,7 +103,7 @@ export function ApprovalGroup(props: {
       }
       error={error}
     >
-      <div className="-mx-card -mt-card flex flex-col divide-y divide-line">
+      <div className="-mx-card -mt-card flex flex-col divide-y divide-line border-b border-line">
         {approvals.map((a) => (
           <ApprovalCard
             key={a.id}
