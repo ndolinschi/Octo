@@ -1,7 +1,8 @@
 import type { ProviderList } from "@octo/agent-client";
-import { useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { modelsPatchForSessionChoice } from "../../lib/models";
 import { useHiddenModels, useProviders } from "../../lib/providers";
+import { modelsScopeRequest } from "../../lib/route";
 import { useAppBridge } from "../../state/app";
 import { Select } from "../primitives/Select";
 import { SkeletonList } from "../primitives/Skeleton";
@@ -29,7 +30,10 @@ export function ModelsSection(props: { projectId?: string | null }) {
   const providers = useProviders(bridge);
   const harness = useHarnessSettings();
   const { details, update } = useProjectDetails();
-  const [scope, setScope] = useState<Scope>("defaults");
+  const [scope, setScope] = useState<Scope>(() => (modelsScopeRequest.project ? "project" : "defaults"));
+  useEffect(() => {
+    modelsScopeRequest.project = false;
+  }, []);
   const list = providers.status === "ready" ? providers.list : null;
   // B10: the same scope menu as every per-project section; here it also offers the defaults for new projects.
   const { sorted, project, choose } = useProjectScope(details.status === "ready" ? details.projects : [], props.projectId ?? null);

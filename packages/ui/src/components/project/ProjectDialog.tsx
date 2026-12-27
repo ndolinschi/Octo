@@ -4,7 +4,7 @@ import { modelsPatchForSessionChoice } from "../../lib/models";
 import { budgetState, parseBudget, TIER_POLICIES } from "../../lib/modelsMore";
 import { ModelPicker } from "../shared/ModelPicker";
 import { Segmented } from "../primitives/Segmented";
-import { ChevronDown, ChevronRight, FolderOpen, Plus, X } from "lucide-react";
+import { ArrowRight, ChevronDown, ChevronRight, FolderOpen, Plus, X } from "lucide-react";
 import { lazy, Suspense, useEffect, useRef } from "react";
 import { Presence } from "../primitives/Presence";
 
@@ -17,6 +17,7 @@ import { FIELD } from "../../lib/controls";
 import { errorMessage } from "../../lib/format";
 import { folderName, labelsForFolders } from "../../lib/folderPick";
 import { canRun, choosable, chipLabel, useProviders } from "../../lib/providers";
+import { openProjectModels } from "../../lib/route";
 import { useApp } from "../../state/app";
 import { Button } from "../primitives/Button";
 import { Dialog } from "../primitives/Dialog";
@@ -113,6 +114,20 @@ export function ProjectDialog(props: { project?: Project; onClose(): void; onSub
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const id = useId();
+  // Editing: models and Code Mode are set on the Models settings page only (it saves at once), so there is one place.
+  const edited = JSON.stringify([name, description, instructions, folders.map((x) => x.path), access, maxDepth, budget, policy]);
+  const [unedited] = useState(edited);
+  /** Leaving for Settings with unsaved changes saves them first. */
+  const thenModels = useRef(false);
+  const showModels = () => {
+    props.onClose();
+    openProjectModels();
+  };
+  const toModels = () => {
+    if (edited === unedited) return showModels();
+    thenModels.current = true;
+    document.querySelector<HTMLFormElement>(`[id="${id}"]`)?.requestSubmit();
+  };
   const live = useRef<Draft>({ name, nameTouched, description, instructions, folders });
   live.current = { name, nameTouched, description, instructions, folders };
   const created = useRef(false);
@@ -160,6 +175,7 @@ export function ProjectDialog(props: { project?: Project; onClose(): void; onSub
     setSubmitted(true);
     const firstInvalid = !name.trim() ? `${id}-name` : badPath ? `${id}-folder-${badPath.key}` : !depthOk ? `${id}-depth` : !budgetOk ? `${id}-budget` : null;
     if (firstInvalid) {
+      thenModels.current = false;
       if (firstInvalid === `${id}-depth` || firstInvalid === `${id}-budget`) setAdvanced(true);
       requestAnimationFrame(() => document.getElementById(firstInvalid)?.focus());
       return;
@@ -167,7 +183,9 @@ export function ProjectDialog(props: { project?: Project; onClose(): void; onSub
     setBusy(true);
     setError(null);
     const changedModels: Partial<Models> = Object.fromEntries(
-      Object.entries(models).flatMap(([k, v]) => (k !== "tier_policy" && k !== "side" && typeof v === "string" && v.trim() ? [[k, v.trim()]] : [])),
+      Object.entries(editing ? {} : models).flatMap(([k, v]) =>
+        k !== "tier_policy" && k !== "side" && typeof v === "string" && v.trim() ? [[k, v.trim()]] : [],
+      ),
     );
     if (router) changedModels.tier_policy = policy;
     // A budget is set or changed; an emptied field removes it (PATCH only: a new project simply has none).
@@ -185,12 +203,14 @@ export function ProjectDialog(props: { project?: Project; onClose(): void; onSub
         models: changedModels,
         max_depth: parsedDepth,
         access,
-        code_mode: codeMode,
+        ...(editing ? {} : { code_mode: codeMode }),
         ...budgetPatch,
       });
       created.current = true;
       draftStore.draft = null;
+      if (thenModels.current) showModels();
     } catch (err) {
+      thenModels.current = false;
       setError(errorMessage(err));
       setBusy(false);
     }
@@ -374,32 +394,40 @@ export function ProjectDialog(props: { project?: Project; onClose(): void; onSub
             onClick={() => setAdvanced((a) => !a)}
             className="-mt-1.5 -ml-3"
           >
-            Models and agents
+            {editing ? "Budget and agent depth" : "Models and agents"}
           </Button>
-          <p className="text-xs text-fg-3">Which models do the work, how many levels of agents may start agents, and an optional budget.</p>
+          <p className="text-xs text-fg-3">
+            {editing
+              ? "An optional budget, and how many levels of agents may start agents."
+              : "Which models do the work, how many levels of agents may start agents, and an optional budget."}
+          </p>
           {advanced && (
             <div id={`${id}-models`} className="mt-3 grid gap-3">
-              <p className="text-xs text-fg-3">Fast: quick, cheap work. Balanced: most tasks. Deep: hard problems, highest cost.</p>
-              <div className="grid gap-3 @min-[520px]/dialog:grid-cols-2">
-                {MODEL_FIELDS.map((m) => (
-                  // Decision 27 / ACP in the UI: a model, a tier's model or an ACP agent on a subscription; any other id by typing it.
-                  <Field key={m.key} label={m.label}>
-                    <ModelPicker
-                      variant="field"
-                      custom
-                      side="bottom"
-                      label={`${m.label} model`}
-                      value={models[m.key]}
-                      // The notice above the group says the problem once (B52).
-                      problemShown={providers.status === "ready" && unrunnable.length > 0}
-                      onChoose={(v) => {
-                        modelsTouched.current = true;
-                        setModels((cur) => (m.key === "orchestrator" ? { ...cur, ...modelsPatchForSessionChoice(v, cur) } : { ...cur, [m.key]: v }));
-                      }}
-                    />
-                  </Field>
-                ))}
-              </div>
+              {!editing && (
+                <>
+                  <p className="text-xs text-fg-3">Fast: quick, cheap work. Balanced: most tasks. Deep: hard problems, highest cost.</p>
+                  <div className="grid gap-3 @min-[520px]/dialog:grid-cols-2">
+                    {MODEL_FIELDS.map((m) => (
+                      // Decision 27 / ACP in the UI: a model, a tier's model or an ACP agent on a subscription; any other id by typing it.
+                      <Field key={m.key} label={m.label}>
+                        <ModelPicker
+                          variant="field"
+                          custom
+                          side="bottom"
+                          label={`${m.label} model`}
+                          value={models[m.key]}
+                          // The notice above the group says the problem once (B52).
+                          problemShown={providers.status === "ready" && unrunnable.length > 0}
+                          onChoose={(v) => {
+                            modelsTouched.current = true;
+                            setModels((cur) => (m.key === "orchestrator" ? { ...cur, ...modelsPatchForSessionChoice(v, cur) } : { ...cur, [m.key]: v }));
+                          }}
+                        />
+                      </Field>
+                    ))}
+                  </div>
+                </>
+              )}
               {router && (
                 <Field
                   label="Model choice"
@@ -484,6 +512,11 @@ export function ProjectDialog(props: { project?: Project; onClose(): void; onSub
             </div>
           )}
         </div>
+        {editing && (
+          <Button variant="quiet" iconEnd={ArrowRight} disabled={busy} className="-mt-3 -ml-3 w-fit" onClick={toModels}>
+            {edited === unedited ? "Models and Code Mode in Settings" : "Save, then set models and Code Mode"}
+          </Button>
+        )}
         <Field
           label="Permissions"
           hint={
@@ -505,17 +538,19 @@ export function ProjectDialog(props: { project?: Project; onClose(): void; onSub
             className="phone:max-w-full phone:flex-wrap"
           />
         </Field>
-        <div className="flex items-start justify-between gap-4 rounded-md bg-raised px-3 py-3">
-          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <label htmlFor={`${id}-code-mode`} className="text-sm font-medium text-fg">
-              Code Mode
-            </label>
-            <p className="text-xs text-fg-3">
-              Expose a single sandboxed <code className="font-mono text-fg-2">run_code</code> TypeScript tool instead of individual tool definitions.
-            </p>
+        {!editing && (
+          <div className="flex items-start justify-between gap-4 rounded-md bg-raised px-3 py-3">
+            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <label htmlFor={`${id}-code-mode`} className="text-sm font-medium text-fg">
+                Code Mode
+              </label>
+              <p className="text-xs text-fg-3">
+                Expose a single sandboxed <code className="font-mono text-fg-2">run_code</code> TypeScript tool instead of individual tool definitions.
+              </p>
+            </div>
+            <Switch id={`${id}-code-mode`} label="Code Mode" checked={codeMode} onChange={setCodeMode} />
           </div>
-          <Switch id={`${id}-code-mode`} label="Code Mode" checked={codeMode} onChange={setCodeMode} />
-        </div>
+        )}
         {props.project && <ApprovalRules projectId={props.project.id} />}
         {/* Decision 2026-11-15: a model that cannot run is said calmly with the way forward; Create stays on. */}
         {issues.map((issue) => (
@@ -523,6 +558,7 @@ export function ProjectDialog(props: { project?: Project; onClose(): void; onSub
             key={issue.text}
             issue={issue}
             onChoose={() => {
+              if (editing) return toModels();
               setAdvanced(true);
               requestAnimationFrame(() => document.getElementById(`${id}-models`)?.scrollIntoView({ block: "nearest" }));
             }}

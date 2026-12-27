@@ -54,8 +54,9 @@ apply at once; those that need Octo's local service to restart (an API key, the 
 
 ## Per project
 
-The project's "⋯" menu → **Project settings**: name, folders, **permission level**, models, **budget**, the **Always allowed**
-rules you saved from approval cards ([Working with an agent](working-with-an-agent.md)).
+The project's "⋯" menu → **Project settings**: name, folders, **permission level**, **budget**, the **Always allowed**
+rules you saved from approval cards ([Working with an agent](working-with-an-agent.md)). A project's models and **Code Mode**
+are set in Settings → **Models** (the link **Models and Code Mode in Settings** opens it for this project).
 
 ## The Octo router (optional)
 

@@ -115,6 +115,14 @@ export function settingsHref(section: string): string {
   return `#/settings/${encodeURIComponent(section)}`;
 }
 
+/** Set by project settings' "Models and agents in Settings": Models then opens on the open project, not on the defaults. */
+export const modelsScopeRequest = { project: false };
+
+export function openProjectModels(): void {
+  modelsScopeRequest.project = true;
+  window.location.hash = settingsHref("models");
+}
+
 const subscribeHash = (cb: () => void) => {
   window.addEventListener("hashchange", cb);
   return () => window.removeEventListener("hashchange", cb);
