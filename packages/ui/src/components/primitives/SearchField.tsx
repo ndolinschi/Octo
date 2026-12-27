@@ -11,7 +11,7 @@ const FRAME: Record<Variant, string> = {
   // A framed field in a page or toolbar: the shared field look and focus rule.
   bordered: cn(FIELD_FRAME, "px-3"),
   // The header row of a picker, palette or popover: a 40px row with a hairline under it, no frame.
-  header: "h-ctl-lg border-b border-line px-3",
+  header: "h-ctl-lg shrink-0 border-b border-line px-3",
   // Only the glyph and the input, on the surface of whatever holds it (a side-question input).
   bare: "px-0",
 };
