@@ -1,6 +1,7 @@
 package bridge
 
 import (
+	"context"
 	"encoding/json"
 	"path"
 	"strings"
@@ -72,6 +73,16 @@ func deviceApproval(a approval.Approval) approval.Approval {
 		a.Detail.Patch = ""
 	}
 	return a
+}
+
+// approvalsFor is the list as the caller may see it: whole on the computer, through deviceApproval on a device.
+func approvalsFor(ctx context.Context, list []approval.Approval) []approval.Approval {
+	if IsRemoteDevice(ctx) {
+		for i := range list {
+			list[i] = deviceApproval(list[i])
+		}
+	}
+	return list
 }
 
 // DeviceEvent is an event's data as a device gets it, on the stream and on the long poll (see deviceApproval).

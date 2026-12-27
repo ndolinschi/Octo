@@ -72,12 +72,7 @@ func (s *Server) listApprovals(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	if IsRemoteDevice(r.Context()) {
-		for i := range list {
-			list[i] = deviceApproval(list[i])
-		}
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"approvals": list})
+	writeJSON(w, http.StatusOK, map[string]any{"approvals": approvalsFor(r.Context(), list)})
 }
 
 func (s *Server) resolveApproval(w http.ResponseWriter, r *http.Request) {

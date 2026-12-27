@@ -1,8 +1,10 @@
 package bridge
 
 import (
+	"context"
 	"testing"
 
+	"github.com/ndolinschi/Octo/apps/harness/internal/approval"
 	"github.com/ndolinschi/Octo/apps/harness/internal/review"
 )
 
@@ -13,5 +15,23 @@ func TestSecretReviewFile(t *testing.T) {
 		if secretReviewFile(files, p) != want {
 			t.Errorf("secretReviewFile(%q) = %v", p, !want)
 		}
+	}
+}
+
+// Every list of approvals (a project's, a bot thread's) goes through approvalsFor: a device gets no lines of a secret
+// file, the computer gets them all.
+func TestApprovalsForADevice(t *testing.T) {
+	list := func() []approval.Approval {
+		return []approval.Approval{
+			{ID: "a", Detail: approval.Detail{Path: ".env.local", Patch: "+TOKEN=x"}},
+			{ID: "b", Detail: approval.Detail{Path: "main.go", Patch: "+package main"}},
+		}
+	}
+	device := approvalsFor(WithRemoteDevice(context.Background()), list())
+	if len(device) != 2 || device[0].Detail.Patch != "" || device[0].Detail.Path != ".env.local" || device[1].Detail.Patch == "" {
+		t.Fatalf("device: %+v", device)
+	}
+	if local := approvalsFor(context.Background(), list()); local[0].Detail.Patch == "" {
+		t.Fatalf("computer: %+v", local)
 	}
 }
