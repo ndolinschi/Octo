@@ -2167,6 +2167,11 @@
 :is([data-review], [data-v7-changes]) .monaco-diff-editor .view-overlays .cdr:is(.char-insert, .char-delete)[style*="width:100%"] {
   background: transparent;
 }
+/* The unified diff's removed lines are real text in a view zone, where Monaco's 1px border on `.line-delete`/`.char-delete`
+   set them 2px low, 1px right and each changed run 2px wide (on the phone the last character was cut). */
+.monaco-editor .view-zones :is(.line-delete, .char-delete) {
+  border-width: 0;
+}
 /* Polish pass F3 (B4.3): focus the app moved by itself (a panel opening, a list's search field) draws no ring until the
    first key pressed there (lib/quietFocus.ts). */
 :root [data-quiet-focus]:focus-visible,

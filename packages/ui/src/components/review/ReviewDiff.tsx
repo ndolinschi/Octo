@@ -3,6 +3,7 @@ import { memo, useEffect, useMemo, useReducer, useRef, useState, type ReactNode 
 import { createPortal } from "react-dom";
 import type { MonacoApi } from "../../lib/buffers";
 import { cn } from "../../lib/cn";
+import { colourRemovedLines } from "../../lib/diffColours";
 import { errorMessage } from "../../lib/format";
 import { useAutoLayout, useLatest } from "../../lib/hooks";
 import { monoFont } from "../../lib/monoFont";
@@ -179,6 +180,7 @@ export const ReviewDiff = memo(function ReviewDiff(props: {
     editor.getOriginalEditor().setScrollLeft(0);
     old?.original.dispose();
     old?.modified.dispose();
+    colourRemovedLines(mod.monaco, editor, original);
     return () => window.clearTimeout(timer);
   }, [mod, editor, props.path, props.before, props.after, latest]);
 
