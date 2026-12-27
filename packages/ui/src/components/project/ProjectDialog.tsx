@@ -11,7 +11,7 @@ import { Presence } from "../primitives/Presence";
 /** The folder picker loads with the first folder field opened (its own chunk). */
 const FolderPicker = lazy(() => import("../shared/FolderPicker").then((m) => ({ default: m.FolderPicker })));
 import { Glyph } from "../primitives/Glyph";
-import { useId, useState, type FormEvent } from "react";
+import { Fragment, useId, useState, type FormEvent } from "react";
 import { cn } from "../../lib/cn";
 import { FIELD } from "../../lib/controls";
 import { errorMessage } from "../../lib/format";
@@ -19,6 +19,7 @@ import { folderName, labelsForFolders } from "../../lib/folderPick";
 import { canRun, choosable, chipLabel, useProviders } from "../../lib/providers";
 import { openProjectModels } from "../../lib/route";
 import { useApp } from "../../state/app";
+import { DELETE_PROJECT_NOTE } from "../../lib/deleteProject";
 import { Button } from "../primitives/Button";
 import { Dialog } from "../primitives/Dialog";
 import { Field } from "../primitives/Field";
@@ -111,7 +112,8 @@ export function ProjectDialog(props: { project?: Project; onClose(): void; onSub
   const [openFolderKey, setOpenFolderKey] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [confirmDelete, setConfirmDelete] = useState(false);
+  /** null: never asked; false: asked and cancelled, so focus returns to "Delete project". */
+  const [confirmDelete, setConfirmDelete] = useState<boolean | null>(null);
   const [submitted, setSubmitted] = useState(false);
   const id = useId();
   // Editing: models and Code Mode are set on the Models settings page only (it saves at once), so there is one place.
@@ -230,6 +232,20 @@ export function ProjectDialog(props: { project?: Project; onClose(): void; onSub
     }
   };
 
+  // Decision 2026-11-15: a model that cannot run is said calmly with the way forward; Create stays on.
+  const notices = issues.map((issue) => (
+    <ModelNotice
+      key={issue.text}
+      issue={issue}
+      chooseLabel={saveFirst}
+      onChoose={() => {
+        if (editing) return toModels();
+        setAdvanced(true);
+        requestAnimationFrame(() => document.getElementById(`${id}-models`)?.scrollIntoView({ block: "nearest" }));
+      }}
+    />
+  ));
+
   return (
     <Dialog
       title={editing ? "Project settings" : "New project"}
@@ -239,25 +255,27 @@ export function ProjectDialog(props: { project?: Project; onClose(): void; onSub
       }}
       footer={
         confirmDelete ? (
-          <>
-            <p className="min-w-0 basis-full text-sm break-words text-fg-2 max-[420px]:order-last max-[420px]:basis-auto sm:flex-1 sm:basis-0">
-              Delete <span className="text-fg">{props.project?.name}</span> and its history? This can't be undone.
+          // The two states are keyed apart: a reused button would leave focus on the page, or on the danger button.
+          <Fragment key="confirm">
+            <p className="min-w-0 basis-full text-sm break-words text-fg-2 max-[420px]:order-last max-[420px]:basis-auto">
+              Delete <span className="text-fg">{props.project?.name}</span>? {DELETE_PROJECT_NOTE}
             </p>
-            <Button variant="quiet" onClick={() => setConfirmDelete(false)} disabled={busy}>
+            <Button variant="quiet" onClick={() => setConfirmDelete(false)} disabled={busy} autoFocus>
               Cancel
             </Button>
-            <Button variant="danger" loading={busy} onClick={() => void remove()} disabled={busy} autoFocus>
+            <Button variant="danger" loading={busy} onClick={() => void remove()} disabled={busy}>
               Delete project
             </Button>
-          </>
+          </Fragment>
         ) : (
-          <>
+          <Fragment key="actions">
             {props.onDelete && (
               <Button
                 variant="quiet"
                 className="text-err! hover:text-err! min-[421px]:mr-auto min-[421px]:-ml-3"
                 onClick={() => setConfirmDelete(true)}
                 disabled={busy}
+                autoFocus={confirmDelete === false}
               >
                 Delete project
               </Button>
@@ -268,7 +286,7 @@ export function ProjectDialog(props: { project?: Project; onClose(): void; onSub
             <Button variant="primary" type="submit" form={id} loading={busy} disabled={busy}>
               {editing ? "Save changes" : "Create project"}
             </Button>
-          </>
+          </Fragment>
         )
       }
     >
@@ -317,7 +335,7 @@ export function ProjectDialog(props: { project?: Project; onClose(): void; onSub
         </div>
 
         <fieldset className="flex flex-col gap-2">
-          <legend className="text-sm text-fg-2">
+          <legend className="mb-1.5 text-sm text-fg-2">
             Folders <span className="text-xs text-fg-3">agents can only work inside these</span>
           </legend>
           {!editing && (
@@ -455,7 +473,8 @@ export function ProjectDialog(props: { project?: Project; onClose(): void; onSub
                 fields={[
                   {
                     id: `${id}-budget`,
-                    label: "Budget (optional)",
+                    label: "Budget",
+                    optional: true,
                     control: (
                       <TextField
                         id={`${id}-budget`}
@@ -514,11 +533,15 @@ export function ProjectDialog(props: { project?: Project; onClose(): void; onSub
             </div>
           )}
         </div>
-        {editing && (
-          <Button variant="quiet" iconEnd={ArrowRight} disabled={busy} className="-mt-3 -ml-3 w-fit" onClick={toModels}>
-            {saveFirst ?? "Models and Code Mode in Settings"}
-          </Button>
-        )}
+        {/* Editing: a model that cannot run is said here, where the way to the models page is, not below the fold. */}
+        {editing &&
+          (issues.length > 0 ? (
+            notices
+          ) : (
+            <Button variant="quiet" iconEnd={ArrowRight} disabled={busy} className="-mt-3 -ml-3 w-fit" onClick={toModels}>
+              {saveFirst ?? "Models and Code Mode in Settings"}
+            </Button>
+          ))}
         <Field
           label="Permissions"
           hint={
@@ -552,19 +575,7 @@ export function ProjectDialog(props: { project?: Project; onClose(): void; onSub
           </div>
         )}
         {props.project && <ApprovalRules projectId={props.project.id} />}
-        {/* Decision 2026-11-15: a model that cannot run is said calmly with the way forward; Create stays on. */}
-        {issues.map((issue) => (
-          <ModelNotice
-            key={issue.text}
-            issue={issue}
-            chooseLabel={saveFirst}
-            onChoose={() => {
-              if (editing) return toModels();
-              setAdvanced(true);
-              requestAnimationFrame(() => document.getElementById(`${id}-models`)?.scrollIntoView({ block: "nearest" }));
-            }}
-          />
-        ))}
+        {!editing && notices}
         {error && <Notice tone="error">{error}</Notice>}
       </form>
     </Dialog>

@@ -57,7 +57,8 @@ apply at once; those that need Octo's local service to restart (an API key, the 
 The project's "⋯" menu → **Project settings**: name, folders, **permission level**, **budget**, the **Always allowed**
 rules you saved from approval cards ([Working with an agent](working-with-an-agent.md)). A project's models and **Code Mode**
 are set in Settings → **Models** (the link **Models and Code Mode in Settings** opens it for this project).
-
+are set in Settings → **Models** (the link **Models and Code Mode in Settings** opens it for this project; when a chosen model
+cannot run, the warning in its place has **Choose another model**, which opens the same page).
 ## The Octo router (optional)
 
 Settings → Providers → **Octo router** (the "Use the Octo router" switch): switch it on and add one provider key (for example OpenRouter's). The app then starts a
