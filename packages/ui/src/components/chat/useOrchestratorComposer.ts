@@ -125,8 +125,11 @@ export function useOrchestratorComposer(tab: TabId): Omit<ComposerProps, "commen
     let timer = 0;
     let dirty = false;
     const member = draft.join((text) => {
-      dirty = true;
       window.clearTimeout(timer);
+      dirty = text !== "";
+      // An emptied draft (sent, or a command that took it: `/new`) is forgotten at once: a reload before the debounce
+      // would bring it back.
+      if (!dirty) return persistProjectDraft(projectId, key, text);
       timer = window.setTimeout(() => {
         dirty = false;
         persistProjectDraft(projectId, key, text);
