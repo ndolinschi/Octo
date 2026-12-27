@@ -39,6 +39,7 @@ import { useApp, useAppBridge } from "../../state/app";
 import { useCode, type OpenFile } from "../../state/code";
 import { useFileFilter, useFileView } from "../../state/fileView";
 import { useHost } from "../../state/host";
+import { deviceMayWorkspace, mayChangeProject, ON_YOUR_COMPUTER } from "../../lib/remoteDevice";
 import { useProject, useProjectEnv, useProjectMetaSelector } from "../../state/project";
 import { fileTab, type TabId } from "../../state/workspace/layout";
 import { focusSoon } from "../../lib/focus";
@@ -163,7 +164,9 @@ export function FileView({ tab, fileKey, floatingComposer }: { tab: TabId; fileK
   const phone = usePhone();
   const [editingKey, setEditingKey] = useState<FileKey | null>(null);
   const editing = editingKey !== null && editingKey === fileKey;
-  const readFirst = phone && !editing;
+  // A device without the workspace permission cannot write files (rules.go): the editor only reads and says why.
+  const canWrite = deviceMayWorkspace(useHost().remoteDevice);
+  const readFirst = !canWrite || (phone && !editing);
   const saving = useDelayedLoading(Boolean(file?.saving));
 
   const groupId = group?.groupId ?? "";
@@ -239,7 +242,7 @@ export function FileView({ tab, fileKey, floatingComposer }: { tab: TabId; fileK
   const onKeyDown = (e: KeyboardEvent) => {
     if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === "s") {
       e.preventDefault();
-      if (file) void code.save(file.key);
+      if (file && canWrite) void code.save(file.key);
     }
   };
 
@@ -257,8 +260,8 @@ export function FileView({ tab, fileKey, floatingComposer }: { tab: TabId; fileK
   const saveFile = code.save;
   const startIntelFn = code.startIntel;
   const onSaveEditor = useCallback(() => {
-    if (shownKey) void saveFile(shownKey);
-  }, [saveFile, shownKey]);
+    if (shownKey && canWrite) void saveFile(shownKey);
+  }, [saveFile, shownKey, canWrite]);
 
   // Claude Code Desktop parity: when Auto save is enabled, persist dirty edits after a short quiet window unless a conflict/error notice is showing or the buffer belongs to another worktree.
   useEffect(() => {
@@ -267,8 +270,11 @@ export function FileView({ tab, fileKey, floatingComposer }: { tab: TabId; fileK
     return () => window.clearTimeout(id);
   }, [autoSave, file, code.workspaceId, saveFile]);
   const onMonacoEditor = useCallback(
-    (mod: Parameters<Parameters<typeof CodeEditor>[0]["onMonaco"]>[0]) => startIntelFn((o) => new mod.LspManager({ ...o, monaco: mod.monaco })),
-    [startIntelFn],
+    (mod: Parameters<Parameters<typeof CodeEditor>[0]["onMonaco"]>[0]) => {
+      // The language server routes are workspace-only too.
+      if (canWrite) startIntelFn((o) => new mod.LspManager({ ...o, monaco: mod.monaco }));
+    },
+    [startIntelFn, canWrite],
   );
   const ready = file?.status === "ready" && !opening;
   let cover: ReactNode = null;
@@ -395,6 +401,11 @@ export function FileView({ tab, fileKey, floatingComposer }: { tab: TabId; fileK
             </>
           )}
           {file?.modified && !saving && <span className={narrow ? "sr-only" : "shrink-0"}>Unsaved</span>}
+          {!canWrite && file?.status === "ready" && (
+            <span className="truncate" title={ON_YOUR_COMPUTER}>
+              {ON_YOUR_COMPUTER}
+            </span>
+          )}
         </span>
         {fileKey && !narrow && cover === null && <CursorPosButton bus={cursorBus} onGoToLine={onGoToLine} />}
         {fileKey && (
@@ -409,7 +420,7 @@ export function FileView({ tab, fileKey, floatingComposer }: { tab: TabId; fileK
         <span data-file-actions className="flex shrink-0 items-center gap-1 empty:hidden">
           {/* Touch and the phone have no Ctrl/Cmd+S: a button while there are edits that Auto save will not write.
               The wrapper hides it, because the Button's own `inline-flex` would win over `hidden`. */}
-          {file?.status === "ready" && file.modified && !saving && (autoSave !== "on" || file.notice) && (
+          {canWrite && file?.status === "ready" && file.modified && !saving && (autoSave !== "on" || file.notice) && (
             <span className={phone ? "contents" : "hidden touch:contents"}>
               <Button variant="primary" size="sm" onClick={() => void code.save(file.key)}>
                 Save
@@ -417,7 +428,7 @@ export function FileView({ tab, fileKey, floatingComposer }: { tab: TabId; fileK
             </span>
           )}
           {(markdown || svg) && file?.status === "ready" && <ModeToggle label={svg ? "Image view" : "Markdown view"} mode={mode} onChange={setMode} />}
-          {phone && fileKey && ready && cover === null && (
+          {canWrite && phone && fileKey && ready && cover === null && (
             <Button
               variant="quiet"
               size="sm"
@@ -499,16 +510,19 @@ export function FileView({ tab, fileKey, floatingComposer }: { tab: TabId; fileK
 
 function NoFolders() {
   const ws = useWorkspace();
+  const local = mayChangeProject(useHost().remoteDevice);
   return (
     <Cover
       title="No folders attached"
       actions={
-        <Button size="sm" onClick={ws.openSettings}>
-          Project settings
-        </Button>
+        local ? (
+          <Button size="sm" onClick={ws.openSettings}>
+            Project settings
+          </Button>
+        ) : undefined
       }
     >
-      Add one in project settings.
+      {local ? "Add one in project settings." : `${ON_YOUR_COMPUTER}.`}
     </Cover>
   );
 }
@@ -712,6 +726,7 @@ function MoreMenu({
   const ws = useWorkspace();
   const code = useCode();
   const host = useHost();
+  const canWrite = deviceMayWorkspace(host.remoteDevice);
   const [, copy] = useCopy();
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -761,19 +776,18 @@ function MoreMenu({
             ignoreRef={button}
             onClose={() => setMenu(null)}
             items={[
-              { id: "save", label: "Save", shortcut: `${MOD}S`, disabled: !code.file(key)?.modified, run: () => void code.save(key) },
-              {
-                id: "auto-save",
-                label: "Auto save",
-                checked: autoSave,
-                run: onToggleAutoSave,
-              },
-              {
-                id: "lsp",
-                label: code.intel.get(key).status?.state === "ready" ? "Restart language server (LSP)" : "Run language server (LSP)",
-                run: () => code.intel.restart(key),
-              },
-              { id: "sep-save", separator: true },
+              ...(canWrite
+                ? [
+                    { id: "save", label: "Save", shortcut: `${MOD}S`, disabled: !code.file(key)?.modified, run: () => void code.save(key) },
+                    { id: "auto-save", label: "Auto save", checked: autoSave, run: onToggleAutoSave },
+                    {
+                      id: "lsp",
+                      label: code.intel.get(key).status?.state === "ready" ? "Restart language server (LSP)" : "Run language server (LSP)",
+                      run: () => code.intel.restart(key),
+                    },
+                    { id: "sep-save", separator: true as const },
+                  ]
+                : []),
               {
                 id: "path",
                 label: "Copy path",

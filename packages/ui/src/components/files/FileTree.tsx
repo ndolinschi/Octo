@@ -43,6 +43,8 @@ import { Presence } from "../primitives/Presence";
 import { chatMention } from "../../lib/chatMention";
 import { addToChat, canAddToChat } from "../../state/chatInsert";
 import type { FileTreeAction } from "./FileTreeActionsDialog";
+import { deviceMayWorkspace } from "../../lib/remoteDevice";
+import { useHost } from "../../state/host";
 import type { VscodeIconsApi } from "./vscodeIcons";
 
 const FileTreeActionsDialog = lazy(() => import("./FileTreeActionsDialog"));
@@ -308,6 +310,8 @@ export const FileTree = forwardRef<
   const [focusId, setFocusId] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ row: NodeRow; x: number; y: number } | null>(null);
   const [action, setAction] = useState<FileTreeAction | null>(null);
+  // New, rename and delete are workspace routes (rules.go): a device without that permission is not offered them.
+  const canWrite = deviceMayWorkspace(useHost().remoteDevice);
   const openMenu = useCallback((row: NodeRow, at: { x: number; y: number }) => setMenu({ row, ...at }), []);
   const treeEl = useRef<HTMLDivElement>(null);
   const refs = useRef(new Map<string, HTMLDivElement>());
@@ -647,9 +651,10 @@ export const FileTree = forwardRef<
             items={rowMenu(
               menu.row,
               {
-                canMkdir: Boolean(bridge.createDirectory),
-                canRename: Boolean(bridge.renameFile),
-                canDelete: Boolean(bridge.deleteFile),
+                canCreate: canWrite,
+                canMkdir: canWrite && Boolean(bridge.createDirectory),
+                canRename: canWrite && Boolean(bridge.renameFile),
+                canDelete: canWrite && Boolean(bridge.deleteFile),
               },
               setAction,
             )}
@@ -668,7 +673,7 @@ export const FileTree = forwardRef<
   );
 });
 
-type RowMenuCaps = { canMkdir: boolean; canRename: boolean; canDelete: boolean };
+type RowMenuCaps = { canCreate: boolean; canMkdir: boolean; canRename: boolean; canDelete: boolean };
 
 /**
  * G4: a row's right-click menu: New file / New folder (on folders and roots), Rename / Delete (on non-root items),
@@ -679,7 +684,7 @@ function rowMenu(row: NodeRow, caps: RowMenuCaps, onAction: (action: FileTreeAct
   const isRoot = row.kind === "dir" && row.path === "";
   const dirPath = row.kind === "dir" ? row.path : parentPath(row.path);
   const items: MenuItem[] = [];
-  if (row.kind === "dir") {
+  if (row.kind === "dir" && caps.canCreate) {
     items.push({ id: "new-file", label: "New file…", run: () => onAction({ kind: "new-file", folder: row.folder, dirPath }) });
     if (caps.canMkdir) {
       items.push({ id: "new-folder", label: "New folder…", run: () => onAction({ kind: "new-folder", folder: row.folder, dirPath }) });

@@ -26,7 +26,8 @@ export const TurnFiles = memo(function TurnFiles(props: {
   kept?: ReadonlySet<string>;
   reverting: boolean;
   onSelect(file: FileChangeSummary, turnId?: number): void;
-  onRevertTurn(turn?: TurnChanges): void;
+  /** Absent: this device cannot revert. */
+  onRevertTurn?(turn?: TurnChanges): void;
 }) {
   const { turn, onSelect, onRevertTurn } = props;
   const allReverted = turn.files.every((f) => {
@@ -34,7 +35,7 @@ export const TurnFiles = memo(function TurnFiles(props: {
     return r !== undefined && "reverted" in r;
   });
   const handleSelect = useCallback((f: FileChangeSummary) => onSelect(f, turn.turn_id), [onSelect, turn.turn_id]);
-  const handleRevert = useCallback(() => onRevertTurn(turn), [onRevertTurn, turn]);
+  const handleRevert = useCallback(() => onRevertTurn?.(turn), [onRevertTurn, turn]);
   return (
     <section aria-label={`${props.label}: ${filesChanged(turn.files.length)}`} className="flex flex-col">
       <SectionHeader
@@ -49,7 +50,7 @@ export const TurnFiles = memo(function TurnFiles(props: {
                 <Spinner />
               </span>
             ) : (
-              <IconButton icon={Undo2} size="xs" label="Revert all changes from this request" disabled={allReverted} onClick={handleRevert} />
+              onRevertTurn && <IconButton icon={Undo2} size="xs" label="Revert all changes from this request" disabled={allReverted} onClick={handleRevert} />
             )}
           </>
         }
