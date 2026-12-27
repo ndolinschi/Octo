@@ -112,7 +112,7 @@ export function UsageSection({ projectId }: { projectId: string | null }) {
 }
 
 /**
- * U4 (polish 2026-12): a project's Budget cell in the usage table: "$21.40 / $25.00" over a 4px meter (warn/err text when
+ * U4 (polish 2026-12): a project's Budget cell in the usage table: "$21.40 / $25.00" (warn/err text when
  * near or over), or a quiet "Set budget". It opens a small editor: the same `$` field and `parseBudget` check as the old row,
  * Enter saves, Esc cancels, "Remove budget" when one is set; a failed save keeps the editor open with its error.
  */
@@ -121,7 +121,6 @@ function BudgetCell({ project: p, usage, update }: { project: Project; usage: nu
   const anchor = useRef<HTMLButtonElement>(null);
   const effectiveSpend = resolvedSpend(p.spent_usd, usage);
   const budget = budgetState(effectiveSpend ?? p.spent_usd, p.budget_usd);
-  const budgetPct = budget ? Math.min(100, Math.round(budget.share * 100)) : 0;
   return (
     <>
       <Button
@@ -133,36 +132,17 @@ function BudgetCell({ project: p, usage, update }: { project: Project; usage: nu
         aria-label={budget ? `Budget for ${p.name}: ${budget.text}. Edit` : `Set a budget for ${p.name}`}
         title={budget ? (budget.reached ? `Budget reached (${budget.text})` : `Budget: ${budget.text}`) : undefined}
         onClick={() => setOpen((v) => !v)}
-        // The figures' right edge (and, stacked on a phone, their left edge) on the cell's text edge.
-        className="-mx-2 h-auto min-h-ctl-xs flex-col items-stretch gap-0.5 py-1 tabular-nums @max-md/utable:mx-0 @max-md/utable:min-h-0 @max-md/utable:flex-row @max-md/utable:items-center @max-md/utable:gap-1 @max-md/utable:py-0"
+        // The figures' right edge (and, stacked on a phone, their left edge) on the cell's text edge. One 24px line, like "Set".
+        className="-mx-2 tabular-nums @max-md/utable:mx-0"
       >
-        {budget ? (
-          <>
-            <span
-              className={cn(
-                "block min-h-4 shrink-0 truncate text-right text-xs leading-4 @max-md/utable:text-left",
-                budget.tone === "err" ? "text-err" : budget.tone === "warn" ? "text-warn" : "text-fg-2",
-              )}
-            >
-              {budget.text}
-            </span>
-            <span
-              role="meter"
-              aria-hidden
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={budgetPct}
-              className="hidden h-1 w-full overflow-hidden rounded-full bg-active @md/utable:block"
-            >
-              <span
-                className={cn("block h-full min-w-0.5 rounded-full", budget.share >= 1 ? "bg-err" : budget.share >= 0.8 ? "bg-warn" : "bg-fg-2")}
-                style={{ width: `${Math.min(100, budget.share * 100)}%` }}
-              />
-            </span>
-          </>
-        ) : (
-          <span className="block min-h-4 shrink-0 truncate text-right text-xs leading-4 text-fg-3 @max-md/utable:text-left">Set</span>
-        )}
+        <span
+          className={cn(
+            "block min-h-4 shrink-0 truncate text-xs leading-4",
+            !budget ? "text-fg-3" : budget.tone === "err" ? "text-err" : budget.tone === "warn" ? "text-warn" : "text-fg-2",
+          )}
+        >
+          {budget?.text ?? "Set"}
+        </span>
       </Button>
       <Presence show={open} exitMs={0}>
         {open && <BudgetEditor project={p} usage={usage} update={update} anchor={anchor} onClose={() => setOpen(false)} />}

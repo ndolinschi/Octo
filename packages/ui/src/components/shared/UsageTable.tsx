@@ -32,6 +32,9 @@ export type UsageTableRow = UsageRow & {
 /** Width of the Budget slot: "$21.40 / $25.00" in 12px tabular figures, plus the trigger's own padding. */
 const BUDGET_W = "w-32";
 
+/** The expand chevron's box; a row without one keeps the same box empty, so every name starts on one edge. */
+const CHEVRON_SLOT = "col-start-1 row-start-1 -ml-1 shrink-0 @md/utable:mr-1.5";
+
 /**
  * Two-step responsive collapse using standard container breakpoints:
  * - Wide (`>= @xl/utable`): all 8 columns (Name, Input, Cached, Output, Total, Requests, Cost, Share).
@@ -135,11 +138,14 @@ function Body({
   nested,
   onToggle,
   budget = false,
+  chevrons = false,
 }: {
   r: UsageTableRow;
   nested: boolean;
   onToggle?: ((key: string) => void) | undefined;
   budget?: boolean;
+  /** Some row of the table expands: rows without a chevron reserve its place. */
+  chevrons?: boolean;
 }) {
   const dim = nested || r.quiet === true;
   const clickable = Boolean(r.expandable && onToggle);
@@ -155,14 +161,15 @@ function Body({
       {/* 6h: the model (or project) names the row's numbers for a screen reader's table navigation. */}
       <th scope="row" className={cn("w-full max-w-0 px-2 text-left font-normal @max-md/utable:py-1.5", nested && "pl-6")}>
         {/* U4 (polish 2026-12): wide — chevron · name · budget on one row; narrow — row 1: chevron · name · budget; row 2: meta spans name+budget (aligned with name). */}
-        <div className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 @max-md/utable:items-start @max-md/utable:gap-x-1.5">
+        <div className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 @max-md/utable:gap-x-1.5">
+          {chevrons && !r.expandable && <span aria-hidden className={cn(CHEVRON_SLOT, "size-ctl-xs")} />}
           {r.expandable && (
             <IconButton
               icon={r.open ? ChevronDown : ChevronRight}
               label={`${r.open ? "Collapse" : "Expand"} models for ${r.label}`}
               size="xs"
               aria-expanded={r.open === true}
-              className="col-start-1 row-start-1 -ml-1 shrink-0 @max-md/utable:!size-ctl-xs @max-md/utable:!h-ctl-xs @max-md/utable:!min-h-ctl-xs @max-md/utable:!min-w-ctl-xs @md/utable:mr-1.5"
+              className={cn(CHEVRON_SLOT, "@max-md/utable:!size-ctl-xs @max-md/utable:!h-ctl-xs @max-md/utable:!min-h-ctl-xs @max-md/utable:!min-w-ctl-xs")}
               onClick={(e) => {
                 e.stopPropagation();
                 onToggle?.(r.key);
@@ -178,7 +185,7 @@ function Body({
               id={r.budgetId}
               // The cell's own clicks (and its popover's, which bubble through React's tree) must not open or close the row.
               onClick={(e) => e.stopPropagation()}
-              className={cn(BUDGET_W, "col-start-3 row-start-1 ml-1.5 flex shrink-0 justify-end self-center @max-md/utable:ml-0 @max-md/utable:w-auto")}
+              className={cn(BUDGET_W, "col-start-3 row-start-1 ml-1.5 flex shrink-0 justify-end @max-md/utable:ml-0 @max-md/utable:w-auto")}
             >
               {r.budget}
             </div>
@@ -186,7 +193,7 @@ function Body({
           <span
             className={cn(
               "col-span-full row-start-2 hidden pt-0.5 text-xs whitespace-nowrap text-fg-3 tabular-nums @max-md/utable:block",
-              r.expandable && !nested && "pl-[calc(var(--spacing-ctl-xs)+0.375rem)]",
+              chevrons && "pl-[calc(var(--spacing-ctl-xs)+0.125rem)]",
             )}
           >
             {narrowSubline(r)}
@@ -304,6 +311,7 @@ export function UsageTable({
 }) {
   const totals: UsageTotals = useMemo(() => usageTotals(rows), [rows]);
   const [copied, copy] = useCopy();
+  const chevrons = rows.some((r) => r.expandable);
   const csv = () =>
     usageCsv(
       first,
@@ -316,7 +324,7 @@ export function UsageTable({
         <Head first={first} budget={budget} />
         {rows.map((r) => (
           <tbody key={r.key} className="border-t border-line first-of-type:border-t-0">
-            <Body r={r} nested={false} onToggle={onToggle} budget={budget} />
+            <Body r={r} nested={false} onToggle={onToggle} budget={budget} chevrons={chevrons} />
             {(r.expandable ? r.open : true) && r.nestedNote && (
               <tr className="h-ctl-sm text-fg-3">
                 <td colSpan={8} className="px-2 pl-6 text-xs">
@@ -324,7 +332,7 @@ export function UsageTable({
                 </td>
               </tr>
             )}
-            {(r.expandable ? r.open : true) && (r.nested ?? []).map((n) => <Body key={n.key} r={n} nested onToggle={undefined} />)}
+            {(r.expandable ? r.open : true) && (r.nested ?? []).map((n) => <Body key={n.key} r={n} nested onToggle={undefined} chevrons={chevrons} />)}
           </tbody>
         ))}
         <tfoot>
