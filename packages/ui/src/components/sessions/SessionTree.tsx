@@ -1,6 +1,6 @@
 import type { GlobalSession, ProjectSummary } from "@octo/agent-client";
 import { ChevronRight, Ellipsis, GitBranch, Plus, RefreshCw } from "lucide-react";
-import { lazy, memo, Suspense, useCallback, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { cn } from "../../lib/cn";
 import { usePhone } from "../../lib/phone";
 import { CLOCK_SIDEBAR_MS } from "../../lib/constants";
@@ -14,7 +14,7 @@ import { hrefFor, navigate } from "../../lib/route";
 import { useRovingRows } from "../../lib/rovingRows";
 import { computerSectionLabel, groupByComputer, parseClosedComputers, sessionItemKey } from "../../lib/sessions/computers";
 import { createAndOpenSession } from "../../lib/sessions/createSession";
-import { archiveSessionCleanly, canArchiveSession, deleteSessionCleanly } from "../../lib/sessions/deleteSession";
+import { archiveSessionCleanly, canArchiveSession, deleteSessionCleanly, unarchiveSession } from "../../lib/sessions/deleteSession";
 import { canMoveToWorktree, deleteCopy, failureText, sessionWorkspaceLabel } from "../../lib/sessions/model";
 import { hasSessionMessages, isLive, sessionGlyph, sessionMeta, sessionTitle } from "../../lib/sessions/tree";
 import { isOpen, parseOpen, projectSummary, treeKey, TREE_ALL, type KeyRow } from "../../lib/sessions/treeRows";
@@ -32,6 +32,7 @@ import { useSessionIndex } from "../../state/sessionIndex";
 import { useTabFlags } from "../../state/tabFlags";
 import { sessionTab } from "../../state/workspace/layout";
 import { requestSession } from "../../state/workspace/sessionsStart";
+import { Button } from "../primitives/Button";
 import { Glyph } from "../primitives/Glyph";
 import { IconButton } from "../primitives/IconButton";
 import { ListRow } from "../primitives/ListRow";
@@ -48,6 +49,9 @@ import { ConfirmDelete } from "./parts";
 const Menu = lazy(() => import("../primitives/Menu").then((m) => ({ default: m.Menu })));
 const MoveToWorktreeDialog = lazy(() => import("../shared/MoveToWorktreeDialog").then((m) => ({ default: m.MoveToWorktreeDialog })));
 const DeleteProjectDialog = lazy(() => import("../shared/DeleteProjectDialog").then((m) => ({ default: m.DeleteProjectDialog })));
+
+/** How long "Archived. Undo" stays; afterwards Ctrl+K still finds the session. */
+const UNDO_MS = 10_000;
 
 const openCodec = jsonCodec(parseOpen);
 const closedComputersCodec = jsonCodec(parseClosedComputers);
@@ -107,6 +111,12 @@ export function SessionTree(props: SessionTreeProps) {
   const [error, setError] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [archived, setArchived] = useState<{ session: GlobalSession; replacementId: string | null } | null>(null);
+  useEffect(() => {
+    if (!archived) return;
+    const timer = window.setTimeout(() => setArchived(null), UNDO_MS);
+    return () => window.clearTimeout(timer);
+  }, [archived]);
   const list = useRef<HTMLUListElement>(null);
   useScrollFade(list, "y");
   useRovingRows(list);
@@ -152,6 +162,19 @@ export function SessionTree(props: SessionTreeProps) {
     },
     [activity],
   );
+  const showSession = (projectId: string, sessionId: string) => {
+    const ws = nav.workspace();
+    if (ws?.showSession) ws.showSession(sessionId);
+    else navigate(projectId, null, sessionId);
+  };
+  const undoArchive = ({ session: s, replacementId }: NonNullable<typeof archived>) => {
+    setArchived(null);
+    void act(async () => {
+      await unarchiveSession(bridge, s.project_id, s.id, replacementId !== null);
+      // Back to it only if the person is still where the archive put them.
+      if (replacementId !== null && s.project_id === props.activeProjectId && currentSession === replacementId) showSession(s.project_id, s.id);
+    });
+  };
   const menuItems = (s: GlobalSession): MenuItem[] => {
     const project = props.mode === "sessions" && !device ? ordered?.find((p) => p.id === s.project_id) : undefined;
     const projectSessions = index.byProject.get(s.project_id) ?? [];
@@ -169,11 +192,8 @@ export function SessionTree(props: SessionTreeProps) {
         run: () =>
           void act(async () => {
             const res = await archiveSessionCleanly(bridge, s.project_id, s, projectSessions);
-            if (s.project_id === props.activeProjectId && s.id === currentSession && res.replacementId) {
-              const ws = nav.workspace();
-              if (ws?.showSession) ws.showSession(res.replacementId);
-              else navigate(s.project_id, null, res.replacementId);
-            }
+            setArchived({ session: s, replacementId: res.replacementId });
+            if (s.project_id === props.activeProjectId && s.id === currentSession && res.replacementId) showSession(s.project_id, res.replacementId);
           }),
       });
     }
@@ -654,6 +674,20 @@ export function SessionTree(props: SessionTreeProps) {
           renderTreeRows(projectRows, props.canCreate)
         )}
       </ul>
+      {archived && (
+        // Under the list, so no row moves when it appears.
+        <Notice
+          tone="success"
+          className="shrink-0 px-2 py-1"
+          action={
+            <Button variant="link" size="xs" onClick={() => undoArchive(archived)}>
+              Undo
+            </Button>
+          }
+        >
+          Archived
+        </Notice>
+      )}
       <Presence show={menu !== null}>
         {menu && (
           <Suspense fallback={null}>
@@ -686,11 +720,7 @@ export function SessionTree(props: SessionTreeProps) {
                 (res) => {
                   if (target.project_id === props.activeProjectId) {
                     nav.workspace()?.dropTab?.(sessionTab(target.id));
-                    if (target.id === currentSession && res.replacementId) {
-                      const ws = nav.workspace();
-                      if (ws?.showSession) ws.showSession(res.replacementId);
-                      else navigate(target.project_id, null, res.replacementId);
-                    }
+                    if (target.id === currentSession && res.replacementId) showSession(target.project_id, res.replacementId);
                   }
                   activity.refreshSessions();
                   setDeleting(null);

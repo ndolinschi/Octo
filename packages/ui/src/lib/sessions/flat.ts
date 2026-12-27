@@ -1,5 +1,6 @@
 import type { GlobalSession, ProjectSession } from "@octo/agent-client";
 import { sessionTriageOf } from "../triage";
+import { sessionItemKey } from "./computers";
 import { hasSessionMessages } from "./tree";
 import { visibleSessions } from "./treeRows";
 
@@ -11,6 +12,17 @@ import { visibleSessions } from "./treeRows";
  */
 export function flatSessions(list: readonly GlobalSession[], _activeSessionId: string | null = null): GlobalSession[] {
   return list.filter((s) => s.kind === "main" && !s.archived && hasSessionMessages(s)).sort(byStarted);
+}
+
+/**
+ * Archived sessions, which only Ctrl+K lists: the sidebar's index (the open project's rows are live) wins over the
+ * `archived: true` read for the same session.
+ */
+export function archivedSessions(index: readonly GlobalSession[], read: readonly GlobalSession[]): GlobalSession[] {
+  const known = new Set(index.map((s) => sessionItemKey(s.project_id, s.id)));
+  return [...index, ...read.filter((s) => !known.has(sessionItemKey(s.project_id, s.id)))]
+    .filter((s) => s.kind === "main" && s.archived && hasSessionMessages(s))
+    .sort(byStarted);
 }
 
 /** Newest start first (ties: id). */

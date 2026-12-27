@@ -1,7 +1,7 @@
 import type { GlobalSession } from "@octo/agent-client";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { flatSessions, pinNeedsYou, treeSessions } from "./flat";
+import { archivedSessions, flatSessions, pinNeedsYou, treeSessions } from "./flat";
 
 test("pinNeedsYou puts waiting and failed sessions first, each group in the list's order", () => {
   const list = [
@@ -21,6 +21,19 @@ test("pinNeedsYou puts waiting and failed sessions first, each group in the list
     ["a", "c"],
   );
   assert.deepEqual(pinNeedsYou([g("x", "p", 1)]).needs, []);
+});
+
+test("archivedSessions lists archived sessions once, the index's copy winning over the read", () => {
+  const live = [g("a", "p", 1, { exchanges: 1 }), g("b", "p", 2, { exchanges: 1, archived: true })];
+  const read = [
+    g("a", "p", 1, { exchanges: 1, archived: true }),
+    g("b", "p", 2, { exchanges: 1, archived: true }),
+    g("c", "q", 3, { exchanges: 1, archived: true }),
+  ];
+  assert.deepEqual(
+    archivedSessions(live, read).map((s) => s.id),
+    ["b", "c"],
+  );
 });
 
 const NOW = Date.parse("2026-11-17T22:00:00Z");

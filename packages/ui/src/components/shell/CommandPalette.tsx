@@ -1,4 +1,4 @@
-import type { Agent, FileSearchMatch } from "@octo/agent-client";
+import type { Agent, FileSearchMatch, GlobalSession } from "@octo/agent-client";
 import { CornerDownLeft, FolderGit2, X } from "lucide-react";
 import { useCallback, useDeferredValue, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
@@ -14,6 +14,7 @@ import { useHistoryLayer } from "../../lib/historyLayer";
 import { usePhone } from "../../lib/phone";
 import { palette as paletteGate } from "../../lib/typeahead";
 import { computerNameForProject } from "../../lib/sessions/computers";
+import { archivedSessions } from "../../lib/sessions/flat";
 import { useApp } from "../../state/app";
 import { useHost } from "../../state/host";
 import { useNav } from "../../state/nav";
@@ -154,6 +155,18 @@ export function CommandPalette(props: {
   const openProject = projects?.find((p) => p.id === props.openProjectId);
   const orchestrators = useOrchestrators(filesOnly ? null : projects);
   const sessionIndex = useSessionIndex(filesOnly ? null : projects);
+  const [archivedRead, setArchivedRead] = useState<GlobalSession[]>([]);
+  useEffect(() => {
+    if (filesOnly) return;
+    let alive = true;
+    bridge.listAllSessions({ kind: "main", archived: true, limit: 200 }).then(
+      (list) => alive && setArchivedRead(list),
+      () => undefined,
+    );
+    return () => {
+      alive = false;
+    };
+  }, [bridge, filesOnly]);
   const { requests } = useRequests(openProject, !filesOnly);
   const pastHits = useRequestSearch(filesOnly ? "" : deferredQuery);
   const { onClose } = props;
@@ -405,12 +418,14 @@ export function CommandPalette(props: {
       : [];
     const tabRows: Item[] = workspace ? workspace.tabs.map((t) => ({ ...t, run: go(t.run) })) : [];
     const allMains = mainSessions(sessionIndex.all);
-    const sessionRows: Item[] = sessionsBesideTabs(allMains, tabRows, (id) => `tab:${sessionTab(id)}`).map((s) => {
+    // Archived sessions come after the others and say so: Ctrl+K is where an archived one is found again.
+    const listed = [...allMains, ...archivedSessions(sessionIndex.all, archivedRead)];
+    const sessionRows: Item[] = sessionsBesideTabs(listed, tabRows, (id) => `tab:${sessionTab(id)}`).map((s) => {
       const comp = hostTag(s.project_id);
       return {
         id: `ses:${s.project_id}:${s.id}`,
         label: sessionTitle(s),
-        detail: [comp, s.project_name, sessionMeta(s, now)].filter(Boolean).join(" · "),
+        detail: [s.archived && "Archived", comp, s.project_name, sessionMeta(s, now)].filter(Boolean).join(" · "),
         search: [comp, s.project_name].filter(Boolean).join(" "),
         glyph: sessionGlyph(s),
         run: go(() => navigate(s.project_id, null, s.id)),
@@ -570,6 +585,7 @@ export function CommandPalette(props: {
     settings,
     bridge,
     sessionIndex.all,
+    archivedRead,
     phone,
     now,
     host.computers,

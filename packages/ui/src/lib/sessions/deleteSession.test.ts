@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { BridgeError, type Bridge, type ProjectSession } from "@octo/agent-client";
-import { archiveSessionCleanly, canArchiveSession, deleteSessionCleanly } from "./deleteSession";
+import { archiveSessionCleanly, canArchiveSession, deleteSessionCleanly, unarchiveSession } from "./deleteSession";
 
 function makeSession(overrides: Partial<ProjectSession> & { id: string }): ProjectSession {
   return {
@@ -221,4 +221,15 @@ test("archiveSessionCleanly retries on current_session race and rethrows if no r
     },
   } as unknown as Bridge;
   await assert.rejects(archiveSessionCleanly(soloBridge, "p1", s1), (err) => err instanceof BridgeError && err.code === "current_session");
+});
+
+test("unarchiveSession restores the default only when the archive had passed it on", async () => {
+  const calls: string[] = [];
+  const bridge = {
+    patchSession: async (_pid: string, sid: string, patch: { archived?: boolean }) => calls.push(`patch ${sid} ${patch.archived}`),
+    setDefaultSession: async (_pid: string, sid: string) => calls.push(`default ${sid}`),
+  } as unknown as Bridge;
+  await unarchiveSession(bridge, "p", "a", false);
+  await unarchiveSession(bridge, "p", "b", true);
+  assert.deepEqual(calls, ["patch a false", "patch b false", "default b"]);
 });

@@ -171,3 +171,9 @@ export async function archiveSessionCleanly(
 
   return { session, replacementId };
 }
+
+/** The "Undo" of an archive: unarchives, then gives back the default the archive passed on to another session. */
+export async function unarchiveSession(bridge: Bridge, projectId: string, sessionId: string, wasDefault: boolean): Promise<void> {
+  await bridge.patchSession?.(projectId, sessionId, { archived: false });
+  if (wasDefault) await bridge.setDefaultSession(projectId, sessionId);
+}
