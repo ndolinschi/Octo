@@ -7,9 +7,8 @@ import { useAppBridge } from "../../state/app";
 import { Select } from "../primitives/Select";
 import { SkeletonList } from "../primitives/Skeleton";
 import { useHarnessSettings } from "./harnessSettings";
-import { UNAVAILABLE_REASON, withAvailability } from "./modelAvailability";
 import { modelOptions, MODEL_ROWS, TIERS_NOTE, type ModelRow } from "./modelRows";
-import { LoadErrorRow, SELECT_W, SaveStatus, SettingsGroup, SettingsRow, UnavailableStatus } from "./parts";
+import { LoadErrorRow, SELECT_W, SaveStatus, SettingsGroup, SettingsRow } from "./parts";
 import { ModelsProblem } from "./ModelsProblem";
 import { ProjectModels } from "./ProjectModels";
 import { ScopePicker, useProjectScope } from "./scope";
@@ -105,7 +104,8 @@ function DefaultModelRow({ def, list }: { def: ModelRow; list: ProviderList }) {
   const id = useId();
   const s = harness.get(def.id);
   const value = typeof s?.value === "string" ? s.value : "";
-  const { options, unavailable } = useMemo(() => withAvailability(list, modelOptions(list, new Set(hidden), value), value), [list, hidden, value]);
+  // A model that cannot run says so in the select; the one amber sentence is `ModelsProblem` above the rows.
+  const options = useMemo(() => modelOptions(list, new Set(hidden), value), [list, hidden, value]);
   if (!s) return null;
   const choose = (v: string) => {
     const patch: Record<string, string> = { [def.id]: v };
@@ -131,7 +131,7 @@ function DefaultModelRow({ def, list }: { def: ModelRow; list: ProviderList }) {
       title={def.title}
       htmlFor={id}
       description={s.editable ? def.description : (s.note ?? `Set by the ${s.source}.`)}
-      status={unavailable ? <UnavailableStatus reason={UNAVAILABLE_REASON} saved={<SaveStatus state={saved} />} /> : <SaveStatus state={saved} />}
+      status={<SaveStatus state={saved} />}
       control={
         // The width sits on a wrapper: the select's own `w-full` would win over a `w-64` on it and size it by its text.
         <div className={SELECT_W}>
