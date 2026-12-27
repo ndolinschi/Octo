@@ -303,6 +303,17 @@ async function openMemoryTab(page, ctx) {
   await settle(page, 500);
 }
 
+/** One column shows the chosen session over the list: Back is the shell's on the phone, the detail's own in a narrow panel. */
+async function backToSessionList(page) {
+  const back = page
+    .locator("[data-phone-header]")
+    .getByRole("button", { name: "Back", exact: true })
+    .or(page.locator("[data-sessions]").getByRole("button", { name: /^(Back to )?Sessions$/ }))
+    .filter({ visible: true });
+  if (await back.count()) await back.first().click({ timeout: T });
+  await page.locator('[data-sessions] ul[aria-label="Sessions"]').filter({ visible: true }).first().waitFor({ timeout: T });
+}
+
 async function openSessionsTab(page, ctx) {
   await openProject(page, ctx, "Atlas API");
   await openTool(page, "sessions");
@@ -566,12 +577,8 @@ const STATES = [
       await openSessionsTab(page, ctx);
       await page.locator("[data-sessions] [data-row]").first().click({ timeout: T });
       await settle(page, 400);
-      // Narrow: the click opened the detail; Back returns to the list with the row open.
-      const backButton = page
-        .locator("[data-sessions]")
-        .getByRole("button", { name: /^(Back to )?Sessions$/ })
-        .first();
-      if (await backButton.isVisible().catch(() => false)) await backButton.click({ timeout: T });
+      // One column: the click opened the detail; Back returns to the list with the row open.
+      await backToSessionList(page);
       await settle(page, 300);
     },
   },
@@ -594,11 +601,7 @@ const STATES = [
       const second = page.locator('[data-sessions] ul[aria-label="Sessions"] > li').nth(1).locator("[data-row]").first();
       await second.click({ timeout: T });
       await settle(page, 300);
-      const backButton = page
-        .locator("[data-sessions]")
-        .getByRole("button", { name: /^(Back to )?Sessions$/ })
-        .first();
-      if (await backButton.isVisible().catch(() => false)) await backButton.click({ timeout: T });
+      await backToSessionList(page);
       const agent = page.locator("[data-sessions] [data-row]", { hasText: "Collect the open pull requests" }).first();
       if (!(await agent.count())) skip("no agent session under the second session");
       await agent.click({ timeout: T });
