@@ -64,9 +64,10 @@ export function formatCode(raw: string): string {
 }
 
 /** A default name for this device from its user agent; the person can change it. */
-export function deviceNameFromUA(ua: string): string {
+// iPadOS Safari asks for desktop sites with a Mac's user agent; only its touch screen gives it away.
+export function deviceNameFromUA(ua: string, touchPoints = 0): string {
   if (ua.includes("iPhone")) return "iPhone";
-  if (ua.includes("iPad") || (ua.includes("Macintosh") && ua.includes("Mobile"))) return "iPad";
+  if (ua.includes("iPad") || (ua.includes("Macintosh") && (ua.includes("Mobile") || touchPoints > 1))) return "iPad";
   if (ua.includes("Android")) return ua.includes("Mobile") ? "Android phone" : "Android tablet";
   if (ua.includes("Macintosh")) return "Mac browser";
   if (ua.includes("Windows")) return "Windows browser";
@@ -147,8 +148,8 @@ export type Phase =
   | { kind: "waiting"; token: string; name: string }
   | { kind: "ready"; token: string; me: Me };
 
-export const NOTICE_DISCONNECTED = "This phone was disconnected on your computer. Pair it again with a new code.";
-export const NOTICE_DENIED = "Your computer did not allow this phone. Ask it for a new code to try again.";
+export const NOTICE_DISCONNECTED = "This device was disconnected on your computer. Pair it again with a new code.";
+export const NOTICE_DENIED = "Your computer did not allow this device. Ask it for a new code to try again.";
 
 /**
  * The first phase from what is stored and what the harness says about it. A stored token the harness does not know any
