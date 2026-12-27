@@ -90,3 +90,40 @@ test("runSlash /mode switches safe session modes and blocks unconfirmed bypass",
   assert.deepEqual(chosen, ["plan"]);
   assert.match(notes[0]?.text ?? "", /requires confirmation/i);
 });
+
+test("runSlash /mode takes a name's start and answers with names, never ids", async () => {
+  const chosen: string[] = [];
+  const notes: { kind: string; text?: string }[] = [];
+  const modes = [
+    { id: "default", label: "Ask before edits" },
+    { id: "accept_edits", label: "Accept edits" },
+    { id: "acp:dontAsk", label: "Don't ask" },
+    { id: "mod:docs-writer", label: "Docs writer" },
+  ].map((m) => ({ ...m, group: "builtin" as const, source: "builtin" as const, enforcement: "octo" as const }));
+  const base = {
+    bridge: {} as Bridge,
+    projectId: "prj_mode",
+    mode: {
+      value: "default",
+      enforcement: "octo" as const,
+      sessionBacked: true,
+      isDefault: true,
+      modes,
+      choose: (m: string) => {
+        chosen.push(m);
+      },
+      cycle: () => undefined,
+    },
+    openModel: () => undefined,
+    openTool: () => undefined,
+    openSettings: () => undefined,
+    push: (note: { kind: string; text?: string }) => notes.push(note),
+    rewindLast: undefined,
+  };
+
+  await runSlash(base, "mode", "ask");
+  await runSlash(base, "mode", "Accept");
+  assert.deepEqual(chosen, ["default", "accept_edits"]);
+  await runSlash(base, "mode", "foo");
+  assert.equal(notes[0]?.text, "Use /mode with one of: Ask before edits, Accept edits, Don't ask, Docs writer.");
+});

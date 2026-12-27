@@ -847,6 +847,7 @@ const ComposerView = forwardRef<ComposerHandle, ComposerProps>(function Composer
               box={box}
               commands={slashCommands}
               query={slash.query}
+              mode={props.mode}
               listId={slashListId}
               onActive={setSlashActive}
               onChoose={chooseSlash}

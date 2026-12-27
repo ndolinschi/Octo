@@ -1,8 +1,9 @@
-import type { Bridge, ProjectMode } from "@octo/agent-client";
+import type { Bridge } from "@octo/agent-client";
 import { compactedLine } from "../../lib/compactNow";
 import { saveConversation } from "../../lib/download";
 import { errorCode, errorMessage, structuredError } from "../../lib/format";
-import { MODES, requiresModeConfirmation } from "../../lib/modes";
+import { requiresModeConfirmation } from "../../lib/modes";
+import { findMode, modeChoices, modeNames } from "../../lib/slashCommands";
 import { queueSideQuestion } from "../../state/workspace/sideStart";
 import type { ComposerMode } from "./composerMode";
 import type { NoteInput } from "./notesContext";
@@ -44,27 +45,11 @@ export async function runSlash(d: SlashDeps, name: string, args: string): Promis
         return true;
       case "mode": {
         if (!mode) return false;
-        const query = args.trim().toLowerCase();
-        if (mode.sessionBacked) {
-          const hit = mode.modes.find((m) => m.id.toLowerCase() === query || m.label.toLowerCase() === query);
-          if (!hit) {
-            const names = mode.modes
-              .filter((m) => !requiresModeConfirmation(m, m.id))
-              .map((m) => m.id)
-              .join(", ");
-            push?.({ kind: "info", text: `Use /mode <id> (${names || "default, accept_edits, plan"}).` });
-            return true;
-          }
-          if (requiresModeConfirmation(hit, hit.id)) {
-            push?.({ kind: "info", text: "Bypass permissions requires confirmation. Select it from the Mode picker in the composer." });
-            return true;
-          }
-          await mode.choose(hit.id);
-          return true;
-        }
-        const wanted = MODES.find((m: ProjectMode) => m === query);
-        if (!wanted) push?.({ kind: "info", text: "Use /mode agent, /mode autopilot, /mode ask or /mode plan." });
-        else await mode.choose(wanted);
+        const hit = findMode(modeChoices(mode), args);
+        if (!hit) push?.({ kind: "info", text: `Use /mode with one of: ${modeNames(mode).join(", ")}.` });
+        else if (requiresModeConfirmation(hit, hit.id))
+          push?.({ kind: "info", text: `${hit.label} requires confirmation. Select it from the Mode picker in the composer.` });
+        else await mode.choose(hit.id);
         return true;
       }
       case "model":

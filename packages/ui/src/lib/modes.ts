@@ -86,7 +86,10 @@ export function resolveAvailableModes(
 }
 
 /** True when switching into this mode must go through an explicit confirmation dialog (never default / never Shift+Tab). */
-export function requiresModeConfirmation(mode: SessionModeInfo | undefined, modeId: string): boolean {
+export function requiresModeConfirmation(
+  mode: SessionModeInfo | Pick<SessionModeInfo, "requires_confirmation" | "base_mode"> | undefined,
+  modeId: string,
+): boolean {
   const canonical = canonicalSessionMode(modeId);
   return mode?.requires_confirmation === true || canonical === "bypass" || mode?.base_mode === "bypass";
 }
