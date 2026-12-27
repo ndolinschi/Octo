@@ -108,7 +108,8 @@ function recentProjects<P extends { id: string; updated_at: string }>(projects: 
 
 /** The icons of the app's own actions, as the sidebar draws them; the tool rows take the tab picker's (`GLYPH`). */
 const ACTION_ICON: Record<string, LucideIcon> = { home: House, new: Plus, settings: GLYPH.settings };
-const toolIcon = (id: string) => (id.startsWith("tool-") ? GLYPH[(id === "tool-plans" ? "plan" : id.slice(5)) as keyof typeof GLYPH] : undefined);
+const TOOL_ICON = new Map<string, LucideIcon>(Object.entries(GLYPH));
+const toolIcon = (id: string) => (id.startsWith("tool-") ? TOOL_ICON.get(id === "tool-plans" ? "plan" : id.slice(5)) : undefined);
 
 /** Opens a settings section and, for a row, scrolls to it and focuses its control once the page has it. */
 function openSetting(section: string, row?: string) {
