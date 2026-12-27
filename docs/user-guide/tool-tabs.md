@@ -74,7 +74,7 @@ stage and send. An unreachable page shows a message with **Retry**. The tab is n
 Lists what runs for the project and who started it: your commands ("Running · by you · pnpm dev"), terminals, language servers
 ("by the editor") and agent workers ("by" the session's title). **Stop** and **Kill** show on hover or focus (always on touch).
 **Commands** are named shell commands you define under Settings → Commands and review ("Dev server", "Tests") or type once. Only you
-start a run; it needs no approval even in "Ask first".
+start a run; it needs no approval even in "Ask before edits".
 
 ## Side question
 

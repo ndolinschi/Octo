@@ -243,6 +243,8 @@ function BotEditorDialog(props: { onClose(): void; onSaved?: ((bot: Bot) => void
               value={accessMode}
               onChange={setAccessMode}
               options={ACCESS_MODES.map((m) => ({ id: m, label: ACCESS_LABEL[m], title: ACCESS_DETAIL[m] }))}
+              // The full names are wider than a 375px phone: they wrap rather than run out of the dialog.
+              className="phone:max-w-full phone:flex-wrap"
             />
           </Field>
         </div>

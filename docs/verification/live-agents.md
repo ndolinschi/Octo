@@ -125,7 +125,7 @@ printf 'hello octo\n' > /tmp/octo-live-verify/NOTE.txt
 
 In Octo:
 1. Click **New project**, select `/tmp/octo-live-verify`.
-2. Verify **Permissions** is set to **Ask first** (`supervised`, the default for new projects).
+2. Verify **Permissions** is set to **Ask before edits** (`supervised`, the default for new projects).
 3. Under **Models and agents**, set **Default model** (`orchestrator`) to the agent under test (`acp:claude-code`, `acp:copilot`, or `acp:grok`), or switch via the composer **Model** chip before running each agent's cases.
 4. Repeat the applicable cases cleanly for each approved agent (`claude-code`, `copilot`, `grok`), keeping a fresh session or fresh throw-away folder whenever switching agents so session histories stay isolated.
 
@@ -179,10 +179,10 @@ Run each case for **`claude-code`**, **`copilot`**, and **`grok`** (within the a
 
 ---
 
-### Case 3 — Supervised ("Ask first") approval card for file write (`checklist 2.9`)
+### Case 3 — Supervised ("Ask before edits") approval card for file write (`checklist 2.9`)
 
 - **Agents:** `claude-code`, `copilot`, `grok`
-- **Preconditions:** Project **Permissions** in Project settings is **Ask first** (`access: "supervised"`), and composer **Mode** chip is **Ask before edits** (`default`, compact pill **Ask**). Remove `hello.txt` / `denied.txt` if present.
+- **Preconditions:** Project **Permissions** in Project settings is **Ask before edits** (`access: "supervised"`), and composer **Mode** chip is **Ask before edits** (`default`, compact pill **Ask first**). Remove `hello.txt` / `denied.txt` if present.
 - **Steps (Allow path):**
   1. Send:
      ```text
@@ -210,10 +210,10 @@ Run each case for **`claude-code`**, **`copilot`**, and **`grok`** (within the a
 
 ---
 
-### Case 4 — Supervised ("Ask first") approval card for shell command (`checklist 2.9`)
+### Case 4 — Supervised ("Ask before edits") approval card for shell command (`checklist 2.9`)
 
 - **Agents:** `claude-code`, `copilot`, `grok`
-- **Preconditions:** Project in **Ask first** / **Ask before edits** (`default`).
+- **Preconditions:** Project in **Ask before edits** (`default`).
 - **Part A — Simple command (Allow once & Deny):**
   1. Send:
      ```text

@@ -501,6 +501,8 @@ export function ProjectDialog(props: { project?: Project; onClose(): void; onSub
             value={access}
             onChange={setAccess}
             options={ACCESS_MODES.map((m) => ({ id: m, label: ACCESS_LABEL[m], title: ACCESS_DETAIL[m] }))}
+            // The full names are wider than a 375px phone: they wrap rather than run out of the dialog.
+            className="phone:max-w-full phone:flex-wrap"
           />
         </Field>
         <div className="flex items-start justify-between gap-4 rounded-md bg-raised px-3 py-3">

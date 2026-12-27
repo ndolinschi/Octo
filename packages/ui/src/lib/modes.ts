@@ -92,7 +92,7 @@ export function requiresModeConfirmation(mode: SessionModeInfo | undefined, mode
 }
 
 /**
- * Cycles safe non-bypass modes on Shift+Tab: built-in non-bypass modes (Ask -> Accept edits -> Plan -> Ask),
+ * Cycles safe non-bypass modes on Shift+Tab: built-in non-bypass modes (Ask before edits -> Accept edits -> Plan),
  * falling back across safe available modes without ever cycling silently into Bypass.
  */
 export function nextSafeSessionMode(current: string, modes: readonly SessionModeInfo[]): string {

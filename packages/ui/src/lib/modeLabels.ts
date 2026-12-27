@@ -12,7 +12,7 @@ export const MODE_DETAIL: Record<ProjectMode, string> = {
 
 const COMPACT_LABELS: Record<string, string> = {
   ...MODE_LABEL,
-  default: "Ask",
+  default: "Ask first",
   accept_edits: "Accept edits",
   bypass: "Bypass",
 };

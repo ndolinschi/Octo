@@ -114,7 +114,7 @@ export type ComposerProps = {
   tier: { value: TierPolicy; choose(policy: TierPolicy): Promise<void> } | null;
   /** Null when the harness has no modes. */
   mode?: ComposerMode | null;
-  /** v7 permissions mode (Ask first / Accept edits / Allow all); null when unified into session modes or not connected. */
+  /** v7 permissions mode (Ask before edits / Accept edits / Bypass permissions); null when unified into session modes or not connected. */
   access?: { value: AccessMode; choose(next: AccessMode): Promise<void> } | null;
   /** True when Code Mode (`run_code` sandboxed TypeScript tool) is enabled for this project. */
   codeMode?: boolean;

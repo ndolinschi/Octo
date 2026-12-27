@@ -88,7 +88,7 @@ Only these:
 - **The router's upstream calls**, if you switch the router on: to your provider (for example OpenRouter), and, when that
   provider is OpenRouter, a refresh of the price list every 6 hours.
 - **`gh` calls** when you use Review, to the GitHub host of the folder's remote.
-- **A web page an agent fetches**, if you turn the project's network option on (off by default; it asks per host in "Ask first").
+- **A web page an agent fetches**, if you turn the project's network option on (off by default; it asks per host in "Ask before edits").
 - **Pages you open in the Browser tab.** Images in an agent's Markdown reply from other sites are **not** fetched until you press
   "Load image" on the chip.
 - **Remote access traffic through Cloudflare**, if you turn it on ([Remote access](remote-access.md)).

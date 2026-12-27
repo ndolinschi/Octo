@@ -19,19 +19,19 @@ The mode pill in the composer controls what the agent may do for the current ses
 
 Each entry in the mode picker indicates whether it is **Native** (synced directly with an external ACP agent's own mode via `session/set_mode` and `current_mode_update`) or **Enforced by Octo** (enforced by Octo's normalized tool-call pipeline, used for the built-in loop, Mods, and ACP agents without matching native modes; ACP native mode sync was verified with the scripted agent).
 
-## Permission levels: Ask first, Accept edits, Allow all
+## Permission levels: Ask before edits, Accept edits, Bypass permissions
 
 The level belongs to the project (Project settings, or the chip) and applies from the next request, also inside a turn that is
-running. **New projects start at Ask first.**
+running. **New projects start at Ask before edits** (the chip says "Ask first").
 
 | Level | Edits and writes | Commands and other actions |
 | --- | --- | --- |
-| **Ask first** | Ask | Ask |
+| **Ask before edits** | Ask | Ask |
 | **Accept edits** | Allowed without asking (edit, write, delete, move) | Ask: shell commands, network fetches, other agent actions |
-| **Allow all** | Allowed | Allowed |
+| **Bypass permissions** | Allowed | Allowed |
 
 Reading never asks. Helper agents ask at any depth, and only the agent that asked waits. Whatever the level, an agent is **not
-sandboxed**: a command it runs has your rights on your computer. "Allow all" means you trust the agent and the folder.
+sandboxed**: a command it runs has your rights on your computer. "Bypass permissions" means you trust the agent and the folder.
 
 ## The approval card
 
@@ -56,7 +56,7 @@ Waiting cards survive a window reload but not a restart of Octo. A request to re
 shows its own card.
 
 **Verification.** The scopes and rules were tested with the built-in loop and a scripted agent. An external agent asking for
-permission in "Ask first" was never run for real; the scope wording for such an agent ("Allow commands for this request")
+permission in "Ask before edits" was never run for real; the scope wording for such an agent ("Allow commands for this request")
 comes from the agent's own kind of request.
 
 ## Queue, stop, steer
