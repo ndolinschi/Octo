@@ -42,7 +42,7 @@ import { useHost } from "../../state/host";
 import { useProject, useProjectEnv, useProjectMetaSelector } from "../../state/project";
 import { fileTab, type TabId } from "../../state/workspace/layout";
 import { focusSoon } from "../../lib/focus";
-import { useWorkspace } from "../../state/workspace/WorkspaceProvider";
+import { MOD, useWorkspace } from "../../state/workspace/WorkspaceProvider";
 import { useFloatingHere } from "../../state/workspace/useFloatingHere";
 import { useGroup } from "../../state/workspace/group";
 import { domId } from "../../state/workspace/ids";
@@ -407,6 +407,15 @@ export function FileView({ tab, fileKey, floatingComposer }: { tab: TabId; fileK
           />
         )}
         <span data-file-actions className="flex shrink-0 items-center gap-1 empty:hidden">
+          {/* Touch and the phone have no Ctrl/Cmd+S: a button while there are edits that Auto save will not write.
+              The wrapper hides it, because the Button's own `inline-flex` would win over `hidden`. */}
+          {file?.status === "ready" && file.modified && !saving && (autoSave !== "on" || file.notice) && (
+            <span className={phone ? "contents" : "hidden touch:contents"}>
+              <Button variant="primary" size="sm" onClick={() => void code.save(file.key)}>
+                Save
+              </Button>
+            </span>
+          )}
           {(markdown || svg) && file?.status === "ready" && <ModeToggle label={svg ? "Image view" : "Markdown view"} mode={mode} onChange={setMode} />}
           {phone && fileKey && ready && cover === null && (
             <Button
@@ -708,6 +717,7 @@ function MoreMenu({
   const button = useRef<HTMLButtonElement>(null);
   const absolute = code.folders.find((f) => f.label === folder)?.path;
   const filename = path.slice(path.lastIndexOf("/") + 1);
+  const key = fileKeyOf(folder, path);
   const phone = usePhone();
   const toggle = () => {
     const r = button.current?.getBoundingClientRect();
@@ -751,6 +761,7 @@ function MoreMenu({
             ignoreRef={button}
             onClose={() => setMenu(null)}
             items={[
+              { id: "save", label: "Save", shortcut: `${MOD}S`, disabled: !code.file(key)?.modified, run: () => void code.save(key) },
               {
                 id: "auto-save",
                 label: "Auto save",
@@ -759,8 +770,8 @@ function MoreMenu({
               },
               {
                 id: "lsp",
-                label: code.intel.get(fileKeyOf(folder, path)).status?.state === "ready" ? "Restart language server (LSP)" : "Run language server (LSP)",
-                run: () => code.intel.restart(fileKeyOf(folder, path)),
+                label: code.intel.get(key).status?.state === "ready" ? "Restart language server (LSP)" : "Run language server (LSP)",
+                run: () => code.intel.restart(key),
               },
               { id: "sep-save", separator: true },
               {
@@ -778,7 +789,7 @@ function MoreMenu({
                       label: "Share file…",
                       disabled: shareContent === undefined,
                       run: () => {
-                        const content = code.buffers.value(fileKeyOf(folder, path)) ?? shareContent;
+                        const content = code.buffers.value(key) ?? shareContent;
                         if (content !== undefined) void host.shareFile?.({ name: filename, content, mimeType: "text/plain" });
                       },
                     },
