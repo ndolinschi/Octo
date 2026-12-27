@@ -9,6 +9,7 @@ import { loadPref, PREFS, sidebarViewCodec } from "../../lib/storage";
 import { useSessionIndex } from "../../state/sessionIndex";
 import type { SessionItem } from "./HomeProjects";
 import { useApp } from "../../state/app";
+import { useBotsNeedingYou } from "../../state/botTabs";
 import { Card } from "../primitives/Card";
 import { ListRow } from "../primitives/ListRow";
 import { StateGlyph } from "../primitives/StateGlyph";
@@ -59,6 +60,7 @@ export function Home({ onNewProject, unseen }: { onNewProject(): void; unseen: S
       }),
     [data.projects, data.orchestrators, unseen, sessions],
   );
+  const bots = useBotsNeedingYou();
   const count = data.projects?.length ?? 0;
   return (
     // Decision 50: the streak is fixed to the panel (outside the scroller); only the content scrolls, never rubber-bands.
@@ -80,9 +82,14 @@ export function Home({ onNewProject, unseen }: { onNewProject(): void; unseen: S
               )}
               What should we work on?
             </h1>
-            <TriageRow items={[...triaged, ...(sessions ?? [])]} loading={data.projects === null} value={filter} onChange={setFilter} />
+            <TriageRow
+              items={[...triaged, ...(sessions ?? []), ...bots.map(() => ({ triage: "needs" as const }))]}
+              loading={data.projects === null}
+              value={filter}
+              onChange={setFilter}
+            />
           </div>
-          <Projects items={triaged} sessions={sessions} data={data} now={now} filter={filter} onNewProject={onNewProject} />
+          <Projects items={triaged} sessions={sessions} bots={bots} data={data} now={now} filter={filter} onNewProject={onNewProject} />
           <TeamCard projects={data.projects} agents={data.agents} />
         </div>
       </div>

@@ -2,6 +2,7 @@ import type { AccessMode, BotAvatarColor, BotAvatarIcon, BotState } from "@octo/
 import type { LucideIcon } from "lucide-react";
 import { useCallback, useSyncExternalStore, type ReactNode } from "react";
 import type { GlyphState } from "../lib/stateGlyph";
+import { sessionTriageOf } from "../lib/triage";
 import type { BotTabSection } from "./workspace/layout";
 
 export type BotTabEntry = {
@@ -149,3 +150,16 @@ export function useBotTabBySession(sessionId: string | null): BotTabEntry | unde
   const get = useCallback(() => (sessionId ? bySession.get(sessionId) : undefined), [sessionId]);
   return useSyncExternalStore(sessionId ? subscribe : noopSubscribe, get);
 }
+
+let needing: { rev: number; list: readonly BotTabEntry[] } = { rev: -1, list: [] };
+function botsNeedingYou(): readonly BotTabEntry[] {
+  if (needing.rev !== rev)
+    needing = {
+      rev,
+      list: [...bots.values()].filter((b) => b.visible && sessionTriageOf({ state: b.state, needs_you: b.glyph === "needs" }, false, false) === "needs"),
+    };
+  return needing.list;
+}
+
+/** The visible bots that need the person (a waiting request, a failed run): Home's and the status bar's "Needs you". */
+export const useBotsNeedingYou = () => useSyncExternalStore(subscribe, botsNeedingYou);

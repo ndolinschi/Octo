@@ -1,7 +1,11 @@
 import { useMemo } from "react";
-import { connectionText, projectCounts, waitingText, workingText } from "../../lib/statusBar";
+import { connectionText, waitingText, workingCount, workingText } from "../../lib/statusBar";
+import { loadPref, PREFS, sidebarViewCodec } from "../../lib/storage";
+import { needsYouCount } from "../../lib/triage";
 import { useApp } from "../../state/app";
+import { useBotsNeedingYou } from "../../state/botTabs";
 import { useHost } from "../../state/host";
+import { useSessionIndex } from "../../state/sessionIndex";
 import { navigate } from "../../lib/route";
 import { Spinner } from "../primitives/Status";
 import { StateGlyph } from "../primitives/StateGlyph";
@@ -10,18 +14,24 @@ import { StatusButton } from "./StatusButton";
 
 /**
  * Decision 73: one quiet 24px row at the bottom of the window, at most five items, each a button. The open project fills the
- * left end (its folder, its changed files) and the budget (`ProjectStatus`); this row itself shows the projects whose agents
- * are working (opens Home, which lists them) and the connection, only when it is not fine. Nothing moves unless something is
+ * left end (its folder, its changed files) and the budget (`ProjectStatus`); this row itself shows what needs the person and
+ * the projects whose agents are working (both open Home, which lists them) and the connection, only when it is not fine. Nothing moves unless something is
  * in progress (decision 76): the one glyph that turns is the working item's. Hidden below 600px of window height.
  */
 export function StatusBar(props: { home: boolean; startRef(el: HTMLElement | null): void; endRef(el: HTMLElement | null): void }) {
   const { projects, health, retry, cause } = useApp();
   const host = useHost();
-  // UX-03: a project waiting for the person is counted as waiting, not working (waiting wins).
-  const counts = useMemo(() => projectCounts(projects), [projects]);
-  // Home lists the projects at work itself (its tiles): the item would only repeat it.
-  const working = props.home ? null : workingText(counts.working);
-  const waiting = props.home ? null : waitingText(counts.waiting);
+  const index = useSessionIndex(projects);
+  const bots = useBotsNeedingYou().length;
+  // Nothing until the sessions are read: a count of projects would jump to the count of sessions a moment later.
+  const needs = useMemo(
+    () => (index.loaded ? needsYouCount(loadPref(PREFS.sidebarView, sidebarViewCodec) === "projects" ? [] : index.all, projects ?? []) : 0),
+    [index, projects],
+  );
+  const busy = useMemo(() => workingCount(projects), [projects]);
+  // Home lists them itself (its tiles): the items would only repeat it.
+  const working = props.home ? null : workingText(busy);
+  const waiting = props.home ? null : waitingText(needs + bots);
   const connection = connectionText(health, cause);
   return (
     <footer
@@ -37,7 +47,7 @@ export function StatusBar(props: { home: boolean; startRef(el: HTMLElement | nul
       />
       <div className="ml-auto flex min-w-0 shrink items-center gap-1">
         {waiting && (
-          <StatusButton className="min-w-0 shrink overflow-hidden" title="An agent waits for you. Show the projects." onClick={() => navigate(null)}>
+          <StatusButton className="min-w-0 shrink overflow-hidden" title="Waiting for you. Show Home." onClick={() => navigate(null)}>
             <StateGlyph state="needs" />
             <span className="truncate">{waiting}</span>
           </StatusButton>

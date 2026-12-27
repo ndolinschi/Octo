@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { sessionTriageOf, triageGroups, triageOf } from "./triage";
+import { needsYouCount, sessionTriageOf, triageGroups, triageOf } from "./triage";
 
 test("triageOf", () => {
   assert.equal(triageOf({ kind: "needs", error: null, at: null }, true), "needs");
@@ -37,4 +37,20 @@ test("decision 96: sessions triage by their own state; only a project's newest f
   assert.equal(sessionTriageOf({ state: "idle" }, true, true), "review");
   assert.equal(sessionTriageOf({ state: "stopped" }, true, false), "idle");
   assert.equal(sessionTriageOf({ state: "idle" }, false, true), "idle");
+});
+
+test("D8: the status bar counts failed and waiting sessions, and a needing project only once", () => {
+  const sessions = [
+    { project_id: "a", state: "waiting" as const },
+    { project_id: "a", state: "failed" as const },
+    { project_id: "b", state: "idle" as const },
+    { project_id: "c", state: "failed" as const, archived: true },
+  ];
+  const projects = [
+    { id: "a", status: "running", needs_you: true },
+    { id: "b", status: "idle", attention: "failed" },
+    { id: "d", status: "unavailable" },
+  ];
+  assert.equal(needsYouCount(sessions, projects), 4);
+  assert.equal(needsYouCount([], projects), 3);
 });

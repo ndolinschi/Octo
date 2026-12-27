@@ -9,12 +9,13 @@ import { readable } from "../../lib/errors/plain";
 import type { OrchestratorState } from "../../lib/orchestrator";
 import { agentStack, projectWhen, stateLine } from "../../lib/orchestratorMore";
 import { sessionAgentName } from "../../lib/sessionAgent";
-import { navigate } from "../../lib/route";
+import { navigate, navigateToBot } from "../../lib/route";
 import { computerNameForProject, sessionItemKey } from "../../lib/sessions/computers";
 import { createAndOpenSession } from "../../lib/sessions/createSession";
 import { TRIAGE_LABEL, TRIAGE_ORDER, triageGroups, type Triage } from "../../lib/triage";
 import { useActivity } from "../../state/activity";
 import { useApp } from "../../state/app";
+import type { BotTabEntry } from "../../state/botTabs";
 import { useHost } from "../../state/host";
 import { useAcpNames } from "../../state/models";
 import { isPending } from "../../state/orchestrators";
@@ -58,6 +59,7 @@ export type SessionItem = { session: GlobalSession; triage: Triage };
 export function Projects({
   items,
   sessions = null,
+  bots,
   data,
   now,
   filter,
@@ -66,6 +68,8 @@ export function Projects({
   items: Item[];
   /** With parallel sessions: the session rows of the groups before Idle (Idle lists `items`). */
   sessions?: readonly SessionItem[] | null;
+  /** Bots that need the person: rows of "Needs you". */
+  bots: readonly BotTabEntry[];
   data: ReturnType<typeof useOverview>;
   now: number;
   filter: Triage | null;
@@ -96,14 +100,15 @@ export function Projects({
       const rows = NEVER_CUT.includes(t) ? by[t] : by[t].slice(0, Math.max(0, limit - used));
       const cutSessions = NEVER_CUT.includes(t) ? own : own.slice(0, Math.max(0, limit - used));
       used += rows.length + cutSessions.length;
-      if (rows.length || cutSessions.length)
+      if (rows.length || cutSessions.length || (t === "needs" && bots.length))
         out.push({ triage: t, sessions: cutSessions, rows: rows.map((p) => ({ p, s: stateOf.get(p.id) ?? ({ kind: "idle", at: p.updated_at } as const) })) });
     }
     return out;
-  }, [items, sessions, filter, all]);
+  }, [items, sessions, bots, filter, all]);
   const shownRows = groups.reduce((n, g) => n + g.rows.length, 0);
   const shownSessions = groups.reduce((n, g) => n + g.sessions.length, 0);
-  const shown = shownRows + shownSessions;
+  const shownBots = filter && filter !== "needs" ? [] : bots;
+  const shown = shownRows + shownSessions + shownBots.length;
   const totalRows = filter ? items.filter((x) => x.triage === filter).length : items.length;
   const totalSessions = filter ? (sessions ?? []).filter((x) => x.triage === filter).length : (sessions?.length ?? 0);
   const restRows = totalRows - shownRows;
@@ -158,6 +163,7 @@ export function Projects({
               {g.sessions.map((s) => (
                 <SessionRow key={sessionItemKey(s.project_id, s.id)} session={s} now={now} />
               ))}
+              {g.triage === "needs" && shownBots.map((b) => <BotRow key={b.id} bot={b} />)}
               {g.rows.map(({ p, s }) => (
                 <ProjectRow
                   key={p.id}
@@ -211,6 +217,24 @@ export function Projects({
         {deletingProject && <DeleteProjectDialog project={deletingProject} activeProjectId={null} onClose={() => setDeletingProject(null)} />}
       </Suspense>
     </div>
+  );
+}
+
+function BotRow({ bot }: { bot: BotTabEntry }) {
+  const state = bot.state === "failed" ? "Failed" : "Waiting for you";
+  return (
+    <ListRow
+      size="lg"
+      title={bot.name}
+      description={`Bot · ${state}`}
+      leading={
+        <span className={cn("flex -translate-y-2", STILL)}>
+          <StateGlyph state={bot.glyph} size={14} box={16} label />
+        </span>
+      }
+      tip={`${bot.name}: ${state}`}
+      onClick={() => navigateToBot(bot.id)}
+    />
   );
 }
 
