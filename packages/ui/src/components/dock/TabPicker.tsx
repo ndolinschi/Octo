@@ -267,7 +267,7 @@ export function TabPicker({ anchor, onClose }: { anchor: RefObject<HTMLElement |
         run: () => openBot(b.id),
       };
     });
-  }, [activeChatSid, botsEnabled, botsList, infoCtx, isBotsHost, open, openBot]);
+  }, [activeChatSid, botsEnabled, botsList, isBotsHost, open, openBot]);
 
   const allMains = useMemo(() => sessionChoices(state.sessions.list), [state.sessions.list]);
   const otherProjects = useMemo(() => (projects ?? []).filter((p) => p.id !== projectId), [projects, projectId]);
@@ -416,7 +416,8 @@ export function TabPicker({ anchor, onClose }: { anchor: RefObject<HTMLElement |
     <Picker
       anchor={anchor}
       label="Open a tab"
-      placeholder="Open a tool, session, bot, file or agent"
+      placeholder="Open a tool, session or file"
+      name="Open a tool, session, bot, file or agent"
       sections={sections}
       onQuery={onQuery}
       onClose={onClose}
