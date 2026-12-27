@@ -35,7 +35,10 @@ sandboxed**: a command it runs has your rights on your computer. "Allow all" mea
 
 ## The approval card
 
-When something needs you, a card appears above the message box and the session is marked "needs you" in the sidebar. It shows
+A session is listed under "Needs you" in the sidebar and on Home while an approval, a question or a plan waits for you, or
+after a failed request. The status bar shows the same number. A plan stops counting when you approve it or send another message.
+
+When an approval waits, a card appears above the message box and the session is marked "needs you" in the sidebar. It shows
 what is asked (the file and a diff, the command, the host) and the actions **Allow once**, a **scope** button, **Always** and
 **Deny**. The caption line opens the details; an edit opens straight on its diff.
 

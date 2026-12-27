@@ -14,6 +14,7 @@ import {
   type MoveToWorktreeInput,
   type MoveToWorktreeResult,
   type NewSessionInput,
+  type ProjectSummary,
   type ProjectSession,
   type ProjectSessionState,
   type QueuedMessage,
@@ -388,6 +389,14 @@ export function withDemoSessions(bridge: Bridge, records: Map<string, ProjectRec
           });
           return;
         }
+        // An answer changes what waits in the default session (the harness says so in `project.attention`).
+        if (ev.type === "approval.resolved" || ev.type === "input.resolved") void announce(id, ev.session_id ?? defaultOf(id).id);
+        if (ev.type === "plan.created" || ev.type === "plan.approved") {
+          // The session and the project's summary changed with it (the harness sends `project.attention`).
+          void announce(id, defaultOf(id).id);
+          emit(rec, { type: "project.updated", project: clone(rec.project) });
+          return;
+        }
         if (ev.type !== "agent.updated" || ev.agent.parent_id !== null) return;
         const m = e.mains.find((x) => x.root === ev.agent.id);
         if (m) void announce(id, m.id);
@@ -445,9 +454,11 @@ export function withDemoSessions(bridge: Bridge, records: Map<string, ProjectRec
     const def = isDefault(rec, m);
     const base = def && bridge.listApprovals ? (await bridge.listApprovals(id)).filter((a) => !a.session_id) : [];
     const approvals = m.approvals.length + base.length;
+    const forms = def && bridge.listInputs ? (await bridge.listInputs(id)).filter((i) => !i.session_id).length : 0;
     const own = rec.messages.filter((x) => x.agent_id === m.root);
     const users = own.filter((x) => x.role === "user" && x.command === undefined && textOf(x).trim() !== "").length;
     const subAgents = rec.agents.filter((a) => a.parent_id !== null && rootSession(rec, e, a)?.id === m.id).length;
+    const planWaiting = def && (await planWaits(id));
     return {
       id: m.id,
       kind: "main",
@@ -469,9 +480,9 @@ export function withDemoSessions(bridge: Bridge, records: Map<string, ProjectRec
       mode: "",
       queued: def ? 0 : m.queue.length,
       queue_paused: m.paused,
-      needs_you: approvals > 0,
+      needs_you: approvals + forms > 0 || planWaiting,
       pending_approvals: approvals,
-      pending_inputs: 0,
+      pending_inputs: forms,
       can_message: true,
     };
   };
@@ -480,6 +491,19 @@ export function withDemoSessions(bridge: Bridge, records: Map<string, ProjectRec
     e.mains
       .filter((m) => !e.deleted.has(m.id))
       .flatMap((m) => (m.seed?.agents ?? []).filter((agent) => !e.deleted.has(`ses_${id}_${agent.id}`)).map((agent) => ({ main: m, agent })));
+
+  /** As the harness (`projectstore.PlanWaiting`): a pending plan with no later request. Demo plans are the default session's. */
+  const planWaits = async (id: string): Promise<boolean> => {
+    const plan = await bridge.getLatestPlan?.(id);
+    if (plan?.status !== "pending") return false;
+    const rec = recOf(id);
+    const root = defaultOf(id).root;
+    // A request has text: tool results are "user" messages too.
+    return rec.messages.findLast((m) => m.agent_id === root && m.role === "user" && m.command === undefined && textOf(m).trim() !== "")?.id === plan.turn_id;
+  };
+
+  /** As `project/dto.go`: a plan to approve marks the project too. */
+  const withPlan = async <T extends ProjectSummary>(p: T): Promise<T> => ((await planWaits(p.id)) ? { ...p, needs_you: true, attention: "needs_you" } : p);
 
   const snapshot = async (id: string): Promise<ProjectSession[]> => {
     const rec = recOf(id);
@@ -849,6 +873,8 @@ export function withDemoSessions(bridge: Bridge, records: Map<string, ProjectRec
 
   return {
     ...bridge,
+    listProjects: async () => Promise.all((await bridge.listProjects()).map(withPlan)),
+    getProject: async (id) => withPlan(await bridge.getProject(id)),
     listSessions: async (id, params?: SessionsParams) => {
       await delay();
       const all = await snapshot(id);

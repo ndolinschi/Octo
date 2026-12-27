@@ -2,6 +2,7 @@ import type { Agent, FileSearchMatch, GlobalSession } from "@octo/agent-client";
 import { CornerDownLeft, FolderGit2, X } from "lucide-react";
 import { useCallback, useDeferredValue, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
+import { sessionTriageOf } from "../../lib/triage";
 import { formatRelative } from "../../lib/format";
 import { fieldScore, rankMatches } from "../../lib/match";
 import { openShortcuts } from "../../lib/openShortcuts";
@@ -432,7 +433,7 @@ export function CommandPalette(props: {
       };
     });
     const needsAttentionRows: Item[] = allMains
-      .filter((s) => s.state === "waiting" || s.state === "failed")
+      .filter((s) => sessionTriageOf(s, false, false) === "needs")
       .slice(0, 4)
       .map((s) => {
         const comp = hostTag(s.project_id);
@@ -446,7 +447,7 @@ export function CommandPalette(props: {
         };
       });
     const recentSessionRows: Item[] = allMains
-      .filter((s) => s.state !== "waiting" && s.state !== "failed")
+      .filter((s) => sessionTriageOf(s, false, false) !== "needs")
       .slice(0, 4)
       .map((s) => {
         const comp = hostTag(s.project_id);

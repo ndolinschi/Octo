@@ -46,6 +46,33 @@ func TestPlanModeCompletionSignalAndApproveWithNextMode(t *testing.T) {
 		t.Fatalf("expected plan_ready=true and plan_id=%s on turn.finished, got %+v", planID, finEvents)
 	}
 
+	// The plan waits for the person: the session and the project say so, with nothing to count and nothing running.
+	needsYou := func(want bool) {
+		t.Helper()
+		sid := r.defaultSession(t, pid)
+		v := r.view(t, pid, sid)
+		p, err := r.svc.Get(context.Background(), pid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		list, err := r.svc.List(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		sum := list[0]
+		attention := r.orch.SessionsAttention(pid)
+		if v.NeedsYou != want || p.NeedsYou != want || sum.NeedsYou != want || (p.Attention == "needs_you") != want ||
+			(sum.Attention == "needs_you") != want || (p.Sessions.NeedsYou == 1) != want || (sum.Sessions.NeedsYou == 1) != want ||
+			(len(attention) == 1 && attention[0].NeedsYou) != want {
+			t.Fatalf("needs you: session %v, project %v %q %d, summary %v %q %d, attention %+v; want %v", v.NeedsYou,
+				p.NeedsYou, p.Attention, p.Sessions.NeedsYou, sum.NeedsYou, sum.Attention, sum.Sessions.NeedsYou, attention, want)
+		}
+		if v.State == projectstore.SessionWaiting {
+			t.Fatal("a plan holds no turn: the session is not waiting")
+		}
+	}
+	needsYou(true)
+
 	// Approve plan & switch to accept_edits.
 	ch2, cancel2 := r.hub.Subscribe(pid)
 	defer cancel2()
@@ -66,6 +93,20 @@ func TestPlanModeCompletionSignalAndApproveWithNextMode(t *testing.T) {
 	}
 	if rep.CurrentMode != modes.ModeAcceptEdits {
 		t.Fatalf("expected session mode switched to accept_edits, got %q", rep.CurrentMode)
+	}
+	needsYou(false)
+	// A plan the person moved on from does not wait any more.
+	for _, step := range []struct{ mode, text string }{{modes.ModePlan, "another plan"}, {modes.ModeDefault, "never mind, say hi"}} {
+		if _, _, err := r.orch.SetSessionMode(context.Background(), pid, "", step.mode, false, false); err != nil {
+			t.Fatal(err)
+		}
+		ch3, cancel3 := r.hub.Subscribe(pid)
+		if _, err := r.orch.Start(context.Background(), pid, step.text); err != nil {
+			t.Fatal(err)
+		}
+		collectTurn(t, ch3)
+		cancel3()
+		needsYou(step.mode == modes.ModePlan)
 	}
 	// Approving the same plan again fails with ErrPlanNotPending.
 	if _, _, err := r.orch.ApprovePlanWithMode(context.Background(), pid, planID, modes.ModeDefault, false, false); !errors.Is(err, orchestrator.ErrPlanNotPending) {

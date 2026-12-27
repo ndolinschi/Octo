@@ -178,12 +178,14 @@ func (o *Orchestrator) SessionViews(ctx context.Context, db *projectstore.DB, in
 		haveBase   bool
 		mainModels map[string]string
 		agentMetas map[string]projectstore.AgentSessionMeta
+		plans      map[string]bool
 	)
 	if len(mainIDs) > 0 {
 		if b, err := o.loadSessionModesBase(ctx, db); err == nil {
 			base, haveBase = b, true
 		}
 		mainModels, _ = db.SessionModels(ctx, mainIDs)
+		plans = o.planWaiting(ctx, db)
 	}
 	if len(agentIDs) > 0 {
 		agentMetas, _ = db.AgentSessionMetas(ctx, agentIDs)
@@ -191,7 +193,7 @@ func (o *Orchestrator) SessionViews(ctx context.Context, db *projectstore.DB, in
 	pid := db.ID()
 	for i, info := range infos {
 		if info.Kind == projectstore.KindMain {
-			out[i] = o.mainSessionView(pid, info, o.ActiveSession(pid, info.ID), base, haveBase, mainModels[info.ID])
+			out[i] = o.mainSessionView(pid, info, o.ActiveSession(pid, info.ID), base, haveBase, mainModels[info.ID], plans[info.ID])
 			continue
 		}
 		v := SessionView{SessionInfo: info}
@@ -221,7 +223,8 @@ func (o *Orchestrator) sessionView(ctx context.Context, db *projectstore.DB, inf
 		if smErr == nil && info.Mode == "" {
 			info.Mode = storedMode
 		}
-		return o.mainSessionView(db.ID(), info, active, base, haveBase, sessionModel)
+		// A turn that is ending passes active=false before its slot is free: its own plan counts either way.
+		return o.mainSessionView(db.ID(), info, active, base, haveBase, sessionModel, o.planWaiting(ctx, db)[info.ID])
 	}
 	v := SessionView{SessionInfo: info}
 	if blocked := o.agentMessageBlock(ctx, db, info); blocked != nil {
@@ -232,7 +235,7 @@ func (o *Orchestrator) sessionView(ctx context.Context, db *projectstore.DB, inf
 	return v
 }
 
-func (o *Orchestrator) mainSessionView(pid string, info projectstore.SessionInfo, active bool, base sessionModesBase, haveBase bool, sessionModel string) SessionView {
+func (o *Orchestrator) mainSessionView(pid string, info projectstore.SessionInfo, active bool, base sessionModesBase, haveBase bool, sessionModel string, planWaits bool) SessionView {
 	v := SessionView{SessionInfo: info}
 	v.PendingApprovals, v.PendingInputs = o.SessionAttention(pid, info.ID)
 	v.NeedsYou = v.PendingApprovals+v.PendingInputs > 0
@@ -245,6 +248,8 @@ func (o *Orchestrator) mainSessionView(pid string, info projectstore.SessionInfo
 	case info.Queued > 0 && !info.QueuePaused:
 		v.State = projectstore.SessionQueued
 	}
+	// A plan to approve needs the person but holds no turn: the state stays what it is.
+	v.NeedsYou = v.NeedsYou || planWaits
 	if blocked := o.mainMessageBlockFast(base, haveBase, sessionModel); blocked != nil {
 		v.MessageBlocked = blocked
 	} else {

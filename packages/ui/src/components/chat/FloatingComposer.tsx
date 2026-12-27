@@ -8,6 +8,7 @@ import { formatDuration } from "../../lib/format";
 import { useNow, useLatest } from "../../lib/hooks";
 import { buildTurns, requestSummaries } from "../../lib/transcript";
 import { useProject } from "../../state/project";
+import { useSessionScope } from "../../state/session";
 import { CHAT } from "../../state/workspace/layout";
 import { FloatingBlockContext } from "../../state/workspace/useFloatingHere";
 import { useWorkspace } from "../../state/workspace/WorkspaceProvider";
@@ -124,7 +125,9 @@ export function FloatingComposer({ onHeight, rest = false }: { onHeight?(px: num
   );
 
   // The session's own requests (the state is session-scoped): they outrank the turn, which still "works" while it waits.
-  const needs = state.approvals.length > 0 || state.inputs.length > 0;
+  // `needs_you` of the session itself also covers a plan to approve.
+  const sessionId = useSessionScope()?.sessionId ?? state.sessions.defaultId;
+  const needs = state.approvals.length > 0 || state.inputs.length > 0 || state.sessions.list.some((s) => s.id === sessionId && s.needs_you === true);
   let turn: React.ReactNode = null;
   if (needs) {
     turn = (

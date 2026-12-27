@@ -166,6 +166,32 @@ func (d *DB) LatestSessionPlan(ctx context.Context, sid string) (Plan, error) {
 	return p, err
 }
 
+// PlanWaiting lists the main sessions (not archived) whose plan waits for the person: a pending plan with no later
+// request in the session. active says whether a session has a turn now; while a later one runs the plan no longer
+// waits (the turn that made it has no exchange yet while it finishes, so that one still counts).
+func (d *DB) PlanWaiting(ctx context.Context, active func(sid string) bool) (map[string]bool, error) {
+	rows, err := d.ro().QueryContext(ctx, `SELECT p.session_id, EXISTS(SELECT 1 FROM exchanges x WHERE x.turn_id = p.turn_id)
+		FROM plans p JOIN sessions s ON s.id = p.session_id AND s.kind = 'main' AND s.archived = 0
+		WHERE p.status = ? AND NOT EXISTS(SELECT 1 FROM exchanges x
+			WHERE x.session_id = p.session_id AND x.turn_id > p.turn_id AND x.removed = 0)`, PlanPending)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]bool{}
+	for rows.Next() {
+		var sid string
+		var ended bool
+		if err := rows.Scan(&sid, &ended); err != nil {
+			return nil, err
+		}
+		if !ended || !active(sid) {
+			out[sid] = true
+		}
+	}
+	return out, rows.Err()
+}
+
 // ListPlans returns all plans of the default session, newest first.
 func (d *DB) ListPlans(ctx context.Context) ([]Plan, error) {
 	return d.ListSessionPlans(ctx, "")
