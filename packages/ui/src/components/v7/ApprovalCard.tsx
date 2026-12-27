@@ -104,6 +104,7 @@ export function useAnswers(approval: Approval, label: string, c: ReturnType<type
   // A note is sent with a denial only (D17): while it says something, the denial is the filled button.
   const noted = c.note.trim() !== "";
   const filledAllow = !quiet && !noted;
+  const filledDeny = noted && !c.alwaysOpen; // one filled button: the "Always allow" panel keeps it
   // A paired phone answers once (the harness refuses more): no "for this request", no agent "always" option.
   const once = !mayGrantBeyondOnce(useHost().remoteDevice);
   const options = (approval.detail.options ?? []).filter((o) => !once || !o.kind.endsWith("_always"));
@@ -126,7 +127,7 @@ export function useAnswers(approval: Approval, label: string, c: ReturnType<type
         <OptionButton
           key={o.id}
           option={o}
-          variant={noted && i === 0 ? "primary" : "danger"}
+          variant={filledDeny && i === 0 ? "primary" : "danger"}
           label={noted ? `${o.label} with note` : o.label}
           busy={c.busy}
           onClick={() => c.choose(o)}
@@ -161,7 +162,7 @@ export function useAnswers(approval: Approval, label: string, c: ReturnType<type
       </ActionButton>
     ) : null,
     destructive: (
-      <ActionButton variant={noted ? "primary" : "danger"} busy={c.busy} action="deny" disabled={disabled} onClick={() => c.act("deny")} shortcut="D">
+      <ActionButton variant={filledDeny ? "primary" : "danger"} busy={c.busy} action="deny" disabled={disabled} onClick={() => c.act("deny")} shortcut="D">
         {noted ? "Deny with note" : "Deny"}
       </ActionButton>
     ),
