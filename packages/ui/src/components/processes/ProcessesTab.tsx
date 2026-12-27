@@ -238,7 +238,6 @@ export default function ProcessesTab() {
         name="processes"
         title="Processes"
         className="flex-1"
-        meta={counts.running > 0 ? `${counts.running} running` : undefined}
         lead={<PanelPurpose tool="processes" />}
         notice={problem ? <Notice tone="error">{problem}</Notice> : undefined}
         actions={

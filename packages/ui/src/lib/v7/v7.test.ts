@@ -193,7 +193,7 @@ test("changes: a turn whose request is not loaded is an earlier request with the
   assert.equal(earlierRequestLabel({ files: [] }, now), "Earlier request");
   assert.equal(earlierRequestLabel({ files: [at("")] } as never, now), "Earlier request");
   const label = earlierRequestLabel({ files: [at("2026-11-13T10:05:00"), at("2026-11-13T09:30:00")] } as never, now);
-  assert.match(label, /^Earlier request · Today 9:30/);
+  assert.match(label, /^Today 9:30.* · earlier$/);
 });
 
 test("approvalCaption: memory approval falls back cleanly and preserves title", () => {

@@ -145,13 +145,14 @@ export function filesChanged(n: number): string {
 }
 
 /**
- * The heading of a turn whose request is not among the loaded messages: "Earlier request · Yesterday 18:42" with the time of
- * its first recorded change, "Earlier request" without one — never the turn's internal id.
+ * The heading of a turn whose request is not among the loaded messages: "Yesterday 18:42 · earlier" with the time of its
+ * first recorded change (the time first, so a narrow list cuts the word, not the time), "Earlier request" without one — never
+ * the turn's internal id.
  */
 export function earlierRequestLabel(turn: Pick<TurnChanges, "files">, now: number): string {
   const first = turn.files
     .map((f) => f.created_at)
     .filter((at) => !Number.isNaN(Date.parse(at)))
     .sort((a, b) => Date.parse(a) - Date.parse(b))[0];
-  return first ? `Earlier request · ${formatSeparator(first, now)}` : "Earlier request";
+  return first ? `${formatSeparator(first, now)} · earlier` : "Earlier request";
 }

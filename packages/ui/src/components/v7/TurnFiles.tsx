@@ -43,7 +43,7 @@ export const TurnFiles = memo(function TurnFiles(props: {
         inset
         aside={
           <>
-            <span className="shrink-0 @max-xs/list:hidden">{filesChanged(turn.files.length)}</span>
+            <span className="shrink-0 @max-sm/list:hidden">{filesChanged(turn.files.length)}</span>
             <LineCounts added={turn.added} removed={turn.removed} className="ml-auto" />
             {props.reverting ? (
               <span className="grid size-6 place-items-center" aria-label="Reverting">
