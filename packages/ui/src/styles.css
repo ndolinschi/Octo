@@ -1945,7 +1945,6 @@
   }
   [data-v7-approval] :is([data-approval-actions], [data-request-actions]) > button {
     width: 100%;
-    justify-content: flex-start;
     padding-inline: 12px;
   }
   [data-v7-approval-group] [data-request-actions] > button {
@@ -2924,7 +2923,8 @@ svg.lucide :where(path, circle, rect, line, polyline, polygon, ellipse) {
   padding-block: 4px;
 }
 /* Approval and form cards: the whole column, their buttons 44px. */
-[data-phone] :is([data-v7-approval], [data-v7-form]) button:not([aria-label], [role="radio"], [role="checkbox"]) {
+/* The header's agent link stays a line of text (its touch-hit zone is the target): 44px of box pushed the header to 97px. */
+[data-phone] :is([data-v7-approval], [data-v7-form]) button:not([aria-label], [role="radio"], [role="checkbox"], [data-request-asks] button) {
   min-height: var(--spacing-touch);
   padding-inline: 16px;
 }
@@ -2934,6 +2934,7 @@ svg.lucide :where(path, circle, rect, line, polyline, polygon, ellipse) {
   flex-wrap: wrap;
   height: auto;
   align-items: center;
+  padding-block: 8px;
 }
 [data-phone] :is([data-v7-approval], [data-v7-approval-group]) h3 {
   flex: 1 1 8rem;
@@ -2944,7 +2945,6 @@ svg.lucide :where(path, circle, rect, line, polyline, polygon, ellipse) {
   overflow-wrap: break-word;
 }
 [data-phone] :is([data-v7-approval], [data-v7-approval-group]) [data-request-asks] {
-  flex: 1 1 100%;
   white-space: normal;
   overflow: visible;
   text-overflow: unset;
@@ -2972,7 +2972,6 @@ svg.lucide :where(path, circle, rect, line, polyline, polygon, ellipse) {
 }
 [data-phone] [data-v7-approval] :is([data-approval-actions], [data-request-actions]) > button {
   width: 100%;
-  justify-content: flex-start;
 }
 [data-phone] [data-v7-approval-group] [data-request-actions] > button {
   width: 100%;
