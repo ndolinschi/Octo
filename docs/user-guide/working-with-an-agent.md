@@ -13,7 +13,7 @@ The mode pill in the composer controls what the agent may do for the current ses
 | --- | --- |
 | **Default (Ask before edits)** | Read and search freely; asks before edits, writes, and shell commands |
 | **Accept edits** | Auto-approves edits and writes inside project folders; still asks before shell commands and network fetches |
-| **Plan** | Read-only investigation; the answer is saved as a **plan** card with **Approve & Accept edits** and **Approve & Default** actions to switch modes and carry out the plan |
+| **Plan** | Read-only investigation; the answer is saved as a **plan** card with **Approve, ask before edits** and **Approve, accept edits** actions to switch modes and carry out the plan (the filled one matches the project's access setting) |
 | **Bypass permissions** | Auto-approves all actions in the session; never the default, skipped by **Shift+Tab**, and requires an explicit confirmation dialog (unavailable from paired remote devices) |
 | **Mods** | Custom modes configured in **Settings → Modes** or installed via plugins (`modes[]` in `plugin.json`) with custom instructions and `toolPolicy` allow/ask/deny rules per `toolKind` and path glob |
 

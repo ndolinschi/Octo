@@ -30,7 +30,7 @@ export type ApprovalAction = "allow" | "allow_for_turn" | "allow_all_for_turn" |
 
 export type PlanNextMode = "default" | "accept_edits";
 
-export const PLAN_APPROVE_LABEL: Record<PlanNextMode, string> = { default: "Approve & Default", accept_edits: "Approve & Accept edits" };
+export const PLAN_APPROVE_LABEL: Record<PlanNextMode, string> = { default: "Approve, ask before edits", accept_edits: "Approve, accept edits" };
 
 /** A plan card's two approvals, the filled one first: the project's own permission level, so it grants nothing new. */
 export function planNextModes(access: AccessMode | undefined): readonly [PlanNextMode, PlanNextMode] {

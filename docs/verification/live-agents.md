@@ -254,7 +254,7 @@ Run each case for **`claude-code`**, **`copilot`**, and **`grok`** (within the a
      ```text
      Plan how to add a comment line to NOTE.txt. Do not edit any files.
      ```
-  4. Verify the agent replies with a read-only plan card (**Approve & Accept edits** / **Approve & Default** buttons) and makes **no** file changes.
+  4. Verify the agent replies with a read-only plan card (**Approve, ask before edits** / **Approve, accept edits** buttons) and makes **no** file changes.
   5. Switch back from **Plan** to **Ask before edits** (`default`) via the **Mode** chip or `Shift+Tab`.
   6. Send:
      ```text

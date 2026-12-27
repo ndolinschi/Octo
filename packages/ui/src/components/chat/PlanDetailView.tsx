@@ -30,7 +30,7 @@ export type PlanDetailViewProps = {
 
 /**
  * Shared full-height reading view for a plan, used by both standalone `PlanTab` and `PlansPane`.
- * Preserves the 40px (`h-ctl-lg px-pane py-0`) header bar, status notices, copy/open/approve actions, and markdown body.
+ * A 40px header bar (the actions wrap under the title when narrow), status notices, copy/open/approve actions, and markdown body.
  */
 export const PlanDetailView = memo(function PlanDetailView(props: PlanDetailViewProps) {
   const { plan, surface, busy, copied, running, problem, onCopy, onOpenInTab, onFocusChat, onApprove } = props;
@@ -43,15 +43,15 @@ export const PlanDetailView = memo(function PlanDetailView(props: PlanDetailView
       {...(surface === "tab" ? { "data-plan-tab": plan.status } : { "data-plan-detail": plan.status })}
       className={cn("flex h-full min-h-0 flex-col", surface === "tab" && "bg-panel")}
     >
-      <header className="flex h-ctl-lg shrink-0 items-center gap-2 border-b border-line px-pane py-0">
-        <div className="flex min-w-0 flex-1 items-center gap-2 pl-2">
+      <header className="flex min-h-ctl-lg shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-line px-pane py-1">
+        <div className="flex min-w-64 flex-1 items-center gap-2 pl-2">
           {approved ? <Glyph icon={Check} size={14} className="shrink-0 text-ok" /> : <StateGlyph state="needs" />}
           <h2 className="min-w-0 truncate text-heading text-fg" title={shown.title}>
             {shown.title}
           </h2>
           <span className="shrink-0 text-xs text-fg-3">{approved ? "Approved" : "Approve to start"}</span>
         </div>
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1">
           <Button variant="quiet" size="sm" onClick={() => onCopy(plan)}>
             <Glyph icon={copied ? Check : Copy} size={14} />
             {copied ? "Copied" : "Copy"}

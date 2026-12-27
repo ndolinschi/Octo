@@ -18,7 +18,7 @@ import { RequestCard } from "../shared/RequestCard";
 import { LazyMarkdown } from "./LazyMarkdown";
 
 /**
- * Parity B3: the card a plan turn ends with. A pending plan shows its text with "Approve and run" (starts an Agent turn
+ * Parity B3: the card a plan turn ends with. A pending plan shows its text with the two approvals (each starts a turn
  * with the plan pinned), "Open in tab" (opens the full plan beside the conversation), and "Revise in chat" (focuses the
  * composer in Plan mode); an approved plan folds to one line. It loads with the first plan (its own chunk).
  */
