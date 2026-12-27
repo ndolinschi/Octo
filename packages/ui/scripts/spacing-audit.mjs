@@ -126,7 +126,10 @@ async function openSearchPalette(page) {
   } catch {
     skip("Ctrl+K did not open search");
   }
-  const box = page.locator("[data-command-palette]").getByRole("combobox", { name: /^Search/ }).first();
+  const box = page
+    .locator("[data-command-palette]")
+    .getByRole("combobox", { name: /^Search/ })
+    .first();
   try {
     await box.waitFor({ timeout: T });
   } catch {
@@ -1080,7 +1083,10 @@ const STATES = [
       } catch {
         skip("Browser tab did not render");
       }
-      const openBtn = page.locator("[data-browser-tab]").getByRole("button", { name: /^Open / }).first();
+      const openBtn = page
+        .locator("[data-browser-tab]")
+        .getByRole("button", { name: /^Open / })
+        .first();
       if (await openBtn.isVisible().catch(() => false)) {
         await openBtn.click({ timeout: T });
         await settle(page, 600);
@@ -1199,7 +1205,10 @@ const STATES = [
         const plus = page.locator("[data-tab-plus]:visible").first();
         if (await plus.count()) {
           await plus.click({ timeout: T });
-          await page.getByRole("option", { name: /^Config$/i }).first().click({ timeout: T });
+          await page
+            .getByRole("option", { name: /^Config$/i })
+            .first()
+            .click({ timeout: T });
         } else {
           await page.locator("[data-phone-header] button[aria-label='More']").first().click({ timeout: T });
           await page.locator("[data-phone-more]").getByText("Config", { exact: true }).first().click({ timeout: T });
@@ -1224,7 +1233,10 @@ const STATES = [
         const plus = page.locator("[data-tab-plus]:visible").first();
         if (await plus.count()) {
           await plus.click({ timeout: T });
-          await page.getByRole("option", { name: /^Routines$/i }).first().click({ timeout: T });
+          await page
+            .getByRole("option", { name: /^Routines$/i })
+            .first()
+            .click({ timeout: T });
         } else {
           await page.locator("[data-phone-header] button[aria-label='More']").first().click({ timeout: T });
           await page.locator("[data-phone-more]").getByText("Routines", { exact: true }).first().click({ timeout: T });
@@ -1249,7 +1261,10 @@ const STATES = [
         const plus = page.locator("[data-tab-plus]:visible").first();
         if (await plus.count()) {
           await plus.click({ timeout: T });
-          await page.getByRole("option", { name: /^Routines$/i }).first().click({ timeout: T });
+          await page
+            .getByRole("option", { name: /^Routines$/i })
+            .first()
+            .click({ timeout: T });
         } else {
           await page.locator("[data-phone-header] button[aria-label='More']").first().click({ timeout: T });
           await page.locator("[data-phone-more]").getByText("Routines", { exact: true }).first().click({ timeout: T });
@@ -1277,7 +1292,10 @@ const STATES = [
         const plus = page.locator("[data-tab-plus]:visible").first();
         if (await plus.count()) {
           await plus.click({ timeout: T });
-          await page.getByRole("option", { name: /^Library$/i }).first().click({ timeout: T });
+          await page
+            .getByRole("option", { name: /^Library$/i })
+            .first()
+            .click({ timeout: T });
         } else {
           await page.locator("[data-phone-header] button[aria-label='More']").first().click({ timeout: T });
           await page.locator("[data-phone-more]").getByText("Library", { exact: true }).first().click({ timeout: T });
@@ -1380,7 +1398,10 @@ function PHONE_STATES() {
       viewports: vps,
       async run(page) {
         await panel("Browser")(page);
-        const openBtn = page.locator("[data-browser-tab]").getByRole("button", { name: /^Open / }).first();
+        const openBtn = page
+          .locator("[data-browser-tab]")
+          .getByRole("button", { name: /^Open / })
+          .first();
         if (await openBtn.isVisible().catch(() => false)) {
           await openBtn.click({ timeout: T });
           await settle(page, 600);
