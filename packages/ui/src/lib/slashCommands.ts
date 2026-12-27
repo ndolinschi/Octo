@@ -48,12 +48,13 @@ export function modeChoices(mode: ModeSource): readonly ModeChoice[] {
   return mode.sessionBacked ? mode.modes : MODES.map((id) => ({ id, label: MODE_LABEL[id] }));
 }
 
-/** The mode `/mode <query>` means: an id, a name, or the only name that starts with it ("ask", "accept"). */
+/** The mode `/mode <query>` means: an id, a name, or the only name that starts with it ("accept"). */
 export function findMode(choices: readonly ModeChoice[], query: string): ModeChoice | undefined {
   const q = query.trim().toLowerCase();
   if (!q) return undefined;
   const exact = choices.find((m) => m.id.toLowerCase() === q) ?? choices.find((m) => m.label.toLowerCase() === q);
-  if (exact) return exact;
+  // A project mode this session does not offer is not the start of another: "ask" (changes nothing) is not "Ask before edits".
+  if (exact || Object.values(MODE_LABEL).some((label) => label.toLowerCase() === q)) return exact;
   const starts = choices.filter((m) => m.label.toLowerCase().startsWith(q));
   return starts.length === 1 ? starts[0] : undefined;
 }

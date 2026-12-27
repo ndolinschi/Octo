@@ -121,9 +121,16 @@ test("runSlash /mode takes a name's start and answers with names, never ids", as
     rewindLast: undefined,
   };
 
-  await runSlash(base, "mode", "ask");
+  await runSlash(base, "mode", "ask before");
   await runSlash(base, "mode", "Accept");
   assert.deepEqual(chosen, ["default", "accept_edits"]);
+  // "Ask" is the read-only project mode, not offered here: it must not pick the editing "Ask before edits".
+  await runSlash(base, "mode", "Ask");
   await runSlash(base, "mode", "foo");
-  assert.equal(notes[0]?.text, "Use /mode with one of: Ask before edits, Accept edits, Don't ask, Docs writer.");
+  assert.deepEqual(chosen, ["default", "accept_edits"]);
+  const names = "Use /mode with one of: Ask before edits, Accept edits, Don't ask, Docs writer.";
+  assert.deepEqual(
+    notes.map((n) => n.text),
+    [names, names],
+  );
 });
