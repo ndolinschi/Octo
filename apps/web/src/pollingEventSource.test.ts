@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { FetchFn } from "./pairing";
-import { pollingEventSource, pollUrlOf, terminalUrlOf } from "./pollingEventSource";
+import { pollingEventSource, pollUrlOf, sseUrlOf } from "./pollingEventSource";
 
 test("the poll URL comes from the event stream URL, without its token", () => {
   assert.equal(pollUrlOf("https://x.trycloudflare.com/v1/projects/p1/events?token=abc"), "https://x.trycloudflare.com/v1/projects/p1/events/poll");
@@ -193,7 +193,8 @@ test("mobile resume aborts a stale in-flight poll and reopens without backoff", 
 });
 
 test("a terminal's stream is read over fetch, with the token in the header only", async () => {
-  assert.equal(terminalUrlOf("/v1/projects/p1/events"), null);
+  assert.equal(sseUrlOf("/v1/projects/p1/events"), null);
+  assert.equal(sseUrlOf("/v1/projects/p1/lsp/sessions/s1/events?token=t"), "/v1/projects/p1/lsp/sessions/s1/events");
   const seen: { url: string; auth: string | undefined }[] = [];
   const bytes = (s: string) => new TextEncoder().encode(s);
   const f = ((url: string, init?: { headers?: Record<string, string> }) => {

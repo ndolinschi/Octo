@@ -10,8 +10,9 @@ import type { FetchFn } from "./pairing";
  *   dropped (the tunnel refuses tokens in addresses) and sent as a header instead.
  * - Opening a stream fires `open` (the client re-reads what it may have missed); every answered poll fires `heartbeat`
  *   (the client's stale-stream watchdog); each event is dispatched under its `type` with its JSON as `data`.
- * - A terminal's output stream has no long poll. Only the local network listener serves it (the terminal routes are
- *   workspace-class), which carries Server-Sent Events, so it is read with `fetch` (`EventSource` cannot send the header).
+ * - A terminal's and a language server's streams have no long poll. Only the local network listener serves them (their
+ *   routes are workspace-class), which carries Server-Sent Events, so they are read with `fetch` (`EventSource` cannot
+ *   send the header).
  * - `410 stream_gone`: a new stream (and `open` again). `401`: closed for good (`readyState` 2); the page's fetch guard
  *   has already sent the phone back to pairing. A network failure: retry after 1, 2, 4 … 15 s.
  */
@@ -74,9 +75,9 @@ export function pollUrlOf(url: string): string | null {
   return m?.[1] ? `${m[1]}/poll` : null;
 }
 
-/** `/v1/projects/{pid}/terminals/{tid}/events` of an EventSource URL, without its token; null for any other stream. */
-export function terminalUrlOf(url: string): string | null {
-  return /^(.*\/v1\/projects\/[^/?#]+\/terminals\/[^/?#]+\/events)(?:\?.*)?$/.exec(url)?.[1] ?? null;
+/** A terminal's or language server's `…/{id}/events` of an EventSource URL, without its token; null for any other stream. */
+export function sseUrlOf(url: string): string | null {
+  return /^(.*\/v1\/projects\/[^/?#]+\/(?:terminals|lsp\/sessions)\/[^/?#]+\/events)(?:\?.*)?$/.exec(url)?.[1] ?? null;
 }
 
 type Listener = (ev: { data?: unknown }) => void;
@@ -97,9 +98,9 @@ export function pollingEventSource(opts: PollingOptions): EventSourceCtor {
     private closed = false;
 
     constructor(url: string) {
-      const terminal = terminalUrlOf(url);
-      if (terminal) {
-        void this.stream(terminal);
+      const sse = sseUrlOf(url);
+      if (sse) {
+        void this.stream(sse);
         return;
       }
       const poll = pollUrlOf(url);
