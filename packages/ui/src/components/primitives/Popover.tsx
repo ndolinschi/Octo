@@ -43,6 +43,7 @@ export function Popover(props: {
     const el = ref.current;
     const a = anchor.current;
     if (!el || !a) return;
+    const vv = window.visualViewport;
     const place = () => {
       const r = a.getBoundingClientRect();
       const v = edge.current?.()?.getBoundingClientRect() ?? r;
@@ -51,17 +52,23 @@ export function Popover(props: {
       const width = el.offsetWidth;
       const height = el.offsetHeight;
       const roomAbove = v.top - gap - EDGE;
-      const roomBelow = window.innerHeight - v.bottom - gap - EDGE;
+      // The on-screen keyboard covers the bottom of the window without resizing it.
+      const bottom = vv && Math.abs(vv.scale - 1) < 0.01 ? Math.min(window.innerHeight, vv.offsetTop + vv.height) : window.innerHeight;
+      const roomBelow = bottom - v.bottom - gap - EDGE;
       const up = side === "top" ? height <= roomAbove || roomAbove > roomBelow : height > roomBelow && roomAbove > roomBelow;
       const left = Math.min(Math.max(EDGE, align === "start" ? r.left : r.right - width), window.innerWidth - width - EDGE);
-      const top = up ? Math.max(EDGE, v.top - gap - height) : Math.min(v.bottom + gap, window.innerHeight - height - EDGE);
+      const top = up ? Math.max(EDGE, v.top - gap - height) : Math.max(EDGE, Math.min(v.bottom + gap, bottom - height - EDGE));
       const origin = `${align === "start" ? "0%" : "100%"} ${up ? "100%" : "0%"}`;
       setPos((prev) => (prev?.left === left && prev.top === top && prev.origin === origin ? prev : { left, top, origin }));
     };
     place();
     const ro = new ResizeObserver(place);
     ro.observe(el);
-    return () => ro.disconnect();
+    vv?.addEventListener("resize", place);
+    return () => {
+      ro.disconnect();
+      vv?.removeEventListener("resize", place);
+    };
   }, [open, anchor, side, align, edge, gap]);
 
   // Decision 56: while a popover of the composer is open, the "Jump to latest" button hides (it would sit under it).
@@ -198,7 +205,7 @@ export function Popover(props: {
       style={pos ? ({ left: pos.left, top: pos.top, "--octo-origin": pos.origin } as CSSProperties) : { left: 0, top: 0, visibility: "hidden" }}
       className={cn(
         pos && "octo-overlay",
-        "fixed z-[60] flex max-h-[min(420px,calc(100dvh-24px))] max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-xl bg-overlay text-sm shadow-pop focus:outline-none focus-visible:shadow-pop forced-colors:border forced-colors:border-[CanvasText]",
+        "fixed z-[60] flex max-h-[min(420px,calc(var(--octo-vvh,100dvh)-24px))] max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-xl bg-overlay text-sm shadow-pop focus:outline-none focus-visible:shadow-pop forced-colors:border forced-colors:border-[CanvasText]",
         props.className,
       )}
     >

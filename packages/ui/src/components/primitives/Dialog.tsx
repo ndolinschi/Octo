@@ -50,7 +50,7 @@ export function DialogFrame(
   const reading = props.reading === true;
 
   return (
-    <div className={cn("fixed inset-0 z-50 flex flex-col items-center justify-center p-3", SHEET_OUTER)} inert={state === "closed"}>
+    <div data-dialog-frame className={cn("fixed inset-0 z-50 flex flex-col items-center justify-center p-3", SHEET_OUTER)} inert={state === "closed"}>
       <div className="octo-scrim fixed inset-0 bg-scrim" data-state={state} onClick={onClose} aria-hidden />
       <div
         ref={panel}
@@ -125,6 +125,17 @@ export function Dialog(props: DialogProps) {
   const edges = useScrollEdges(body);
   // Fade whichever end of the body has more to scroll (`fade-y` reads `data-fade`; non-scrolling dialogs stay unmasked).
   useScrollFade(body, "y");
+  // The keyboard shrinks the panel after the field has focus: bring the field back into the body (the root's variables are
+  // already updated, `useVisualViewport` listens first).
+  useEffect(() => {
+    const vv = window.visualViewport;
+    const reveal = () => {
+      const a = document.activeElement;
+      if (a instanceof HTMLElement && body.current?.contains(a)) a.scrollIntoView({ block: "center" });
+    };
+    vv?.addEventListener("resize", reveal);
+    return () => vv?.removeEventListener("resize", reveal);
+  }, []);
   const reading = props.reading === true;
   useEffect(() => {
     const el = panel.current;

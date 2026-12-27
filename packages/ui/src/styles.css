@@ -2593,6 +2593,17 @@ svg.lucide :where(path, circle, rect, line, polyline, polygon, ellipse) {
   padding-top: max(12px, var(--octo-safe-top));
   padding-bottom: calc(12px + var(--octo-kb, 0px) + var(--octo-safe-bottom));
 }
+/* Tablet with the keyboard up: the dialog is centred in what is still visible; its body scrolls, the actions stay. (The
+   full-window sheet below pads itself instead.) */
+@media (min-height: 560px) and (min-width: 600px) {
+  :is(:root[data-ios], :root[data-touch]):not([data-phone])[data-keyboard] [data-dialog-frame] {
+    padding-top: calc(var(--octo-vv-top, 0px) + 12px);
+    padding-bottom: calc(var(--octo-kb, 0px) + 12px);
+  }
+  :is(:root[data-ios], :root[data-touch]):not([data-phone])[data-keyboard] [data-dialog-panel] {
+    max-height: calc(var(--octo-vvh) - 24px);
+  }
+}
 @media (max-height: 559px), (max-width: 599px) {
   :is(:root[data-ios], :root[data-touch]) [data-dialog-panel] {
     padding-top: var(--octo-safe-top);
