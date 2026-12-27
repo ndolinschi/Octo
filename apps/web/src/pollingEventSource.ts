@@ -214,10 +214,10 @@ export function pollingEventSource(opts: PollingOptions): EventSourceCtor {
       let failures = 0;
       while (!this.isClosed()) {
         try {
-          const res = (await opts.fetch(url, {
+          const res = await opts.fetch(url, {
             headers: { Authorization: `Bearer ${opts.token}` },
             signal: this.abort.signal,
-          })) as unknown as { status: number; body: ReadableStream<Uint8Array> | null };
+          });
           // 409: the harness has not yet noticed that the previous connection of this stream is gone.
           if (res.status >= 400 && res.status < 500 && res.status !== 409) {
             this.readyState = 2;

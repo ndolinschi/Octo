@@ -8,7 +8,7 @@ export const TOKEN_KEY = "octo.remote.device";
 
 export type StorageLike = { getItem(k: string): string | null; setItem(k: string, v: string): void; removeItem(k: string): void };
 
-export type FetchResponse = { ok: boolean; status: number; json(): Promise<unknown> };
+export type FetchResponse = { ok: boolean; status: number; json(): Promise<unknown>; body?: ReadableStream<Uint8Array> | null };
 export type FetchFn = (
   url: string,
   init?: { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal },
