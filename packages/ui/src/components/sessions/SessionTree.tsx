@@ -18,7 +18,7 @@ import { archiveSessionCleanly, canArchiveSession, deleteSessionCleanly, unarchi
 import { canMoveToWorktree, deleteCopy, failureText, sessionWorkspaceLabel } from "../../lib/sessions/model";
 import { hasSessionMessages, isLive, sessionGlyph, sessionMeta, sessionTitle } from "../../lib/sessions/tree";
 import { isOpen, parseOpen, projectSummary, treeKey, TREE_ALL, type KeyRow } from "../../lib/sessions/treeRows";
-import { flatSessions, pinNeedsYou, treeSessions } from "../../lib/sessions/flat";
+import { flatSessions, pinNeedsYou, treeSessions, withOpenSession } from "../../lib/sessions/flat";
 import { orchestratorGlyph, type GlyphState } from "../../lib/stateGlyph";
 import { jsonCodec, PREFS, usePersistentState } from "../../lib/storage";
 import { togglePinnedProject, usePinnedProjects } from "../../lib/pinnedProjectsPref";
@@ -136,9 +136,13 @@ export function SessionTree(props: SessionTreeProps) {
   }, [projects, pinnedProjects]);
   const defaultOf = (pid: string) => index.byProject.get(pid)?.find((s) => s.default ?? s.current)?.id ?? null;
   const currentSession = props.agentRoute ? null : (props.activeSessionId ?? (props.activeProjectId ? defaultOf(props.activeProjectId) : null));
+  const openKey = props.activeProjectId && currentSession ? sessionItemKey(props.activeProjectId, currentSession) : null;
   // Decision F3: what needs the person is pinned on top; both groups keep the stable order by start.
   const emptyPinned = useMemo<{ needs: GlobalSession[]; rest: GlobalSession[] }>(() => ({ needs: [], rest: [] }), []);
-  const pinned = useMemo(() => (props.mode === "sessions" ? pinNeedsYou(flatSessions(index.all)) : emptyPinned), [props.mode, index.all, emptyPinned]);
+  const pinned = useMemo(
+    () => (props.mode === "sessions" ? pinNeedsYou(withOpenSession(flatSessions(index.all), index.all, openKey)) : emptyPinned),
+    [props.mode, index.all, openKey, emptyPinned],
+  );
   const flat = useMemo(() => (props.mode === "sessions" ? [...pinned.needs, ...pinned.rest] : []), [props.mode, pinned]);
   const loading = projects === null && health !== "offline";
   // The skeleton stays until the index has loaded: the list takes its final shape once, not empty → partial → whole.
@@ -305,7 +309,7 @@ export function SessionTree(props: SessionTreeProps) {
     return computers.map((comp) => {
       const compProjects = projBuckets.get(comp.id) ?? [];
       const compSessions = sesBuckets.get(comp.id) ?? [];
-      const compPinned = props.mode === "sessions" ? pinNeedsYou(flatSessions(compSessions)) : emptyPinned;
+      const compPinned = props.mode === "sessions" ? pinNeedsYou(withOpenSession(flatSessions(compSessions), compSessions, openKey)) : emptyPinned;
       const compFlat = props.mode === "sessions" ? [...compPinned.needs, ...compPinned.rest] : [];
       const compRows = props.mode === "tree" ? compProjects.map(buildProjectRow) : [];
       return {
@@ -317,7 +321,7 @@ export function SessionTree(props: SessionTreeProps) {
         rows: compRows,
       };
     });
-  }, [hasComputers, computers, ordered, index.all, host.computerOfProject, props.mode, emptyPinned, buildProjectRow, closedComputers]);
+  }, [hasComputers, computers, ordered, index.all, openKey, host.computerOfProject, props.mode, emptyPinned, buildProjectRow, closedComputers]);
 
   const keyRows = useMemo<(KeyRow & { session?: GlobalSession })[]>(() => {
     const rows: (KeyRow & { session?: GlobalSession })[] = [];
@@ -395,8 +399,8 @@ export function SessionTree(props: SessionTreeProps) {
         rowKey={sk}
         session={s}
         inTree={inTree}
-        // The open project's name is already on screen: its rows give that room to the title.
-        showProject={!inTree && s.project_id !== props.activeProjectId}
+        // The open project's name is already on screen: its rows give that room to the title. A "New session" keeps it.
+        showProject={!inTree && (s.project_id !== props.activeProjectId || !hasSessionMessages(s))}
         selected={s.project_id === props.activeProjectId && s.id === currentSession}
         renaming={renaming === sk}
         now={now}

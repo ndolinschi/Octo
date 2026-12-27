@@ -29,6 +29,15 @@ export function archivedSessions(index: readonly GlobalSession[], read: readonly
 const byStarted = (a: GlobalSession, b: GlobalSession): number => b.started_at.localeCompare(a.started_at) || a.id.localeCompare(b.id);
 
 /**
+ * While the open session's project has no listed row (nothing was sent yet), its session leads the list, so the sidebar
+ * still shows where the person is (D16). `openKey` is a `sessionItemKey`; it goes away with the next project.
+ */
+export function withOpenSession(rows: GlobalSession[], all: readonly GlobalSession[], openKey: string | null): GlobalSession[] {
+  const open = all.find((s) => sessionItemKey(s.project_id, s.id) === openKey && s.kind === "main" && !s.archived);
+  return open && !rows.some((s) => s.project_id === open.project_id) ? [open, ...rows] : rows;
+}
+
+/**
  * Owner decision F3 (2026-11-18): the flat list pins what needs the person on top — Home's "Needs you" (waiting for them,
  * or failed: `sessionTriageOf`) — and the rest follows; both keep the list's order (by start), so a row moves only when its
  * state does.

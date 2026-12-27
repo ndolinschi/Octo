@@ -1,7 +1,8 @@
 import type { GlobalSession } from "@octo/agent-client";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { archivedSessions, flatSessions, pinNeedsYou, treeSessions } from "./flat";
+import { sessionItemKey } from "./computers";
+import { archivedSessions, flatSessions, pinNeedsYou, treeSessions, withOpenSession } from "./flat";
 
 test("pinNeedsYou puts waiting and failed sessions first, each group in the list's order", () => {
   const list = [
@@ -34,6 +35,15 @@ test("archivedSessions lists archived sessions once, the index's copy winning ov
     archivedSessions(live, read).map((s) => s.id),
     ["b", "c"],
   );
+});
+
+test("withOpenSession leads with the open empty session only while its project has no row", () => {
+  const empty = g("new", "tokens", 1);
+  const other = g("a", "p", 2, { exchanges: 1 });
+  assert.deepEqual(withOpenSession([other], [empty, other], sessionItemKey("tokens", "new")), [empty, other]);
+  const sent = g("b", "tokens", 3, { exchanges: 1 });
+  assert.deepEqual(withOpenSession([sent], [empty, sent], sessionItemKey("tokens", "new")), [sent]);
+  assert.deepEqual(withOpenSession([other], [empty, other], null), [other]);
 });
 
 const NOW = Date.parse("2026-11-17T22:00:00Z");
