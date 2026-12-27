@@ -51,13 +51,15 @@ export function Popover(props: {
       // with its chip, decision 56).
       const width = el.offsetWidth;
       const height = el.offsetHeight;
-      const roomAbove = v.top - gap - EDGE;
-      // The on-screen keyboard covers the bottom of the window without resizing it.
-      const bottom = vv && Math.abs(vv.scale - 1) < 0.01 ? Math.min(window.innerHeight, vv.offsetTop + vv.height) : window.innerHeight;
+      // The on-screen keyboard covers the bottom of the window without resizing it, and iOS may shift the visible area down.
+      const seen = vv && Math.abs(vv.scale - 1) < 0.01 ? vv : null;
+      const ceil = (seen?.offsetTop ?? 0) + EDGE;
+      const bottom = seen ? Math.min(window.innerHeight, seen.offsetTop + seen.height) : window.innerHeight;
+      const roomAbove = v.top - gap - ceil;
       const roomBelow = bottom - v.bottom - gap - EDGE;
       const up = side === "top" ? height <= roomAbove || roomAbove > roomBelow : height > roomBelow && roomAbove > roomBelow;
       const left = Math.min(Math.max(EDGE, align === "start" ? r.left : r.right - width), window.innerWidth - width - EDGE);
-      const top = up ? Math.max(EDGE, v.top - gap - height) : Math.max(EDGE, Math.min(v.bottom + gap, bottom - height - EDGE));
+      const top = up ? Math.max(ceil, v.top - gap - height) : Math.max(ceil, Math.min(v.bottom + gap, bottom - height - EDGE));
       const origin = `${align === "start" ? "0%" : "100%"} ${up ? "100%" : "0%"}`;
       setPos((prev) => (prev?.left === left && prev.top === top && prev.origin === origin ? prev : { left, top, origin }));
     };
@@ -65,9 +67,11 @@ export function Popover(props: {
     const ro = new ResizeObserver(place);
     ro.observe(el);
     vv?.addEventListener("resize", place);
+    vv?.addEventListener("scroll", place);
     return () => {
       ro.disconnect();
       vv?.removeEventListener("resize", place);
+      vv?.removeEventListener("scroll", place);
     };
   }, [open, anchor, side, align, edge, gap]);
 
