@@ -760,9 +760,32 @@
 [data-tree-row]:is(:hover, :focus-within) > [data-tree-actions] {
   opacity: 1;
 }
-/* The meta (and its slot's inset) leaves the row rather than keeping its width: the title gets the room it frees. */
-[data-tree-row]:not([data-phone] *):is(:hover, :focus-within) :has(> [data-tree-meta]) {
+/* A project row's meta (a time) leaves the row: its title gets the room, less the three buttons. */
+[data-tree-project]:not([data-phone] *):is(:hover, :focus-within) :has(> [data-tree-meta]) {
   display: none;
+}
+/* A session's "⋯" takes its meta's place: the meta keeps its width (hidden), the button lies over the row's end on the row's
+   own fill, and the title does not move (D12). */
+[data-tree-row]:not([data-tree-project], [data-phone] *):is(:hover, :focus-within) :has(> [data-tree-meta]) {
+  visibility: hidden;
+}
+@media (min-width: 768px) {
+  @media not (pointer: coarse) {
+    [data-tree-row]:not([data-tree-project]) > [data-tree-actions] {
+      inset-block: 0;
+      right: 0;
+      display: flex;
+      align-items: center;
+      padding: 0 4px 0 12px;
+      border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+      --row-tint: var(--octo-hover);
+      background: linear-gradient(var(--row-tint), var(--row-tint)), var(--row-surface, var(--octo-panel));
+      mask-image: linear-gradient(to right, transparent, black 12px);
+    }
+    [data-tree-row]:not([data-tree-project]) > .bg-active ~ [data-tree-actions] {
+      --row-tint: var(--octo-active);
+    }
+  }
 }
 /* MiddleText with a distinguishing tail (lib/distinctSplit): the head gives way first, down to its first letter; then the tail. */
 .octo-mid[data-distinct] > :first-child {
@@ -790,12 +813,9 @@
 [data-tree-level="2"] [data-row] {
   padding-left: 24px;
 }
-/* The title gives way to the actions instead of running under them: a tree project row has three (80px), a session one (32px). */
+/* A project's title gives way to its three actions instead of running under them. */
 [data-tree-project]:is(:hover, :focus-within) [data-row] {
   padding-right: 80px;
-}
-[data-tree-row]:not([data-tree-project]):is(:hover, :focus-within) [data-row] {
-  padding-right: 32px;
 }
 @media (pointer: coarse), (max-width: 767.98px) {
   [data-tree-row] > [data-tree-actions] {

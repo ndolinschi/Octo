@@ -387,6 +387,28 @@ export function SessionTree(props: SessionTreeProps) {
     [toggle, onPickRef],
   );
 
+  const renderSessionRow = (s: GlobalSession, inTree: boolean) => {
+    const sk = sessionItemKey(s.project_id, s.id);
+    return (
+      <TreeSessionRow
+        key={sk}
+        rowKey={sk}
+        session={s}
+        inTree={inTree}
+        // The open project's name is already on screen: its rows give that room to the title.
+        showProject={!inTree && s.project_id !== props.activeProjectId}
+        selected={s.project_id === props.activeProjectId && s.id === currentSession}
+        renaming={renaming === sk}
+        now={now}
+        acp={acp}
+        phone={phone}
+        onPick={props.onPick}
+        onOpenMenu={openMenu}
+        onRenameDone={onRenameDone}
+      />
+    );
+  };
+
   const renderTreeRows = (rows: typeof projectRows, canCreateHere: boolean) =>
     rows.map(({ p, sessions, active, open, shown, hidden, showMore }) => (
       <li key={p.id} role="none" className="flex flex-col">
@@ -406,25 +428,7 @@ export function SessionTree(props: SessionTreeProps) {
         />
         {open && (shown.length > 0 || showMore) && (
           <ul role="group" className="flex flex-col">
-            {shown.map((s) => {
-              const sk = sessionItemKey(s.project_id, s.id);
-              return (
-                <TreeSessionRow
-                  key={sk}
-                  rowKey={sk}
-                  session={s}
-                  inTree
-                  selected={s.project_id === props.activeProjectId && s.id === currentSession}
-                  renaming={renaming === sk}
-                  now={now}
-                  acp={acp}
-                  phone={phone}
-                  onPick={props.onPick}
-                  onOpenMenu={openMenu}
-                  onRenameDone={onRenameDone}
-                />
-              );
-            })}
+            {shown.map((s) => renderSessionRow(s, true))}
             {showMore && (
               <li role="none" data-tree-row data-tree-level={2}>
                 <ListRow
@@ -457,47 +461,11 @@ export function SessionTree(props: SessionTreeProps) {
         <>
           {/* Decision F3: Home's "Needs you" pinned on top, captioned like the section; no caption when nothing needs you. */}
           <GroupCaption first>Needs you</GroupCaption>
-          {sectionPinned.needs.map((s) => {
-            const sk = sessionItemKey(s.project_id, s.id);
-            return (
-              <TreeSessionRow
-                key={sk}
-                rowKey={sk}
-                session={s}
-                inTree={false}
-                selected={s.project_id === props.activeProjectId && s.id === currentSession}
-                renaming={renaming === sk}
-                now={now}
-                acp={acp}
-                phone={phone}
-                onPick={props.onPick}
-                onOpenMenu={openMenu}
-                onRenameDone={onRenameDone}
-              />
-            );
-          })}
+          {sectionPinned.needs.map((s) => renderSessionRow(s, false))}
           {sectionPinned.rest.length > 0 && <GroupCaption>Other sessions</GroupCaption>}
         </>
       )}
-      {(sectionPinned.needs.length > 0 ? sectionPinned.rest : sectionFlat).map((s) => {
-        const sk = sessionItemKey(s.project_id, s.id);
-        return (
-          <TreeSessionRow
-            key={sk}
-            rowKey={sk}
-            session={s}
-            inTree={false}
-            selected={s.project_id === props.activeProjectId && s.id === currentSession}
-            renaming={renaming === sk}
-            now={now}
-            acp={acp}
-            phone={phone}
-            onPick={props.onPick}
-            onOpenMenu={openMenu}
-            onRenameDone={onRenameDone}
-          />
-        );
-      })}
+      {(sectionPinned.needs.length > 0 ? sectionPinned.rest : sectionFlat).map((s) => renderSessionRow(s, false))}
     </>
   );
 
@@ -743,6 +711,7 @@ const TreeSessionRow = memo(function TreeSessionRow({
   rowKey,
   session: s,
   inTree,
+  showProject,
   selected,
   renaming,
   now,
@@ -755,6 +724,8 @@ const TreeSessionRow = memo(function TreeSessionRow({
   rowKey: string;
   session: GlobalSession;
   inTree: boolean;
+  /** The flat list names a row's project, except the open one's. */
+  showProject: boolean;
   selected: boolean;
   renaming: boolean;
   now: number;
@@ -804,18 +775,17 @@ const TreeSessionRow = memo(function TreeSessionRow({
           }
           // 7b: the tooltip names the agent that runs the session (the flat list adds its project and age).
           tip={[sessionTitle(s), tipDetail].filter(Boolean).join(" — ")}
-          // The flat list's meta is always the project's name so project context never disappears: it gives way before the
-          // title and keeps both ends of a long identifier.
+          // The flat list's meta is the project's name: it gives way before the title and keeps both ends of a long identifier.
           metaYields={!inTree}
           meta={
-            inTree || wsLabel || s.project_name ? (
+            inTree || wsLabel || (showProject && s.project_name) ? (
               <span aria-hidden data-tree-meta className="flex min-w-0 items-center justify-end gap-1 tabular-nums">
                 {wsLabel && <Glyph icon={GitBranch} size={14} className="shrink-0 text-fg-3" />}
                 {inTree ? (
                   <span className="min-w-0 truncate">{meta}</span>
                 ) : (
                   // A name of words reads from its start ("Billing w…"); one long identifier keeps its end ("pro…system").
-                  s.project_name && <MiddleText text={s.project_name} {...(/\s/.test(s.project_name) ? { split: null } : {})} />
+                  showProject && s.project_name && <MiddleText text={s.project_name} {...(/\s/.test(s.project_name) ? { split: null } : {})} />
                 )}
               </span>
             ) : undefined
