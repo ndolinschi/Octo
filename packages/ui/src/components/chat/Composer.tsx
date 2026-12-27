@@ -777,7 +777,7 @@ const ComposerView = forwardRef<ComposerHandle, ComposerProps>(function Composer
         </p>
       )}
       {pics.note && (
-        <Notice>
+        <Notice role="status">
           <span className="text-fg-2">{pics.note}</span>
           <Button size="sm" variant="ghost" className="ml-auto" onClick={pics.dismissNote}>
             Dismiss
@@ -1018,9 +1018,9 @@ const ComposerView = forwardRef<ComposerHandle, ComposerProps>(function Composer
 /** Memoised: the conversation around it re-renders as the reader scrolls past turns and on every project event. */
 export const Composer = memo(ComposerView);
 
-function Notice({ children }: { children: ReactNode }) {
+function Notice({ children, role = "alert" }: { children: ReactNode; role?: "alert" | "status" }) {
   return (
-    <div role="alert" className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 px-3 text-sm text-fg-2">
+    <div role={role} className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 px-3 text-sm text-fg-2">
       {children}
     </div>
   );
