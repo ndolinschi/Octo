@@ -164,8 +164,11 @@ export function CommandPalette(props: {
   const sessionIndex = useSessionIndex(filesOnly ? null : projects);
   const bots = useBotsNeedingYou();
   const [archivedRead, setArchivedRead] = useState<GlobalSession[]>([]);
+  // The archived list is read once per open, and only when a row of it can be shown: a query, or the Sessions category.
+  const [readArchived, setReadArchived] = useState(false);
+  if (!readArchived && !filesOnly && (query.trim() !== "" || category === "sessions")) setReadArchived(true);
   useEffect(() => {
-    if (filesOnly) return;
+    if (!readArchived) return;
     let alive = true;
     bridge.listAllSessions({ kind: "main", archived: true, limit: 200 }).then(
       (list) => alive && setArchivedRead(list),
@@ -174,7 +177,7 @@ export function CommandPalette(props: {
     return () => {
       alive = false;
     };
-  }, [bridge, filesOnly]);
+  }, [bridge, readArchived]);
   const { requests } = useRequests(openProject, !filesOnly);
   const pastHits = useRequestSearch(filesOnly ? "" : deferredQuery);
   const { onClose } = props;
