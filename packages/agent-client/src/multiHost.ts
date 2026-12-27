@@ -509,6 +509,15 @@ export function createMultiHostBridge(opts: MultiHostBridgeOptions = {}): MultiH
   };
 
   const bridge = new Proxy(core as Bridge, {
+    // `sessionBridge` spreads this bridge: the forwarded methods must show as keys, or a session loses getChange and the like.
+    ownKeys(target) {
+      return [...new Set([...Reflect.ownKeys(target), ...entries.flatMap((e) => Object.keys(e.bridge))])];
+    },
+    getOwnPropertyDescriptor(target, prop) {
+      const own = Reflect.getOwnPropertyDescriptor(target, prop);
+      if (own || !entries.some((e) => Object.prototype.hasOwnProperty.call(e.bridge, prop))) return own;
+      return { configurable: true, enumerable: true, value: undefined };
+    },
     get(target, prop, receiver) {
       if (typeof prop === "symbol") {
         return Reflect.get(target, prop, receiver) as unknown;
