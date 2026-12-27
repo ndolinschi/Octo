@@ -74,7 +74,7 @@ function detailForOption(m: SessionModeInfo): string | undefined {
 }
 
 /**
- * Claude Code-style Mode pill & picker in the composer control row.
+ * Claude Code-style Mode chip & picker in the composer control row.
  * Displays built-in modes (Ask before edits, Accept edits, Plan, Bypass), native ACP modes, and custom
  * modes ("Enforced by Octo" once, or "Enforced by the agent" when every built-in is native; `"Native"` marks the exceptions), and gates Bypass behind a confirmation dialog.
  */
@@ -211,7 +211,6 @@ export function ModeChip(
         tip={tip}
         bare={props.bare}
         open={open}
-        pill
         warn={isBypass}
         disabled={props.disabled}
         aria-haspopup="menu"

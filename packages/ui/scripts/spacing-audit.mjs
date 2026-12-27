@@ -1587,7 +1587,7 @@ function auditInPage(cfg) {
       const named = [];
       const bar = [...document.querySelectorAll("[data-title-bar]")].find(visible);
       // Decisions 67 and 73: a group's card starts directly under the top row (its tab strip) and ends directly above the status
-      // bar, so top and bottom are 0 by design; the right side and the gaps between panels carry the 8px gutter.
+      // bar, so top and bottom are 0 by design. Decision 102: the panes are full-bleed, so the right side is 0 and one hairline parts neighbours.
       const card = (g) => g.el.querySelector("[data-dock-body]")?.parentElement ?? g.el;
       const cards = groups.map((g) => ({ el: g.el, r: card(g).getBoundingClientRect() }));
       const status = [...document.querySelectorAll("[data-status-bar]")].find(visible);
@@ -1603,11 +1603,8 @@ function auditInPage(cfg) {
         if (gap > -1) named.push([`between-groups-${i}`, gap, sorted[i].el]);
       }
       measures.gutter = Object.fromEntries(named.map(([k, v]) => [k, r1(v)]));
-      // Top and bottom are 0 by design (the strip and the status bar are the neighbours); every other gap is one gutter value.
-      // Full-bleed below 640px (max-sm): no gutter on phones.
-      const ref = vw < 640 ? 0 : Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--spacing-gutter")) || 8;
       for (const [name, v, el] of named) {
-        const want = name === "top" || name === "bottom" ? 0 : ref;
+        const want = name === "sidebar-to-panel" || name.startsWith("between-groups") ? 1 : 0;
         if (Math.abs(v - want) > TOL) report("gutter", el, name, `${r1(v)}px`, `${r1(want)}px`);
       }
     }

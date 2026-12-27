@@ -5,8 +5,7 @@ type Surface = "raised" | "panel" | "code";
 type Padding = "none" | "sm" | "md" | "lg";
 
 /**
- * Decision 101: a card is its own material (`card`): it lifts off the panel by a hairline ring and a soft drop (`shadow-card`),
- * not by a flat grey fill. `panel` is an old name of `raised`. `code` is a recessed block. A code block in a card is a tone, and
+ * Decision 102: a card is its own material (`card`): one step above its pane with a hairline (`shadow-card`), never a drop shadow or a gradient. `panel` is an old name of `raised`. `code` is a recessed block. A code block in a card is a tone, and
  * a card in a card a flat tint (`octo-in-card` in styles.css), so depth never stacks.
  */
 const SURFACE: Record<Surface, string> = {
@@ -18,7 +17,7 @@ const PAD: Record<Padding, string> = { none: "", sm: "p-2", md: "p-card", lg: "p
 const SLOT_PAD: Record<Padding, string> = { none: "px-card", sm: "px-2", md: "px-card", lg: "px-4" };
 
 /**
- * The one card (decision 90): 12px radius, the `card` material (decision 101). It never
+ * The one card (decision 90): 12px radius, the `card` material (decision 102). It never
  * takes a tone border (decision 81: no warning, danger or accent frames; the state is a glyph and text inside it).
  *
  * - `surface`: `raised` (default, on a panel), `panel` (deprecated alias of `raised`), `code` (a recessed block: commands, images).
@@ -57,7 +56,7 @@ export const Card = forwardRef<
 });
 
 /**
- * The grouped-list frame (settings groups, provider lists): panel surface, 12px radius, `panel-edge` hairline (an overlay that takes no room at the sides: a row's padding is measured from the frame's edge), hairlines
+ * The grouped-list frame (settings groups, provider lists): card surface, 12px radius, `panel-edge` hairline (an overlay that takes no room at the sides: a row's padding is measured from the frame's edge), hairlines
  * between its children. Children are rows (`ListRow`, a settings row) that bring their own padding.
  *
  * Not for: loose content (`Card`).
@@ -68,7 +67,7 @@ export function ListFrame(props: { as?: "div" | "ul"; className?: string; childr
     <Tag
       className={cn(
         // The edge is an overlay (`after`) and row hairlines are inset shadows, so borders never shrink padding at the sides or fixed row heights (ListRow).
-        "relative flex flex-col overflow-hidden rounded-xl border-y border-transparent bg-panel shadow-panel after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:border after:border-panel-edge [&>*]:rounded-none [&>*:not(:last-child)]:shadow-[inset_0_-1px_0_var(--octo-line)]",
+        "relative flex flex-col overflow-hidden rounded-xl border-y border-transparent bg-card shadow-panel after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:border after:border-panel-edge [&>*]:rounded-none [&>*:not(:last-child)]:shadow-[inset_0_-1px_0_var(--octo-line)]",
         props.className,
       )}
     >

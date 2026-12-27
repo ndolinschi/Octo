@@ -28,8 +28,8 @@ export function controlsPadding(centerY: number | undefined): { top: number; bot
 export const SIDE_PAD = 8;
 /** Sidebar toggle, back and forward: three 28px buttons, 4px apart. */
 const CLUSTER_WIDTH = 3 * 28 + 2 * 4;
-/** The 8px between that cluster and the first tab. */
-const CLUSTER_GAP = 8;
+/** Between that cluster and the first tab (the panes have no gutter of their own: decision 102). */
+const CLUSTER_GAP = 16;
 
 /**
  * Where the first tab strip starts when the sidebar is closed (decision 67): after the window controls' inset and the
@@ -39,8 +39,8 @@ export function controlsWidth(insetStart: number): number {
   return Math.max(SIDE_PAD, insetStart) + CLUSTER_WIDTH + CLUSTER_GAP;
 }
 
-/** Compact corner inset on iOS/iPadOS: single 28px sidebar toggle at x=18..46 in landscape (x=16..44 in drawer); inside main's 8px gutter tabs start at x=56, clear of the 40px touch-hit area. */
-export const IOS_CONTROLS_WIDTH = 48;
+/** Compact corner inset on iOS/iPadOS: single 28px sidebar toggle at x=18..46 in landscape (x=16..44 in drawer); tabs start at x=56, clear of the 40px touch-hit area. */
+export const IOS_CONTROLS_WIDTH = 56;
 
 export const NO_CHROME: WindowChrome = { overlay: false, insetStart: 0, insetEnd: 0 };
 

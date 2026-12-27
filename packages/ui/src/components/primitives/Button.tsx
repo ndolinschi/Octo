@@ -11,7 +11,7 @@ export type ButtonVariant = "primary" | "secondary" | "quiet" | "link" | "warn" 
 const VARIANT: Record<ButtonVariant, string> = {
   // 6d: forced colours drop the fill, so the filled button gets the system's button border there (it read as plain text).
   primary:
-    "btn-sheen bg-primary text-primary-fg font-medium tracking-[-0.01em] shadow-btn-primary hover:opacity-92 disabled:bg-active disabled:text-fg-3 disabled:shadow-none disabled:opacity-100 forced-colors:border",
+    "bg-primary text-primary-fg font-medium tracking-[-0.01em] shadow-btn-primary hover:opacity-92 disabled:bg-active disabled:text-fg-3 disabled:shadow-none disabled:opacity-100 forced-colors:border",
   secondary:
     "border border-line-strong bg-btn-bg text-fg font-medium tracking-[-0.01em] shadow-btn hover:border-line-hover hover:bg-btn-hover disabled:border-line disabled:bg-transparent disabled:text-fg-3 disabled:shadow-none",
   quiet: "text-fg-2 hover:bg-hover hover:text-fg disabled:text-fg-3",

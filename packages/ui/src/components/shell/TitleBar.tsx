@@ -27,7 +27,7 @@ export function TitleBar(props: { title?: string; onBack?: () => void }) {
   const pad = controlsPadding(controlsCenterY);
   const history = useHistoryAvailability();
   // Polish step 2 (F3): with no system controls at the corner the sidebar toggle's icon sits on the sidebar's glyph column
-  // (gutter 8 + pane 8 + row inset 8 = 24; the 28px button's 16px icon is 6px in), and the cluster stays inside `controlsWidth` (108).
+  // (gutter 8 + pane 8 + row inset 8 = 24; the 28px button's 16px icon is 6px in), and the cluster stays inside `controlsWidth` (116).
   // Beside the macOS traffic lights nothing moves. In drawer mode there is no sidebar column to align with: nothing moves there.
   const drawer = useMediaQuery(DRAWER_QUERY);
   const aligned = insetStart <= SIDE_PAD && !drawer;

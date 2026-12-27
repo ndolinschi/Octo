@@ -17,7 +17,7 @@ test("checked Switch is a solid fill in every theme: bg-primary/bg-primary-fg in
   assert.match(on, /\bdisabled:opacity-35\b/);
 });
 
-test("unchecked Switch is a solid 3:1 track with a white thumb, no outline (decision 101)", () => {
+test("unchecked Switch is a solid 3:1 track with a white thumb, no outline (decision 102)", () => {
   const off = renderToStaticMarkup(createElement(Switch, { checked: false, onChange: () => undefined, label: "Bots off" }));
   assert.match(off, /aria-checked="false"/);
   assert.match(off, /\bbg-field-edge\b/);

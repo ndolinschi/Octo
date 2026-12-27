@@ -25,7 +25,7 @@ the reason and the path of any backup; Octo leaves the file untouched ([Troubles
 A **session** is one conversation with an agent in a project. A project has as many as you like.
 
 - **Every session is open and can run at the same time.** The sidebar is a tree of projects and their sessions (Settings →
-  General → "Sidebar shows" switches to projects only, or a flat list of sessions). A session that waits for you or failed is
+  General → "Sidebar shows" switches to projects only, or a list of sessions under their project's name). A session that waits for you or failed is
   listed first in the flat view.
 - **New session** makes an empty one. A session's title comes from its first request; "New session" is the title until then.
 - **Running limits.** A project runs at most 3 turns at once and Octo at most 6 across all projects

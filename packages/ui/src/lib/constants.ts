@@ -23,7 +23,7 @@ export const MIN_GROUP = 280;
 export const EDITOR_MIN_GROUP = 360;
 export const CHAT_MIN_WIDTH = 420;
 /** Gap between groups = the window gutter (also the divider's hit area). */
-export const GROUP_GAP = 8;
+export const GROUP_GAP = 1;
 /** Width a newly opened side group takes for a tool (Agents, Notes, Details). */
 export const TOOL_WIDTH = 360;
 /** The conversation's width when the first side group opens, until the user drags the divider (decision 60; owner: "chat too narrow"). */

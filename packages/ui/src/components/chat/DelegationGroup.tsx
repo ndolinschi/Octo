@@ -84,7 +84,7 @@ export const DelegationGroup = memo(function DelegationGroup({
   return (
     // Polish step 3, C3: no frame of its own. A meta caption ("3 agents · 1/3 done") over activity rows on the steps' glyph column.
     <section data-activity="" aria-label={uses.length === 1 ? "Delegated task" : `${caption} in parallel`} className="@container">
-      <p className="flex h-6 min-w-0 items-center gap-1.5 pl-6 text-xs text-fg-3">
+      <p className="flex h-6 min-w-0 items-center gap-1.5 text-xs text-fg-3">
         <span className="shrink-0 whitespace-nowrap">{caption}</span>
         {status && <span aria-hidden>·</span>}
         {status && <span className="min-w-0 truncate tabular-nums">{status}</span>}
@@ -230,6 +230,7 @@ function DelegationRow({
       {open ? (
         // The head: the same row element, now saying what happens (or how it ended), its glyph and elapsed time unchanged.
         <ActivityRow
+          mark="lead"
           state={head.state}
           data="run-head"
           verb={
@@ -245,6 +246,7 @@ function DelegationRow({
         />
       ) : (
         <ActivityRow
+          mark="lead"
           // A waiting agent is not working: no spinner (ActivityRow has no needs-you glyph yet; "pending" is its still circle).
           state={rowState}
           {...(wait ? { className: "octo-fade", data: "waiting" } : {})}

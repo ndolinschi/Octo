@@ -142,6 +142,7 @@ const tipOf = (t: StepText) => [t.verb, t.object, t.qualifier].filter(Boolean).j
 const SettledStep = memo(function SettledStep(p: StepText & { state: Exclude<RunStep["state"], "running">; durationMs: number | null; reason: string | null }) {
   return (
     <ActivityRow
+      mark="lead"
       state={STATE[p.state]}
       verb={p.verb}
       detail={<Detail verb={p.verb} object={p.object} path={p.path} mono={p.mono} qualifier={p.qualifier} />}
@@ -163,6 +164,7 @@ function CurrentStep({ label, since }: { label: string; since: number | null }) 
   const parts = labelParts(label);
   return (
     <ActivityRow
+      mark="lead"
       state="running"
       verb={
         <span className="text-fg-3">

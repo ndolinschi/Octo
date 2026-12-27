@@ -3,7 +3,7 @@ import { cn } from "../../lib/cn";
 import { Card } from "./Card";
 
 /**
- * A figure over its name, as a card one can press (decision 101; Home's state tiles). It is a toggle: `pressed` is its state.
+ * A figure over its name, as a card one can press (decision 102; Home's state tiles). It is a toggle: `pressed` is its state.
  * `quiet` dims the figure of a tile with nothing in it.
  *
  * Not for: a number that does nothing (decision 75: numbers live in Usage).

@@ -139,7 +139,7 @@ type Chrome = {
   err: string;
 };
 const DARK_CHROME: Chrome = {
-  background: "#121212",
+  background: "#171717",
   selection: "#ffffff2e",
   selectionInactive: "#ffffff18",
   findMatch: "#eaa83e66",
@@ -209,7 +209,7 @@ const OPENCODE_CHROME: Chrome = {
   err: "#f27c85",
 };
 const LIGHT_CHROME: Chrome = {
-  background: "#ffffff",
+  background: "#fafafa",
   selection: "#0a66e033",
   selectionInactive: "#0a66e01a",
   findMatch: "#0a66e066",

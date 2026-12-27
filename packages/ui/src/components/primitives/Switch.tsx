@@ -22,7 +22,7 @@ export function Switch(props: { checked: boolean; onChange(next: boolean): void;
         props.checked
           ? // I5 (polish 2026-12): on is a solid fill in every theme (primary in light, fg in dark), so on and off read apart at a glance.
             "bg-primary dark:bg-fg"
-          : // Decision 101: off is a solid track with a white knob, no outline; the track has the 3:1 of a control's boundary.
+          : // Decision 102: off is a solid track with a white knob, no outline; the track has the 3:1 of a control's boundary.
             "bg-field-edge",
         // 6d: forced colours drop both fills; the track gets an edge, and on is the system's highlight.
         "forced-colors:outline forced-colors:outline-1 forced-colors:outline-[CanvasText] forced-colors:forced-color-adjust-none",

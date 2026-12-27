@@ -46,7 +46,21 @@ export function pinNeedsYou(list: readonly GlobalSession[]): { needs: GlobalSess
   const needs: GlobalSession[] = [];
   const rest: GlobalSession[] = [];
   for (const s of list) (sessionTriageOf(s, false, false) === "needs" ? needs : rest).push(s);
-  return { needs, rest };
+  return { needs, rest: byProject(rest) };
+}
+
+/**
+ * Decision 102: the rows after "Needs you" read under their project's name. Projects come in the order of their newest
+ * session and keep the list's order inside, so the rows are the same list the keyboard walks.
+ */
+export function byProject<T extends { project_id: string }>(list: readonly T[]): T[] {
+  const groups = new Map<string, T[]>();
+  for (const s of list) {
+    const group = groups.get(s.project_id);
+    if (group) group.push(s);
+    else groups.set(s.project_id, [s]);
+  }
+  return [...groups.values()].flat();
 }
 
 /**

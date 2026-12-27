@@ -38,7 +38,7 @@ export function SectionHeader(props: {
         "flex items-center gap-2",
         sidebar ? "h-ctl-xs pr-1 pl-2" : tight ? "h-5 [&>*:not(h2,h3,h4)]:-my-0.5" : "min-h-ctl-sm",
         !sidebar && props.inset && "px-2",
-        title ? "text-heading text-fg" : "text-xs font-medium text-fg-2",
+        title ? "text-heading text-fg" : sidebar ? "text-xs text-fg-3" : "text-xs font-medium text-fg-2",
         props.className,
       )}
     >

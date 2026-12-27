@@ -94,6 +94,7 @@ export function AgentHeader({ agent, now: nowProp }: { agent: Agent; now?: numbe
       </div>
       <div data-run-card={head.state} role="region" aria-label={`${roleName(agent)}: run`} className={cn("@container/run mt-2", RUN_CARD_FRAME)}>
         <ActivityRow
+          mark="lead"
           state={head.state}
           data="run-head"
           verb={<span className="text-fg">{head.title}</span>}
