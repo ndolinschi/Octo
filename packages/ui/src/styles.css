@@ -2500,6 +2500,8 @@ svg.lucide :where(path, circle, rect, line, polyline, polygon, ellipse) {
    meta (0 without it); the visual-viewport variables come from `app/phone/useVisualViewport` (`--octo-frame` before it runs:
    `100dvh` where the engine supports it, else `100vh`). */
 @custom-variant phone (&:where([data-phone], [data-phone] *));
+/* The iOS host's title bar (hidden on the phone) has its own Back arrow: a page's own Back or Close control hides under it. */
+@custom-variant titlebar-back (&:where([data-ios]:not([data-phone]) *));
 
 :root[data-phone] {
   /* Every touch target is at least 44px: the touch row and control size, and the hit area around smaller controls. */

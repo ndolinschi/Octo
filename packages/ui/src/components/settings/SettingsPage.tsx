@@ -184,10 +184,10 @@ export function SettingsPage(props: {
                 {/* S4: under the floor the page's Back and the section menu are one header line, the search under it. */}
                 <div className={cn("flex flex-col gap-2 settings:hidden", phone && "hidden")}>
                   <div className="flex h-ctl-lg items-center gap-2">
-                    <Button variant="quiet" icon={ArrowLeft} onClick={onBack} title="Back to the app" className="-ml-2 shrink-0">
+                    <Button variant="quiet" icon={ArrowLeft} onClick={onBack} title="Back to the app" className="-ml-2 shrink-0 titlebar-back:hidden">
                       Back
                     </Button>
-                    <div className="ml-auto w-48 min-w-0">
+                    <div className="ml-auto w-48 min-w-0 titlebar-back:flex-1">
                       <Select
                         label="Section"
                         value={section}
