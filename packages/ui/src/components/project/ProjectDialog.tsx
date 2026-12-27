@@ -112,8 +112,7 @@ export function ProjectDialog(props: { project?: Project; onClose(): void; onSub
   const [openFolderKey, setOpenFolderKey] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  /** null: never asked; false: asked and cancelled, so focus returns to "Delete project". */
-  const [confirmDelete, setConfirmDelete] = useState<boolean | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const id = useId();
   // Editing: models and Code Mode are set on the Models settings page only (it saves at once), so there is one place.
@@ -260,7 +259,15 @@ export function ProjectDialog(props: { project?: Project; onClose(): void; onSub
             <p className="min-w-0 basis-full text-sm break-words text-fg-2 max-[420px]:order-last max-[420px]:basis-auto">
               Delete <span className="text-fg">{props.project?.name}</span>? {DELETE_PROJECT_NOTE}
             </p>
-            <Button variant="quiet" onClick={() => setConfirmDelete(false)} disabled={busy} autoFocus>
+            <Button
+              variant="quiet"
+              onClick={() => {
+                setConfirmDelete(false);
+                requestAnimationFrame(() => document.getElementById(`${id}-delete`)?.focus());
+              }}
+              disabled={busy}
+              autoFocus
+            >
               Cancel
             </Button>
             <Button variant="danger" loading={busy} onClick={() => void remove()} disabled={busy}>
@@ -271,11 +278,11 @@ export function ProjectDialog(props: { project?: Project; onClose(): void; onSub
           <Fragment key="actions">
             {props.onDelete && (
               <Button
+                id={`${id}-delete`}
                 variant="quiet"
                 className="text-err! hover:text-err! min-[421px]:mr-auto min-[421px]:-ml-3"
                 onClick={() => setConfirmDelete(true)}
                 disabled={busy}
-                autoFocus={confirmDelete === false}
               >
                 Delete project
               </Button>
