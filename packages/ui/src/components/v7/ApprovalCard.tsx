@@ -110,29 +110,16 @@ export function useAnswers(approval: Approval, label: string, c: ReturnType<type
   const options = (approval.detail.options ?? []).filter((o) => !once || !o.kind.endsWith("_always"));
   const disabled = c.busy !== null;
   const scope = once ? null : turnScopeLabel(approval);
+  // The agent's own options: its request takes no note (below), so the allow stays the filled one.
   if (options.length > 0) {
     const allows = options.filter(isAllowOption);
     const others = options.filter((o) => !isAllowOption(o));
     return {
       primary: allows[0] ? (
-        <OptionButton
-          option={allows[0]}
-          variant={filledAllow ? "primary" : noted ? "secondary" : "quiet"}
-          busy={c.busy}
-          onClick={() => c.choose(allows[0] as ApprovalOption)}
-        />
+        <OptionButton option={allows[0]} variant={quiet ? "quiet" : "primary"} busy={c.busy} onClick={() => c.choose(allows[0] as ApprovalOption)} />
       ) : null,
       alternatives: allows.slice(1).map((o) => <OptionButton key={o.id} option={o} variant="quiet" busy={c.busy} onClick={() => c.choose(o)} />),
-      destructive: others.map((o, i) => (
-        <OptionButton
-          key={o.id}
-          option={o}
-          variant={filledDeny && i === 0 ? "primary" : "danger"}
-          label={noted ? `${o.label} with note` : o.label}
-          busy={c.busy}
-          onClick={() => c.choose(o)}
-        />
-      )),
+      destructive: others.map((o) => <OptionButton key={o.id} option={o} variant="danger" busy={c.busy} onClick={() => c.choose(o)} />),
     };
   }
   return {
@@ -213,18 +200,21 @@ function PendingApproval(props: ApprovalCardProps & { left: number | null }) {
               <span className="min-w-0 truncate">{alwaysLabel(rule)}</span>
             </Button>
           )}
-          <Button
-            variant="quiet"
-            size="sm"
-            icon={MessageSquarePlus}
-            aria-expanded={c.noteOpen}
-            aria-controls={c.noteOpen ? noteId : undefined}
-            data-note-toggle=""
-            className="max-w-full min-w-0"
-            onClick={() => c.setNoteOpen(!c.noteOpen)}
-          >
-            <span className="min-w-0 truncate">{c.noteOpen ? "Hide note" : c.note.trim() ? "Edit note" : "Add note"}</span>
-          </Button>
+          {/* An ACP permission reply has no field for a reason: a note there would reach nobody. */}
+          {approval.kind !== "acp" && (
+            <Button
+              variant="quiet"
+              size="sm"
+              icon={MessageSquarePlus}
+              aria-expanded={c.noteOpen}
+              aria-controls={c.noteOpen ? noteId : undefined}
+              data-note-toggle=""
+              className="max-w-full min-w-0"
+              onClick={() => c.setNoteOpen(!c.noteOpen)}
+            >
+              <span className="min-w-0 truncate">{c.noteOpen ? "Hide note" : c.note.trim() ? "Edit note" : "Add note"}</span>
+            </Button>
+          )}
         </>
       }
       destructive={answers.destructive}
@@ -556,20 +546,19 @@ function ActionButton(props: {
   );
 }
 
-function OptionButton(props: { option: ApprovalOption; variant: "primary" | "secondary" | "quiet" | "danger"; label?: string; busy: Busy; onClick(): void }) {
+function OptionButton(props: { option: ApprovalOption; variant: "primary" | "quiet" | "danger"; busy: Busy; onClick(): void }) {
   const { option, busy } = props;
-  const label = props.label ?? option.label;
   return (
     <Button
       variant={props.variant}
       size="sm"
       disabled={busy !== null}
       loading={busy === `option:${option.id}`}
-      title={label}
+      title={option.label}
       className="max-w-full min-w-0"
       onClick={props.onClick}
     >
-      <span className="min-w-0 truncate">{label}</span>
+      <span className="min-w-0 truncate">{option.label}</span>
     </Button>
   );
 }

@@ -3,7 +3,7 @@ import test from "node:test";
 import { createElement, Fragment } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Approval } from "@octo/agent-client";
-import { useAnswers } from "./ApprovalCard";
+import { ApprovalCard, useAnswers } from "./ApprovalCard";
 import { useApprovalCard } from "./useApprovalCard";
 
 const base: Approval = {
@@ -38,7 +38,7 @@ test("a note moves the filled button to the denial, which is what sends it (D17)
   assert.deepEqual(filled(buttons("yes, but no commit")), ["Deny with note"]);
 });
 
-test("an agent's own options follow the same rule", () => {
+test("an agent's own request offers no note: its permission reply cannot carry one", () => {
   const acp: Approval = {
     ...base,
     kind: "acp",
@@ -49,14 +49,17 @@ test("an agent's own options follow the same rule", () => {
       ],
     },
   };
+  const card = (approval: Approval) =>
+    renderToStaticMarkup(createElement(ApprovalCard, { approval, resolution: null, onResolve: () => Promise.resolve(), onResolved: () => undefined }));
+  assert.match(card(base), /data-note-toggle/);
+  assert.doesNotMatch(card(acp), /data-note-toggle/);
   assert.deepEqual(filled(buttons("", acp)), ["Yes"]);
-  assert.deepEqual(filled(buttons("not that file", acp)), ["No with note"]);
 });
 
 /** What Enter on the card itself sends while the note field holds `note`. */
 function enter(note: string, approval: Approval): unknown {
-  // The key handler asks whether its target is a field; Node has no DOM.
-  Object.assign(globalThis, { HTMLElement: class {} });
+  // The key handler asks whether its target is a field; Node has no DOM, so any constructor `card` is no instance of will do.
+  Object.assign(globalThis, { HTMLElement: Map });
   const card = {} as HTMLElement;
   const sent: unknown[] = [];
   function Probe() {
