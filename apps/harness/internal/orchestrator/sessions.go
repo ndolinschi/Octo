@@ -185,7 +185,7 @@ func (o *Orchestrator) SessionViews(ctx context.Context, db *projectstore.DB, in
 			base, haveBase = b, true
 		}
 		mainModels, _ = db.SessionModels(ctx, mainIDs)
-		plans = o.planWaiting(ctx, db)
+		plans = o.planWaiting(ctx, db, o.liveSessions(db.ID()))
 	}
 	if len(agentIDs) > 0 {
 		agentMetas, _ = db.AgentSessionMetas(ctx, agentIDs)
@@ -223,8 +223,11 @@ func (o *Orchestrator) sessionView(ctx context.Context, db *projectstore.DB, inf
 		if smErr == nil && info.Mode == "" {
 			info.Mode = storedMode
 		}
-		// A turn that is ending passes active=false before its slot is free: its own plan counts either way.
-		return o.mainSessionView(db.ID(), info, active, base, haveBase, sessionModel, o.planWaiting(ctx, db)[info.ID])
+		// A turn that is ending passes active=false before its slot is free: its plan counts for that view.
+		waits := o.planWaiting(ctx, db, func(sid string) bool {
+			return sid == info.ID && active || sid != info.ID && o.ActiveSession(db.ID(), sid)
+		})
+		return o.mainSessionView(db.ID(), info, active, base, haveBase, sessionModel, waits[info.ID])
 	}
 	v := SessionView{SessionInfo: info}
 	if blocked := o.agentMessageBlock(ctx, db, info); blocked != nil {

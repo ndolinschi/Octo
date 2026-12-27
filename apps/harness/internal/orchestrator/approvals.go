@@ -74,9 +74,14 @@ func (o *Orchestrator) attentionFields(pid string) map[string]any {
 	return map[string]any{"needs_you": needs, "approvals": a, "inputs": in, "sessions": sessions}
 }
 
-// planWaiting is projectstore.PlanWaiting over the live sessions; empty when it cannot be read.
-func (o *Orchestrator) planWaiting(ctx context.Context, db *projectstore.DB) map[string]bool {
-	waiting, err := db.PlanWaiting(ctx, func(sid string) bool { return o.ActiveSession(db.ID(), sid) })
+// liveSessions is ActiveSession for one project's sessions.
+func (o *Orchestrator) liveSessions(pid string) func(sid string) bool {
+	return func(sid string) bool { return o.ActiveSession(pid, sid) }
+}
+
+// planWaiting is projectstore.PlanWaiting; empty when it cannot be read.
+func (o *Orchestrator) planWaiting(ctx context.Context, db *projectstore.DB, active func(sid string) bool) map[string]bool {
+	waiting, err := db.PlanWaiting(ctx, active)
 	if err != nil {
 		slog.Warn("pending plans: read failed", "project", db.ID(), "err", err)
 	}
@@ -142,7 +147,7 @@ func (o *Orchestrator) SessionsAttention(pid string) []SessionNeed {
 	ctx, cancel := dbCtx(context.Background())
 	defer cancel()
 	if db, err := o.store.Get(ctx, pid); err == nil {
-		for _, sid := range slices.Sorted(maps.Keys(o.planWaiting(ctx, db))) {
+		for _, sid := range slices.Sorted(maps.Keys(o.planWaiting(ctx, db, o.liveSessions(pid)))) {
 			get(sid).NeedsYou = true
 		}
 		if roots, err := db.Roots(ctx); err == nil {

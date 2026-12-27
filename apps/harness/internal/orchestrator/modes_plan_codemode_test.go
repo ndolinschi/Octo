@@ -2,11 +2,13 @@ package orchestrator_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ndolinschi/Octo/apps/harness/internal/events"
 	"github.com/ndolinschi/Octo/apps/harness/internal/mockllm"
@@ -72,6 +74,45 @@ func TestPlanModeCompletionSignalAndApproveWithNextMode(t *testing.T) {
 		}
 	}
 	needsYou(true)
+	// The open project reads the events, not the API: the last session.updated and project.attention say it too.
+	announced := func(ch <-chan events.Event) {
+		t.Helper()
+		var session bool
+		for {
+			select {
+			case ev := <-ch:
+				var d struct {
+					NeedsYou bool `json:"needs_you"`
+					Session  struct {
+						NeedsYou bool `json:"needs_you"`
+					} `json:"session"`
+				}
+				if err := json.Unmarshal(ev.Data, &d); err != nil {
+					t.Fatal(err)
+				}
+				switch ev.Type {
+				case events.SessionUpdated:
+					session = d.Session.NeedsYou
+				case events.ProjectAttention:
+					if !session || !d.NeedsYou {
+						t.Fatalf("after the plan turn: session needs_you %v, project.attention %v", session, d.NeedsYou)
+					}
+					return
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatalf("no project.attention after the plan turn (session needs_you %v)", session)
+			}
+		}
+	}
+	announced(ch)
+	// The request that moves on from a plan says so at once.
+	movedOn := func(col collected) {
+		t.Helper()
+		got := col.of(events.ProjectAttention)
+		if len(got) == 0 || got[0]["needs_you"] != false {
+			t.Fatalf("project.attention of the next request = %v; want needs_you false", got)
+		}
+	}
 
 	// Approve plan & switch to accept_edits.
 	ch2, cancel2 := r.hub.Subscribe(pid)
@@ -94,6 +135,7 @@ func TestPlanModeCompletionSignalAndApproveWithNextMode(t *testing.T) {
 	if rep.CurrentMode != modes.ModeAcceptEdits {
 		t.Fatalf("expected session mode switched to accept_edits, got %q", rep.CurrentMode)
 	}
+	movedOn(col2)
 	needsYou(false)
 	// A plan the person moved on from does not wait any more.
 	for _, step := range []struct{ mode, text string }{{modes.ModePlan, "another plan"}, {modes.ModeDefault, "never mind, say hi"}} {
@@ -104,7 +146,12 @@ func TestPlanModeCompletionSignalAndApproveWithNextMode(t *testing.T) {
 		if _, err := r.orch.Start(context.Background(), pid, step.text); err != nil {
 			t.Fatal(err)
 		}
-		collectTurn(t, ch3)
+		col3 := collectTurn(t, ch3)
+		if step.mode == modes.ModePlan {
+			announced(ch3)
+		} else {
+			movedOn(col3)
+		}
 		cancel3()
 		needsYou(step.mode == modes.ModePlan)
 	}

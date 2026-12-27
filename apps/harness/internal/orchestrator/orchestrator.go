@@ -468,6 +468,9 @@ func (o *Orchestrator) StartWith(ctx context.Context, projectID, text string, op
 		// update runTurn published still said working (the session was live then); a client that shows Stop from
 		// the session's state kept it until some later event.
 		o.finish(key, finished, o.endedView(db, sid))
+		if finished["plan_ready"] == true {
+			o.publishAttention(projectID) // after finish: the plan counts once its session is no longer live
+		}
 		startedNext := false
 		curSessEpoch, curProjEpoch := o.autopilotCancelToken(projectID, key)
 		cancelled := turnCtx.Err() != nil || curSessEpoch != cancelSessEpoch || curProjEpoch != cancelProjEpoch
@@ -692,7 +695,8 @@ func (o *Orchestrator) begin(ctx context.Context, db *projectstore.DB, sid, text
 	}
 	rt.publishAgent(events.AgentUpdated, orch)
 	rt.publishSession(rt.sessionID, false)
-	if retried {
+	// A request that retries a failed turn, or moves on from a plan, ends what the project waited for.
+	if retried || o.planWaiting(ctx, db, func(string) bool { return false })[sid] {
 		rt.publishTurnState(attentionNone, nil)
 	}
 	return msg, rt, orch, nil

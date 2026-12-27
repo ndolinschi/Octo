@@ -123,6 +123,7 @@ Every event about a session's work carries `session_id`: `message.*`, `tool.*`, 
   `project.updated {project}` (its `orchestrator_agent_id` is the new default's root).
 - `project.attention` gains `sessions: [{session_id, needs_you, approvals, inputs, failed}]`; the project summary gains
   `sessions: {total, running, queued, needs_you, failed}` and `status` is `running` while any session runs.
+  It is also sent after a turn that left a plan to approve, and when the next request of that session starts.
 - `plan.created` carries `suggested_next_modes: ["accept_edits", "default"]`, and `turn.finished` carries `plan_ready: true, plan_id` when a Plan turn produces a pending plan.
 
 ## Per-session Modes & Mods
