@@ -15,7 +15,7 @@ import type { ComposerDraft } from "./useComposerText";
 const Menu = lazy(() => import("../primitives/Menu").then((m) => ({ default: m.Menu })));
 const BranchPicker = lazy(() => import("./BranchPicker").then((m) => ({ default: m.BranchPicker })));
 const MoveToWorktreeDialog = lazy(() => import("../shared/MoveToWorktreeDialog").then((m) => ({ default: m.MoveToWorktreeDialog })));
-const ProjectSelectorPopover = lazy(() => import("./ProjectSelectorPopover").then((m) => ({ default: m.ProjectSelectorPopover })));
+const ProjectSelectorPopover = lazy(() => import("../shared/ProjectSelectorPopover").then((m) => ({ default: m.ProjectSelectorPopover })));
 
 /**
  * Inline project and workspace/worktree bar attached above `.octo-composer` inside `.octo-composer-shell` on empty

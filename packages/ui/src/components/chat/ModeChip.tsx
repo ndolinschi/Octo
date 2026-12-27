@@ -166,22 +166,19 @@ export function ModeChip(
       };
     };
 
-    const items: MenuItem[] = [{ id: "cap-modes", caption: "Modes", shortcut: "Shift+Tab" }];
-    // Said once, under the first heading it is true of. All built-ins the agent's own: one line says so; else a row Octo does not
-    // enforce is marked "Native".
-    const octoNote: MenuItem = { id: "cap-octo", caption: enforcementBadge("octo") };
+    // Who enforces a group is said once, on the first heading it is true of. All built-ins the agent's own: the heading says so;
+    // else a row Octo does not enforce is marked "Native".
+    const octo = "enforced by Octo";
     const builtinsByOcto = builtins.some((m) => m.enforcement === "octo");
     const builtinsByAgent = builtins.length > 0 && builtins.every((m) => m.enforcement === "native");
-    if (builtinsByOcto) items.push(octoNote);
-    if (builtinsByAgent) items.push({ id: "cap-agent", caption: "Enforced by the agent" });
-    items.push(...builtins.map(toRow));
+    const by = builtinsByOcto ? octo : builtinsByAgent ? "enforced by the agent" : null;
+    const items: MenuItem[] = [{ id: "cap-modes", caption: by ? `Modes · ${by}` : "Modes", shortcut: "Shift+Tab" }, ...builtins.map(toRow)];
     if (natives.length > 0) {
       items.push({ id: "sep-native", separator: true }, { id: "cap-native", caption: "Agent modes" }, ...natives.map(toRow));
     }
     if (mods.length > 0) {
-      items.push({ id: "sep-mods", separator: true }, { id: "cap-mods", caption: "Custom modes" });
-      if (!builtinsByOcto && mods.some((m) => m.enforcement === "octo")) items.push(octoNote);
-      items.push(...mods.map(toRow));
+      const note = !builtinsByOcto && mods.some((m) => m.enforcement === "octo");
+      items.push({ id: "sep-mods", separator: true }, { id: "cap-mods", caption: note ? `Custom modes · ${octo}` : "Custom modes" }, ...mods.map(toRow));
     }
     items.push(
       { id: "sep-manage", separator: true },

@@ -95,9 +95,9 @@ test("progress with a plan: step k of n and one segment per plan step", () => {
 test("progress without a plan never invents a denominator: a count and an indeterminate current step", () => {
   const steps = [{ state: "done" as const }, { state: "error" as const }, { state: "running" as const }];
   const live = runProgress(null, steps, "running");
-  assert.deepEqual(live, { kind: "count", label: "2 steps done", live: true });
+  assert.deepEqual(live, { kind: "count", label: "2 steps done" });
   assert.doesNotMatch(live.kind === "count" ? live.label : "", / of |%/);
-  assert.deepEqual(runProgress([], [{ state: "done" }], "completed"), { kind: "count", label: "1 step", live: false });
+  assert.deepEqual(runProgress([], [{ state: "done" }], "completed"), { kind: "count", label: "1 step" });
   assert.deepEqual(runProgress(undefined, [], "completed"), { kind: "none" });
   assert.deepEqual(runProgress(undefined, [{ state: "running" }], "running"), { kind: "none" });
 });

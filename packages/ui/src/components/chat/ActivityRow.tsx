@@ -139,7 +139,7 @@ export function ActivityRow(props: {
         {...(lead ? { leading: glyph } : {})}
         title={
           <span className="flex min-w-0 items-center gap-1">
-            <span className={cn("flex min-w-0 items-baseline gap-1.5", !expandable && "flex-1")}>
+            <span className={cn("flex min-w-0 items-baseline gap-1.5", !expandable && (lead || !glyph) && "flex-1")}>
               <span className={props.detail === undefined || props.detail === null || props.stacked ? "min-w-0 truncate" : "shrink-0"}>{props.verb}</span>
               {!props.stacked && props.detail !== undefined && props.detail !== null && (
                 <span className={cn("min-w-0 truncate text-fg-3", !expandable && "flex-1", clickable && "transition-colors group-hover:text-fg-2")}>

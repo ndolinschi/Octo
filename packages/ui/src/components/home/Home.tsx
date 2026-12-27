@@ -10,18 +10,19 @@ import { useSessionIndex } from "../../state/sessionIndex";
 import type { SessionItem } from "./HomeProjects";
 import { useApp } from "../../state/app";
 import { useBotsNeedingYou } from "../../state/botTabs";
-import { FigureTile } from "../primitives/FigureTile";
+import { Button } from "../primitives/Button";
 import { StateGlyph } from "../primitives/StateGlyph";
 import { StreakLayer } from "../primitives/StreakLayer";
 import { TeamCard } from "./HomeCards";
+import { HomeComposer } from "./HomeComposer";
 import { Projects } from "./HomeProjects";
 import { STILL } from "./still";
 import { useOverview } from "./useOverview";
 
 /**
  * Home (`#/`, decisions 22, 23, 75, 91a): projects and their orchestrators, not requests. The streak is a band at the top
- * (a spacer of its height keeps the content out of it), then the title, the state tiles that filter the list, the project
- * list (needs you, working, then the rest) and "Agents at work" while an agent runs. Nothing here only reports a number
+ * (a spacer of its height keeps the content out of it), then the title with a composer that answers it (a new session in the
+ * chosen project), the state filters, the project list (needs you, working, then the rest) and "Agents at work" while an agent runs. Nothing here only reports a number
  * (decision 75); numbers live in Usage.
  */
 export function Home({ onNewProject, unseen }: { onNewProject(): void; unseen: Set<string> }) {
@@ -90,6 +91,9 @@ export function Home({ onNewProject, unseen }: { onNewProject(): void; unseen: S
               )}
               What should we work on?
             </h1>
+            <HomeComposer projects={data.projects} />
+          </div>
+          <div className="flex flex-col gap-3">
             <TriageRow
               items={[...triaged, ...(sessions ?? []), ...bots.map(() => ({ triage: "needs" as const }))]}
               bySession={sessions !== null}
@@ -97,8 +101,8 @@ export function Home({ onNewProject, unseen }: { onNewProject(): void; unseen: S
               value={filter}
               onChange={setFilter}
             />
+            <Projects items={triaged} sessions={sessions} bots={bots} data={data} now={now} filter={filter} onNewProject={onNewProject} />
           </div>
-          <Projects items={triaged} sessions={sessions} bots={bots} data={data} now={now} filter={filter} onNewProject={onNewProject} />
           <TeamCard projects={data.projects} agents={data.agents} />
         </div>
       </div>
@@ -109,17 +113,17 @@ export function Home({ onNewProject, unseen }: { onNewProject(): void; unseen: S
 const TRIAGE_GLYPH: Record<Triage, GlyphState> = { needs: "needs", working: "working", review: "unseen", idle: "idle" };
 
 /**
- * Decision 26's triage row: four `Card` tiles, a figure over its name (two rows of two under 640px) — Needs you, Working, Ready to review,
- * Idle — each a toggle that filters the list (one at a time; again to clear). A zero tile stays, quiet. The glyphs are still
- * (decision 76): a tile counts, it is not itself working. With sessions (`bySession`) the first three count sessions and
- * Idle counts projects, so that tile says so; else all four count projects.
+ * Decision 26's triage row: four quiet buttons over the list — Needs you, Working, Ready to review, Idle — with their counts,
+ * each a toggle that filters the list (one at a time; again to clear). An empty one stays, dim. The glyphs are still
+ * (decision 76): a filter counts, it is not itself working. With sessions (`bySession`) the first three count sessions and
+ * Idle counts projects, so that one says so; else all four count projects.
  */
 function TriageRow(props: { items: { triage: Triage }[]; bySession: boolean; loading: boolean; value: Triage | null; onChange(t: Triage | null): void }) {
   return (
     <div
       role="group"
       aria-label={props.bySession ? "Filter sessions by state" : "Filter projects by state"}
-      className="grid grid-cols-4 gap-3 @max-[640px]/home:grid-cols-2"
+      className="flex flex-wrap items-center gap-1 px-2 phone:-mx-4 phone:flex-nowrap phone:overflow-x-auto phone:px-6 phone:*:shrink-0"
     >
       {TRIAGE_ORDER.map((t) => {
         const n = props.items.filter((x) => x.triage === t).length;
@@ -127,16 +131,19 @@ function TriageRow(props: { items: { triage: Triage }[]; bySession: boolean; loa
         const quiet = props.loading || n === 0;
         const label = t === "idle" && props.bySession ? "Idle projects" : TRIAGE_LABEL[t];
         return (
-          <div key={t} data-triage={t} className="min-w-0">
-            <FigureTile
-              figure={props.loading ? "–" : n}
-              label={label}
-              glyph={<StateGlyph state={TRIAGE_GLYPH[t]} size={14} box={16} quiet={quiet} className={STILL} />}
-              quiet={quiet}
-              pressed={on}
-              onClick={() => props.onChange(on ? null : t)}
-            />
-          </div>
+          <Button
+            key={t}
+            data-triage={t}
+            variant="quiet"
+            size="sm"
+            aria-pressed={on}
+            onClick={() => props.onChange(on ? null : t)}
+            className={cn("max-w-full min-w-0 gap-2", on ? "bg-active text-fg" : quiet && "text-fg-3")}
+          >
+            <StateGlyph state={TRIAGE_GLYPH[t]} size={14} box={16} quiet={quiet} className={STILL} />
+            <span className="min-w-0 truncate">{label}</span>
+            <span className="text-fg-3 tabular-nums">{props.loading ? "–" : n}</span>
+          </Button>
         );
       })}
     </div>

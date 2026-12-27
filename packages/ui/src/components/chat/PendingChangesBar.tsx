@@ -1,7 +1,6 @@
 import { Check, FileDiff } from "lucide-react";
 import { memo, useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 import { requestChangesFocus } from "../../lib/changesFocus";
-import { filesChanged } from "../../lib/v7/changes";
 import { useAppBridge } from "../../state/app";
 import { keepAllFiles, keptChangesSnapshot, subscribeKeptChanges } from "../../state/keptChanges";
 import { useProject } from "../../state/project";
@@ -54,7 +53,7 @@ export const PendingChangesBar = memo(function PendingChangesBar() {
       <span aria-hidden className="grid w-slot shrink-0 place-items-center text-fg-3">
         <Glyph icon={FileDiff} size={14} />
       </span>
-      <span className="shrink-0 font-medium text-fg">{filesChanged(summary.fileCount)}</span>
+      <span className="shrink-0 font-medium text-fg">{`${summary.fileCount} ${summary.fileCount === 1 ? "file" : "files"} to review`}</span>
       <span className="inline-flex shrink-0 items-center gap-1.5 tabular-nums">
         {(summary.added > 0 || summary.removed === 0) && <span className="text-ok">+{summary.added}</span>}
         {summary.removed > 0 && <span className="text-err">−{summary.removed}</span>}

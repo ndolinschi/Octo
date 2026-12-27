@@ -87,7 +87,7 @@ export type Segment = "done" | "current" | "pending";
  * is no denominator to show: the count of steps done (nothing until the first one) and, while it runs, an indeterminate current-step mark — never an invented
  * total or a percentage.
  */
-export type RunProgress = { kind: "plan"; label: string; segments: Segment[] } | { kind: "count"; label: string; live: boolean } | { kind: "none" };
+export type RunProgress = { kind: "plan"; label: string; segments: Segment[] } | { kind: "count"; label: string } | { kind: "none" };
 
 export function runProgress(plan: readonly PlanEntry[] | null | undefined, steps: readonly Pick<RunStep, "state">[], status: AgentStatus): RunProgress {
   const running = status === "running";
@@ -108,7 +108,7 @@ export function runProgress(plan: readonly PlanEntry[] | null | undefined, steps
   const done = steps.filter((s) => s.state !== "running").length;
   if (done === 0) return { kind: "none" };
   const word = done === 1 ? "step" : "steps";
-  return { kind: "count", label: running ? `${done} ${word} done` : `${done} ${word}`, live: running };
+  return { kind: "count", label: running ? `${done} ${word} done` : `${done} ${word}` };
 }
 
 /** What the card offers (decision 101 d). No pause: the harness cannot pause and resume an agent. */

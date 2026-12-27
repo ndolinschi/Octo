@@ -108,6 +108,15 @@ export function ErrorNotice(props: {
       )}
     </>
   );
+  // A remark with nothing to press is a quiet line, not a card.
+  if (props.tone === "info" && !props.title && !command && !check && !retry && !connect && !settings && !props.actions && !details)
+    return (
+      <div data-error-notice={props.data} className={props.className}>
+        <Notice tone="info">
+          {p.sentence} {p.hint?.replace(/`/g, "")} {props.note}
+        </Notice>
+      </div>
+    );
   return (
     <div data-error-notice={props.data} className={props.className}>
       <Notice tone={props.tone ?? "error"} form="block" {...(props.title ? { title: props.title } : {})} {...(command ? { command } : {})} actions={actions}>

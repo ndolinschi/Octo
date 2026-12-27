@@ -40,8 +40,9 @@ export function StatusBar(props: { listed: boolean; startRef(el: HTMLElement | n
     <footer
       aria-label="Status"
       data-status-bar
-      // Decision 102: the panes' last line, on their own surface; one size (12px), one quiet colour.
-      className="flex h-ctl-sm shrink-0 items-center gap-4 overflow-hidden bg-panel px-2 text-xs text-fg-3 touch:h-ctl-lg [@media(max-height:599px)]:hidden"
+      // Decision 102: the panes' last line, on their own surface; one size (12px), one quiet colour. Under 560px the project's end
+      // keeps the count of changed files alone (`ProjectStatus`), so nothing is cut into half words.
+      className="@container/status flex h-ctl-sm shrink-0 items-center gap-4 overflow-hidden bg-panel px-2 text-xs text-fg-3 touch:h-ctl-lg [@media(max-height:599px)]:hidden"
     >
       <div
         ref={props.startRef}

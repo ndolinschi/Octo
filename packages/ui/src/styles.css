@@ -455,10 +455,6 @@
   --text-display--line-height: 36px;
   --text-display--letter-spacing: -0.022em;
   --text-display--font-weight: 600;
-  --text-figure: 24px;
-  --text-figure--line-height: 32px;
-  --text-figure--letter-spacing: -0.02em;
-  --text-figure--font-weight: 600;
   --text-heading: 14px;
   --text-heading--line-height: 20px;
   --text-heading--font-weight: 600;
@@ -1021,34 +1017,6 @@
   }
 }
 
-/* Decision 101 b: a run without a plan has no denominator, so its current step is an indeterminate mark: a short accent
-   segment that travels the track while the agent works (motion only while something is in progress, decision 76). Under
-   reduced motion it stands still at the start: "working, extent unknown", never a fill level. */
-.octo-run-indeterminate::after {
-  content: "";
-  position: absolute;
-  inset-block: 0;
-  left: 0;
-  width: 16%;
-  border-radius: inherit;
-  background: var(--octo-accent);
-}
-@media (prefers-reduced-motion: no-preference) {
-  .octo-run-indeterminate::after {
-    animation: octo-run-travel calc(var(--motion-slow) * 7) ease-in-out infinite alternate;
-  }
-}
-:root[data-motion="reduced"] .octo-run-indeterminate::after {
-  animation: none;
-}
-@keyframes octo-run-travel {
-  from {
-    translate: 0;
-  }
-  to {
-    translate: 525%;
-  }
-}
 /* Decision 101 f: the run card's actions take a 44px target on a coarse pointer (the app's touch-hit is 40). */
 [data-run-actions] {
   --spacing-touch: 44px;
@@ -1611,18 +1579,25 @@
 .octo-composer:focus-within {
   outline-color: var(--octo-input-border);
 }
-/* Empty-session composer shell: outer rounded frame holding the inline project selector above the raised composer card. */
+/* Empty-session composer shell: the one frame around the project line and the composer (which gives up its own frame in it). */
 .octo-composer-shell {
-  border-radius: calc(var(--radius-2xl) + 2px);
-  background-color: color-mix(in srgb, var(--octo-window) 75%, var(--octo-panel));
-  outline: 1px solid var(--octo-line);
+  border-radius: var(--radius-2xl);
+  background-color: var(--octo-card);
+  outline: 1px solid var(--octo-line-strong);
   outline-offset: -1px;
+  box-shadow: var(--octo-shadow-composer);
+  transition: outline-color var(--motion-fast);
 }
-:root[data-theme="light"] .octo-composer-shell {
-  background-color: var(--octo-window);
+.octo-composer-shell:hover:not(:focus-within) {
+  outline-color: var(--octo-line-hover);
 }
-:root[data-theme="light"] .octo-composer-shell .octo-composer {
-  background-color: var(--octo-panel);
+.octo-composer-shell:focus-within {
+  outline-color: var(--octo-input-border);
+}
+.octo-composer-shell .octo-composer:not([data-drop]) {
+  background-color: transparent;
+  outline-color: transparent !important;
+  box-shadow: none;
 }
 .octo-composer[data-floating] {
   outline-color: transparent;
@@ -1755,6 +1730,16 @@
   [data-conv] article:hover [data-turn-footer],
   [data-conv] article:focus-within [data-turn-footer],
   [data-conv] article:active [data-turn-footer] {
+    opacity: 1;
+  }
+}
+/* A reply's agent, model and tokens: while it is pointed at or focused (always on touch). */
+@media (hover: hover) {
+  [data-conv] [data-turn-usage] {
+    opacity: 0;
+    transition: opacity var(--motion-fast);
+  }
+  [data-conv] article:is(:hover, :focus-within) [data-turn-usage] {
     opacity: 1;
   }
 }
@@ -1943,8 +1928,9 @@
 .monaco-diff-editor .delete-sign {
   justify-content: center;
 }
-/* Narrow approval cards: stack options full width in one column with Deny last; long labels truncate inside their button. */
-@container v7 (width < 480px) {
+/* Very narrow approval cards: stack options full width in one column with Deny last; long labels truncate inside their button.
+   Wider ones (a split pane, 424px) keep one wrapping row. */
+@container v7 (width < 360px) {
   [data-v7-approval] :is([data-approval-actions], [data-request-actions]) {
     flex-direction: column;
     flex-wrap: nowrap;
@@ -2333,7 +2319,6 @@
 @theme {
   --text-title--letter-spacing: -0.011em;
   --text-display--letter-spacing: -0.017em;
-  --text-figure--letter-spacing: -0.019em;
 }
 /* end audit C: typeface */
 

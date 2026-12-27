@@ -84,7 +84,6 @@ export function Projects({
   useRovingRows(list);
   // B55: "N more projects" shows the whole list here (it opened the palette, which lists six), and "Show fewer" folds it again.
   const [all, setAll] = useState(false);
-  const [creatingSession, setCreatingSession] = useState(false);
   const [menu, setMenu] = useState<{ project: ProjectSummary; x: number; y: number } | null>(null);
   const [deletingProject, setDeletingProject] = useState<ProjectSummary | null>(null);
   // Grouped by state in triage order, most recent first within a group (decision 26); a tile shows its group whole.
@@ -120,15 +119,6 @@ export function Projects({
       : restRows === 0
         ? `${rest} more ${rest === 1 ? "session" : "sessions"}`
         : `Show ${rest} more`;
-
-  const startNewSession = () => {
-    const targetId = items[0]?.project.id ?? data.projects?.[0]?.id;
-    if (!targetId || health !== "online" || creatingSession) return;
-    setCreatingSession(true);
-    void createAndOpenSession(bridge, targetId, { refreshSessions: () => activity.refreshSessions() })
-      .catch(() => undefined)
-      .finally(() => setCreatingSession(false));
-  };
 
   const projectMenuItems = (project: ProjectSummary): MenuItem[] => [
     {
@@ -190,16 +180,6 @@ export function Projects({
             New project
           </Button>
         )}
-        <Button
-          variant="quiet"
-          size="sm"
-          icon={Plus}
-          loading={creatingSession}
-          disabled={health !== "online" || !data.projects?.length}
-          onClick={startNewSession}
-        >
-          New session
-        </Button>
         {(rest > 0 || (all && !filter)) && (
           <Button variant="quiet" size="sm" aria-expanded={all} onClick={() => setAll((v) => !v)} className="ml-auto">
             {all ? "Show fewer" : moreLabel}

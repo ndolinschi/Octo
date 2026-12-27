@@ -48,15 +48,13 @@ export function TableFrame({ children, tone = "panel", note }: { children: React
           {children}
         </table>
       </div>
-      <div className="mt-1 flex h-ctl-sm items-center gap-2 text-xs text-fg-3">
-        {rows > FOLD_ROWS ? (
+      {/* With only the copy button in it (seen on hover) the line gives half its height back, so the text after a table stays near. */}
+      <div className={cn("mt-1 flex h-ctl-sm items-center gap-2 text-xs text-fg-3", rows <= FOLD_ROWS && !note && "pointer-fine:-mb-4")}>
+        {/* A short table is all on screen: its rows need no count. */}
+        {rows > FOLD_ROWS && (
           <Button variant="quiet" size="xs" aria-expanded={all} onClick={() => setAll((x) => !x)} className="-ml-2 tabular-nums">
             {all ? "Show fewer" : `Show all ${rows} rows`}
           </Button>
-        ) : (
-          <span className="tabular-nums">
-            {rows} {rows === 1 ? "row" : "rows"}
-          </span>
         )}
         {note && <span className="min-w-0 truncate">{note}</span>}
         <Button

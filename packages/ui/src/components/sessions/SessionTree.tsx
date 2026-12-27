@@ -483,7 +483,7 @@ export function SessionTree(props: SessionTreeProps) {
       </li>
     ));
 
-  const renderFlatSessions = (sectionPinned: { needs: GlobalSession[]; rest: GlobalSession[] }) => (
+  const renderFlatSessions = (sectionPinned: { needs: GlobalSession[]; rest: GlobalSession[] }, canCreateHere: boolean) => (
     <>
       {sectionPinned.needs.length > 0 && (
         <>
@@ -495,7 +495,9 @@ export function SessionTree(props: SessionTreeProps) {
       {sectionPinned.rest.map((s, i) => (
         <Fragment key={sessionItemKey(s.project_id, s.id)}>
           {sectionPinned.rest[i - 1]?.project_id !== s.project_id && (
-            <GroupCaption first={i === 0 && sectionPinned.needs.length === 0}>{s.project_name || "Project"}</GroupCaption>
+            <GroupCaption first={i === 0 && sectionPinned.needs.length === 0} onNew={canCreateHere ? () => createSession(s.project_id) : undefined}>
+              {s.project_name || "Project"}
+            </GroupCaption>
           )}
           {renderSessionRow(s, false)}
         </Fragment>
@@ -640,7 +642,7 @@ export function SessionTree(props: SessionTreeProps) {
                           </li>
                         ) : props.mode === "sessions" ? (
                           <>
-                            {!sessionsLoading && renderFlatSessions(sec.pinned)}
+                            {!sessionsLoading && renderFlatSessions(sec.pinned, canCreateHere)}
                             {!loading && !sessionsLoading && index.loaded && sec.flat.length === 0 && (
                               <li role="none" data-sessions-empty className="flex h-ctl-sm items-center px-2 text-xs text-fg-3">
                                 {sec.projects.length === 0 ? "No projects yet" : "No sessions yet"}
@@ -666,7 +668,7 @@ export function SessionTree(props: SessionTreeProps) {
           })
         ) : props.mode === "sessions" ? (
           <>
-            {!sessionsLoading && renderFlatSessions(pinned)}
+            {!sessionsLoading && renderFlatSessions(pinned, props.canCreate)}
             {!loading && !sessionsLoading && index.loaded && (projects?.length ?? 0) > 0 && flat.length === 0 && (
               <li role="none" data-sessions-empty className="flex h-ctl-sm items-center px-2 text-xs text-fg-3">
                 No sessions yet
@@ -857,12 +859,28 @@ function rowId(kind: "p" | "s" | "m", id: string): string {
  * on the rows' glyph column. Every caption
  * sits 12px under what is above it: the first one 8px plus the section caption's own 4px bottom margin (flex margins do not collapse).
  */
-function GroupCaption(props: { first?: boolean; children: string }) {
+function GroupCaption(props: { first?: boolean; onNew?: (() => void) | undefined; children: string }) {
   return (
-    <li role="none" data-group-caption className={cn("flex h-5 items-center pl-2 text-xs text-fg-3", props.first ? "mt-2 mb-1" : "mt-3 mb-1")}>
-      <span aria-hidden className="min-w-0 truncate">
+    <li
+      role="none"
+      data-group-caption
+      className={cn("group/cap flex h-ctl-xs items-center gap-2 pr-1 pl-2 text-xs text-fg-3", props.first ? "mt-1 mb-1" : "mt-2 mb-1")}
+    >
+      <span aria-hidden className="min-w-0 flex-1 truncate">
         {props.children}
       </span>
+      {/* The pointer's way, as a tree row's "+" (the keyboard's: "New session" in the section's header, or the composer's project). */}
+      {props.onNew && (
+        <IconButton
+          icon={Plus}
+          size="xs"
+          tabIndex={-1}
+          aria-hidden="true"
+          label={`New session in ${props.children}`}
+          className="opacity-0 transition-opacity duration-fast group-hover/cap:opacity-100 touch:opacity-100"
+          onClick={props.onNew}
+        />
+      )}
     </li>
   );
 }
