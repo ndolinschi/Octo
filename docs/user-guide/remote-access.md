@@ -43,6 +43,7 @@ from everywhere lock the code until you make a new one.
 3. **Allow** the iPad on the computer.
 4. Optional: in the device's row, turn on **Full workspace (LAN)** to edit files, use the terminal and the rest of the last
    column below. Leave it off for a device you do not fully trust.
+   In the browser, at most four terminals and language servers can be open at once; close a terminal tab to open another.
 
 Away from that network, use the tunnel above. Over the tunnel the iPad has no Full workspace, even with the switch on. The
 native app tries the Wi-Fi address first and falls back to the tunnel.

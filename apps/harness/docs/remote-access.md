@@ -52,6 +52,7 @@ Beside the optional Cloudflare tunnel, Settings offers an independent **Local Wi
 - Binds `HARNESS_REMOTE_LAN_ADDR` (default `:0`, free ephemeral port on all interfaces) and discovers local LAN/Tailscale URLs.
 - Optionally advertises `_octo._tcp` over Bonjour/mDNS (`HARNESS_REMOTE_MDNS`, default on: `dns-sd -R` on macOS, `avahi-publish-service` on Linux) with TXT keys `id=<host_id>` and `name=<host_name>`.
 - Carries true streaming SSE (`GET /v1/projects/{pid}/events`, terminal PTY SSE, LSP SSE) with `Authorization: Bearer` headers; Cloudflare tunnels continue using `GET /v1/projects/{pid}/events/poll` because quick tunnels do not carry SSE.
+- It is HTTP/1.1, where a browser allows six connections to a host: the web client (`apps/web/src/pollingEventSource.ts`) holds at most four terminal and language server streams and refuses the next with a message, so messages and approvals still get through.
 - Assigns a stable persistent `host_id` (`host_<16 hex>`) stored in `{data-dir}/remote/devices.json` so mobile clients verify laptop identity on LAN reconnection.
 
 ## Pairing and devices

@@ -12,7 +12,8 @@ import type { FetchFn } from "./pairing";
  *   (the client's stale-stream watchdog); each event is dispatched under its `type` with its JSON as `data`.
  * - A terminal's and a language server's streams have no long poll. Only the local network listener serves them (their
  *   routes are workspace-class), which carries Server-Sent Events, so they are read with `fetch` (`EventSource` cannot
- *   send the header).
+ *   send the header). That listener is HTTP/1.1, where a browser allows six connections to a host and each stream holds one, so
+ *   at most {@link MAX_HELD_STREAMS} are open at a time: the next one is refused (the constructor throws, saying why).
  * - `410 stream_gone`: a new stream (and `open` again). `401`: closed for good (`readyState` 2); the page's fetch guard
  *   has already sent the phone back to pairing. A network failure: retry after 1, 2, 4 … 15 s.
  */
@@ -32,6 +33,9 @@ export type PollingOptions = {
     onResume(cb: () => void): () => void;
   };
 };
+
+/** Leaves two of the browser's six connections: one for the long poll, one for every other request. */
+export const MAX_HELD_STREAMS = 4;
 
 const defaultSleep = (ms: number, signal?: AbortSignal): Promise<void> =>
   new Promise<void>((resolve) => {
@@ -86,6 +90,7 @@ export function pollingEventSource(opts: PollingOptions): EventSourceCtor {
   const sleep = opts.sleep ?? defaultSleep;
   const wait = opts.wait ?? 20;
   const deadlineMs = opts.deadlineMs ?? (wait + 20) * 1000;
+  let held = 0;
   return class PollingEventSource implements EventSourceLike {
     readyState = 0;
     onopen: ((ev: unknown) => void) | null = null;
@@ -96,10 +101,18 @@ export function pollingEventSource(opts: PollingOptions): EventSourceCtor {
     private unlistenWake: (() => void) | null = null;
     private woke = false;
     private closed = false;
+    private holds = false;
 
     constructor(url: string) {
       const sse = sseUrlOf(url);
       if (sse) {
+        if (held >= MAX_HELD_STREAMS) {
+          throw new Error(
+            `Only ${String(MAX_HELD_STREAMS)} terminals and language servers can be open here at once. Close a terminal tab, then restart this one.`,
+          );
+        }
+        held++;
+        this.holds = true;
         void this.stream(sse);
         return;
       }
@@ -120,6 +133,8 @@ export function pollingEventSource(opts: PollingOptions): EventSourceCtor {
     }
 
     close(): void {
+      if (this.holds) held--;
+      this.holds = false;
       this.closed = true;
       this.readyState = 2;
       this.cleanupWake();

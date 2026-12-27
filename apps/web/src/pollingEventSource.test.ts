@@ -217,3 +217,16 @@ test("a terminal's stream is read over fetch, with the token in the header only"
   assert.deepEqual(got, ['{"data":"aGk="}']);
   assert.deepEqual(seen, [{ url: "http://h/v1/projects/p1/terminals/t1/events", auth: "Bearer t" }]);
 });
+
+test("at most four terminal and language server streams are held; closing one frees its place", () => {
+  const f = (() => new Promise(() => {})) as unknown as FetchFn;
+  const Ctor = pollingEventSource({ token: "t", fetch: f });
+  const open = (kind: string, id: number) => new Ctor(`http://h/v1/projects/p1/${kind}/${String(id)}/events`);
+  const held = [open("terminals", 1), open("terminals", 2), open("terminals", 3), open("lsp/sessions", 4)];
+  assert.throws(() => open("terminals", 5), /Close a terminal tab/);
+  held[0]?.close();
+  held[0]?.close(); // closing twice frees one place, not two
+  held[0] = open("terminals", 5);
+  assert.throws(() => open("terminals", 6), /Close a terminal tab/);
+  for (const es of held) es.close();
+});
