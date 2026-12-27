@@ -493,6 +493,7 @@ test("a session scope of the federated bridge keeps the forwarded project method
   const seen: string[] = [];
   const getChange = (id: string) => Promise.resolve(seen.push(id));
   const ctrl = createMultiHostBridge({ initialHosts: [{ hostId: "h1", name: "Mac", bridge: { ...m1.bridge, getChange } as unknown as typeof m1.bridge }] });
+  assert.equal("getChange" in ctrl.bridge, true);
   const scoped = sessionBridge(ctrl.bridge, "s1");
   await scoped.getChange?.(encodeHostProjectId("h1", "p1"), 1);
   assert.deepEqual(seen, ["p1"]);

@@ -513,6 +513,10 @@ export function createMultiHostBridge(opts: MultiHostBridgeOptions = {}): MultiH
     ownKeys(target) {
       return [...new Set([...Reflect.ownKeys(target), ...entries.flatMap((e) => Object.keys(e.bridge))])];
     },
+    // `fileBytesReader` asks with `in`.
+    has(target, prop) {
+      return Reflect.has(target, prop) || entries.some((e) => prop in e.bridge);
+    },
     getOwnPropertyDescriptor(target, prop) {
       const own = Reflect.getOwnPropertyDescriptor(target, prop);
       if (own || !entries.some((e) => Object.prototype.hasOwnProperty.call(e.bridge, prop))) return own;
