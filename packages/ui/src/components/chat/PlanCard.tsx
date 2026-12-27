@@ -5,6 +5,7 @@ import { cn } from "../../lib/cn";
 import { errorCode, errorMessage } from "../../lib/format";
 import { planError } from "../../lib/modeLabels";
 import { planTitle } from "../../lib/planTitle";
+import { PLAN_APPROVE_LABEL, planNextModes, type PlanNextMode } from "../../lib/v7/approval";
 import { useAppBridge } from "../../state/app";
 import { dropPlansFromTurn, setPlanTabState, usePlanTab } from "../../state/planTabs";
 import { useProject } from "../../state/project";
@@ -24,9 +25,9 @@ import { LazyMarkdown } from "./LazyMarkdown";
 function PlanCard(props: { plan: Plan; onPlan(plan: Plan): void; onRefresh(): Promise<void>; onKeepEditing(): void }) {
   const { plan } = props;
   const bridge = useAppBridge();
-  const { projectId, running } = useProject();
+  const { projectId, project, running } = useProject();
   const ws = useOptionalWorkspace();
-  const [busyMode, setBusyMode] = useState<string | null>(null);
+  const [busyMode, setBusyMode] = useState<PlanNextMode | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const busy = busyMode !== null;
@@ -38,7 +39,7 @@ function PlanCard(props: { plan: Plan; onPlan(plan: Plan): void; onRefresh(): Pr
     ws?.openPlan(plan.id);
   };
 
-  const approve = async (nextMode: "accept_edits" | "default") => {
+  const approve = async (nextMode: PlanNextMode) => {
     if (!bridge.approvePlan || busy) return;
     setBusyMode(nextMode);
     setProblem(null);
@@ -83,6 +84,13 @@ function PlanCard(props: { plan: Plan; onPlan(plan: Plan): void; onRefresh(): Pr
     );
   }
 
+  const [first, second] = planNextModes(project?.access);
+  const approveButton = (mode: PlanNextMode, variant: "primary" | "secondary") => (
+    <Button variant={variant} size="sm" data-approve-plan={mode} disabled={busy || running} loading={busyMode === mode} onClick={() => void approve(mode)}>
+      {PLAN_APPROVE_LABEL[mode]}
+    </Button>
+  );
+
   return (
     <RequestCard
       data-plan="pending"
@@ -90,31 +98,10 @@ function PlanCard(props: { plan: Plan; onPlan(plan: Plan): void; onRefresh(): Pr
       title={shown.title}
       asks="Approve plan and choose mode to execute"
       className="-mx-3"
-      glyph="needs"
-      primary={
-        <Button
-          variant="primary"
-          size="sm"
-          data-approve-plan="accept_edits"
-          disabled={busy || running}
-          loading={busyMode === "accept_edits"}
-          onClick={() => void approve("accept_edits")}
-        >
-          Approve &amp; Accept edits
-        </Button>
-      }
+      primary={approveButton(first, "primary")}
       alternatives={
         <>
-          <Button
-            variant="secondary"
-            size="sm"
-            data-approve-plan="default"
-            disabled={busy || running}
-            loading={busyMode === "default"}
-            onClick={() => void approve("default")}
-          >
-            Approve &amp; Default
-          </Button>
+          {approveButton(second, "secondary")}
           {ws && (
             <Button variant="quiet" size="sm" disabled={busy} onClick={openInTab}>
               <Glyph icon={SquareArrowOutUpRight} size={14} />

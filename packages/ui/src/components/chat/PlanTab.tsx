@@ -19,7 +19,7 @@ import { PlanDetailView } from "./PlanDetailView";
 export function PlanTab(props: { planId: string }) {
   const { planId } = props;
   const bridge = useAppBridge();
-  const { projectId, running, onEvent, state } = useProject();
+  const { projectId, project, running, onEvent, state } = useProject();
   const scope = useSessionScope();
   const ws = useOptionalWorkspace();
   const plan = usePlanTab(projectId, planId);
@@ -80,7 +80,7 @@ export function PlanTab(props: { planId: string }) {
     });
   }, [onEvent, projectId, sessionId]);
 
-  const approve = async (nextMode: "accept_edits" | "default" = "accept_edits") => {
+  const approve = async (nextMode: "accept_edits" | "default") => {
     if (!plan || !bridge.approvePlan || busy) return;
     setBusy(true);
     setProblem(null);
@@ -121,6 +121,7 @@ export function PlanTab(props: { planId: string }) {
       copied={copied}
       running={running}
       problem={problem}
+      access={project?.access}
       onCopy={(p) => copyText(p.text)}
       onFocusChat={ws ? () => ws.focusChat() : undefined}
       onApprove={(_p, nextMode) => void approve(nextMode)}

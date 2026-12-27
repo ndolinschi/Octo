@@ -1,5 +1,5 @@
 import { Check, ChevronRight, Clock, MessageSquarePlus, X } from "lucide-react";
-import { lazy, memo, Suspense, useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { lazy, memo, Suspense, useRef, useState, type KeyboardEvent } from "react";
 import type { Approval, ApprovalAnswer, ApprovalOption, AutoMemoryMode } from "@octo/agent-client";
 import { cn } from "../../lib/cn";
 import { errorMessage } from "../../lib/format";
@@ -58,8 +58,6 @@ export type ApprovalCardProps = {
   compact?: boolean;
   /** A compact row names its agent at its end (the group has more than one agent asking). */
   showAgent?: boolean;
-  /** A compact row tells its group when its "Always allow" panel opens or closes (the panel's save is then the one primary). */
-  onAlwaysOpen?(id: string, open: boolean): void;
 };
 
 /** The countdown text of a pending approval; null when it never times out. */
@@ -429,12 +427,6 @@ function CompactApproval(props: ApprovalCardProps) {
   const [open, setOpen] = useState(false);
   const detailsId = `v7-details-${approval.id}`;
   const { patch, diff } = approval.detail;
-  const { onAlwaysOpen } = props;
-  const alwaysOpen = c.alwaysOpen;
-  useEffect(() => {
-    onAlwaysOpen?.(approval.id, alwaysOpen);
-    return () => onAlwaysOpen?.(approval.id, false);
-  }, [onAlwaysOpen, approval.id, alwaysOpen]);
   return (
     <section
       ref={card}

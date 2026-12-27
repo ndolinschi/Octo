@@ -335,7 +335,8 @@ One line each; the text in full is in the UI spec (headings "Decision NN").
    (must print `total=0`), `panel-measure.mjs`, `frame-colours.mjs`, in dark and light, at 1440, 1100 and 390 wide.
 
 **A card that needs the person** (an approval-like request): use `shared/RequestCard` in the transcript slot the shell fills
-(`state/chatSlots`), with a `StateGlyph`, a neutral border (decision 81), one primary `Button`, and keyboard answers listed
+(`state/chatSlots`), with a `StateGlyph`, a neutral border (decision 81), at most one primary `Button` (never one that grants more than the card
+shows, so a group of approvals has none), and keyboard answers listed
 in the tooltip, never as boxed letters (decision 92). Check it with `frame-colours.mjs`.
 
 ## Check scripts

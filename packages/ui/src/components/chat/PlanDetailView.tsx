@@ -1,8 +1,9 @@
-import type { Plan } from "@octo/agent-client";
+import type { AccessMode, Plan } from "@octo/agent-client";
 import { Check, Copy, SquareArrowOutUpRight } from "lucide-react";
 import { memo, useMemo } from "react";
 import { cn } from "../../lib/cn";
 import { planTitle } from "../../lib/planTitle";
+import { PLAN_APPROVE_LABEL, planNextModes, type PlanNextMode } from "../../lib/v7/approval";
 import { Button } from "../primitives/Button";
 import { FloatRoom } from "../primitives/floatRoom";
 import { Glyph } from "../primitives/Glyph";
@@ -19,10 +20,12 @@ export type PlanDetailViewProps = {
   copied: boolean;
   running: boolean;
   problem: string | null;
+  /** The project's permission level: it picks the filled approval. */
+  access: AccessMode | undefined;
   onCopy(plan: Plan): void;
   onOpenInTab?: ((plan: Plan) => void) | undefined;
   onFocusChat?: (() => void) | undefined;
-  onApprove(plan: Plan, nextMode?: "accept_edits" | "default"): void;
+  onApprove(plan: Plan, nextMode: PlanNextMode): void;
 };
 
 /**
@@ -33,6 +36,7 @@ export const PlanDetailView = memo(function PlanDetailView(props: PlanDetailView
   const { plan, surface, busy, copied, running, problem, onCopy, onOpenInTab, onFocusChat, onApprove } = props;
   const approved = plan.status === "approved";
   const shown = useMemo(() => planTitle(plan.text), [plan.text]);
+  const [first, second] = planNextModes(props.access);
 
   return (
     <div
@@ -65,11 +69,11 @@ export const PlanDetailView = memo(function PlanDetailView(props: PlanDetailView
                   Back to chat
                 </Button>
               )}
-              <Button variant="secondary" size="sm" disabled={busy || running} onClick={() => onApprove(plan, "default")}>
-                Approve &amp; Default
+              <Button variant="secondary" size="sm" disabled={busy || running} onClick={() => onApprove(plan, second)}>
+                {PLAN_APPROVE_LABEL[second]}
               </Button>
-              <Button variant="primary" size="sm" disabled={busy || running} loading={busy} onClick={() => onApprove(plan, "accept_edits")}>
-                Approve &amp; Accept edits
+              <Button variant="primary" size="sm" disabled={busy || running} loading={busy} onClick={() => onApprove(plan, first)}>
+                {PLAN_APPROVE_LABEL[first]}
               </Button>
             </>
           )}

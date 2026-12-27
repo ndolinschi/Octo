@@ -15,6 +15,7 @@ import {
   resolutionLabel,
   shouldPruneCompleted,
   turnScopeLabel,
+  planNextModes,
 } from "./approval";
 import { answeredLine, SECRET_MIN_BYTES, utf8Length } from "./form";
 import { queueLine, queueSummary, queueView, withoutQueued } from "./queue";
@@ -248,4 +249,11 @@ test("shouldPruneCompleted & pruneCompleted: clear resolved/closed cards on new 
 
   const items = [{ id: "in_done" }, { id: "in_pending" }, { id: "in_closed" }];
   assert.deepEqual(pruneCompleted(items, { in_done: { status: "submitted" }, in_closed: { status: "cancelled" } }), [{ id: "in_pending" }]);
+});
+
+test("a plan's filled approval is the project's own permission level (D13)", () => {
+  assert.equal(planNextModes("supervised")[0], "default");
+  assert.equal(planNextModes(undefined)[0], "default");
+  assert.equal(planNextModes("accept_edits")[0], "accept_edits");
+  assert.equal(planNextModes("full")[0], "accept_edits");
 });

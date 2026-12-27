@@ -64,7 +64,7 @@ function initialScopeState(scope: string, cached: readonly Plan[] | undefined): 
  */
 export function PlansPane() {
   const bridge = useAppBridge();
-  const { projectId, running, onEvent } = useProject();
+  const { projectId, project, running, onEvent } = useProject();
   const scope = useSessionScope();
   const sessionId = scope?.sessionId ?? null;
   const ws = useOptionalWorkspace();
@@ -207,7 +207,7 @@ export function PlansPane() {
   );
 
   const handleApprove = useCallback(
-    (plan: Plan, nextMode: "accept_edits" | "default" = "accept_edits") => {
+    (plan: Plan, nextMode: "accept_edits" | "default") => {
       const approvePlan = bridge.approvePlan;
       if (!approvePlan || busyIdRef.current !== null) return;
       const reqScope = scopeKey;
@@ -277,6 +277,7 @@ export function PlansPane() {
       copied={copiedId === active.id}
       running={running}
       problem={problem}
+      access={project?.access}
       onCopy={handleCopy}
       onOpenInTab={hasWorkspace ? handleOpenInTab : undefined}
       onFocusChat={hasWorkspace ? handleFocusChat : undefined}
