@@ -126,10 +126,12 @@ export function Dialog(props: DialogProps) {
   // Fade whichever end of the body has more to scroll (`fade-y` reads `data-fade`; non-scrolling dialogs stay unmasked).
   useScrollFade(body, "y");
   // The keyboard shrinks the panel after the field has focus: bring the field back into the body (the root's variables are
-  // already updated, `useVisualViewport` listens first).
+  // already updated, `useVisualViewport` listens first). Only then: a window resize or a pinch zoom also resizes the visual
+  // viewport, and must not move the body.
   useEffect(() => {
     const vv = window.visualViewport;
     const reveal = () => {
+      if (!document.documentElement.hasAttribute("data-keyboard")) return;
       const a = document.activeElement;
       if (a instanceof HTMLElement && body.current?.contains(a)) a.scrollIntoView({ block: "center" });
     };
