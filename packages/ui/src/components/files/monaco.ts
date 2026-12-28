@@ -139,14 +139,14 @@ type Chrome = {
   err: string;
 };
 const DARK_CHROME: Chrome = {
-  background: "#171717",
-  selection: "#ffffff2e",
-  selectionInactive: "#ffffff18",
+  background: "#11161a",
+  selection: "#5cc9d142",
+  selectionInactive: "#5cc9d121",
   findMatch: "#eaa83e66",
   findOthers: "#eaa83e2b",
-  currentLine: "#ffffff0b",
+  currentLine: "#d0e6f00d",
   ok: "#70b489",
-  err: "#fc6b83",
+  err: "#ff8296",
 };
 const CURSOR_CHROME: Chrome = {
   background: "#131211",
@@ -209,11 +209,11 @@ const OPENCODE_CHROME: Chrome = {
   err: "#f27c85",
 };
 const LIGHT_CHROME: Chrome = {
-  background: "#fafafa",
-  selection: "#0a66e033",
-  selectionInactive: "#0a66e01a",
-  findMatch: "#0a66e066",
-  findOthers: "#0a66e01f",
+  background: "#f8fafa",
+  selection: "#0b758333",
+  selectionInactive: "#0b75831a",
+  findMatch: "#0b758366",
+  findOthers: "#0b75831f",
   currentLine: "#00000009",
   ok: "#17703d",
   err: "#b42a23",

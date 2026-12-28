@@ -1,6 +1,6 @@
 import type { AccessMode } from "@octo/agent-client";
 import { FilePen, ShieldCheck, ShieldOff, type LucideIcon } from "lucide-react";
-import { ACCESS_CHIP_LABEL, ACCESS_DETAIL, ACCESS_LABEL, ACCESS_MODES } from "../../lib/access";
+import { ACCESS_DETAIL, ACCESS_LABEL, ACCESS_MODES } from "../../lib/access";
 import { Chip } from "../primitives/Chip";
 import { Menu } from "../primitives/Menu";
 import { Presence } from "../primitives/Presence";
@@ -26,7 +26,7 @@ export function AccessChip(props: ChipProps & { value: AccessMode; onChoose(next
         ref={ref}
         icon={ACCESS_ICON[props.value]}
         name="Permissions"
-        label={ACCESS_CHIP_LABEL[props.value]}
+        label={ACCESS_LABEL[props.value]}
         tip={`Permissions: ${ACCESS_LABEL[props.value]} — ${ACCESS_DETAIL[props.value]}.`}
         bare={props.bare}
         open={open}

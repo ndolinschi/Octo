@@ -211,7 +211,6 @@ export function ModeChip(
         tip={tip}
         bare={props.bare}
         open={open}
-        pill
         warn={isBypass}
         disabled={props.disabled}
         aria-haspopup="menu"

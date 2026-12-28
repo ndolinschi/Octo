@@ -22,7 +22,7 @@ The mode picker says **Enforced by Octo** once, under the heading it applies to,
 ## Permission levels: Ask before edits, Accept edits, Bypass permissions
 
 The level belongs to the project (Project settings, or the chip) and applies from the next request, also inside a turn that is
-running. **New projects start at Ask before edits** (the chip says "Ask first").
+running. **New projects start at Ask before edits**.
 
 | Level | Edits and writes | Commands and other actions |
 | --- | --- | --- |

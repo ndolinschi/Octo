@@ -457,21 +457,21 @@ export function useDocumentThemeKey(): string {
 
 function buildThemeVariables(): Record<string, string | boolean> {
   if (typeof document === "undefined" || typeof window === "undefined") {
-    return { darkMode: true, background: "#121212", primaryColor: "#212121", primaryTextColor: "#f5f5f5", lineColor: "#989898" };
+    return { darkMode: true, background: "#0d1114", primaryColor: "#1a2026", primaryTextColor: "#eef3f5", lineColor: "#9aa6ae" };
   }
   const root = document.documentElement;
   const isLight = root.getAttribute("data-theme") === "light";
   const cs = window.getComputedStyle(root);
   const read = (token: string, fallback: string, backdrop?: string) => cssColorToHex(cs.getPropertyValue(token), fallback, backdrop);
 
-  const codeBg = read("--octo-code-bg", isLight ? "#f0f0f0" : "#121212");
-  const panel = read("--octo-panel", isLight ? "#fafafa" : "#171717");
-  const raised = read("--octo-raised", isLight ? "#f1f1f1" : "#212121");
-  const fg = read("--octo-fg", isLight ? "#1a1a1a" : "#f5f5f5");
+  const codeBg = read("--octo-code-bg", isLight ? "#edf1f3" : "#0d1114");
+  const panel = read("--octo-panel", isLight ? "#f8fafa" : "#11161a");
+  const raised = read("--octo-raised", isLight ? "#eef2f3" : "#1a2026");
+  const fg = read("--octo-fg", isLight ? "#10191e" : "#eef3f5");
   const fg2 = read("--octo-fg-2", isLight ? "#424242" : "#b8b8b8");
   const fg3 = read("--octo-fg-3", isLight ? "#5e5e5e" : "#989898");
   const lineStrong = read("--octo-line-strong", isLight ? "#d0d0d0" : "#333333", codeBg);
-  const accent = read("--octo-accent", isLight ? "#0a66e0" : "#d4d4d4");
+  const accent = read("--octo-accent", isLight ? "#0b7583" : "#5cc9d1");
   const ok = read("--octo-ok", isLight ? "#17703d" : "#70b489");
   const err = read("--octo-err", isLight ? "#b42a23" : "#fc6b83");
   const warn = read("--octo-warn", isLight ? "#8a5512" : "#f1b467");

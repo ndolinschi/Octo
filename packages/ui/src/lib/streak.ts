@@ -2,11 +2,10 @@
  * The light streak, quiet pass (owner's audit: "a different banner on Home instead of the noisy dithering"; decisions 32,
  * 91a), as a pure function over a pixel buffer so it can be measured and tested without a browser. One smooth pass,
  * one sample per device pixel:
- * - a **core**: a soft line about 2 CSS px wide (near-white in dark, a muted coral in light) along the band's axis, with a
+ * - a **core**: a soft line about 2 CSS px wide (near-white in dark, lagoon in light) along the band's axis, with a
  *   slow waviness so it never reads as a ruled line;
- * - a **glow** that falls off from the core exponentially, coloured by the distance from it: warm below (amber → coral →
- *   plum), cool above over a longer tail (pale gold → sky → indigo) — the temperature contrast of the earlier passes,
- *   at lower alpha and saturation;
+ * - a **glow** that falls off from the core exponentially, coloured by the distance from it, in Octo's own hue (decision
+ *   102): deep water below (lagoon → blue → indigo), pale water above over a longer tail;
  * - an **envelope** along the band: full strength over the middle, easing to nothing well before either end, the core
  *   tapering sooner than the glow — a streak of light, not a ruled line clipped by the panel's corners.
  * No quantisation and no speck field: the only grain is a ±1-level luminance dither on lit pixels, below what the eye
@@ -42,7 +41,7 @@ export type StreakOptions = {
   mono?: boolean;
 };
 
-/** A theme's look: core colour and alpha, glow peak alpha, the two sides' colour stops, the tails (× shorter side). */
+/** A theme's look (`warm` is the side below the core, `cool` the side above): core colour and alpha, glow peak alpha, the two sides' colour stops, the tails (× shorter side). */
 export type StreakLook = {
   core: Rgb;
   coreAlpha: number;
@@ -55,24 +54,24 @@ export type StreakLook = {
   gamma: number;
 };
 
-/** Dark: a near-white core at 85% over the panel; warm short tail below, cool long tail above, glow at 50%. */
+/** Dark: a near-white core at 85% over the panel; a short deep tail below (`warm`), a long pale one above (`cool`), glow at 50%. */
 const DARK: StreakLook = {
-  core: [0xff, 0xf6, 0xe8],
+  core: [0xf4, 0xff, 0xfe],
   coreAlpha: 0.85,
   glowAlpha: 0.5,
   warm: [
-    [0xff, 0xcc, 0x84],
-    [0xff, 0x8e, 0x52],
-    [0xe8, 0x56, 0x6c],
-    [0x9a, 0x3a, 0x86],
-    [0x3a, 0x26, 0x5e],
+    [0x9c, 0xe6, 0xe4],
+    [0x4c, 0xc0, 0xca],
+    [0x2c, 0x86, 0xb4],
+    [0x34, 0x50, 0x98],
+    [0x1e, 0x28, 0x58],
   ],
   cool: [
-    [0xf4, 0xee, 0xd4],
-    [0x9c, 0xcf, 0xff],
-    [0x5a, 0x96, 0xff],
-    [0x46, 0x56, 0xdc],
-    [0x22, 0x20, 0x66],
+    [0xd8, 0xf4, 0xee],
+    [0x8c, 0xdc, 0xe0],
+    [0x4a, 0xac, 0xc4],
+    [0x2c, 0x70, 0x9c],
+    [0x18, 0x2e, 0x50],
   ],
   warmTail: 0.06,
   coolTail: 0.12,
@@ -80,26 +79,26 @@ const DARK: StreakLook = {
 };
 
 /**
- * Light: a near-white core vanishes on white, so the core is a muted coral line; the glow is soft and low in
+ * Light: a near-white core vanishes on white, so the core is a lagoon line; the glow is soft and low in
  * saturation (owner: the red/blue line on white noise "looks like an artefact"), over slightly longer tails.
  */
 const LIGHT: StreakLook = {
-  core: [0xee, 0x8a, 0x6e],
+  core: [0x2a, 0x9d, 0xa8],
   coreAlpha: 0.72,
   glowAlpha: 0.4,
   warm: [
-    [0xff, 0xa8, 0x7c],
-    [0xf2, 0x8c, 0xa4],
-    [0xc4, 0x9c, 0xe4],
-    [0xb4, 0xbc, 0xf2],
-    [0xd8, 0xdc, 0xf6],
+    [0x7c, 0xce, 0xd2],
+    [0x7c, 0xbc, 0xdc],
+    [0x98, 0xb4, 0xe6],
+    [0xb8, 0xc4, 0xee],
+    [0xdc, 0xe2, 0xf4],
   ],
   cool: [
-    [0xff, 0xc8, 0x8c],
-    [0xff, 0xdc, 0xa8],
-    [0x9c, 0xc6, 0xfa],
-    [0xa8, 0xb2, 0xf4],
-    [0xd6, 0xda, 0xf8],
+    [0x9c, 0xe0, 0xdc],
+    [0xb4, 0xe8, 0xe0],
+    [0xa4, 0xdc, 0xe6],
+    [0xb0, 0xd2, 0xea],
+    [0xda, 0xe8, 0xf2],
   ],
   warmTail: 0.07,
   coolTail: 0.14,

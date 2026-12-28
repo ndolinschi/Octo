@@ -34,16 +34,16 @@ Contents: [Rules](#rules-of-use) · [Primitives](#primitives) · [Shared composi
 
 ### Actions
 
-| Component (file)                    | For                                                                              | Main props and variants                                                                                                                   | Not for                                                                                            | Importers (most)                                 |
-| ----------------------------------- | -------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| Component (file)                    | For                                                                              | Main props and variants                                                                                                                         | Not for                                                                                            | Importers (most)                                 |
+| ----------------------------------- | -------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
 | `Button` (`Button.tsx`)             | A labelled action                                                                | `variant` primary, secondary, quiet, warn, danger, link (`ghost` = `quiet`); `size` xs-lg; `icon`, `iconEnd`, `pressed`, `loading`, `fullWidth` | icon-only (`IconButton`), a value that opens a list (`Chip`, `Select`), a row (`ListRow`)          | 128 (chat 20, settings 19, review 12, shared 12) |
-| `IconButton` (`IconButton.tsx`)     | An icon-only action; the required `label` is its name and tooltip                | `size` xs 24, sm 28 (default), md 32, lg 40; `variant` quiet, primary, round; `tone` default, danger; `shortcut`                          | a visible label (`Button`), a chip with a value (`Chip`)                                           | 51 (primitives 10, chat 7, browser 5)            |
-| `IconMenu` (`IconMenu.tsx`)         | The "⋯" of a detail or card: an icon button that opens a `Menu`                  | `label`, items                                                                                                                            | a trigger with a word (`MenuButton`), a value (`Select`), a context menu (`Menu`)                  | 11 (memory 3, review 2, sessions 2)              |
-| `MenuButton` (`MenuButton.tsx`)     | A quiet text button with a chevron that opens a menu (decision 33)               | 24px, `fg-2`                                                                                                                              | a value choice (`Select`)                                                                          | 2 (commands, terminal)                           |
-| `Chip` (`Chip.tsx`)                 | The composer's control-row chip (model, mode, branch): glyph, label, one chevron | `size` xs 24 / sm 28 (default); `bare` drops the label; `pill`                                                                            | a plain action (`Button`)                                                                          | 5 (chat 3)                                       |
-| `Segmented` (`Segmented.tsx`)       | Two to five exclusive choices on a track (decision 33)                           | `size` sm 28 (default) / xs 24, `disabled`, text only                                                                                     | a menu of options (`Select`), descriptive multi-word choices (`ChoiceGroup`), an on/off (`Switch`) | 12 (review 3, files 2)                           |
-| `InlineButton` (`InlineButton.tsx`) | A button inside running text (a word that acts)                                  | Enter and Space press it                                                                                                                  | a toolbar, row or form control                                                                     | 3 (shared 2)                                     |
-| `FileInput` (`FileInput.tsx`)       | The platform file dialog, hidden; gives files to `onFiles`                       | with or without its own `button`                                                                                                          | dropping files, a visible file name                                                                | 2 (chat, notes)                                  |
+| `IconButton` (`IconButton.tsx`)     | An icon-only action; the required `label` is its name and tooltip                | `size` xs 24, sm 28 (default), md 32, lg 40; `variant` quiet, primary, round; `tone` default, danger; `shortcut`                                | a visible label (`Button`), a chip with a value (`Chip`)                                           | 51 (primitives 10, chat 7, browser 5)            |
+| `IconMenu` (`IconMenu.tsx`)         | The "⋯" of a detail or card: an icon button that opens a `Menu`                  | `label`, items                                                                                                                                  | a trigger with a word (`MenuButton`), a value (`Select`), a context menu (`Menu`)                  | 11 (memory 3, review 2, sessions 2)              |
+| `MenuButton` (`MenuButton.tsx`)     | A quiet text button with a chevron that opens a menu (decision 33)               | 24px, `fg-2`                                                                                                                                    | a value choice (`Select`)                                                                          | 2 (commands, terminal)                           |
+| `Chip` (`Chip.tsx`)                 | The composer's control-row chip (model, mode, branch): glyph, label, one chevron | `size` xs 24 / sm 28 (default); `bare` drops the label; `pill`                                                                                  | a plain action (`Button`)                                                                          | 5 (chat 3)                                       |
+| `Segmented` (`Segmented.tsx`)       | Two to five exclusive choices on a track (decision 33)                           | `size` sm 28 (default) / xs 24, `disabled`, text only                                                                                           | a menu of options (`Select`), descriptive multi-word choices (`ChoiceGroup`), an on/off (`Switch`) | 12 (review 3, files 2)                           |
+| `InlineButton` (`InlineButton.tsx`) | A button inside running text (a word that acts)                                  | Enter and Space press it                                                                                                                        | a toolbar, row or form control                                                                     | 3 (shared 2)                                     |
+| `FileInput` (`FileInput.tsx`)       | The platform file dialog, hidden; gives files to `onFiles`                       | with or without its own `button`                                                                                                                | dropping files, a visible file name                                                                | 2 (chat, notes)                                  |
 
 ### Fields
 
@@ -215,7 +215,7 @@ fails on any other value.
 | `pad`                                                          | 24 (16 under 560px)        | Conversation side padding                        |
 | `slot`                                                         | 16                         | The leading slot of every row                    |
 | `measure`, `answer`                                            | 720px, 60ch                | The conversation column; running text of answers |
-| `sidebar`, `float`, `details`, `home`, `dialog-wide`           | 260, 640, 480, 880, 640 px | Column widths                                    |
+| `sidebar`, `float`, `details`, `home`, `dialog-wide`           | 280, 640, 480, 880, 640 px | Column widths                                    |
 | `--octo-prose-gap`, `-heading-top`, `-heading-bottom`, `-item` | 12, 24, 8, 4               | Prose rhythm                                     |
 
 ### Control heights
@@ -233,24 +233,25 @@ New code writes only the `ctl` names, and only inside a primitive (`lib/controls
 
 ### Radii, type, icons
 
-| Radius | px   | For                                                  |
-| ------ | ---- | ---------------------------------------------------- |
-| `2xs`  | 2    | Key hints, composer marks                            |
-| `xs`   | 4    | Inline code, focus marks, delegation rows            |
-| `sm`   | 6    | Chips, segments, tiny buttons                        |
-| `md`   | 8    | Fields, buttons, selectable rows, cards, code blocks |
-| `xl`   | 12   | Panels, grouped-list cards, overlays, the composer   |
-| `full` | pill | Only a `round` variant                               |
+| Radius | px   | For                                           |
+| ------ | ---- | --------------------------------------------- |
+| `2xs`  | 2    | Key hints, composer marks                     |
+| `xs`   | 4    | Inline code, focus marks, delegation rows     |
+| `sm`   | 6    | Chips, segments, tiny buttons                 |
+| `md`   | 8    | Fields, buttons, selectable rows, code blocks |
+| `xl`   | 12   | Panels, cards, overlays                       |
+| `2xl`  | 16   | The composer and dialogs                      |
+| `full` | pill | Only a `round` variant                        |
 
-| Type                | Size / line      | Weight | For                                         |
-| ------------------- | ---------------- | ------ | ------------------------------------------- |
-| `xs`                | 12 / 16          |        | Captions, meta                              |
-| `sm`                | 13 / 20          |        | Most UI text                                |
-| `base`              | 14 / 22          |        | Answers, fields                             |
-| `heading`           | 14 / 20          | 600    | Dialog and section titles                   |
-| `title`             | 16 / 20          | 600    | Page titles, Markdown h1-h2                 |
-| `display`, `figure` | 20 / 28, 24 / 32 | 600    | Home only                                   |
-| `input-touch`       | 16 / 20          |        | Fields on touch screens (iOS does not zoom) |
+| Type                | Size / line      | Weight | For                                                  |
+| ------------------- | ---------------- | ------ | ---------------------------------------------------- |
+| `xs`                | 12 / 16          |        | Captions, meta                                       |
+| `sm`                | 13 / 20          |        | Most UI text                                         |
+| `base`              | 14 / 22          |        | Answers, fields                                      |
+| `heading`           | 14 / 20          | 600    | Dialog and section titles                            |
+| `title`             | 16 / 20          | 600    | Page titles, Markdown h1-h2                          |
+| `display`, `figure` | 28 / 36, 24 / 32 | 600    | Home and the empty conversation (20 / 28 on a phone) |
+| `input-touch`       | 16 / 20          |        | Fields on touch screens (iOS does not zoom)          |
 
 Fonts: `Inter Variable` (UI), the system mono stack (code). Icons: lucide with `--icon-stroke: 1.5px` at 12, 14, 16, 20.
 The sidebar becomes a drawer below `--breakpoint-drawer` (1000px; `DRAWER_BELOW` in `lib/constants.ts`, a test keeps
@@ -267,6 +268,20 @@ them equal).
 
 Only opacity, transforms, colours and shadows move, never a layout property; tab and panel swaps are instant; under
 `prefers-reduced-motion` only plain cross-fades remain (overlays) and the working ring stops. `lib/constants.ts` mirrors the durations for the Web Animations API.
+
+### Octo's own look (decisions 102 and 103)
+
+Other agent apps are a yardstick for care, not a source of layout. What makes a screen Octo's:
+
+- **Ink and paper.** The default themes share one hue: greys with a little deep water in them. The window is tinted, the panel is
+  a step from it, a card (`card`) one more. A surface is told apart by tone and a hairline, never by a gradient. The named themes
+  keep their own colours.
+- **Lagoon means live, or yours to move.** `accent`, `primary` and `focus` are one colour: the working ring, the one filled
+  button, the field in use. Never decoration; `ok`, `warn` and `err` keep their meanings.
+- **The ring is how Octo moves.** While work runs, the arc goes round in eight even reaches. When it ends in front of the reader,
+  the arc closes into a full ring and gives way to the next mark (`RingClose`). Text never shimmers.
+- **Things keep their identity.** A request rises from the composer to its place, the round button turns from Send to Stop, a
+  segment's fill glides to the chosen one. Each runs once, for an act of the person or the end of work, never on opening a screen.
 
 ## Tool-tab anatomy
 
@@ -317,6 +332,8 @@ One line each; the text in full is in the UI spec (headings "Decision NN").
 | 98  | Compact folders in the file tree (`chain` on `GET /files`)                                                                         |
 | 99  | Changing project never blinks (shown only when it can be painted complete in one frame)                                            |
 | 100 | The composer's branch chip is the real branch and picks another; a refused switch offers a worktree (code comments still say "98") |
+| 102 | Octo's own look: ink and paper, one live colour (lagoon), flat cards told apart by tone; other apps lend care, never layout        |
+| 103 | The ring is how Octo moves: eight reaches while it works, a closed ring when it is done; no shimmer, no motion on opening          |
 
 ## Adding a tool tab or a card
 
