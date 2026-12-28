@@ -27,10 +27,10 @@ test("every size names its own height, square and min-height class", () => {
   }
 });
 
-test("radius rule: 6px up to sm, 8px from md; glyphs are 14 or 16 and the ring grows with the size", () => {
+test("radius rule: 6px up to md, 8px at lg; glyphs are 14 or 16 and the ring grows with the size", () => {
   assert.deepEqual(
     CONTROL_SIZES.map((s) => CONTROL[s].radius),
-    ["rounded-sm", "rounded-sm", "rounded-md", "rounded-md"],
+    ["rounded-sm", "rounded-sm", "rounded-sm", "rounded-md"],
   );
   let last = 0;
   for (const size of CONTROL_SIZES) {

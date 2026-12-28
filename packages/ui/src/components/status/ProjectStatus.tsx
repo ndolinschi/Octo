@@ -83,7 +83,7 @@ function Start() {
         // read as that folder alone, and the project's own name is the heading, the chip and the tab already. The tooltip
         // names each folder with its path.
         <StatusButton
-          className="max-w-48 min-w-0 shrink @max-[560px]/status:hidden"
+          className="max-w-48 min-w-0 shrink"
           title={`${folders.map((f) => f.path).join("\n")}\nOpen the project's files`}
           onClick={() => ws?.openTool("files")}
         >
@@ -92,14 +92,9 @@ function Start() {
         </StatusButton>
       )}
       {changed > 0 && (!ws || ws.toolEnabled("changes")) && (
-        <StatusButton
-          aria-label={changedText(changed)}
-          title="What the agents changed in this project, all requests together. Open Changes."
-          onClick={() => ws?.openTool("changes")}
-        >
+        <StatusButton title="What the agents changed. Open Changes." onClick={() => ws?.openTool("changes")}>
           <Glyph icon={GLYPH.changes} size={14} />
-          <span className="@max-[560px]/status:hidden">{changedText(changed)}</span>
-          <span className="hidden @max-[560px]/status:inline">{changed}</span>
+          {changedText(changed)}
         </StatusButton>
       )}
     </>

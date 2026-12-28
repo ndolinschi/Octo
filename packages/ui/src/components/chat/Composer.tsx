@@ -872,7 +872,7 @@ const ComposerView = forwardRef<ComposerHandle, ComposerProps>(function Composer
             }
           }}
           {...attach.dropProps}
-          className={cn("octo-composer @container/composer relative isolate flex flex-col", disabled && "opacity-80")}
+          className={cn("octo-composer @container/composer relative isolate flex flex-col bg-raised", disabled && "opacity-80")}
         >
           {slots?.queue?.({ onCount: noCount })}
           {(pics.images.length > 0 || attach.files.length > 0 || props.queue.items.length > 0 || pendingComments > 0) && (

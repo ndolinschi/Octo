@@ -1,6 +1,5 @@
 import { slot, type TabMemory } from "../../state/workspace/tabMemory";
 import type { TabId } from "../../state/workspace/layout";
-import { takeCrossProjectDraft } from "../../lib/draftHandoff";
 import { appendMention } from "../../lib/chatMention";
 import { jsonCodec, loadPref, PREFS, writePref } from "../../lib/storage";
 import { DraftBus } from "./draftBus";
@@ -79,6 +78,23 @@ export function appendToDraft(bus: DraftBus, mention: string): void {
 /** Clears `bus` directly without retaining a listener (used when carrying a draft away to another project). */
 export function clearDraft(bus: DraftBus): void {
   writeDraft(bus, "");
+}
+
+type PendingCrossProjectDraft = { projectId: string; sessionId: string | null; text: string };
+let pendingCrossProjectDraft: PendingCrossProjectDraft | null = null;
+
+/** Carries unsent composer text across a project switch initiated from the empty-session project selector. */
+export function stashCrossProjectDraft(projectId: string, sessionId: string | null, text: string): void {
+  pendingCrossProjectDraft = text ? { projectId, sessionId, text } : null;
+}
+
+/** Consumes any stashed draft intended for `(projectId, sessionId)` once mounted in the target workspace. */
+export function takeCrossProjectDraft(projectId: string, sessionId: string | null): string | null {
+  if (!pendingCrossProjectDraft || pendingCrossProjectDraft.projectId !== projectId) return null;
+  if (pendingCrossProjectDraft.sessionId !== null && sessionId !== null && pendingCrossProjectDraft.sessionId !== sessionId) return null;
+  const text = pendingCrossProjectDraft.text;
+  pendingCrossProjectDraft = null;
+  return text;
 }
 
 /** Transfers any matching cross-project draft into an empty target `bus`. */

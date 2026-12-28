@@ -118,10 +118,7 @@ export function PopupList(props: {
             {...(s.title ? { "aria-labelledby": `${listId}-g-${s.title.replace(/\W/g, "_")}` } : { "aria-label": props.label })}
           >
             {s.title && (
-              <div
-                id={`${listId}-g-${s.title.replace(/\W/g, "_")}`}
-                className="flex h-ctl-sm items-center px-2 text-xs text-fg-3 in-[[role=group]:not(:first-child)]:mt-2"
-              >
+              <div id={`${listId}-g-${s.title.replace(/\W/g, "_")}`} className="flex h-ctl-sm items-center px-2 text-xs text-fg-3">
                 {s.title}
               </div>
             )}

@@ -457,16 +457,16 @@ export function useDocumentThemeKey(): string {
 
 function buildThemeVariables(): Record<string, string | boolean> {
   if (typeof document === "undefined" || typeof window === "undefined") {
-    return { darkMode: true, background: "#121212", primaryColor: "#212121", primaryTextColor: "#f5f5f5", lineColor: "#989898" };
+    return { darkMode: true, background: "#0e0e0e", primaryColor: "#1a1a1a", primaryTextColor: "#f5f5f5", lineColor: "#989898" };
   }
   const root = document.documentElement;
   const isLight = root.getAttribute("data-theme") === "light";
   const cs = window.getComputedStyle(root);
   const read = (token: string, fallback: string, backdrop?: string) => cssColorToHex(cs.getPropertyValue(token), fallback, backdrop);
 
-  const codeBg = read("--octo-code-bg", isLight ? "#f0f0f0" : "#121212");
-  const panel = read("--octo-panel", isLight ? "#fafafa" : "#171717");
-  const raised = read("--octo-raised", isLight ? "#f1f1f1" : "#212121");
+  const codeBg = read("--octo-code-bg", isLight ? "#efefef" : "#0e0e0e");
+  const panel = read("--octo-panel", isLight ? "#ffffff" : "#121212");
+  const raised = read("--octo-raised", isLight ? "#f6f6f6" : "#1a1a1a");
   const fg = read("--octo-fg", isLight ? "#1a1a1a" : "#f5f5f5");
   const fg2 = read("--octo-fg-2", isLight ? "#424242" : "#b8b8b8");
   const fg3 = read("--octo-fg-3", isLight ? "#5e5e5e" : "#989898");

@@ -215,7 +215,7 @@ const CASES: Case[] = [
 function Frame(c: Case): ReactNode {
   return (
     <div role="region" aria-label={`${c.agent.role}: run`} data-run-card={c.agent.status} className={cn("@container/run min-w-0", RUN_CARD_FRAME)}>
-      <ActivityRow mark="lead" state={c.glyph} data="run-head" verb={c.agent.role} detail={c.agent.title} duration={c.elapsed} tip={c.title} expands open />
+      <ActivityRow state={c.glyph} data="run-head" verb={<span className="text-fg">{c.title}</span>} duration={c.elapsed} tip={c.title} expands open />
       <RunCardView
         agent={c.agent}
         projectId="prj_gallery"

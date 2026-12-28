@@ -457,11 +457,6 @@ function Shell() {
     [],
   );
 
-  const status = !phone && (
-    // Home and the open sidebar list what waits and what works (decision 102): the row would only repeat what is on screen.
-    <StatusBar listed={settings === null && (sidebarOpen || (shown.projectId === null && botRoute === null))} startRef={setStatusStart} endRef={setStatusEnd} />
-  );
-
   return (
     <ShellContext.Provider value={shellValue}>
       <StatusSlotsContext.Provider value={statusSlotsValue}>
@@ -470,29 +465,28 @@ function Shell() {
             open, the tab strips of the dock groups are the row. Home and Settings have the bare row (and Settings its title). */}
           <TitleBar {...(settings !== null ? { title: "Settings", onBack: () => (window.location.hash = beforeSettings.current) } : {})} />
           {settings !== null && (
-            <div className="min-h-0 flex-1">
-              <Suspense fallback={<div className="h-full bg-panel" />}>
+            <div className="min-h-0 flex-1 pt-bar">
+              <Suspense fallback={<div className="h-full bg-window" />}>
                 <SettingsPage
                   section={settings}
                   onBack={() => (window.location.hash = beforeSettings.current)}
                   connect={setConnectTarget}
                   restart={host.restart}
                   projectId={openProject}
-                  footer={status}
                 />
               </Suspense>
             </div>
           )}
           <div className="flex min-h-0 flex-1" hidden={settings !== null}>
             {!drawerMode && inlineOpen && (
-              <div className="flex h-full shrink-0 border-r border-line pt-bar">
+              <div className="flex h-full shrink-0 pt-bar">
                 <Sidebar {...sidebarProps} bots={<div ref={setBotsInlineSlot} className="contents" />} />
               </div>
             )}
-            {/* Decision 102: the panes are the window, full-bleed; the top row and the status line sit on the same surface. */}
+            {/* Equal gutters on the other sides of every panel (the sidebar card included); the row above is the top one. Full-bleed on phones. */}
             <main
               className={cn(
-                "flex min-w-0 flex-1 flex-col bg-panel",
+                "flex min-w-0 flex-1 flex-col p-gutter pt-0 pb-0 max-sm:p-0 phone:px-0",
                 // Direction 7: the phone's window header lies over the panel's top (Home, the connect screen, the no-projects hero):
                 // their content and the streak band start under it, as Settings' do (decision 91a: nothing sits on the band).
                 !((workspace && shown.projectId) || botShown) && "pt-bar phone:pt-bar",
@@ -548,9 +542,9 @@ function Shell() {
                   <OfflineBanner />
                 </Suspense>
               )}
-              {settings === null && status}
             </main>
           </div>
+          {!phone && <StatusBar home={shown.projectId === null && settings === null && botRoute === null} startRef={setStatusStart} endRef={setStatusEnd} />}
           {phone && (
             <Suspense fallback={null}>
               <PhoneChrome projectShown={(workspace && shown.projectId !== null) || botShown} />

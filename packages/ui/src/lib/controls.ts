@@ -30,7 +30,7 @@ export type ControlSpec = {
   minH: string;
   /** Text size of the control's label. */
   text: string;
-  /** Radius rule: 6px for xs and sm, 8px for md and lg; `rounded-full` is only ever chosen by a `round` variant. */
+  /** Radius rule: 6px for xs-md, 8px for lg; `rounded-full` is only ever chosen by a `round` variant. */
   radius: string;
   /** Glyph beside a label. */
   glyph: 14 | 16;
@@ -43,7 +43,7 @@ export type ControlSpec = {
 export const CONTROL: Record<ControlSize, ControlSpec> = {
   xs: { h: "h-ctl-xs", square: "size-ctl-xs", minH: "min-h-ctl-xs", text: "text-xs", radius: "rounded-sm", glyph: 14, iconGlyph: 14, spinner: 12 },
   sm: { h: "h-ctl-sm", square: "size-ctl-sm", minH: "min-h-ctl-sm", text: "text-sm", radius: "rounded-sm", glyph: 14, iconGlyph: 16, spinner: 12 },
-  md: { h: "h-ctl-md", square: "size-ctl-md", minH: "min-h-ctl-md", text: "text-sm", radius: "rounded-md", glyph: 14, iconGlyph: 16, spinner: 14 },
+  md: { h: "h-ctl-md", square: "size-ctl-md", minH: "min-h-ctl-md", text: "text-sm", radius: "rounded-sm", glyph: 14, iconGlyph: 16, spinner: 14 },
   lg: { h: "h-ctl-lg", square: "size-ctl-lg", minH: "min-h-ctl-lg", text: "text-sm", radius: "rounded-md", glyph: 16, iconGlyph: 16, spinner: 16 },
 };
 

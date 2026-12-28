@@ -70,7 +70,7 @@ export function SessionComposer({ session, actions }: { session: ProjectSession;
     <div className="flex flex-col gap-2">
       {actions.error && <Notice tone="error">{actions.error}</Notice>}
       <form
-        className={cn("octo-composer flex flex-col", disabled && "opacity-80")}
+        className={cn("octo-composer flex flex-col bg-raised", disabled && "opacity-80")}
         onSubmit={(e) => {
           e.preventDefault();
           void send();
