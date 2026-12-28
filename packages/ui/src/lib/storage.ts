@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type Dispatch, type SetStateAction } from "react";
 import { useLatest } from "./hooks";
 
 /**
@@ -177,18 +177,25 @@ export function readPref(k: PrefKey): string | null {
 /** Writes `value`; `false` when storage is missing, blocked or full (the preference then stays in memory only). */
 export function writePref(k: PrefKey, value: string): boolean {
   const fullKey = `${PREFIX}${k}`;
-  for (const listener of prefWriteListeners) listener(fullKey, value);
+  let stored = true;
   try {
     window.localStorage.setItem(fullKey, value);
-    return true;
   } catch {
-    return false;
+    stored = false;
   }
+  // After the write: a listener that reads the key back sees the new value.
+  for (const listener of prefWriteListeners) listener(fullKey, value);
+  return stored;
 }
 
 /** The stored value for `k`, validated. */
 export function loadPref<T>(k: PrefKey, codec: Codec<T>): T {
   return codec.parse(readPref(k));
+}
+
+/** The stored value for `k`, live: a later `writePref` shows without a remount. For codecs whose values are primitives. */
+export function usePref<T extends string | number | boolean>(k: PrefKey, codec: Codec<T>): T {
+  return useSyncExternalStore(onPrefWrite, () => loadPref(k, codec));
 }
 
 /**

@@ -99,7 +99,7 @@ test("progress without a plan never invents a denominator: a count and an indete
   assert.doesNotMatch(live.kind === "count" ? live.label : "", / of |%/);
   assert.deepEqual(runProgress([], [{ state: "done" }], "completed"), { kind: "count", label: "1 step", live: false });
   assert.deepEqual(runProgress(undefined, [], "completed"), { kind: "none" });
-  assert.deepEqual(runProgress(undefined, [], "running"), { kind: "count", label: "0 steps done", live: true });
+  assert.deepEqual(runProgress(undefined, [{ state: "running" }], "running"), { kind: "none" });
 });
 
 test("the action set per state: no pause ever; stop only while running; needs-you links, it does not answer", () => {

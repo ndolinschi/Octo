@@ -89,7 +89,7 @@ function SchemaCard(props: InputFormCardProps & { form: NormalForm }) {
 function SecretNote() {
   return (
     <p className="flex items-start gap-2 text-xs text-fg-3">
-      <span aria-hidden className="grid h-4 shrink-0 place-items-center">
+      <span aria-hidden className="grid h-4 w-slot shrink-0 place-items-center">
         <Glyph icon={Lock} size={14} />
       </span>
       <span>Secrets are stored for this project; the agent only learns that they were provided.</span>

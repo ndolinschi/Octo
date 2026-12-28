@@ -2,6 +2,7 @@ import type * as Monaco from "monaco-editor";
 import { memo, useEffect, useRef, useState } from "react";
 import type { MonacoApi } from "../../lib/buffers";
 import { cn } from "../../lib/cn";
+import { colourRemovedLines } from "../../lib/diffColours";
 import { errorMessage } from "../../lib/format";
 import { useAutoLayout, useLatest } from "../../lib/hooks";
 import { monoFont } from "../../lib/monoFont";
@@ -141,6 +142,7 @@ export const DiffEditor = memo(function DiffEditor(props: {
     editor.setModel({ original, modified });
     old?.original.dispose();
     old?.modified.dispose();
+    colourRemovedLines(mod.monaco, editor, original);
   }, [mod, editor, props.path, props.before, props.after, firstLine]);
 
   useEffect(() => {

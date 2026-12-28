@@ -353,20 +353,16 @@ export function PluginsSection() {
             }}
             footer={
               <>
-                <Button variant="quiet" size="sm" disabled={uninstalling} onClick={() => setConfirmUninstall(null)}>
+                <Button variant="quiet" disabled={uninstalling} onClick={() => setConfirmUninstall(null)}>
                   Cancel
                 </Button>
-                <Button variant="danger" size="sm" loading={uninstalling} disabled={uninstalling} onClick={() => void runUninstall(confirmUninstall)}>
+                <Button variant="danger" loading={uninstalling} disabled={uninstalling} onClick={() => void runUninstall(confirmUninstall)}>
                   Uninstall
                 </Button>
               </>
             }
           >
-            {uninstallError ? (
-              <Notice tone="error">{uninstallError}</Notice>
-            ) : (
-              <p className="font-mono text-xs text-fg-3">{`${confirmUninstall.id} · v${confirmUninstall.version}`}</p>
-            )}
+            {uninstallError && <Notice tone="error">{uninstallError}</Notice>}
           </Dialog>
         )}
       </Presence>

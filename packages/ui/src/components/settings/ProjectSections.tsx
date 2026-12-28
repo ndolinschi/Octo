@@ -452,7 +452,7 @@ function AutoMemoryGlobalRow() {
 }
 
 export function MemorySection({ projectId }: { projectId: string | null }) {
-  const { details, update, retry } = useProjectDetails();
+  const { details, update, retry } = useProjectDetails(projectId);
   const harness = useHarnessSettings();
   const globalAutoMemory = harness.get(SETTING_IDS.featureAutoMemory);
   const globalAutoMemoryOff = harness.load.status === "ready" && globalAutoMemory !== undefined && globalAutoMemory.value !== true;

@@ -11,13 +11,10 @@ export const MODE_DETAIL: Record<ProjectMode, string> = {
 };
 
 const COMPACT_LABELS: Record<string, string> = {
-  default: "Ask",
-  agent: "Ask",
+  ...MODE_LABEL,
+  default: "Ask before edits",
   accept_edits: "Accept edits",
-  plan: "Plan",
-  bypass: "Bypass",
-  ask: "Ask",
-  autopilot: "Autopilot",
+  bypass: "Bypass permissions",
 };
 
 /** Compact pill label for the composer mode chip. */

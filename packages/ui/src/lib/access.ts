@@ -3,9 +3,9 @@ import type { AccessMode } from "@octo/agent-client";
 export const ACCESS_MODES: readonly AccessMode[] = ["supervised", "accept_edits", "full"];
 
 export const ACCESS_LABEL: Record<AccessMode, string> = {
-  supervised: "Ask first",
+  supervised: "Ask before edits",
   accept_edits: "Accept edits",
-  full: "Allow all",
+  full: "Bypass permissions",
 };
 
 export const ACCESS_DETAIL: Record<AccessMode, string> = {

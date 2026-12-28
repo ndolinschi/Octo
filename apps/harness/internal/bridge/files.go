@@ -4,7 +4,10 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
+
+	"github.com/ndolinschi/Octo/apps/harness/internal/project"
 )
 
 const maxFileBody = 3 << 20
@@ -34,6 +37,10 @@ func (s *Server) searchFiles(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeErr(w, err)
 		return
+	}
+	if IsRemoteDevice(r.Context()) {
+		// A content match carries the line; a name match carries none and stays.
+		matches = slices.DeleteFunc(matches, func(m project.FileSearchMatch) bool { return m.Preview != "" && SecretFile(m.Path) })
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"matches": matches})
 }

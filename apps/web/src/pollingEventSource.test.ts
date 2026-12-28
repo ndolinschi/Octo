@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { FetchFn } from "./pairing";
-import { pollingEventSource, pollUrlOf } from "./pollingEventSource";
+import { pollingEventSource, pollUrlOf, sseUrlOf } from "./pollingEventSource";
 
 test("the poll URL comes from the event stream URL, without its token", () => {
   assert.equal(pollUrlOf("https://x.trycloudflare.com/v1/projects/p1/events?token=abc"), "https://x.trycloudflare.com/v1/projects/p1/events/poll");
@@ -190,4 +190,43 @@ test("mobile resume aborts a stale in-flight poll and reopens without backoff", 
   assert.equal(es.readyState, 1, "reopened immediately after aborting stale poll");
   assert.deepEqual(pauses, [], "no backoff sleep on wake-triggered reopen");
   es.close();
+});
+
+test("a terminal's stream is read over fetch, with the token in the header only", async () => {
+  assert.equal(sseUrlOf("/v1/projects/p1/events"), null);
+  assert.equal(sseUrlOf("/v1/projects/p1/lsp/sessions/s1/events?token=t"), "/v1/projects/p1/lsp/sessions/s1/events");
+  const seen: { url: string; auth: string | undefined }[] = [];
+  const bytes = (s: string) => new TextEncoder().encode(s);
+  const f = ((url: string, init?: { headers?: Record<string, string> }) => {
+    seen.push({ url, auth: init?.headers?.Authorization });
+    const body = new ReadableStream<Uint8Array>({
+      start(c) {
+        // split mid-frame, as a network does
+        c.enqueue(bytes(': connected\n\nevent: output\ndata: {"da'));
+        c.enqueue(bytes('ta":"aGk="}\n\n: ping\n\nevent: exit\ndata: {"code":0}\n\n'));
+      },
+    });
+    return Promise.resolve({ ok: true, status: 200, body, json: () => Promise.resolve(null) });
+  }) as unknown as FetchFn;
+  const Ctor = pollingEventSource({ token: "t", fetch: f });
+  const es = new Ctor("http://h/v1/projects/p1/terminals/t1/events?token=t");
+  const got: string[] = [];
+  es.addEventListener("output", (ev) => got.push(String(ev.data)));
+  await new Promise<void>((done) => es.addEventListener("exit", () => done()));
+  es.close();
+  assert.deepEqual(got, ['{"data":"aGk="}']);
+  assert.deepEqual(seen, [{ url: "http://h/v1/projects/p1/terminals/t1/events", auth: "Bearer t" }]);
+});
+
+test("at most four terminal and language server streams are held; closing one frees its place", () => {
+  const f = (() => new Promise(() => {})) as unknown as FetchFn;
+  const Ctor = pollingEventSource({ token: "t", fetch: f });
+  const open = (kind: string, id: number) => new Ctor(`http://h/v1/projects/p1/${kind}/${String(id)}/events`);
+  const held = [open("terminals", 1), open("terminals", 2), open("terminals", 3), open("lsp/sessions", 4)];
+  assert.throws(() => open("terminals", 5), /Close a terminal tab/);
+  held[0]?.close();
+  held[0]?.close(); // closing twice frees one place, not two
+  held[0] = open("terminals", 5);
+  assert.throws(() => open("terminals", 6), /Close a terminal tab/);
+  for (const es of held) es.close();
 });

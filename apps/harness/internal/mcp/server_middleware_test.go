@@ -71,25 +71,21 @@ func TestServerMiddlewareRPCHooks(t *testing.T) {
 	tok := tokens.Issue(mcp.Binding{ProjectID: "p1", SessionID: "s1", AgentID: "a1"})
 	url := srv.URL + mcp.Path("p1")
 
-	// 1. Short-circuit ping.
 	code, body := post(t, url, tok, `{"jsonrpc":"2.0","id":1,"method":"ping","params":{"fast":true}}`)
 	if code != 200 || !strings.Contains(body, `"short":true`) {
 		t.Fatalf("short-circuit = %d %s", code, body)
 	}
 
-	// 2. Abort blocked/method.
 	code, body = post(t, url, tok, `{"jsonrpc":"2.0","id":2,"method":"blocked/method","params":{}}`)
 	if code != 200 || !strings.Contains(body, `"blocked rpc"`) {
 		t.Fatalf("abort = %d %s", code, body)
 	}
 
-	// 3. Response rewrite on tools/call.
 	code, body = post(t, url, tok, `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"echo","arguments":{}}}`)
 	if code != 200 || !strings.Contains(body, `"rewritten"`) {
 		t.Fatalf("response rewrite = %d %s", code, body)
 	}
 
-	// 4. Bearer token never appears in middleware payloads.
 	for _, s := range seenParams {
 		if strings.Contains(s, tok) {
 			t.Fatalf("bearer token leaked into rpc.request middleware: %s", s)

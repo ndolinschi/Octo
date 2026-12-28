@@ -93,15 +93,19 @@ export function netIds(file: Pick<FileChangeSummary, "change_ids">): { first: nu
   return first === undefined || last === undefined ? null : { first, last };
 }
 
-export type NetDiff = { before: string; after: string } | { unavailable: string };
+/** `revertable`: without a diff, whether the harness still holds what a revert needs (a change that created the file needs nothing). */
+export type NetDiff = { before: string; after: string } | { unavailable: string; revertable: boolean };
 
 /** First before → last after; a created file diffs against nothing, a deleted one to nothing. */
 export function netDiff(file: Pick<FileChangeSummary, "kind" | "note">, first: ChangeDetail, last: ChangeDetail): NetDiff {
   const why = noteText(file.note) ?? noteText(first.note) ?? noteText(last.note);
-  if (!first.diff_available || !last.diff_available) return { unavailable: why ?? "No diff is available for this change." };
+  // A revert undoes the changes newest first, so the later one needs its earlier content even when the row says "created".
+  const kept = (c: ChangeDetail) => c.kind === "created" || c.before !== null;
+  const none = { unavailable: why ?? "No diff is available for this change.", revertable: kept(first) && kept(last) };
+  if (!first.diff_available || !last.diff_available) return none;
   const before = file.kind === "created" ? "" : first.before;
   const after = file.kind === "deleted" ? "" : last.after;
-  if (before === null || after === null) return { unavailable: why ?? "No diff is available for this change." };
+  if (before === null || after === null) return none;
   return { before, after };
 }
 
@@ -143,13 +147,14 @@ export function filesChanged(n: number): string {
 }
 
 /**
- * The heading of a turn whose request is not among the loaded messages: "Earlier request · Yesterday 18:42" with the time of
- * its first recorded change, "Earlier request" without one — never the turn's internal id.
+ * The heading of a turn whose request is not among the loaded messages: "Yesterday 18:42 · earlier" with the time of its
+ * first recorded change (the time first, so a narrow list cuts the word, not the time), "Earlier request" without one — never
+ * the turn's internal id.
  */
 export function earlierRequestLabel(turn: Pick<TurnChanges, "files">, now: number): string {
   const first = turn.files
     .map((f) => f.created_at)
     .filter((at) => !Number.isNaN(Date.parse(at)))
     .sort((a, b) => Date.parse(a) - Date.parse(b))[0];
-  return first ? `Earlier request · ${formatSeparator(first, now)}` : "Earlier request";
+  return first ? `${formatSeparator(first, now)} · earlier` : "Earlier request";
 }

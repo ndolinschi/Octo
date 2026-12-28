@@ -13,7 +13,7 @@ const BASE_LABELS: Record<string, string> = {
   default: "Ask before edits",
   accept_edits: "Accept edits",
   plan: "Plan",
-  bypass: "Bypass",
+  bypass: "Bypass permissions",
 };
 
 const baseLabelOf = (baseMode: string | undefined) => BASE_LABELS[baseMode ?? "default"] ?? (baseMode || "Ask before edits");

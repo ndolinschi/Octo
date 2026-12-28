@@ -1,3 +1,4 @@
+import { reducedMotion } from "../../lib/motion";
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { useNav } from "../../state/nav";
 import { PROMPT_FLASH_MS } from "../../lib/constants";
@@ -247,7 +248,7 @@ export function useTurnRequests(opts: {
       const prompt = turn.querySelector<HTMLElement>(PROMPT) ?? turn;
       // A time separator above the prompt lands in view with it.
       const anchor = turn.querySelector<HTMLElement>("[data-time-sep]") ?? prompt;
-      const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const reduced = reducedMotion();
       release();
       const top = anchor.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop - 2 * STICK_TOP;
       // Glide over short distances only: further than two screens, jump (a long glide reads as lag).

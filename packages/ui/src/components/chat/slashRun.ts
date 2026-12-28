@@ -1,8 +1,10 @@
-import type { Bridge, ProjectMode } from "@octo/agent-client";
+import type { Bridge } from "@octo/agent-client";
 import { compactedLine } from "../../lib/compactNow";
 import { saveConversation } from "../../lib/download";
 import { errorCode, errorMessage, structuredError } from "../../lib/format";
-import { MODES, requiresModeConfirmation } from "../../lib/modes";
+import { requiresModeConfirmation } from "../../lib/modes";
+import { ON_YOUR_COMPUTER, slashLocked, type RemoteDevice } from "../../lib/remoteDevice";
+import { findMode, modeChoices, modeNames } from "../../lib/slashCommands";
 import { queueSideQuestion } from "../../state/workspace/sideStart";
 import type { ComposerMode } from "./composerMode";
 import type { NoteInput } from "./notesContext";
@@ -22,12 +24,18 @@ export type SlashDeps = {
   onCleared?: ((next: string) => void) | undefined;
   /** True when the project's auto-memory mode is blocked. */
   memoryBlocked?: boolean | undefined;
+  /** A paired device: what it may not do is answered here, without a request. */
+  device?: RemoteDevice | undefined;
 };
 
 /** Runs an Octo slash command: false when the name is not one it knows (the text is then sent as typed). */
 export async function runSlash(d: SlashDeps, name: string, args: string): Promise<boolean> {
   const { bridge, projectId, mode, openModel, push, rewindLast } = d;
   const fail = (e: unknown) => push?.({ kind: "error", raw: errorMessage(e), code: errorCode(e), fields: structuredError(e) });
+  if (slashLocked(d.device, name)) {
+    push?.({ kind: "info", text: `${ON_YOUR_COMPUTER}.` });
+    return true;
+  }
   try {
     switch (name) {
       case "compact": {
@@ -44,27 +52,11 @@ export async function runSlash(d: SlashDeps, name: string, args: string): Promis
         return true;
       case "mode": {
         if (!mode) return false;
-        const query = args.trim().toLowerCase();
-        if (mode.sessionBacked) {
-          const hit = mode.modes.find((m) => m.id.toLowerCase() === query || m.label.toLowerCase() === query);
-          if (!hit) {
-            const names = mode.modes
-              .filter((m) => !requiresModeConfirmation(m, m.id))
-              .map((m) => m.id)
-              .join(", ");
-            push?.({ kind: "info", text: `Use /mode <id> (${names || "default, accept_edits, plan"}).` });
-            return true;
-          }
-          if (requiresModeConfirmation(hit, hit.id)) {
-            push?.({ kind: "info", text: "Bypass permissions requires confirmation. Select it from the Mode picker in the composer." });
-            return true;
-          }
-          await mode.choose(hit.id);
-          return true;
-        }
-        const wanted = MODES.find((m: ProjectMode) => m === query);
-        if (!wanted) push?.({ kind: "info", text: "Use /mode agent, /mode autopilot, /mode ask or /mode plan." });
-        else await mode.choose(wanted);
+        const hit = findMode(modeChoices(mode), args);
+        if (!hit) push?.({ kind: "info", text: `Use /mode with one of: ${modeNames(mode).join(", ")}.` });
+        else if (requiresModeConfirmation(hit, hit.id))
+          push?.({ kind: "info", text: `${hit.label} requires confirmation. Select it from the Mode picker in the composer.` });
+        else await mode.choose(hit.id);
         return true;
       }
       case "model":

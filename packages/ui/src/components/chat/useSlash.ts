@@ -1,6 +1,8 @@
+import { useHost } from "../../state/host";
 import type { SlashCommands } from "@octo/agent-client";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { disabledSlashCommands } from "../../lib/slash";
+import { ON_YOUR_COMPUTER, slashLocked } from "../../lib/remoteDevice";
 import { useAppBridge } from "../../state/app";
 import { useProject } from "../../state/project";
 import { useSessionScope } from "../../state/session";
@@ -22,6 +24,7 @@ export function useSlashCommands(): SlashCommands | null {
   const { projectId, project, onEvent } = useProject();
   const tabFlags = useTabFlags();
   const disabled = useMemo(() => disabledSlashCommands(tabFlags), [tabFlags]);
+  const device = useHost().remoteDevice;
   const orchestrator = project?.models.orchestrator ?? "";
   const [commands, setCommands] = useState<SlashCommands | null>(null);
   const [round, setRound] = useState(0);
@@ -39,8 +42,10 @@ export function useSlashCommands(): SlashCommands | null {
   useEffect(() => onEvent((e) => e.type === "slash_commands.updated" && setRound((n) => n + 1)), [onEvent]);
   return useMemo(() => {
     if (!bridge.getSlashCommands || !commands) return null;
-    return disabled.size > 0 ? { ...commands, octo: commands.octo.filter((c) => !disabled.has(c.name)) } : commands;
-  }, [bridge.getSlashCommands, commands, disabled]);
+    // A locked command stays runnable (so typing it is not sent to the model); its row says where it works.
+    const octo = commands.octo.filter((c) => !disabled.has(c.name)).map((c) => (slashLocked(device, c.name) ? { ...c, description: ON_YOUR_COMPUTER } : c));
+    return { ...commands, octo };
+  }, [bridge.getSlashCommands, commands, disabled, device]);
 }
 
 /**
@@ -58,6 +63,7 @@ export function useSlashRunner(ctx: { mode: ComposerMode | null | undefined; ope
   const rewindLast = notes?.rewindLast;
   const { mode, openModel } = ctx;
   const memoryBlocked = project?.memory?.auto_memory === "blocked";
+  const device = useHost().remoteDevice;
   return useCallback(
     async (name: string, args: string): Promise<boolean> => {
       // The runner (compact, export, remember ...) loads with the first command, not with the composer.
@@ -76,11 +82,12 @@ export function useSlashRunner(ctx: { mode: ComposerMode | null | undefined; ope
           // Decision 96: `/clear` makes a new session; this conversation follows it.
           onCleared: scope ? (next) => scope.follow(next) : undefined,
           memoryBlocked,
+          device,
         },
         name,
         args,
       );
     },
-    [bridge, projectId, tabFlags, ws, scope, push, rewindLast, mode, openModel, memoryBlocked],
+    [bridge, projectId, tabFlags, ws, scope, push, rewindLast, mode, openModel, memoryBlocked, device],
   );
 }

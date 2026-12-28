@@ -8,6 +8,7 @@ import { macPreview } from "./windowChrome";
 
 // Dev only: `?titlebar=mac` draws placeholder traffic lights (no production code or chunk).
 const MacLightsPreview = import.meta.env.DEV ? lazy(() => import("./MacLightsPreview")) : null;
+const LinuxWindowChrome = lazy(() => import("./LinuxWindowChrome"));
 
 /** The shared UI on the chosen bridge (the browser path and the Tauri path both end here). */
 export function BridgeShell({ choice, onRestart }: { choice: BridgeChoice; onRestart?: () => void }) {
@@ -29,10 +30,16 @@ export function BridgeShell({ choice, onRestart }: { choice: BridgeChoice; onRes
     <OctoApp bridge={bridge} bridgeUrl={bridgeLabel(choice)} shell="desktop" demo={choice.kind === "demo"} chrome={chrome} {...(host ? { host } : {})} />
   );
   const Lights = import.meta.env.DEV && macPreview(window.location.search) === "mac" ? MacLightsPreview : null;
-  if (guideY === null && !Lights) return app;
+  const showLinuxChrome = chrome.overlay && chrome.insetEnd > 0;
+  if (guideY === null && !Lights && !showLinuxChrome) return app;
   return (
     <>
       {app}
+      {showLinuxChrome && (
+        <Suspense fallback={null}>
+          <LinuxWindowChrome />
+        </Suspense>
+      )}
       {Lights && (
         <Suspense fallback={null}>
           <Lights />

@@ -1,14 +1,14 @@
 import type { ProviderList } from "@octo/agent-client";
-import { useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { modelsPatchForSessionChoice } from "../../lib/models";
 import { useHiddenModels, useProviders } from "../../lib/providers";
+import { modelsScopeRequest } from "../../lib/route";
 import { useAppBridge } from "../../state/app";
 import { Select } from "../primitives/Select";
 import { SkeletonList } from "../primitives/Skeleton";
 import { useHarnessSettings } from "./harnessSettings";
-import { UNAVAILABLE_REASON, withAvailability } from "./modelAvailability";
 import { modelOptions, MODEL_ROWS, TIERS_NOTE, type ModelRow } from "./modelRows";
-import { LoadErrorRow, SELECT_W, SaveStatus, SettingsGroup, SettingsRow, UnavailableStatus } from "./parts";
+import { LoadErrorRow, SELECT_W, SaveStatus, SettingsGroup, SettingsRow } from "./parts";
 import { ModelsProblem } from "./ModelsProblem";
 import { ProjectModels } from "./ProjectModels";
 import { ScopePicker, useProjectScope } from "./scope";
@@ -28,8 +28,11 @@ export function ModelsSection(props: { projectId?: string | null }) {
   const bridge = useAppBridge();
   const providers = useProviders(bridge);
   const harness = useHarnessSettings();
-  const { details, update } = useProjectDetails();
-  const [scope, setScope] = useState<Scope>("defaults");
+  const { details, update } = useProjectDetails(props.projectId ?? null);
+  const [scope, setScope] = useState<Scope>(() => (modelsScopeRequest.project ? "project" : "defaults"));
+  useEffect(() => {
+    modelsScopeRequest.project = false;
+  }, []);
   const list = providers.status === "ready" ? providers.list : null;
   // B10: the same scope menu as every per-project section; here it also offers the defaults for new projects.
   const { sorted, project, choose } = useProjectScope(details.status === "ready" ? details.projects : [], props.projectId ?? null);
@@ -101,7 +104,8 @@ function DefaultModelRow({ def, list }: { def: ModelRow; list: ProviderList }) {
   const id = useId();
   const s = harness.get(def.id);
   const value = typeof s?.value === "string" ? s.value : "";
-  const { options, unavailable } = useMemo(() => withAvailability(list, modelOptions(list, new Set(hidden), value), value), [list, hidden, value]);
+  // A model that cannot run says so in the select; the one amber sentence is `ModelsProblem` above the rows.
+  const options = useMemo(() => modelOptions(list, new Set(hidden), value), [list, hidden, value]);
   if (!s) return null;
   const choose = (v: string) => {
     const patch: Record<string, string> = { [def.id]: v };
@@ -127,7 +131,7 @@ function DefaultModelRow({ def, list }: { def: ModelRow; list: ProviderList }) {
       title={def.title}
       htmlFor={id}
       description={s.editable ? def.description : (s.note ?? `Set by the ${s.source}.`)}
-      status={unavailable ? <UnavailableStatus reason={UNAVAILABLE_REASON} saved={<SaveStatus state={saved} />} /> : <SaveStatus state={saved} />}
+      status={<SaveStatus state={saved} />}
       control={
         // The width sits on a wrapper: the select's own `w-full` would win over a `w-64` on it and size it by its text.
         <div className={SELECT_W}>

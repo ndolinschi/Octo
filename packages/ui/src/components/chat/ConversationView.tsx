@@ -11,6 +11,8 @@ import { useNow } from "../../lib/hooks";
 import { useStickToBottom } from "../../lib/useStickToBottom";
 import { useChatSlots } from "../../state/chatSlots";
 import { useProject } from "../../state/project";
+import { useHost } from "../../state/host";
+import { deviceMayWorkspace } from "../../lib/remoteDevice";
 import { useAgentHasStreaming } from "../../state/streamStore";
 import { CHAT, type TabId } from "../../state/workspace/layout";
 import { useSessionScope } from "../../state/session";
@@ -109,6 +111,8 @@ function ConversationBody({ agentId, tab = CHAT, rewindRef }: { agentId: string;
   const ws = useOptionalWorkspace();
   const slots = useChatSlots();
   const bridge = useAppBridge();
+  // A restore reverts files: workspace-class in the harness's remote rules.
+  const canRewind = deviceMayWorkspace(useHost().remoteDevice);
   const { theme, backdrop: appBackdrop, projects } = useAppState();
   const { project, state, running, ensureMessages, projectId, loadFailures, reload } = useProject();
   const agent = state.agents[agentId];
@@ -372,7 +376,7 @@ function ConversationBody({ agentId, tab = CHAT, rewindRef }: { agentId: string;
                       }
                       hideFirstPrompt={!isOrchestrator}
                       onKeepEditing={isOrchestrator ? keepEditing : undefined}
-                      onRewind={isOrchestrator && bridge.rewind ? restoreTo : undefined}
+                      onRewind={isOrchestrator && bridge.rewind && canRewind ? restoreTo : undefined}
                       revealNeeds={isOrchestrator ? revealNeeds : undefined}
                     />
                   </BenchProfile>
@@ -410,7 +414,7 @@ function ConversationBody({ agentId, tab = CHAT, rewindRef }: { agentId: string;
       )}
 
       <div ref={composerRow} className={cn(EDGES, "relative shrink-0", !empty && "pt-2 pb-3")}>
-        <div data-column-edge className={cn("mx-auto w-full", empty ? "max-w-float" : "max-w-measure")}>
+        <div data-column-edge className={"mx-auto w-full max-w-measure"}>
           {isOrchestrator ? (
             <div data-composer-shell={showProjectBar || undefined} className={cn(showProjectBar && "octo-composer-shell p-0.5")}>
               {showProjectBar && (

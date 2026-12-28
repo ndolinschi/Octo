@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 )
 
 func TestPlansAndManualCompaction(t *testing.T) {
@@ -155,5 +156,77 @@ func TestRewindHidesButKeepsAndDropsTheCutTurnsRecords(t *testing.T) {
 	}
 	if _, err := db.Rewind(ctx, 99999); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("unknown message: %v", err)
+	}
+}
+
+func TestPlanWaitingUntilALaterRequest(t *testing.T) {
+	ctx := context.Background()
+	s, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	db, err := s.Create(ctx, NewProject{Name: "p", ModelsJSON: "{}", MaxDepth: 1, OrchestratorModel: "m", Mode: ModePlan})
+	if err != nil {
+		t.Fatal(err)
+	}
+	orch, err := db.RootAgent(ctx, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := func() int64 {
+		m, err := db.AppendMessage(ctx, orch.ID, "user", []byte(`[{"type":"text","text":"go"}]`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m.ID
+	}
+	ended := func(turn int64) {
+		if _, _, err := db.RecordExchange(ctx, Exchange{TurnID: turn, Status: ExchangeCompleted, StartedAt: Now()}, SessionGap); err != nil {
+			t.Fatal(err)
+		}
+	}
+	waits := func(active bool) bool {
+		got, err := db.PlanWaiting(ctx, func(string) bool { return active })
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(got) == 1
+	}
+	turn := request()
+	if _, err := db.AddPlan(ctx, turn, "plan"); err != nil {
+		t.Fatal(err)
+	}
+	if !waits(true) {
+		t.Fatal("the turn that made the plan is finishing: it waits")
+	}
+	ended(turn)
+	if !waits(false) || waits(true) {
+		t.Fatal("after its turn the plan waits, but not while a later turn runs")
+	}
+	ended(request())
+	if waits(false) {
+		t.Fatal("a later request supersedes the plan")
+	}
+
+	// /clear replaces the session: its plan stops waiting, until a new plan is made in it.
+	turn = request()
+	if _, err := db.AddPlan(ctx, turn, "plan"); err != nil {
+		t.Fatal(err)
+	}
+	ended(turn)
+	if _, _, err := db.StartNewSession(ctx, "clear", "sum", "stored", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if waits(false) {
+		t.Fatal("the plan of a cleared session does not wait")
+	}
+	turn = request() // orch is the cleared session's root
+	if _, err := db.AddPlan(ctx, turn, "another"); err != nil {
+		t.Fatal(err)
+	}
+	ended(turn)
+	if !waits(false) {
+		t.Fatal("a plan made in the cleared session afterwards waits")
 	}
 }

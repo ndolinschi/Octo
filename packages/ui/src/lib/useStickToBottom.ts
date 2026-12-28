@@ -1,3 +1,4 @@
+import { reducedMotion } from "./motion";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { isScrollKey, scrollKeyDir, stickDecision } from "./stickDecision";
 
@@ -219,8 +220,7 @@ export function useStickToBottom<T extends HTMLElement>(deps: unknown[], initial
     releasedUpAt.current = Number.NEGATIVE_INFINITY;
     readingTop.current = null;
     const gap = el.scrollHeight - el.scrollTop - el.clientHeight;
-    const animate =
-      smooth && gap > END_TOLERANCE && !window.matchMedia("(prefers-reduced-motion: reduce)").matches && document.documentElement.dataset.motion !== "reduced";
+    const animate = smooth && gap > END_TOLERANCE && !reducedMotion();
     // A long way to go: jump to a screenful above the end and glide only that, so the glide is short (it ends before
     // more content arrives, and a loaded machine does not leave it halfway).
     if (animate && gap > el.clientHeight) el.scrollTop = el.scrollHeight - 2 * el.clientHeight;

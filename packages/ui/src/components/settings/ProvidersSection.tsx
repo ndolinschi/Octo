@@ -1,5 +1,4 @@
 import { SETTING_IDS, type Provider } from "@octo/agent-client";
-import { ChevronRight } from "lucide-react";
 import { Fragment, memo, useCallback, useId, useMemo, useState } from "react";
 import {
   EXPERIMENTAL_TIP,
@@ -114,18 +113,7 @@ export function ProvidersSection() {
                 description={g.foldedNames}
                 className={TOGGLE_ROW}
                 actionRow
-                control={
-                  <Button
-                    variant="quiet"
-                    size="sm"
-                    icon={ChevronRight}
-                    aria-expanded={false}
-                    onClick={() => setExpanded(true)}
-                    className="max-settings:-ml-2 settings:-mr-2"
-                  >
-                    Show
-                  </Button>
-                }
+                control={<RowToggle open={false} label="more providers" onToggle={() => setExpanded(true)} />}
               />
             ) : (
               g.providers.map((provider) => (
