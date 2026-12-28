@@ -71,6 +71,14 @@ func resizePTY(master *os.File, cols, rows uint16) error {
 	return ioctlErr
 }
 
+// notifyPTYResize tells the foreground session to re-read winsize (macOS often ignores ioctl-only updates).
+func notifyPTYResize(cmd *exec.Cmd) {
+	if cmd == nil || cmd.Process == nil {
+		return
+	}
+	_ = cmd.Process.Signal(syscall.SIGWINCH)
+}
+
 func attachPTY(cmd *exec.Cmd, slave *os.File) {
 	cmd.Stdin = slave
 	cmd.Stdout = slave

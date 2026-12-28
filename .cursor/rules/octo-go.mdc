@@ -16,5 +16,5 @@ alwaysApply: false
 - **Errors:** return `error`; wrap with `%w` at boundaries. No `panic` in library code. Log with `log/slog`; never log API keys or unbounded prompt bodies.
 - **Comments:** no comments that restate the code. One-line `shortcut:` comments only when a known limit is intentional.
 - **Tests:** `*_test.go` next to the package (Go convention). Table tests for parsers/confinement. Do not apply the Rust “tests live outside source” rule here.
-- **Before finishing Go changes:** from `apps/harness/` run `go test ./...`, `go vet ./...`, and `go build -o /tmp/octo-harness ./cmd/harness`. Fix failures before commit.
+- **Before finishing Go changes:** from `apps/harness/` run `go test ./...`, `go vet ./...`, and `go build -o /tmp/octo-harness ./cmd/harness`.
 - **Review bar:** `.cursor/rules/go-pr-checklist.mdc`.

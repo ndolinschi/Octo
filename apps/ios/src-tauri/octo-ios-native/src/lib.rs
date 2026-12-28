@@ -208,7 +208,7 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
                 discovery_listener_registered: AtomicBool::new(false),
             };
             #[cfg(not(target_os = "ios"))]
-            let native = {
+            let native: OctoIosNative<R> = {
                 let _ = api;
                 OctoIosNative {
                     _marker: PhantomData,

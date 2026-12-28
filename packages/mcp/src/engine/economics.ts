@@ -216,6 +216,11 @@ export function computeCliffAwareCostUsd(
   cliffTokens = 200_000,
   cliffInMult = 2.0,
   cliffOutMult = 1.5,
+  cacheOptions?: {
+    cache_write_enabled?: boolean;
+    cache_write_multiplier?: number;
+    warm_cache?: boolean;
+  },
 ): [number, boolean] {
   const pair = rates[tier] ?? rates[2] ?? [15, 75];
   let inR = pair[0];
@@ -226,7 +231,18 @@ export function computeCliffAwareCostUsd(
     inR *= cliffInMult;
     outR *= cliffOutMult;
   }
-  const cost = ((cachedPrefixTokens * cacheReadMult + uncachedInputTokens) * inR) / 1e6 + ((outputTokens + reasoningTokens) * outR) / 1e6;
+  const cacheWriteEnabled = cacheOptions?.cache_write_enabled ?? true;
+  const writeMult = cacheOptions?.cache_write_multiplier ?? 1.25;
+  const warmCache = cacheOptions?.warm_cache ?? cachedPrefixTokens > 0;
+  let inCost: number;
+  if (cacheWriteEnabled) {
+    const cachedRate = cachedPrefixTokens * cacheReadMult;
+    const uncachedMult = warmCache ? 1.0 : writeMult;
+    inCost = ((cachedRate + uncachedInputTokens * uncachedMult) * inR) / 1e6;
+  } else {
+    inCost = (totalIn * inR) / 1e6;
+  }
+  const cost = inCost + ((outputTokens + reasoningTokens) * outR) / 1e6;
   return [cost, crossed];
 }
 

@@ -20,7 +20,7 @@
     "format": "prettier --write --ignore-path ../../.prettierignore \"src/**/*.ts\" \"*.json\""
   },
   "devDependencies": {
-    "tsx": "^4.20.5",
+    "tsx": "^4.23.16",
     "typescript": "~6.0.3"
   }
 }
