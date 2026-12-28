@@ -113,7 +113,7 @@ func newProvEnv(t *testing.T, key string, agents ...map[string]any) *provEnv {
 		defer cancel()
 		_ = orch.Shutdown(c)
 	})
-	svc := project.NewService(store, hub, orch, project.Defaults{Models: config.BuiltinModels(), MaxDepth: config.DefaultMaxDepth},
+	svc := project.NewService(store, hub, orch, project.Defaults{Models: config.BuiltinModels(), MaxDepth: config.DefaultMaxDepth, Access: projectstore.AccessFull},
 		project.WithACPAgents(prov), project.WithProviders(prov))
 	svcRef.Store(svc)
 	mgr := settings.New(settings.Options{

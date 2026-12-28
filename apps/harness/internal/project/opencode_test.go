@@ -22,7 +22,7 @@ func TestOpenCodeModelsValidationAndTierAlignment(t *testing.T) {
 	notes := project.NewNotes(store, hub)
 	orch := orchestrator.New(store, hub, notes, orchestrator.Options{})
 	t.Cleanup(func() { _ = orch.Shutdown(context.Background()) })
-	svc := project.NewService(store, hub, orch, project.Defaults{Models: config.BuiltinModels(), MaxDepth: 3})
+	svc := project.NewService(store, hub, orch, project.Defaults{Models: config.BuiltinModels(), MaxDepth: 3, Access: projectstore.AccessFull})
 
 	for _, bad := range []config.Models{
 		{Orchestrator: "opencode:"},

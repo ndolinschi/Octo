@@ -237,7 +237,7 @@ func (d *DB) init(ctx context.Context, in NewProject) error {
 	_, err := d.sql.ExecContext(ctx,
 		`INSERT INTO project (id, name, description, instructions, models_json, max_depth, created_at, updated_at, budget_usd, access, memory_json, network, network_private, mode)
 		 VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		in.Name, in.Description, in.Instructions, in.ModelsJSON, in.MaxDepth, now, now, in.BudgetUSD, orFull(in.Access), orEmptyJSON(in.MemoryJSON),
+		in.Name, in.Description, in.Instructions, in.ModelsJSON, in.MaxDepth, now, now, in.BudgetUSD, orSupervised(in.Access), orEmptyJSON(in.MemoryJSON),
 		orNetworkOff(in.Network), in.NetworkPrivate, orAgentMode(in.Mode))
 	if err != nil {
 		return err

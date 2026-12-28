@@ -10,7 +10,7 @@
     "preview": "vite preview",
     "sidecar": "bash ../../scripts/build-sidecar.sh",
     "tauri": "tauri",
-    "lint": "tsc --noEmit && eslint .",
+    "lint": "tsc --noEmit && eslint . --max-warnings 1",
     "test": "node --import tsx --test \"src/**/*.test.ts\"",
     "format:check": "prettier --check --ignore-path ../../.prettierignore \"src/**/*.{ts,tsx,css}\" \"*.json\" \"*.ts\"",
     "format": "prettier --write --ignore-path ../../.prettierignore \"src/**/*.{ts,tsx,css}\" \"*.json\" \"*.ts\""

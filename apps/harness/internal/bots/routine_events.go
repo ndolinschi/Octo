@@ -53,6 +53,12 @@ func validateEventFilter(filter map[string]string) error {
 // own events never start its own routines (sourceBotID), so a routine cannot
 // re-trigger itself; the scheduler's hourly limits cap longer cycles.
 func (s *Service) raiseEvent(ctx context.Context, eventType, sourceBotID string, attrs map[string]string) {
+	s.watchMu.Lock()
+	stopped := s.watchStopped
+	s.watchMu.Unlock()
+	if stopped || ctx.Err() != nil {
+		return
+	}
 	if attrs == nil {
 		attrs = map[string]string{}
 	}

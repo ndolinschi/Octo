@@ -89,12 +89,12 @@ const (
 	AccessFull        = "full"
 )
 
-func orFull(a string) string {
+func orSupervised(a string) string {
 	switch a {
-	case AccessSupervised, AccessAcceptEdits:
+	case AccessSupervised, AccessAcceptEdits, AccessFull:
 		return a
 	default:
-		return AccessFull
+		return AccessSupervised
 	}
 }
 

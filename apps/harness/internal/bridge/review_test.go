@@ -76,7 +76,7 @@ func newReviewEnv(t *testing.T, supervised bool, prs ...reviewtest.PR) *reviewEn
 		defer cancel()
 		_ = orch.Shutdown(ctx)
 	})
-	defaults := project.Defaults{Models: config.DefaultModels(), MaxDepth: config.DefaultMaxDepth}
+	defaults := project.Defaults{Models: config.DefaultModels(), MaxDepth: config.DefaultMaxDepth, Access: projectstore.AccessFull}
 	if supervised {
 		defaults.Access = projectstore.AccessSupervised
 	}

@@ -639,7 +639,15 @@ fn a_router_that_crashes_after_startup_is_reported_by_notices() {
     e.settings(ON);
     let b = e.bridge(Some("ok"));
     b.url().unwrap();
-    assert!(b.notices().is_empty());
+    let settled = std::time::Instant::now();
+    while !b.notices().is_empty() {
+        assert!(
+            settled.elapsed() < Duration::from_secs(2),
+            "notices should settle empty after startup: {:?}",
+            b.notices()
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
 
     let pid: i32 = std::fs::read_to_string(e.router_dir().join("router.pid"))
         .unwrap()

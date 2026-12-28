@@ -76,7 +76,7 @@ func buildUsageStack(t *testing.T, priceFile string, lenient bool, oo orchestrat
 		defer cancel()
 		_ = orch.Shutdown(ctx)
 	})
-	svc := project.NewService(store, hub, orch, project.Defaults{Models: config.DefaultModels(), MaxDepth: config.DefaultMaxDepth},
+	svc := project.NewService(store, hub, orch, project.Defaults{Models: config.DefaultModels(), MaxDepth: config.DefaultMaxDepth, Access: projectstore.AccessFull},
 		project.WithPrices(table))
 	srv := httptest.NewServer(bridge.New(svc, notes, project.NewFiles(store, hub),
 		bridge.WithPlugins(reg), bridge.WithLimits(lim)))

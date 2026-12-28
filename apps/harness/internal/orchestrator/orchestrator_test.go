@@ -63,7 +63,7 @@ func newRigAt(t *testing.T, dir string, llm http.Handler, opts orchestrator.Opti
 		defer cancel()
 		_ = orch.Shutdown(ctx)
 	})
-	svc := project.NewService(store, hub, orch, project.Defaults{Models: config.DefaultModels(), MaxDepth: 3},
+	svc := project.NewService(store, hub, orch, project.Defaults{Models: config.DefaultModels(), MaxDepth: 3, Access: projectstore.AccessFull},
 		project.WithPrices(opts.Prices), project.WithRouter(opts.Router))
 	return &rig{store: store, hub: hub, orch: orch, svc: svc, notes: notes}
 }

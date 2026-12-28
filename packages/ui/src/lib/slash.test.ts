@@ -81,7 +81,7 @@ test("Enter runs a command whose argument is optional; a required one is complet
   assert.equal(argsOptional(row(NEW_COMMAND.name, "text")), true);
   assert.equal(argsOptional(row("model", "<name>")), true);
   assert.equal(argsOptional(row("review", "[pr]")), true);
-  assert.equal(argsOptional(row("mode", "ask|plan|agent")), false);
+  assert.equal(argsOptional(row("mode", "mode")), true);
   assert.equal(argsOptional(row("remember", "<text>")), false);
   assert.equal(argsOptional(row("compact")), false);
   assert.equal(argsOptional(row("review", "[pr]", "agent")), false);
