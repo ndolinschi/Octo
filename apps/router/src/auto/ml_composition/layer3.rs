@@ -308,6 +308,12 @@ pub struct SessionState {
     pub avg_new_tokens_per_turn: u32,
     pub avg_out_tokens_per_turn: u32,
     pub turns_since_last_action: u32,
+    pub cache_ttl: super::short_session::CacheTtl,
+    pub min_cache_prefix_tokens: u64,
+    pub declared_short_task: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub expected_turns_hint: Option<u32>,
+    pub turn_index: u32,
 }
 
 impl SessionState {
@@ -576,23 +582,67 @@ pub struct CliffCostInput {
     pub cache_read_mult: f64,
     pub cliff_in_mult: f64,
     pub cliff_out_mult: f64,
+    pub cache_write_enabled: bool,
+    pub cache_write_multiplier: f64,
+    pub warm_cache: bool,
+}
+
+impl CliffCostInput {
+    #[allow(clippy::too_many_arguments)]
+    pub fn legacy_tier2(
+        tier: u8,
+        cached_prefix_tokens: u32,
+        uncached_input_tokens: u32,
+        output_tokens: u32,
+        reasoning_tokens: u32,
+        cliff_tokens: u32,
+        cache_read_mult: f64,
+        cliff_in_mult: f64,
+        cliff_out_mult: f64,
+    ) -> Self {
+        Self {
+            tier,
+            cached_prefix_tokens,
+            uncached_input_tokens,
+            output_tokens,
+            reasoning_tokens,
+            cliff_tokens,
+            cache_read_mult,
+            cliff_in_mult,
+            cliff_out_mult,
+            cache_write_enabled: true,
+            cache_write_multiplier: 1.25,
+            warm_cache: cached_prefix_tokens > 0,
+        }
+    }
 }
 
 pub fn compute_cliff_aware_cost_usd(input: &CliffCostInput) -> (f64, bool) {
     let tier = input.tier.min(2) as usize;
     let (mut in_r, mut out_r) = STANDARD_3TIER_RATES[tier];
-    let total_in = input
-        .cached_prefix_tokens
-        .saturating_add(input.uncached_input_tokens);
-    let crossed = total_in > input.cliff_tokens;
+    let total_in = u64::from(
+        input
+            .cached_prefix_tokens
+            .saturating_add(input.uncached_input_tokens),
+    );
+    let crossed = total_in > u64::from(input.cliff_tokens);
     if crossed {
         in_r *= input.cliff_in_mult;
         out_r *= input.cliff_out_mult;
     }
-    let cost = (f64::from(input.cached_prefix_tokens) * input.cache_read_mult
-        + f64::from(input.uncached_input_tokens))
-        * in_r
-        / 1e6
-        + f64::from(input.output_tokens.saturating_add(input.reasoning_tokens)) * out_r / 1e6;
+    let in_cost = if input.cache_write_enabled {
+        let cached_rate = f64::from(input.cached_prefix_tokens) * input.cache_read_mult;
+        let write_mult = if input.warm_cache {
+            1.0
+        } else {
+            input.cache_write_multiplier
+        };
+        let uncached_rate = f64::from(input.uncached_input_tokens) * write_mult;
+        (cached_rate + uncached_rate) * in_r / 1e6
+    } else {
+        total_in as f64 * in_r / 1e6
+    };
+    let out_tok = u64::from(input.output_tokens.saturating_add(input.reasoning_tokens));
+    let cost = in_cost + out_tok as f64 * out_r / 1e6;
     (cost, crossed)
 }

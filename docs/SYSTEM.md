@@ -1,12 +1,8 @@
 # Octo at run time
 
-For someone who operates or debugs Octo: what starts in which order, what happens when a part is missing, the HTTP + SSE
-API by area, where the data is, what runs in the background, the limits, and where to look when something goes wrong.
-The parts, flows and module map are in [`ARCHITECTURE.md`](ARCHITECTURE.md); this page does not repeat them.
+Runtime view for operators and debuggers: start-up order, failure modes, HTTP and SSE API areas, data model, background work, limits, and diagnostics. Parts and flows stay in [`ARCHITECTURE.md`](ARCHITECTURE.md).
 
-Written on 2026-11-22 from the code (`apps/harness/cmd/harness/serve.go`, `apps/desktop/src-tauri/sidecar/src/bridge.rs`,
-`apps/router/src/proxy/mod.rs` and the packages they call). Timings and caps are the constants in the code; the file is
-named beside each. Only Linux was run.
+Timings and caps match named constants in code (Linux runs unless noted).
 
 Contents: [Start-up](#start-up) · [Shutdown](#shutdown) · [Failure modes](#failure-modes) · [API surface](#api-surface) ·
 [Event stream](#event-stream) · [Data model](#data-model) · [Background work](#background-work) ·

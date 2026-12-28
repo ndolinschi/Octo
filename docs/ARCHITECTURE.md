@@ -1,10 +1,6 @@
 # Octo architecture
 
-The system overview: what runs, who starts whom, how a request travels, which module does what, and the rules every part
-keeps. It describes the code in the working tree. It was rebuilt on 2026-11-22 from the code and from tools run against it
-(`go list`, `cargo metadata`, an import graph of the TypeScript packages, line counts); the earlier passes of 2026-11-11 and
-2026-11-19 are kept where they were still accurate. Where a design spec and the code disagree, the code is described (the
-specs are not part of this repository). Anything not checked says **not verified**.
+System overview: processes, data paths, request flows, module map, env vars, and verification status. This file tracks the working tree. When an external spec and the code disagree, this file follows the code. Unchecked items say **not verified**.
 
 Companion documents:
 
@@ -647,11 +643,7 @@ The helper scripts in `apps/router/scripts/` (`claude-code-env.sh`, `claude-code
 
 ## Status
 
-Summary of what is implemented and what CI and local scripts exercise. **Verified in CI** means the automated
-gates in [Gates](#gates-and-scripts). **Verified here** means this build environment: scripted agents, the mock model, the
-fake router, a real router with a mock upstream, demo data and Playwright on Linux. Many paths are **not verified** with a
-real vendor agent CLI, the Tauri shell on macOS, WebKit, or production installs. Run the suites yourself before relying on
-a row that says "not verified".
+What is implemented and what CI or local scripts exercise. **Verified in CI** means a gate in `.github/workflows/`. **Verified here** means mock or scripted agents, demo data, or Playwright on Linux in a maintainer run. Rows marked **not verified** need your own run with real CLIs, macOS/WebKit, or production installs.
 
 | Area | State | Verified here | Not verified |
 | --- | --- | --- | --- |
@@ -710,23 +702,7 @@ a row that says "not verified".
 
 ## Gates and scripts
 
-| Area | Gate (from the repo root unless stated) |
-| --- | --- |
-| Router | `cargo fmt --check`, `cargo clippy -p octo --all-targets -- -D warnings`, `cargo test -p octo` |
-| Harness | `cd apps/harness && gofmt -l . && go vet ./... && go test -race ./...` (CI runs `gofmt`, `go vet`, `go test -race`, `go build`) |
-| Dependency audit (`audit` job of harness.yml) | `cd apps/harness && go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...`; `cargo audit` and `cargo audit --file apps/desktop/src-tauri/Cargo.lock` (ignores with reasons in `.cargo/audit.toml`); `pnpm audit --prod`. Dependabot (`.github/dependabot.yml`) opens weekly grouped updates |
-| agent-client | `pnpm --filter @octo/agent-client lint`, `... test`, `... format:check` |
-| ui | `pnpm --filter @octo/ui lint`, `... test`, `... format:check`; `node packages/ui/scripts/spacing-audit.mjs --url http://localhost:1420` against a dev server must print `total=0` |
-| desktop | `pnpm --filter @octo/desktop lint`, `... test`, `... build`; `node scripts/check-bundle-size.mjs` after the build |
-| web | `pnpm --filter @octo/web test`, `... build` (CI runs both) |
-| whole frontend | `pnpm lint` (tsc, eslint, `scripts/check-cycles.mjs`), `pnpm format:check`, `pnpm test:scripts` (also `scripts/workflows-pinned.test.mjs`: every action in `.github/workflows` is pinned to a commit SHA with its tag in a comment; `dtolnay/rust-toolchain` then names its `toolchain` explicitly) |
-| Browser scripts (not in CI; need a dev server and Playwright) | `node packages/ui/scripts/<name>.mjs --url http://localhost:1420` for `spacing-audit`, `flicker`, `layout-shift`, `project-switch` (changing project), `scroll-on-send`, `file-open-stability`, `frame-colours`, ...; `node apps/desktop/scripts/traffic-lights.mjs` (the macOS title bar geometry, on `?demo=1&titlebar=mac`) |
-| Shell | `cd apps/desktop/src-tauri && cargo test -p octo-sidecar`; `cargo check` needs the sidecar binaries and WebKitGTK |
-| macOS (`macos` job of desktop.yml) | `pnpm --filter @octo/desktop build` and `test`, `cd apps/harness && go vet ./... && go test ./...`, `cargo check` and `cargo test -p octo-sidecar` in `apps/desktop/src-tauri` on `macos-latest` |
-| End to end (`e2e` job of harness.yml) | `bash apps/harness/scripts/e2e-acp-orchestrator.sh`, `e2e-router.sh` (needs `cargo build -p octo` first), `e2e-v7.sh`, `e2e-accounts.sh` (accounts of the scripted agent; ports 8840 and 8841 move on when busy), `e2e-bots.sh` (Hub bot, spokes, skills, threads, cron and webhook routines, library, persistence across a restart; mock model); `pnpm test:dev-sh` |
-| Not in CI (manual, scripted) | `bash apps/harness/scripts/e2e-parity.sh`, `e2e-remote.sh`, `e2e-sessions.sh` (fixed ports); `apps/web/scripts/phone-flow.sh` |
-| Live (needs accounts) | `bash apps/harness/scripts/test-subscriptions.sh [agent ...]` (or `all`) |
+Automated gates are defined in `.github/workflows/` (`ci.yml`, `harness.yml`, `desktop.yml`). Root scripts: `pnpm lint`, `pnpm test`, `pnpm format:check`, `pnpm test:dev-sh`. Scripted e2e lives under `apps/harness/scripts/`. Playwright UI scripts under `packages/ui/scripts/` are manual unless a workflow names them.
 
-Every harness started by a test or script sets `HARNESS_NO_BUILTIN_PLUGINS=1` so it never probes or starts a real
-agent CLI.
+Every harness started by a test or script sets `HARNESS_NO_BUILTIN_PLUGINS=1` so it never probes or starts a real agent CLI.
 
