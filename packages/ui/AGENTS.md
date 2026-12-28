@@ -1,11 +1,6 @@
-# `@octo/ui` — agent instructions
+# `@octo/ui` agent instructions
 
-Shared React UI (React 19, Tailwind 4, Monaco). Read first:
-
-- [`ARCHITECTURE.md`](./ARCHITECTURE.md) — layers, allowed imports, providers, lazy boundary, known debt.
-- [`COMPONENTS.md`](./COMPONENTS.md) — the component library (primitives and shared composites, who uses each), design tokens, the tool-tab anatomy, how to add a tool tab or a card, what each check script verifies.
-- [`.cursor/rules/octo-typescript.mdc`](../../.cursor/rules/octo-typescript.mdc) — how to write TS/TSX here.
-- [`ARCHITECTURE.md`](./ARCHITECTURE.md) and [`COMPONENTS.md`](./COMPONENTS.md) — layout and component library.
+Shared React UI (React 19, Tailwind 4, Monaco). Read [`ARCHITECTURE.md`](./ARCHITECTURE.md), [`COMPONENTS.md`](./COMPONENTS.md), and [`.cursor/rules/octo-typescript.mdc`](../../.cursor/rules/octo-typescript.mdc).
 
 ## Commands
 
