@@ -58,7 +58,7 @@ func newSettingsEnv(t *testing.T, loopbackBind bool) *settingsEnv {
 		defer cancel()
 		_ = orch.Shutdown(ctx)
 	})
-	svc := project.NewService(store, hub, orch, project.Defaults{Models: config.BuiltinModels(), MaxDepth: config.DefaultMaxDepth})
+	svc := project.NewService(store, hub, orch, project.Defaults{Models: config.BuiltinModels(), MaxDepth: config.DefaultMaxDepth, Access: projectstore.AccessFull})
 	mgr := settings.New(settings.Options{
 		DataDir: dir, ValidateModels: svc.ValidateModels,
 		Lookup: func(string) (string, bool) { return "", false },

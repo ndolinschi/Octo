@@ -75,7 +75,7 @@ func newACPEnv(t *testing.T, flags map[string]string, tune func(*orchestrator.Op
 		defer cancel()
 		_ = orch.Shutdown(ctx)
 	})
-	svc := project.NewService(store, hub, orch, project.Defaults{Models: config.DefaultModels(), MaxDepth: config.DefaultMaxDepth},
+	svc := project.NewService(store, hub, orch, project.Defaults{Models: config.DefaultModels(), MaxDepth: config.DefaultMaxDepth, Access: projectstore.AccessFull},
 		project.WithACPAgents(reg))
 	srv := httptest.NewServer(bridge.New(svc, notes, project.NewFiles(store, hub),
 		append([]bridge.Option{bridge.WithMCP(orch.MCPHandler(bridge.Version)), bridge.WithPlugins(reg)}, bridgeOpts...)...))

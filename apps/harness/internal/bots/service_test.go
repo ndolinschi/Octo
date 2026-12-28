@@ -190,7 +190,7 @@ func newBotsTestRig(t *testing.T, llmFn func(req capturedLLMReq, idx int) ([]map
 		t.Fatalf("new bots service: %v", err)
 	}
 	orch.SetSessionExtension(svc)
-	t.Cleanup(svc.Stop)
+	t.Cleanup(func() { _ = svc.Close() })
 
 	return &botsTestRig{
 		dir:       dir,
@@ -202,6 +202,19 @@ func newBotsTestRig(t *testing.T, llmFn func(req capturedLLMReq, idx int) ([]map
 		comp:      comp,
 		svc:       svc,
 		llm:       llm,
+	}
+}
+
+// Finish waits for in-flight routine work and stops the bots service before the
+// test function returns (use `defer rig.Finish(t)` right after newBotsTestRig).
+func (r *botsTestRig) Finish(t *testing.T) {
+	t.Helper()
+	if r == nil || r.svc == nil {
+		return
+	}
+	r.svc.Scheduler().Wait()
+	if err := r.svc.Close(); err != nil {
+		t.Errorf("bots service close: %v", err)
 	}
 }
 
@@ -1497,5 +1510,35 @@ func TestCreateLibraryItemValidation(t *testing.T) {
 		PreviewURL: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGBgAAAABQABpfZFQAAAAABJRU5ErkJggg==",
 	}); err != nil {
 		t.Fatalf("valid raster preview rejected: %v", err)
+	}
+}
+
+func TestServiceCloseStopsHostWatcher(t *testing.T) {
+	rig := newBotsTestRig(t, nil)
+	ctx := context.Background()
+	if err := rig.svc.EnsureHostProject(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := rig.svc.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	rig.svc.watchMu.Lock()
+	started := rig.svc.watchRunning
+	rig.svc.watchMu.Unlock()
+	if !started {
+		t.Fatal("expected host watcher to be running after Start")
+	}
+	if err := rig.svc.Close(); err != nil {
+		t.Fatal(err)
+	}
+	rig.svc.watchMu.Lock()
+	running := rig.svc.watchRunning
+	stopped := rig.svc.watchStopped
+	rig.svc.watchMu.Unlock()
+	if running {
+		t.Fatal("host watcher still marked running after Close")
+	}
+	if !stopped {
+		t.Fatal("watchStopped not set after Close")
 	}
 }

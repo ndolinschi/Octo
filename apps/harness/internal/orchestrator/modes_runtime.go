@@ -134,10 +134,9 @@ func mapACPModeToCanonical(nativeID string) string {
 	}
 }
 
-// canonicalizeDisplayedMode turns a stored session mode ("" or legacy "agent")
-// into the canonical display mode ID for the mode picker, honoring project.access
-// when legacy "agent" is in effect.
-func canonicalizeDisplayedMode(storedMode, projectMode, projectAccess string) string {
+// effectiveSessionMode resolves the built-in session mode used for display and
+// approval enforcement when the stored mode is empty or legacy "agent".
+func effectiveSessionMode(storedMode, projectMode, projectAccess string) string {
 	m := storedMode
 	if m == "" {
 		m = projectMode
@@ -148,11 +147,17 @@ func canonicalizeDisplayedMode(storedMode, projectMode, projectAccess string) st
 		case projectstore.AccessAcceptEdits:
 			return modes.ModeAcceptEdits
 		case projectstore.AccessFull:
-			return modes.ModeDefault
+			return modes.ModeBypass
 		default:
 			return modes.ModeDefault
 		}
 	default:
 		return m
 	}
+}
+
+// canonicalizeDisplayedMode turns a stored session mode into the canonical
+// display mode ID for the mode picker.
+func canonicalizeDisplayedMode(storedMode, projectMode, projectAccess string) string {
+	return effectiveSessionMode(storedMode, projectMode, projectAccess)
 }

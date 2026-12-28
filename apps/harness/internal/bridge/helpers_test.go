@@ -69,7 +69,7 @@ func newEnvWith(t *testing.T, gate chan struct{}, reg *plugins.Registry, opts ..
 		defer cancel()
 		_ = orch.Shutdown(ctx)
 	})
-	svc := project.NewService(store, hub, orch, project.Defaults{Models: config.DefaultModels(), MaxDepth: config.DefaultMaxDepth})
+	svc := project.NewService(store, hub, orch, project.Defaults{Models: config.DefaultModels(), MaxDepth: config.DefaultMaxDepth, Access: projectstore.AccessFull})
 	srv := httptest.NewServer(bridge.New(svc, notes, project.NewFiles(store, hub), append([]bridge.Option{bridge.WithPlugins(reg)}, opts...)...))
 	t.Cleanup(srv.Close)
 	return &env{url: srv.URL, gate: gate, store: store, dir: dataDir}

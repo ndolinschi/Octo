@@ -82,7 +82,7 @@ func TestHTTPMiddlewareScrubsSecretsAndBypassesExtensionsAndSSE(t *testing.T) {
 	notes := project.NewNotes(store, hub)
 	orch := orchestrator.New(store, hub, notes, orchestrator.Options{EventBus: bus, Middleware: pipe})
 	defer func() { _ = orch.Shutdown(context.Background()) }()
-	svc := project.NewService(store, hub, orch, project.Defaults{Models: config.DefaultModels(), MaxDepth: config.DefaultMaxDepth})
+	svc := project.NewService(store, hub, orch, project.Defaults{Models: config.DefaultModels(), MaxDepth: config.DefaultMaxDepth, Access: projectstore.AccessFull})
 
 	const tok = "secret-bearer-token-abcdef"
 	srv := httptest.NewServer(bridge.New(
@@ -197,7 +197,7 @@ func TestExtensionRoutesErrorsAndSSEAuth(t *testing.T) {
 	notes := project.NewNotes(store, hub)
 	orch := orchestrator.New(store, hub, notes, orchestrator.Options{EventBus: bus, Middleware: pipe})
 	t.Cleanup(func() { _ = orch.Shutdown(context.Background()) })
-	svc := project.NewService(store, hub, orch, project.Defaults{Models: config.DefaultModels(), MaxDepth: config.DefaultMaxDepth})
+	svc := project.NewService(store, hub, orch, project.Defaults{Models: config.DefaultModels(), MaxDepth: config.DefaultMaxDepth, Access: projectstore.AccessFull})
 
 	const tok = "secret-bearer-token-abcdef"
 	srv := httptest.NewServer(bridge.New(
@@ -280,7 +280,7 @@ func TestHTTPMiddlewareCannotSmuggleMethodOrPath(t *testing.T) {
 	notes := project.NewNotes(store, hub)
 	orch := orchestrator.New(store, hub, notes, orchestrator.Options{EventBus: bus, Middleware: pipe})
 	t.Cleanup(func() { _ = orch.Shutdown(context.Background()) })
-	svc := project.NewService(store, hub, orch, project.Defaults{Models: config.DefaultModels(), MaxDepth: config.DefaultMaxDepth})
+	svc := project.NewService(store, hub, orch, project.Defaults{Models: config.DefaultModels(), MaxDepth: config.DefaultMaxDepth, Access: projectstore.AccessFull})
 	settingsMgr := settings.New(settings.Options{DataDir: dataDir, ValidateModels: svc.ValidateModels})
 
 	projName := "seed-project"
@@ -462,7 +462,7 @@ func TestHTTPResponseAbort(t *testing.T) {
 	notes := project.NewNotes(store, hub)
 	orch := orchestrator.New(store, hub, notes, orchestrator.Options{EventBus: bus, Middleware: pipe})
 	t.Cleanup(func() { _ = orch.Shutdown(context.Background()) })
-	svc := project.NewService(store, hub, orch, project.Defaults{Models: config.DefaultModels(), MaxDepth: config.DefaultMaxDepth})
+	svc := project.NewService(store, hub, orch, project.Defaults{Models: config.DefaultModels(), MaxDepth: config.DefaultMaxDepth, Access: projectstore.AccessFull})
 
 	const tok = "secret-bearer-token-abcdef"
 	srv := httptest.NewServer(bridge.New(
@@ -572,7 +572,7 @@ func TestHTTPMiddlewareBypassesSecretBearingRoutes(t *testing.T) {
 		Middleware: pipe,
 	})
 	t.Cleanup(func() { _ = orch.Shutdown(context.Background()) })
-	svc := project.NewService(store, hub, orch, project.Defaults{Models: config.DefaultModels(), MaxDepth: config.DefaultMaxDepth})
+	svc := project.NewService(store, hub, orch, project.Defaults{Models: config.DefaultModels(), MaxDepth: config.DefaultMaxDepth, Access: projectstore.AccessFull})
 	settingsMgr := settings.New(settings.Options{DataDir: dataDir, ValidateModels: svc.ValidateModels})
 
 	botsStore, err := bots.OpenStore(dataDir)

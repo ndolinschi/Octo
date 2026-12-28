@@ -429,6 +429,7 @@ func TestMaxConcurrentAndEnabledEnforced(t *testing.T) {
 // F4: event routines fire on bot events, never on the routine's own bot, and need a supported event_type.
 func TestEventRoutinesFire(t *testing.T) {
 	rig := newBotsTestRig(t, nil)
+	defer rig.Finish(t)
 	ctx := context.Background()
 	alpha, _ := rig.svc.CreateBot(ctx, CreateBotInput{Name: "Alpha", Slug: "alpha"})
 	beta, _ := rig.svc.CreateBot(ctx, CreateBotInput{Name: "Beta", Slug: "beta"})

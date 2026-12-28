@@ -34,7 +34,7 @@ func newProjectTestService(t *testing.T, opts ...project.ServiceOption) *project
 	notes := project.NewNotes(store, hub)
 	orch := orchestrator.New(store, hub, notes, orchestrator.Options{})
 	t.Cleanup(func() { _ = orch.Shutdown(context.Background()) })
-	return project.NewService(store, hub, orch, project.Defaults{Models: config.BuiltinModels(), MaxDepth: 3}, opts...)
+	return project.NewService(store, hub, orch, project.Defaults{Models: config.BuiltinModels(), MaxDepth: 3, Access: projectstore.AccessFull}, opts...)
 }
 
 func TestLimitFallbackValidationAndPersistence(t *testing.T) {
@@ -158,7 +158,7 @@ func TestLimitFallbackDefaultsCloneAndModelsUnavailable(t *testing.T) {
 		},
 	}}
 	svc := newProjectTestService(t, project.WithACPAgents(agents), project.WithProviders(prov))
-	dSvc := project.NewService(nil, nil, nil, project.Defaults{Models: m, MaxDepth: 3})
+	dSvc := project.NewService(nil, nil, nil, project.Defaults{Models: m, MaxDepth: 3, Access: projectstore.AccessFull})
 	gotDef := dSvc.Defaults()
 	gotDef.Models.LimitFallback[0] = "mutated"
 	if dSvc.Defaults().Models.LimitFallback[0] != "acp:copilot" {

@@ -128,6 +128,7 @@ func BenchmarkSSEBurst(b *testing.B) {
 	svc := project.NewService(store, hub, nil, project.Defaults{
 		Models:   config.DefaultModels(),
 		MaxDepth: config.DefaultMaxDepth,
+		Access:   projectstore.AccessFull,
 	})
 	srv := httptest.NewServer(bridge.New(svc, nil, nil))
 	defer srv.Close()

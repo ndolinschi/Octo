@@ -65,14 +65,15 @@ func newACPRigOpts(t *testing.T, llm http.Handler, mut func(*orchestrator.Option
 		defer cancel()
 		_ = orch.Shutdown(ctx)
 	})
-	svc := project.NewService(store, hub, orch, project.Defaults{Models: config.DefaultModels(), MaxDepth: 3})
+	svc := project.NewService(store, hub, orch, project.Defaults{Models: config.DefaultModels(), MaxDepth: 3, Access: projectstore.AccessFull})
 	return &rig{store: store, hub: hub, orch: orch, svc: svc}
 }
 
 func (r *rig) projectAt(t *testing.T, dir string) string {
 	t.Helper()
 	name := "p"
-	p, err := r.svc.Create(context.Background(), project.Input{Name: &name, Folders: &[]project.FolderInput{{Path: dir}}})
+	full := projectstore.AccessFull
+	p, err := r.svc.Create(context.Background(), project.Input{Name: &name, Folders: &[]project.FolderInput{{Path: dir}}, Access: &full})
 	if err != nil {
 		t.Fatal(err)
 	}

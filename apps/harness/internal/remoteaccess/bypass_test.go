@@ -56,7 +56,7 @@ func newLiveRig(t *testing.T) *liveRig {
 		defer cancel()
 		_ = orch.Shutdown(ctx)
 	})
-	svc := project.NewService(store, hub, orch, project.Defaults{Models: config.DefaultModels(), MaxDepth: 3})
+	svc := project.NewService(store, hub, orch, project.Defaults{Models: config.DefaultModels(), MaxDepth: 3, Access: projectstore.AccessFull})
 	files := project.NewFiles(store, hub)
 	local := httptest.NewServer(bridge.New(svc, notes, files, bridge.WithAPIToken("local-tok"), bridge.WithModesStore(ms)))
 	t.Cleanup(local.Close)
