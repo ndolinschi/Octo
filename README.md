@@ -15,7 +15,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./docs/images/octo-home-dark.png">
-  <img alt="Octo's Home: three sessions that need an answer, five at work across four projects" src="./docs/images/octo-home-light.png">
+  <img alt="Octo's Home: three things that need an answer at the top, five sessions at work below" src="./docs/images/octo-home-light.png">
 </picture>
 
 Claude Code in one terminal, Copilot in another, and one of them has been waiting for a yes since lunch. Octo runs the agents and
