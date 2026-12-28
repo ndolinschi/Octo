@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/ndolinschi/Octo/apps/harness/internal/bridge"
 	"github.com/ndolinschi/Octo/apps/harness/internal/events"
 	"github.com/ndolinschi/Octo/apps/harness/internal/usererr"
 )
@@ -151,7 +152,7 @@ func (s *pollStream) collect(ctx context.Context, wait time.Duration, now func()
 		if !ok {
 			return nil, false
 		}
-		evs = append(evs, json.RawMessage(ev.Data))
+		evs = append(evs, bridge.DeviceEvent(ev.Type, ev.Data))
 	case <-timer.C:
 		return evs, true
 	case <-ctx.Done():
@@ -163,7 +164,7 @@ func (s *pollStream) collect(ctx context.Context, wait time.Duration, now func()
 			if !ok {
 				return evs, true // deliver what came; the next poll reports the end
 			}
-			evs = append(evs, json.RawMessage(ev.Data))
+			evs = append(evs, bridge.DeviceEvent(ev.Type, ev.Data))
 		default:
 			return evs, true
 		}

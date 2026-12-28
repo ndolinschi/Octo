@@ -6,7 +6,7 @@ import { Glyph } from "./Glyph";
 import { IconButton as ScaleIconButton, type IconButtonProps as ScaleIconButtonProps } from "./IconButton";
 import { Spinner } from "./Status";
 
-export type ButtonVariant = "primary" | "secondary" | "quiet" | "link" | "danger" | "ghost" | "float";
+export type ButtonVariant = "primary" | "secondary" | "quiet" | "link" | "warn" | "danger" | "ghost" | "float";
 
 const VARIANT: Record<ButtonVariant, string> = {
   // 6d: forced colours drop the fill, so the filled button gets the system's button border there (it read as plain text).
@@ -18,6 +18,8 @@ const VARIANT: Record<ButtonVariant, string> = {
   // An opaque surface for a control that floats over content (the composer's status chips): it must not show text through it.
   float: "bg-overlay text-fg shadow-float octo-ring-float hover:bg-raised disabled:text-fg-3 forced-colors:border forced-colors:border-[CanvasText]",
   ghost: "text-fg-2 hover:bg-hover hover:text-fg disabled:text-fg-3",
+  // A quiet button whose item has a warning (the budget at 80%): the colour is the variant's, a `text-*` in `className` loses to `quiet`'s.
+  warn: "text-warn hover:bg-hover disabled:text-fg-3",
   // Decision 81c: destructive and deny actions are quiet buttons with coloured text, not coloured outlines.
   danger: "text-err hover:bg-hover disabled:text-fg-3",
   // The colour of a link comes from its `tone` (below), so `tone="quiet"` wins without `!`.
@@ -32,6 +34,7 @@ const PAD_KIND: Record<ButtonVariant, "boxed" | "quiet" | null> = {
   danger: "boxed",
   ghost: "boxed",
   quiet: "quiet",
+  warn: "quiet",
   link: null,
 };
 
@@ -62,7 +65,7 @@ const SHRINK_CLASS = /(^|\s)(shrink|min-w-0|flex-1)(\s|$)/;
  * The labelled action (decision 90).
  *
  * - `variant`: `primary` (the one filled button of a surface, decision 64b), `secondary` (bordered), `quiet` (text button,
- *   the default for toolbars), `danger` (quiet with error-coloured text), `float` (bordered with an opaque surface, for chips over content), `link` (inline text link, no box).
+ *   the default for toolbars), `warn` (quiet with warn-coloured text), `danger` (quiet with error-coloured text), `float` (bordered with an opaque surface, for chips over content), `link` (inline text link, no box).
  * - `size`: xs 24 (`text-xs`), sm 28, md 32 (default), lg 40.
  * - `shape`: `default` (scale radius) or `pill` (`rounded-full`).
  * - `icon`, `iconEnd`, `pressed`, `loading`, `fullWidth`.

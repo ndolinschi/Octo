@@ -55,6 +55,8 @@ import { withDemoParity } from "./parity";
 import { withDemoV7 } from "./v7";
 import { withDemoSlash } from "./slash";
 import { manyProjectNames, requestsHistory, stressHistory } from "./stress";
+import { addStreamBenchProject, installStreamBenchApi } from "./streamBench";
+import { streamBenchFromUrl } from "../lib/streamPerf";
 import { acpOrchestratorHistory, routeAgents, tablesTurn } from "./routed";
 import { act, Interrupted, say, sleep, turn, type Ctx } from "./runtime";
 import { clone, emit, newId, orchestratorOf, type ProjectRecord } from "./store";
@@ -524,6 +526,11 @@ export function createDemoBridge(options: DemoOptions = {}): Bridge {
   const failedOnce = new Set<string>();
   const records = new Map<string, ProjectRecord>();
   for (const rec of SEEDERS[options.seed ?? "full"]()) records.set(rec.project.id, rec);
+  if (streamBenchFromUrl()) {
+    const bench = addStreamBenchProject(makeProject);
+    records.set(bench.project.id, bench);
+    installStreamBenchApi(records, bench.project.id);
+  }
 
   const delay = () => new Promise((r) => setTimeout(r, LATENCY_MS));
   const sides: { project: string; message: SideMessage }[] = [];

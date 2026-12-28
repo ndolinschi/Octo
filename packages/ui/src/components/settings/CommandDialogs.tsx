@@ -66,7 +66,8 @@ export function CommandDialog(props: {
             },
             {
               id: ids[2],
-              label: "Folder (optional)",
+              label: "Folder",
+              optional: true,
               control: <TextField id={ids[2]} value={cwd} spellCheck={false} onChange={(e) => setCwd(e.target.value)} className="font-mono" />,
             },
           ]}

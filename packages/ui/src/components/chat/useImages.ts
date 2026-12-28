@@ -54,6 +54,7 @@ export function useImages() {
       URL.revokeObjectURL(url);
     }
     setImages((cur) => cur.filter((i) => i.id !== id));
+    setNote(null);
   }, []);
   const clear = useCallback(() => {
     for (const u of urls.current.values()) URL.revokeObjectURL(u);

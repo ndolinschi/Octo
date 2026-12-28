@@ -143,7 +143,7 @@ Each flow names the modules that do the work. Statements about real vendor CLIs 
    request through `internal/anthropicclient`: up to three `cache_control` breakpoints, and with a detected router the
    `x-octo-*` hint headers (`internal/router`).
 5. Tool calls of one answer run concurrently. The orchestrator has `spawn_agent`, `list_dir`, `read_file`, notes, memory
-   tools and `request_input`; sub-agents also have `write_file`, `edit`, `bash` (`internal/tools/local`). Under "Ask first"
+   tools and `request_input`; sub-agents also have `write_file`, `edit`, `bash` (`internal/tools/local`). Under "Ask before edits"
    (`supervised`) a write or a command waits for an approval ([flow 4](#4-an-approval)).
 6. Everything is published on the project's event hub (`internal/events`, one `seq` per project) and streamed as SSE
    (`message.delta`, `tool.started`, `agent.created`, `usage`, `change.recorded`, ...). The UI folds the events with the pure
@@ -200,7 +200,7 @@ Each flow names the modules that do the work. Statements about real vendor CLIs 
 
 ### 4. An approval
 
-1. **Access** is a project field: `supervised` ("Ask first", the default for new projects, `HARNESS_DEFAULT_ACCESS`),
+1. **Access** is a project field: `supervised` ("Ask before edits", the default for new projects, `HARNESS_DEFAULT_ACCESS`),
    `accept_edits`, or `full`.
 2. In `supervised`, `write_file`, `edit`, `bash` (any depth), `web_fetch` to a new host, ACP `session/request_permission` (not
    read/search) and ACP `fs/write_text_file` create an approval (`internal/approval`, `orchestrator/approvals.go`); under
@@ -476,7 +476,7 @@ tokens and the tool-tab anatomy: [`packages/ui/COMPONENTS.md`](../packages/ui/CO
 `details`. HTTP error bodies carry the same fields. Catalogue: [`apps/harness/docs/errors.md`](../apps/harness/docs/errors.md).
 The UI shows them through `components/shared/ErrorNotice.tsx`.
 
-**Approvals and scopes.** Three access levels (`supervised` = "Ask first", `accept_edits`, `full`); five answers (`allow`,
+**Approvals and scopes.** Three access levels (`supervised` = "Ask before edits", `accept_edits`, `full`); five answers (`allow`,
 `allow_for_turn`, `allow_all_for_turn`, `allow_always`, `deny`); a compound command is never remembered; only the asking
 agent waits; unanswered requests are denied after 30 min. [Flow 4](#4-an-approval) and
 [`apps/harness/docs/v7.md`](../apps/harness/docs/v7.md).
@@ -579,7 +579,7 @@ beats the file; flags beat both. Test-only variables (`OCTO_FAKEACP_*`, `OCTO_FA
 | `HARNESS_MAX_RUNNING_SESSIONS` | `6` | `internal/config`, `internal/orchestrator` | Sessions that may run a turn at once across all projects (1-32); a project's own cap is `session_settings.max_running` (default 3) |
 | `HARNESS_ACP_IDLE` | `30m` | `internal/config` | Idle ACP orchestrator session shutdown |
 | `HARNESS_ROUTE_TIMEOUT` | `2500ms` | `internal/config` | The route call of `tier: auto` |
-| `HARNESS_DEFAULT_ACCESS` | `supervised` | `cmd/harness/serve.go` (`v7Env`) | Access of projects created without one: `supervised` ("Ask first"), `accept_edits`, `full` |
+| `HARNESS_DEFAULT_ACCESS` | `supervised` | `cmd/harness/serve.go` (`v7Env`) | Access of projects created without one: `supervised` ("Ask before edits"), `accept_edits`, `full` |
 | `HARNESS_APPROVAL_TIMEOUT` | `30m` | `cmd/harness/serve.go` | An unanswered approval is denied after this; `0` or negative: wait for ever |
 | `HARNESS_FEATURE_AUTO_MEMORY` (setting, at once) | `true` | `internal/features` | Feature flag behind automatic memory writes and the "Enable auto memory?" prompt (`GET /v1/config` `features.auto_memory`) |
 | `HARNESS_DELEGATION_ESCALATE_ON_FAILURE` (setting, at once) | off | `internal/features`, `internal/orchestrator/delegation.go` | Policy `delegation.escalate_on_failure` (on = `once`): retry a failed router-chosen sub-agent once on the next stronger candidate (`apps/harness/docs/architecture.md`, "Delegation outcomes and escalation") |

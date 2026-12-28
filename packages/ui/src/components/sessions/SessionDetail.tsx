@@ -1,4 +1,6 @@
 import type { Agent, Message, ProjectSession } from "@octo/agent-client";
+import { deviceMayWorkspace } from "../../lib/remoteDevice";
+import { useHost } from "../../state/host";
 import { MessageSquareShare } from "lucide-react";
 import { lazy, Suspense, useState } from "react";
 import { formatTokens } from "../../lib/format";
@@ -59,6 +61,7 @@ export function SessionDetail(props: {
   const [renaming, setRenaming] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [movingWorktree, setMovingWorktree] = useState(false);
+  const mayChange = deviceMayWorkspace(useHost().remoteDevice);
   const parent = parentOf(props.list, s);
   const agent: Agent | undefined = s.kind === "agent" && s.agent_id ? state.agents[s.agent_id] : undefined;
   const orchestratorName = project?.name ?? "Octo";
@@ -77,17 +80,17 @@ export function SessionDetail(props: {
         line={detailLine(s, props.now, name)}
         renaming={renaming}
         busy={actions.busy}
-        onStartRename={() => setRenaming(true)}
+        onStartRename={mayChange ? () => setRenaming(true) : undefined}
         onCancelRename={() => setRenaming(false)}
         onRename={(title) => {
           setRenaming(false);
           void actions.rename(s.id, title);
         }}
-        onMoveToWorktree={bridge.moveSessionToWorktree ? () => setMovingWorktree(true) : undefined}
+        onMoveToWorktree={mayChange && bridge.moveSessionToWorktree ? () => setMovingWorktree(true) : undefined}
         onOpen={s.kind === "main" && ws ? () => ws.showSession(s.id) : undefined}
-        canArchive={s.archived || canArchiveSession(s, props.list)}
+        canArchive={mayChange && (s.archived || canArchiveSession(s, props.list))}
         onArchive={(next) => void actions.archive(s.id, next)}
-        canDelete={Boolean(bridge.deleteSession)}
+        canDelete={mayChange && Boolean(bridge.deleteSession)}
         onDelete={() => {
           actions.clear();
           setConfirm(true);

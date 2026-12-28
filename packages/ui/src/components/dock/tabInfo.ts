@@ -153,7 +153,15 @@ function botTabInfo(entry: BotTabEntry | undefined, section?: BotTabSection): Ta
   };
 }
 
-/** A conversation tab: Chat, or a main session's own tab (decision 96); the state ring is its root agent's. */
+/** A session's tab glyph, in the sidebar's order (`sessionGlyph`); the root agent's status can be newer than the session's. */
+function sessionTabGlyph(s: ProjectSession | undefined, rootStatus?: string): GlyphState | null {
+  if (s?.state === "waiting" || s?.needs_you === true) return "needs";
+  if (s?.state === "failed" || rootStatus === "failed") return "failed";
+  if (s?.state === "working" || rootStatus === "running") return "working";
+  return s?.state === "queued" || s?.state === "stopped" ? s.state : null;
+}
+
+/** A conversation tab: Chat, or a main session's own tab (decision 96). */
 function conversationInfo(ctx: ConversationCtx, sessionId: string | null): TabInfo {
   const effectiveSid = sessionId ?? ctx.state.sessions.defaultId;
   const bot = effectiveSid ? findBotTabBySession(effectiveSid) : undefined;
@@ -166,7 +174,6 @@ function conversationInfo(ctx: ConversationCtx, sessionId: string | null): TabIn
   const own = root ? (ctx.state.agents[root]?.title?.trim() ?? "") : "";
   const topic = currentTitle(ctx.state.sessions.list, sessionId, own).trim();
   const s = sessionId !== null ? (ctx.sessionById ? ctx.sessionById.get(sessionId) : ctx.state.sessions.list.find((x) => x.id === sessionId)) : undefined;
-  const queued = s?.state === "queued";
   // A workspace holds one project's tabs today, so the prefix goes; a caller with tabs of several projects passes the count.
   const shown = conversationLabel(name, topic, ctx.projectsInTabs ?? 1);
   return {
@@ -175,7 +182,7 @@ function conversationInfo(ctx: ConversationCtx, sessionId: string | null): TabIn
     title: `${name}: the project's session${topic ? ` — ${topic}` : ""}`,
     icon: GLYPH.chat,
     status: running ? "running" : null,
-    glyph: running ? "working" : status === "failed" ? "needs" : queued ? "queued" : null,
+    glyph: sessionTabGlyph(s, status),
     comments: 0,
   };
 }
@@ -259,16 +266,13 @@ export function tabInfo(
         title: `Agent session: ${title}`,
         icon: GLYPH.sessions,
         status: working ? "running" : null,
-        glyph: working ? "working" : s.state === "failed" ? "failed" : null,
+        glyph: sessionTabGlyph(s),
         comments: 0,
       };
     }
     const root = sessionRoot(ctx.state, ref.sessionId);
     const status = root ? ctx.state.agents[root]?.status : undefined;
     const running = status === "running" || s?.state === "working";
-    const failed = status === "failed" || s?.state === "failed";
-    const waiting = s?.state === "waiting" || s?.needs_you === true;
-    const queued = s?.state === "queued";
     const own = root ? (ctx.state.agents[root]?.title?.trim() ?? "") : "";
     const topic = currentTitle(ctx.state.sessions.list, ref.sessionId, own).trim() || "New session";
     const projectLabel = ctx.projectName || "Session";
@@ -278,7 +282,7 @@ export function tabInfo(
       title: `${projectLabel}: ${topic}`,
       icon: GLYPH.chat,
       status: running ? "running" : null,
-      glyph: running ? "working" : failed || waiting ? "needs" : queued ? "queued" : null,
+      glyph: sessionTabGlyph(s, status),
       comments: 0,
     };
   }

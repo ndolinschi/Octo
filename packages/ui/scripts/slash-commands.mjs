@@ -113,9 +113,9 @@ const COMMANDS = [
   { name: "clear", check: async (t) => until(`${t}: no new session in the URL`, async () => /\/s\/[^/]+\/?$/.test(await hash())) },
   {
     name: "mode",
-    args: "ask",
-    check: async (t) =>
-      until(`${t}: the mode chip did not turn to Ask`, async () => /^\s*\S*\s*Ask/.test((await mode()).trim()) || (await mode()).includes("Ask")),
+    // "accept": the start of a name, and not the default, so the chip has to change.
+    args: "accept",
+    check: async (t) => until(`${t}: the mode chip did not turn to Accept edits`, async () => (await mode()).includes("Accept edits")),
   },
   {
     name: "mode",

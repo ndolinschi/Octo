@@ -100,7 +100,7 @@ const FileRow = memo(function FileRow(props: {
       tip={`${f.path}${note ? ` (${note})` : ""}`}
       onClick={() => props.onSelect(f.path)}
       control={
-        <span title={f.viewed ? "Viewed (v)" : "Mark as viewed (v)"}>
+        <span className="flex" title={f.viewed ? "Viewed (v)" : "Mark as viewed (v)"}>
           <Checkbox hideLabel data-row-control label={`Viewed: ${f.path}`} checked={f.viewed} onChange={(next) => props.onViewed(f.path, next)} />
         </span>
       }

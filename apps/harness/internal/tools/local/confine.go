@@ -227,10 +227,8 @@ func isManagedCheckoutRoot(workspace, protectedDir string) bool {
 	}
 	switch segs[2] {
 	case "worktrees":
-		// projects/<pid>/worktrees/<wid>/<label>[/...] (depth >= 4 below projects)
 		return len(segs) >= 5 && segs[3] != "" && segs[4] != ""
 	case "review":
-		// projects/<pid>/review/<rid>[/...] (depth >= 3 below projects)
 		return segs[3] != ""
 	default:
 		return false

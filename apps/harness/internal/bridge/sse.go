@@ -89,6 +89,13 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 
 	ticker := time.NewTicker(s.ping)
 	defer ticker.Stop()
+	// A paired device's stream carries no lines of a secret file.
+	view := func(ev events.Event) events.Event {
+		if IsRemoteDevice(r.Context()) {
+			ev.Data = DeviceEvent(ev.Type, ev.Data)
+		}
+		return ev
+	}
 	for {
 		select {
 		case <-r.Context().Done():
@@ -97,7 +104,7 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 			if !open {
 				return
 			}
-			if err := writeSSEEvent(bw, ev); err != nil {
+			if err := writeSSEEvent(bw, view(ev)); err != nil {
 				return
 			}
 			closed := false
@@ -109,7 +116,7 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 						closed = true
 						break drain
 					}
-					if err := writeSSEEvent(bw, next); err != nil {
+					if err := writeSSEEvent(bw, view(next)); err != nil {
 						return
 					}
 				default:

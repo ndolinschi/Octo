@@ -353,7 +353,7 @@ export function ModelPickerPanel(props: ModelPickerProps & { anchor: RefObject<H
       gap={4}
       align={props.side === "bottom" ? "end" : "start"}
       onClose={props.onClose}
-      className="max-h-[min(640px,calc(100dvh-24px))]! w-[min(320px,calc(100vw-16px))]"
+      className="max-h-[min(640px,calc(var(--octo-vvh,100dvh)-24px))]! w-[min(320px,calc(100vw-16px))]"
     >
       <SearchField
         ref={input}

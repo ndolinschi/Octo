@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { BridgeError, type Bridge, type ProjectSession } from "@octo/agent-client";
-import { archiveSessionCleanly, canArchiveSession, deleteSessionCleanly } from "./deleteSession";
+import { archiveSessionCleanly, canArchiveSession, deleteSessionCleanly, reopensOnUndo, unarchiveSession } from "./deleteSession";
 
 function makeSession(overrides: Partial<ProjectSession> & { id: string }): ProjectSession {
   return {
@@ -221,4 +221,41 @@ test("archiveSessionCleanly retries on current_session race and rethrows if no r
     },
   } as unknown as Bridge;
   await assert.rejects(archiveSessionCleanly(soloBridge, "p1", s1), (err) => err instanceof BridgeError && err.code === "current_session");
+});
+
+test("unarchiveSession restores the default only when the archive had passed it on", async () => {
+  const calls: string[] = [];
+  const bridge = {
+    patchSession: async (_pid: string, sid: string, patch: { archived?: boolean }) => calls.push(`patch ${sid} ${patch.archived}`),
+    setDefaultSession: async (_pid: string, sid: string) => calls.push(`default ${sid}`),
+  } as unknown as Bridge;
+  await unarchiveSession(bridge, "p", "a", false);
+  await unarchiveSession(bridge, "p", "b", true);
+  assert.deepEqual(calls, ["patch a false", "patch b false", "default b"]);
+});
+
+test("Undo reopens the archived session only if it was on screen and the person has not moved", () => {
+  assert.equal(reopensOnUndo(true, "next", "next"), true);
+  assert.equal(reopensOnUndo(false, "next", "next"), false); // already on the replacement
+  assert.equal(reopensOnUndo(true, "next", "other"), false);
+  assert.equal(reopensOnUndo(true, null, null), false);
+});
+
+test("a refused archive or delete of the default session gives the default back", async () => {
+  const s1 = { id: "s1", kind: "main" as const, state: "idle" as const, default: true, archived: false };
+  const s2 = { id: "s2", kind: "main" as const, state: "idle" as const, default: false, archived: false };
+  const defaults: string[] = [];
+  const refuse = async () => {
+    throw new Error("403");
+  };
+  const bridge = {
+    listSessions: async () => [s1, s2],
+    setDefaultSession: async (_pid: string, sid: string) => void defaults.push(sid),
+    patchSession: refuse,
+    deleteSession: refuse,
+  } as unknown as Bridge;
+
+  await assert.rejects(archiveSessionCleanly(bridge, "p1", s1), () => true);
+  await assert.rejects(deleteSessionCleanly(bridge, "p1", s1), () => true);
+  assert.deepEqual(defaults, ["s2", "s1", "s2", "s1"]);
 });

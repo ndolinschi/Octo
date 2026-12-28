@@ -1,3 +1,4 @@
+import type { SessionModeInfo } from "@octo/agent-client";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { planError } from "./modeLabels";
@@ -67,10 +68,8 @@ test("requiresModeConfirmation flags bypass and bypass-based mods", () => {
   const plan = DEFAULT_SESSION_MODES.find((m) => m.id === "plan");
   assert.equal(requiresModeConfirmation(bypass, "bypass"), true);
   assert.equal(requiresModeConfirmation(undefined, "bypass"), true);
-  assert.equal(
-    requiresModeConfirmation({ id: "mod:yolo", label: "YOLO", group: "mod", source: "local", enforcement: "octo", base_mode: "bypass" }, "mod:yolo"),
-    true,
-  );
+  const yolo: SessionModeInfo = { id: "mod:yolo", label: "YOLO", group: "mod", source: "local", enforcement: "octo", base_mode: "bypass" };
+  assert.equal(requiresModeConfirmation(yolo, "mod:yolo"), true);
   assert.equal(requiresModeConfirmation(plan, "plan"), false);
 });
 

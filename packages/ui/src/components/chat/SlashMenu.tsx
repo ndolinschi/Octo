@@ -4,6 +4,7 @@ import type { SlashCommands } from "@octo/agent-client";
 import { cn } from "../../lib/cn";
 import { disabledSlashCommands, type SlashRow } from "../../lib/slash";
 import { slashGroups } from "../../lib/slashRows";
+import type { ModeSource } from "../../lib/slashCommands";
 import type { PickerSection } from "../../lib/picker";
 import { useTabFlags } from "../../state/tabFlags";
 import { Highlight } from "../primitives/Highlight";
@@ -12,16 +13,6 @@ import { popupMove } from "../primitives/popupNav";
 import { useCloseOnScroll } from "../primitives/popupScroll";
 import { useLatest } from "../../lib/hooks";
 import { usePhone } from "../../lib/phone";
-import { MODE_LABEL } from "../../lib/modeLabels";
-import { MODES } from "../../lib/modes";
-
-/** "ask|plan|agent" reads "Agent, Ask or Plan"; any other argument hint stays as it is. */
-function argsText(args: string): string {
-  const parts = args.split("|");
-  if (parts.length < 2 || !parts.every((p) => p in MODE_LABEL)) return args;
-  const names = MODES.filter((m) => parts.includes(m)).map((m) => MODE_LABEL[m]);
-  return `${names.slice(0, -1).join(", ")} or ${names[names.length - 1]}`;
-}
 
 const describe = (row: SlashRow) => (row.available ? row.description : `${row.description}. ${row.reason ?? "Not available right now."}`);
 
@@ -40,6 +31,8 @@ export const SlashMenu = forwardRef<
     /** The composer box: the menu floats above it, as wide. */
     box: RefObject<HTMLElement | null>;
     query: string;
+    /** The session's modes, so `/mode` is described with them. */
+    mode?: ModeSource | null | undefined;
     listId: string;
     onActive(id: string | null): void;
     onChoose(row: SlashRow, how: "run" | "complete"): void;
@@ -48,10 +41,10 @@ export const SlashMenu = forwardRef<
 >(function SlashMenu(props, handle) {
   const tabFlags = useTabFlags();
   const disabled = useMemo(() => disabledSlashCommands(tabFlags), [tabFlags]);
-  const allGroups = useMemo(() => slashGroups(props.commands, "", disabled).groups, [props.commands, disabled]);
+  const allGroups = useMemo(() => slashGroups(props.commands, "", disabled, props.mode).groups, [props.commands, disabled, props.mode]);
   const { groups, rows } = useMemo(
-    () => (props.query ? slashGroups(props.commands, props.query, disabled) : { groups: allGroups, rows: allGroups.flatMap((g) => g.rows) }),
-    [props.commands, props.query, disabled, allGroups],
+    () => (props.query ? slashGroups(props.commands, props.query, disabled, props.mode) : { groups: allGroups, rows: allGroups.flatMap((g) => g.rows) }),
+    [props.commands, props.query, disabled, props.mode, allGroups],
   );
   const [selected, setSelected] = useState<string | null>(null);
   const [pos, setPos] = useState<{ left: number; bottom?: number; top?: number; width: number; maxHeight: number } | null>(null);
@@ -105,15 +98,14 @@ export const SlashMenu = forwardRef<
     return { octoNames: names, nameCol: `min(${Math.min(18, Math.max(8, maxName))}ch, 35%)` };
   }, [allGroups]);
   const labelFor = (row: SlashRow, group: string) => (row.group === "agent" && octoNames.has(row.name) ? `/${row.name} · ${group}` : `/${row.name}`);
-  // 5a: on the phone the description is a second line (styles.css lets it take two) and the argument hint goes: it repeated the
-  // description ("Choose Agent, Ask or Plan" · "Agent, Ask or Plan") and both were cut at 390.
+  // 5a: on the phone the description is a second line (styles.css lets it take two) and the argument hint goes: both were cut at 390.
   const phone = usePhone();
   const sections: PickerSection[] = groups.map((g) => ({
     title: g.label,
     rows: g.rows.map((row) => {
       const label = labelFor(row, g.label);
       const detail = describe(row);
-      const hint = row.args && !phone ? argsText(row.args) : undefined;
+      const hint = row.args && !phone ? row.args : undefined;
       const muted = activeId === row.id ? "text-fg-2" : "text-fg-3";
       return {
         id: row.id,
