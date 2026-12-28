@@ -1,11 +1,16 @@
 import type { SlashCommands } from "@octo/agent-client";
 import { matchScore } from "./match";
 import type { SlashGroup, SlashRow } from "./slash";
-import { octoCommands } from "./slashCommands";
+import { octoCommands, type ModeSource } from "./slashCommands";
 
 /** The menu's two groups (Octo commands, then the agent's under its name), filtered and ranked by `query`; unavailable rows stay, dimmed. */
-export function slashGroups(cmds: SlashCommands | null, query: string, disabled?: ReadonlySet<string>): { groups: SlashGroup[]; rows: SlashRow[] } {
-  const octo: SlashRow[] = octoCommands(cmds, disabled).map((c) => ({
+export function slashGroups(
+  cmds: SlashCommands | null,
+  query: string,
+  disabled?: ReadonlySet<string>,
+  mode?: ModeSource | null,
+): { groups: SlashGroup[]; rows: SlashRow[] } {
+  const octo: SlashRow[] = octoCommands(cmds, disabled, mode).map((c) => ({
     id: `octo:${c.name}`,
     group: "octo",
     name: c.name,

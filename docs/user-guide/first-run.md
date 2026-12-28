@@ -101,7 +101,7 @@ again** clears it too. Octo can only react to a limit the agent reports as an er
 is not noticed.
 
 **Continue automatically when a limit is reached.** If you want Octo to keep going on its own when your main model hits a
-plan usage limit, open Project settings → **Models** → **When a limit is reached**, switch on **Continue on another agent
+plan usage limit, open Settings → **Models**, choose the project → **When a limit is reached**, switch on **Continue on another agent
 automatically**, and add up to 4 fallback entries in order (any agent account, API model, or `opencode:` model the main
 model accepts; off by default with an empty list). When a plan limit stops the main agent (not a transient rate limit, a
 stop/cancel, a budget cap, or a login error), Octo sends the request and a short recap of this chat to the next ready entry

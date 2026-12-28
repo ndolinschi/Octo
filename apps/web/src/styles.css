@@ -8,7 +8,7 @@
 
 /* The pairing screen mounts before OctoApp sets data-phone. On a phone (or any coarse pointer) the
    44px touch tokens must already apply so Connect and the code field meet the Apple target. */
-@media (pointer: coarse), (max-width: 414px) {
+@media (pointer: coarse), (max-width: 440px) {
   :root {
     --spacing-ctl-lg: 44px;
     --spacing-touch: 44px;

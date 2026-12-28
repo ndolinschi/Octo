@@ -84,7 +84,7 @@ export type Segment = "done" | "current" | "pending";
 
 /**
  * Honest progress (decision 101 b). With a plan of known steps: "Step 4 of 6" and one segment per plan step. Without one there
- * is no denominator to show: the count of steps done and, while it runs, an indeterminate current-step mark — never an invented
+ * is no denominator to show: the count of steps done (nothing until the first one) and, while it runs, an indeterminate current-step mark — never an invented
  * total or a percentage.
  */
 export type RunProgress = { kind: "plan"; label: string; segments: Segment[] } | { kind: "count"; label: string; live: boolean } | { kind: "none" };
@@ -106,7 +106,7 @@ export function runProgress(plan: readonly PlanEntry[] | null | undefined, steps
     return { kind: "plan", label: `Step ${step} of ${total}`, segments };
   }
   const done = steps.filter((s) => s.state !== "running").length;
-  if (done === 0 && !running) return { kind: "none" };
+  if (done === 0) return { kind: "none" };
   const word = done === 1 ? "step" : "steps";
   return { kind: "count", label: running ? `${done} ${word} done` : `${done} ${word}`, live: running };
 }

@@ -1,3 +1,5 @@
+import { useHost } from "../../state/host";
+import { deviceMayWorkspace } from "../../lib/remoteDevice";
 import type { Project, ProjectSession, ProjectSummary } from "@octo/agent-client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { branchLabel } from "../../lib/branches";
@@ -49,7 +51,8 @@ export function useComposerProjectBar(props: {
   const wsLabel = activeSession ? sessionWorkspaceLabel(activeSession) : null;
   const workspaceMode: WorkspaceMode = wsLabel !== null ? "worktree" : "regular";
   const hasFolders = props.project.folders.length > 0;
-  const canMove = Boolean(bridge.moveSessionToWorktree && activeSession && canMoveToWorktree(activeSession) && hasFolders);
+  const mayMove = deviceMayWorkspace(useHost().remoteDevice);
+  const canMove = Boolean(mayMove && bridge.moveSessionToWorktree && activeSession && canMoveToWorktree(activeSession) && hasFolders);
   const canToggleWorkspace = hasFolders && (wsLabel !== null || canMove || Boolean(bridge.createSession));
   // Decision 98: the chip shows the branch the session's checkout is on, read from disk (first repository of the project).
   const workspaceId = activeSession?.workspace?.id ?? "shared";

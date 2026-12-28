@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { changedFileCount, changedText, connectionText, projectCounts, waitingText, windowTitle, workingText } from "./statusBar";
+import { changedFileCount, changedText, connectionText, waitingText, windowTitle, workingCount, workingText } from "./statusBar";
 
 test("a file changed in several turns counts once, the same path in another folder counts again", () => {
   const turns = [
@@ -24,9 +24,11 @@ test("a file changed in several turns counts once, the same path in another fold
 test("texts", () => {
   assert.equal(changedText(1), "1 changed file");
   assert.equal(changedText(2), "2 changed files");
-  assert.equal(workingText(0), null);
-  assert.equal(workingText(1), "1 project working");
-  assert.equal(workingText(2), "2 projects working");
+  assert.equal(workingText(0, "project"), null);
+  assert.equal(workingText(1, "project"), "1 project working");
+  assert.equal(workingText(2, "project"), "2 projects working");
+  assert.equal(workingText(1, "session"), "1 session working");
+  assert.equal(workingText(5, "session"), "5 sessions working");
   assert.equal(connectionText("online"), null);
   assert.equal(connectionText("offline")?.text, "Offline");
   assert.doesNotMatch(connectionText("offline")?.hint ?? "", /bridge/i);
@@ -37,17 +39,17 @@ test("texts", () => {
   assert.equal(connectionText("online", "refused"), null);
 });
 
-test("UX-03: a running project that waits for the person counts as waiting, not working", () => {
-  const c = projectCounts([
+test("UX-03: a running project that waits for the person is not counted as working", () => {
+  const working = workingCount([
     { status: "running", needs_you: true, attention: "needs_you" },
     { status: "running", attention: "none" },
     { status: "idle", attention: "failed" },
   ]);
-  assert.deepEqual(c, { working: 1, waiting: 1 });
-  assert.equal(waitingText(c.waiting), "1 project needs you");
-  assert.equal(waitingText(2), "2 projects need you");
+  assert.equal(working, 1);
+  assert.equal(workingCount(null), 0);
+  assert.equal(waitingText(1), "1 needs you");
+  assert.equal(waitingText(5), "5 need you");
   assert.equal(waitingText(0), null);
-  assert.deepEqual(projectCounts(null), { working: 0, waiting: 0 });
 });
 
 test("UX-03: Needs you goes ahead of the window title", () => {

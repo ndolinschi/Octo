@@ -63,13 +63,13 @@ test("dark: a soft near-white core in the middle, about 2 CSS px across", () => 
   let white = 0;
   for (let y = 0; y < rows; y++) {
     const px = out[y * cols + x] ?? 0;
-    if (ch(px, 0) > 200 && ch(px, 1) > 190 && ch(px, 2) > 170) white += 1;
+    if (ch(px, 0) > 170 && ch(px, 1) > 190 && ch(px, 2) > 190) white += 1; // a cool white (decision 102)
   }
   // Buffer pixels are half a CSS px: 2–8 of them is a 1–4 CSS px line.
   assert.ok(white >= 2 && white <= 8, `core ${white} px`);
 });
 
-test("temperature contrast: warm (red > blue) below the core, cool (blue > red) above it", () => {
+test("one hue (decision 102): both sides are water, blue over red, and the side below runs deeper than the one above", () => {
   const { out, cols } = render(dark);
   const x = colAt(dark, 550);
   // At the anchor's x the axis is at the band's middle (63 CSS px), give or take the waviness.
@@ -81,8 +81,10 @@ test("temperature contrast: warm (red > blue) below the core, cool (blue > red) 
   };
   const below = avg(63 + 8, 63 + 14);
   const above = avg(63 - 24, 63 - 10);
-  assert.ok((below[0] ?? 0) > (below[2] ?? 0) + 15, `below ${below.join(",")}`);
+  assert.ok((below[2] ?? 0) > (below[0] ?? 0) + 8, `below ${below.join(",")}`);
   assert.ok((above[2] ?? 0) > (above[0] ?? 0) + 8, `above ${above.join(",")}`);
+  const share = (c: number[]) => (c[2] ?? 0) / Math.max(1, c[1] ?? 0);
+  assert.ok(share(below) > share(above), `deeper below: ${below.join(",")} / ${above.join(",")}`);
 });
 
 test("quiet: no speck field — away from the band every pixel is exactly the panel", () => {

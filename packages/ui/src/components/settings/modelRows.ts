@@ -66,8 +66,9 @@ export function runnableSwap(list: ProviderList, value: string): string | null {
 /** What a model select offers: every model a connected provider runs (grouped by provider), plus the current value when it cannot run. */
 export function modelOptions(list: ProviderList, hidden: ReadonlySet<string>, value: string): SelectOption[] {
   const options: SelectOption[] = choosable(list, hidden).map((o) => ({ value: o.value, label: o.label, group: o.group }));
+  // The mark leads and the vendor word goes, so the 256px select cuts neither the mark nor the model's name.
   if (value && !canRun(list, value) && !options.some((o) => o.value === value))
-    options.unshift({ value, label: `${chipLabel(value, list)} (not available)`, disabled: true });
+    options.unshift({ value, label: `Not available: ${chipLabel(value, list).replace(/^Claude (?!Code)/, "")}`, disabled: true });
   if (options.length === 0) options.push({ value: "", label: "Connect a provider first", disabled: true });
   return options;
 }

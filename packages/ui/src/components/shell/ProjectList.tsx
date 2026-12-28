@@ -91,7 +91,7 @@ export function ProjectList(props: { activeProjectId: string | null; unseen: Rea
     ...(!device
       ? [
           { id: "sep", separator: true as const },
-          { id: "delete", label: "Delete project…", run: () => setDeleting(project) },
+          { id: "delete", label: "Delete project…", danger: true, run: () => setDeleting(project) },
         ]
       : []),
   ];

@@ -6,6 +6,7 @@ import (
 	"strconv"
 
 	"github.com/ndolinschi/Octo/apps/harness/internal/review"
+	"github.com/ndolinschi/Octo/apps/harness/internal/usererr"
 )
 
 // WithReviews serves the pull-request review API (RV1). Without it the routes
@@ -173,6 +174,17 @@ func (s *Server) reviewFiles(w http.ResponseWriter, r *http.Request) {
 func (s *Server) reviewFile(w http.ResponseWriter, r *http.Request) {
 	pid, rid, p := r.PathValue("pid"), r.PathValue("rid"), r.PathValue("path")
 	q := r.URL.Query()
+	if IsRemoteDevice(r.Context()) {
+		list, err := s.reviews.Files(r.Context(), pid, rid)
+		if err != nil {
+			writeReviewErr(w, err)
+			return
+		}
+		if secretReviewFile(list.Files, p) {
+			writeProblem(w, http.StatusForbidden, usererr.Remote("remote_forbidden"))
+			return
+		}
+	}
 	if raw := q.Get("raw"); raw != "" {
 		b, ct, err := s.reviews.Raw(r.Context(), pid, rid, p, raw)
 		if err != nil {

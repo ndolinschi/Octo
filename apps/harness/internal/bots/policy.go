@@ -73,7 +73,7 @@ func (s *Service) AllowInReadOnly(_ context.Context, turn orchestrator.TurnInfo,
 }
 
 // SessionAccess implements orchestrator.SessionAccessPolicy (F1): a bot's turn
-// runs with the bot's own access_mode (Ask first / Accept edits / Allow all),
+// runs with the bot's own access_mode (Ask before edits / Accept edits / Bypass permissions),
 // narrowed to supervised for supervised and draft_only routine runs (F2), and
 // to the caller's access for turns another bot started (a peer can never get
 // more than its caller had).

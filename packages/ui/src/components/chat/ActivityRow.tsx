@@ -4,7 +4,7 @@ import { cn } from "../../lib/cn";
 import { formatDuration } from "../../lib/format";
 import { Glyph } from "../primitives/Glyph";
 import { ListRow } from "../primitives/ListRow";
-import { StateGlyph } from "../primitives/StateGlyph";
+import { RingClose, StateGlyph } from "../primitives/StateGlyph";
 import { Spinner } from "../primitives/Status";
 
 export type ActivityState = "running" | "done" | "failed" | "stopped" | "pending" | "needs";
@@ -94,6 +94,13 @@ export function ActivityRow(props: {
     const t = window.setTimeout(() => setLeaving(false), 200);
     return () => window.clearTimeout(t);
   }, [leaving]);
+  // Decision 103: a step that ends in front of the reader closes its ring, then shows its check.
+  const [seen, setSeen] = useState(props.state);
+  const [closing, setClosing] = useState(false);
+  if (seen !== props.state) {
+    setSeen(props.state);
+    setClosing(seen === "running" && props.state === "done");
+  }
   const mounted = nested && (open || leaving);
   const shown = open && !entering;
   const toggle = () => {
@@ -113,7 +120,10 @@ export function ActivityRow(props: {
     ) : props.state === "pending" ? (
       <Glyph icon={Circle} size={14} />
     ) : (
-      <Glyph icon={Check} size={14} />
+      <span data-closing={closing || undefined} className="relative grid size-4 place-items-center">
+        <Glyph icon={Check} size={14} />
+        {closing && <RingClose size={14} />}
+      </span>
     );
   // Balance pass: a hover-only action (a helper's "Open session") takes the meta's place on hover, as the sidebar tree's do,
   // instead of reserving its width on every row: the durations of a delegation group and the live row under it stay in one

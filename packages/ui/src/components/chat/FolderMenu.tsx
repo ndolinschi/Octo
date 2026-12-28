@@ -1,3 +1,5 @@
+import { useHost } from "../../state/host";
+import { mayChangeProject, ON_YOUR_COMPUTER } from "../../lib/remoteDevice";
 import type { Folder } from "@octo/agent-client";
 import { lazy, Suspense, useEffect, useRef, useState, type RefObject } from "react";
 import { useLatest } from "../../lib/hooks";
@@ -26,7 +28,9 @@ export function FolderMenu(props: {
   const { onClose, onOpenChange } = props;
   const onOpenChangeRef = useLatest(onOpenChange);
   const reportedOpen = useRef(false);
-  const add = props.onAdd;
+  // Adding a folder and the settings change the project: local only.
+  const mayChange = mayChangeProject(useHost().remoteDevice);
+  const add = mayChange ? props.onAdd : undefined;
   useEffect(() => {
     if (reportedOpen.current === picking) return;
     reportedOpen.current = picking;
@@ -69,7 +73,9 @@ export function FolderMenu(props: {
                       },
                     ]
                   : []),
-                { id: "manage", label: "Project settings…", disabled: !ws, run: () => ws?.openSettings() },
+                mayChange
+                  ? { id: "manage", label: "Project settings…", disabled: !ws, run: () => ws?.openSettings() }
+                  : { id: "manage", label: "Project settings…", sub: ON_YOUR_COMPUTER, disabled: true, run: () => undefined },
               ]}
             />
           </Suspense>

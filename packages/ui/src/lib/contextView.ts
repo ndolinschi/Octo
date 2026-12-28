@@ -138,7 +138,6 @@ export function lastTurnView(used: number, window: number | null): ContextView {
   };
 }
 
-const RING_SHOW_PCT = 0.5;
 const RING_WARN = 0.8;
 const RING_MIN_ARC = 0.04;
 
@@ -150,7 +149,6 @@ export type ContextRingView = {
   /** Arc fraction including the minimum visible tick so low non-zero usage remains visible. */
   arcShare: number;
   percent: number;
-  showPercent: boolean;
   warn: boolean;
   label: string;
 };
@@ -166,7 +164,6 @@ export function contextRingView(used: number | null | undefined, size: number | 
     share,
     arcShare: Math.max(RING_MIN_ARC, share),
     percent,
-    showPercent: share > RING_SHOW_PCT,
     warn: share >= RING_WARN,
     label: `Context: ${percent}% full (${formatTokens(used)} of ${formatTokens(size)})`,
   };

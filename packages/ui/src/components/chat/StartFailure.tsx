@@ -27,7 +27,7 @@ export function StartFailure({ agent }: { agent: Agent }) {
   };
   if (failed === undefined) return null;
   return (
-    <div data-start-failure className="relative mx-auto mt-4 w-full max-w-float">
+    <div data-start-failure className="relative mx-auto mt-4 w-full max-w-measure">
       <Suspense fallback={null}>
         <TurnBanner
           status="failed"

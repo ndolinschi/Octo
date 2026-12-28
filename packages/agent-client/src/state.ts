@@ -492,6 +492,14 @@ function withDefault(sessions: SessionsState, sid: string): SessionsState {
   return { ...sessions, list, defaultId: sid, currentId: sid };
 }
 
+/**
+ * Whether anything in the project waits for the person: an approval, a form, or a session that says so (a plan). Not
+ * `state.attention`: nothing clears it when the clearing event names another session, or when none is sent (archive, rewind).
+ */
+export function projectNeedsYou(state: ProjectState): boolean {
+  return state.approvals.length + state.inputs.length > 0 || state.sessions.list.some((s) => !s.archived && s.needs_you === true);
+}
+
 /** The main session an agent works in: its own `session_id`, else its root's. */
 export function agentSession(state: ProjectState, agentId: string): string | null {
   const first = state.agents[agentId];

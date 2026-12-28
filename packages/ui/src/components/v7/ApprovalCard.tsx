@@ -1,5 +1,5 @@
 import { Check, ChevronRight, Clock, MessageSquarePlus, X } from "lucide-react";
-import { lazy, memo, Suspense, useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { lazy, memo, Suspense, useRef, useState, type KeyboardEvent } from "react";
 import type { Approval, ApprovalAnswer, ApprovalOption, AutoMemoryMode } from "@octo/agent-client";
 import { cn } from "../../lib/cn";
 import { errorMessage } from "../../lib/format";
@@ -58,8 +58,6 @@ export type ApprovalCardProps = {
   compact?: boolean;
   /** A compact row names its agent at its end (the group has more than one agent asking). */
   showAgent?: boolean;
-  /** A compact row tells its group when its "Always allow" panel opens or closes (the panel's save is then the one primary). */
-  onAlwaysOpen?(id: string, open: boolean): void;
 };
 
 /** The countdown text of a pending approval; null when it never times out. */
@@ -100,26 +98,40 @@ function Asks({ approval, label, onOpenAgent }: { approval: Approval; label: str
 }
 
 /** The three answers in the one order of decision 91c: primary, quiet alternatives, deny last. */
-function useAnswers(approval: Approval, label: string, c: ReturnType<typeof useApprovalCard>, compact = false) {
+export function useAnswers(approval: Approval, label: string, c: ReturnType<typeof useApprovalCard>, compact = false) {
   // While the "Always allow" panel is open its "Save rule and allow" is the primary; the plain allow steps back.
   const quiet = compact || c.alwaysOpen;
+  // A note is sent with a denial only (D17): while it says something, the denial is the filled button.
+  const noted = c.note.trim() !== "";
+  const filledAllow = !quiet && !noted;
+  const filledDeny = noted && !c.alwaysOpen; // one filled button: the "Always allow" panel keeps it
   // A paired phone answers once (the harness refuses more): no "for this request", no agent "always" option.
   const once = !mayGrantBeyondOnce(useHost().remoteDevice);
   const options = (approval.detail.options ?? []).filter((o) => !once || !o.kind.endsWith("_always"));
   const disabled = c.busy !== null;
   const scope = once ? null : turnScopeLabel(approval);
+  // The agent's own options: its request takes no note (below), so the allow stays the filled one.
   if (options.length > 0) {
     const allows = options.filter(isAllowOption);
     const others = options.filter((o) => !isAllowOption(o));
     return {
-      primary: allows[0] ? <OptionButton option={allows[0]} primary={!quiet} busy={c.busy} onClick={() => c.choose(allows[0] as ApprovalOption)} /> : null,
-      alternatives: allows.slice(1).map((o) => <OptionButton key={o.id} option={o} primary={false} busy={c.busy} onClick={() => c.choose(o)} />),
-      destructive: others.map((o) => <OptionButton key={o.id} option={o} primary={false} busy={c.busy} onClick={() => c.choose(o)} />),
+      primary: allows[0] ? (
+        <OptionButton option={allows[0]} variant={quiet ? "quiet" : "primary"} busy={c.busy} onClick={() => c.choose(allows[0] as ApprovalOption)} />
+      ) : null,
+      alternatives: allows.slice(1).map((o) => <OptionButton key={o.id} option={o} variant="quiet" busy={c.busy} onClick={() => c.choose(o)} />),
+      destructive: others.map((o) => <OptionButton key={o.id} option={o} variant="danger" busy={c.busy} onClick={() => c.choose(o)} />),
     };
   }
   return {
     primary: (
-      <ActionButton variant={quiet ? "secondary" : "primary"} busy={c.busy} action="allow" disabled={disabled} onClick={() => c.act("allow")} shortcut="A">
+      <ActionButton
+        variant={filledAllow ? "primary" : "secondary"}
+        busy={c.busy}
+        action="allow"
+        disabled={disabled}
+        onClick={() => c.act("allow")}
+        shortcut="A"
+      >
         Allow once
       </ActionButton>
     ),
@@ -137,8 +149,8 @@ function useAnswers(approval: Approval, label: string, c: ReturnType<typeof useA
       </ActionButton>
     ) : null,
     destructive: (
-      <ActionButton variant="danger" busy={c.busy} action="deny" disabled={disabled} onClick={() => c.act("deny")} shortcut="D">
-        Deny
+      <ActionButton variant={filledDeny ? "primary" : "danger"} busy={c.busy} action="deny" disabled={disabled} onClick={() => c.act("deny")} shortcut="D">
+        {noted ? "Deny with note" : "Deny"}
       </ActionButton>
     ),
   };
@@ -188,18 +200,21 @@ function PendingApproval(props: ApprovalCardProps & { left: number | null }) {
               <span className="min-w-0 truncate">{alwaysLabel(rule)}</span>
             </Button>
           )}
-          <Button
-            variant="quiet"
-            size="sm"
-            icon={MessageSquarePlus}
-            aria-expanded={c.noteOpen}
-            aria-controls={c.noteOpen ? noteId : undefined}
-            data-note-toggle=""
-            className="max-w-full min-w-0"
-            onClick={() => c.setNoteOpen(!c.noteOpen)}
-          >
-            <span className="min-w-0 truncate">{c.noteOpen ? "No note" : "Add note"}</span>
-          </Button>
+          {/* An ACP permission reply has no field for a reason: a note there would reach nobody. */}
+          {approval.kind !== "acp" && (
+            <Button
+              variant="quiet"
+              size="sm"
+              icon={MessageSquarePlus}
+              aria-expanded={c.noteOpen}
+              aria-controls={c.noteOpen ? noteId : undefined}
+              data-note-toggle=""
+              className="max-w-full min-w-0"
+              onClick={() => c.setNoteOpen(!c.noteOpen)}
+            >
+              <span className="min-w-0 truncate">{c.noteOpen ? "Hide note" : c.note.trim() ? "Edit note" : "Add note"}</span>
+            </Button>
+          )}
         </>
       }
       destructive={answers.destructive}
@@ -383,7 +398,6 @@ function MemoryApprovalCard(props: ApprovalCardProps & { left: number | null }) 
             size="sm"
             disabled={disabled}
             loading={modeBusy === "blocked"}
-            className="px-2"
             onClick={() => void setAndResolve("blocked", { decision: "deny", note: "Memory is disabled for this project." }, { decision: "deny", by: "you" })}
           >
             Block
@@ -429,12 +443,6 @@ function CompactApproval(props: ApprovalCardProps) {
   const [open, setOpen] = useState(false);
   const detailsId = `v7-details-${approval.id}`;
   const { patch, diff } = approval.detail;
-  const { onAlwaysOpen } = props;
-  const alwaysOpen = c.alwaysOpen;
-  useEffect(() => {
-    onAlwaysOpen?.(approval.id, alwaysOpen);
-    return () => onAlwaysOpen?.(approval.id, false);
-  }, [onAlwaysOpen, approval.id, alwaysOpen]);
   return (
     <section
       ref={card}
@@ -530,8 +538,7 @@ function ActionButton(props: {
       loading={mine}
       aria-keyshortcuts={props.shortcut}
       title={props.hint ?? (props.shortcut ? `${props.children} (${props.shortcut})` : props.children)}
-      // Match quiet buttons' horizontal padding in the single action row so gaps stay even.
-      className={cn("max-w-full min-w-0", props.variant === "danger" && "px-2")}
+      className="max-w-full min-w-0"
       onClick={props.onClick}
     >
       <span className="min-w-0 truncate">{props.children}</span>
@@ -539,18 +546,17 @@ function ActionButton(props: {
   );
 }
 
-function OptionButton({ option, primary, busy, onClick }: { option: ApprovalOption; primary: boolean; busy: Busy; onClick(): void }) {
-  const mine = busy === `option:${option.id}`;
-  const allow = isAllowOption(option);
+function OptionButton(props: { option: ApprovalOption; variant: "primary" | "quiet" | "danger"; busy: Busy; onClick(): void }) {
+  const { option, busy } = props;
   return (
     <Button
-      variant={primary ? "primary" : allow ? "quiet" : "danger"}
+      variant={props.variant}
       size="sm"
       disabled={busy !== null}
-      loading={mine}
+      loading={busy === `option:${option.id}`}
       title={option.label}
-      className={cn("max-w-full min-w-0", !primary && !allow && "px-2")}
-      onClick={onClick}
+      className="max-w-full min-w-0"
+      onClick={props.onClick}
     >
       <span className="min-w-0 truncate">{option.label}</span>
     </Button>

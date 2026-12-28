@@ -97,7 +97,7 @@ Manifest format and more examples (gopls, TypeScript, Gemini CLI, the subscripti
 
 For Claude Code, Copilot, Grok, Codex and eight more agent CLIs on a subscription, see [Running on subscriptions](#running-on-subscriptions).
 
-**Trust:** an ACP agent is a separate program that runs with your user's privileges. In a project with `access: "full"` (shown as "Allow all"; not the default: `harness serve` gives new projects `supervised` unless `HARNESS_DEFAULT_ACCESS` says otherwise) the harness **auto-approves** its permission requests; with `access: "supervised"` each one becomes an approval the user answers ([docs/v7.md](./docs/v7.md)). It serves the agent's file requests only inside the project's folders; the agent process itself is not sandboxed, and a plugin manifest is a list of commands the harness will run. Only install plugins you trust.
+**Trust:** an ACP agent is a separate program that runs with your user's privileges. In a project with `access: "full"` (shown as "Bypass permissions"; not the default: `harness serve` gives new projects `supervised` unless `HARNESS_DEFAULT_ACCESS` says otherwise) the harness **auto-approves** its permission requests; with `access: "supervised"` each one becomes an approval the user answers ([docs/v7.md](./docs/v7.md)). It serves the agent's file requests only inside the project's folders; the agent process itself is not sandboxed, and a plugin manifest is a list of commands the harness will run. Only install plugins you trust.
 
 ## Running on subscriptions
 

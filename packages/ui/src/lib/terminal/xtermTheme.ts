@@ -7,14 +7,14 @@ function cssVar(style: CSSStyleDeclaration, name: string, fallback: string): str
 
 export function readXtermTheme(): ITheme {
   if (typeof document === "undefined") {
-    return { background: "#121212", foreground: "#f5f5f5" };
+    return { background: "#11161a", foreground: "#eef3f5" };
   }
   const root = document.documentElement;
   const style = getComputedStyle(root);
   const light = root.getAttribute("data-theme") === "light";
 
-  const background = cssVar(style, "--octo-panel", light ? "#ffffff" : "#121212");
-  const foreground = cssVar(style, "--octo-fg", light ? "#171717" : "#f5f5f5");
+  const background = cssVar(style, "--octo-panel", light ? "#f8fafa" : "#11161a");
+  const foreground = cssVar(style, "--octo-fg", light ? "#10191e" : "#eef3f5");
   const selectionBackground = cssVar(style, "--octo-selection", light ? "rgba(37, 99, 235, 0.2)" : "rgba(255, 255, 255, 0.18)");
 
   if (light) {

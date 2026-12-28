@@ -10,7 +10,7 @@ export type ProcessItem =
 
 export const FILTERS: readonly { id: ProcessFilter; label: string; title: string }[] = [
   { id: "all", label: "All", title: "Every project command run and background worker" },
-  { id: "running", label: "Running", title: "Active commands, dev servers, language servers and agent workers" },
+  { id: "running", label: "Running", title: "Running commands and terminals, and workers that are busy now" },
   { id: "stopped", label: "Stopped", title: "Exited, stopped or failed processes" },
 ];
 
@@ -144,21 +144,21 @@ export function buildProcessList(state: RunsState, workers: readonly WorkerProce
   return [...activeCmds, ...workerItems, ...stoppedCmds];
 }
 
+/** "Running" is what spins: an idle worker is alive but doing nothing, so it shows only under All. */
+function matches(item: ProcessItem, filter: ProcessFilter): boolean {
+  if (filter === "running") return processGlyph(item) === "working";
+  return filter === "all" || !isProcessActive(item);
+}
+
 export function processCounts(items: readonly ProcessItem[]): Record<ProcessFilter, number> {
-  let running = 0;
-  let stopped = 0;
-  for (const item of items) {
-    if (isProcessActive(item)) running += 1;
-    else stopped += 1;
-  }
-  return { all: items.length, running, stopped };
+  const count = (filter: ProcessFilter) => items.filter((i) => matches(i, filter)).length;
+  return { all: items.length, running: count("running"), stopped: count("stopped") };
 }
 
 export function filterProcesses(items: readonly ProcessItem[], filter: ProcessFilter, query: string): ProcessItem[] {
   const q = query.trim().toLowerCase();
   return items.filter((item) => {
-    if (filter === "running" && !isProcessActive(item)) return false;
-    if (filter === "stopped" && isProcessActive(item)) return false;
+    if (!matches(item, filter)) return false;
     if (!q) return true;
     const pid = processPid(item);
     const hay = `${processName(item)} ${processCommand(item)} ${processCwd(item)} ${processKindLabel(item)} ${pid ? `pid ${pid} ${pid}` : ""}`.toLowerCase();

@@ -80,8 +80,6 @@ func onlyChildDir(guard *local.WalkGuard, abs string) (string, bool) {
 				continue
 			}
 			typ := e.Type()
-			// Only directories or non-regular entries (symlinks) can match a protected directory
-			// once abs itself has been verified unprotected.
 			if typ.IsDir() || !typ.IsRegular() {
 				if guard.IsProtected(filepath.Join(abs, name), typ&os.ModeSymlink != 0) {
 					continue
@@ -183,7 +181,6 @@ func List(root, rel string) ([]Entry, error) {
 		typ := d.Type()
 		entryPath := path.Join(clean, name)
 		if typ&os.ModeSymlink != 0 {
-			// resolve already verifies both confinement and IsProtectedFor.
 			if _, _, err := resolve(root, entryPath); err != nil {
 				continue
 			}
@@ -251,7 +248,6 @@ func Read(root, rel string) (string, Info, error) {
 	if len(data) == 0 {
 		return "", info, nil
 	}
-	// data was freshly allocated by ReadBytes and is exclusively owned here.
 	return unsafe.String(unsafe.SliceData(data), len(data)), info, nil
 }
 

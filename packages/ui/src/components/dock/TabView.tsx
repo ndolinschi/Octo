@@ -405,7 +405,7 @@ function ToolView({ tab, children }: { tab: TabId; children: React.ReactNode }) 
   return (
     <FloatingBlockContext.Provider value={countForms}>
       <FloatRoomContext.Provider value={room}>
-        <div className="relative flex min-h-0 flex-1 flex-col">
+        <div data-tool-host className="@container/tool relative flex min-h-0 flex-1 flex-col">
           {children}
           {floating && <ScopedFloatingComposer onHeight={setHeight} />}
         </div>

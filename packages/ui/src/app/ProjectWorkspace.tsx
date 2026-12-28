@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { projectNeedsYou } from "@octo/agent-client";
 import { sessionTitle } from "../lib/sessions/title";
 import { usePhone } from "../lib/phone";
 import { windowTitle } from "../lib/statusBar";
@@ -36,7 +37,7 @@ export const approvalsPart = readyLazy(() => import("../components/v7/ApprovalsS
 export const queuePart = readyLazy(() => import("../components/v7/QueueSlot").then((m) => m.QueueSlot));
 const ApprovalsSlot = approvalsPart.Component;
 const QueueSlot = queuePart.Component;
-const QueueBadge = lazy(() => import("../components/v7/QueueList").then((m) => ({ default: m.QueueBadge })));
+const QueueBadge = lazy(() => import("../components/v7/QueueBadge").then((m) => ({ default: m.QueueBadge })));
 const CHAT_SLOTS: ChatSlots = {
   approvals: ({ onOpenAgent }) => (
     <Suspense fallback={null}>
@@ -123,7 +124,7 @@ function WorkspaceTitle({ phone }: { phone: boolean }) {
   const session = sid !== null ? state.sessions.list.find((x) => x.id === sid) : undefined;
   const bot = useBotTabBySession(projectId === "__bots__" ? sid : null);
   const title = bot ? bot.name : project ? (session ? `${project.name} — ${sessionTitle(session)}` : project.name) : "";
-  const needsYou = bot ? bot.glyph === "needs" : state.attention.needs_you;
+  const needsYou = bot ? bot.glyph === "needs" : projectNeedsYou(state);
   useEffect(() => {
     if (!title) return;
     document.title = windowTitle(title, needsYou);

@@ -115,7 +115,7 @@ function QueueBody(props: QueueListProps & { inSheet?: boolean }) {
 
   const count = messages.length;
   const sectionClass = cn(
-    "@container/queue flex min-w-0 flex-col gap-1 px-1.5 py-1.5 text-sm",
+    "@container/queue flex min-w-0 flex-col gap-1 px-1 py-1.5 text-sm",
     props.inSheet ? "rounded-md bg-panel" : "rounded-t-xl border-b border-line bg-panel/45",
   );
   if (!unfolded && !props.paused && error === null) {
@@ -315,15 +315,4 @@ function RowMenu(props: { label: string; disabled: boolean; items: MenuItem[] })
   );
 }
 
-/** The old count on the send button; the queue now says "N queued" in its own header (decision 91h), the composer no longer mounts this. */
-export function QueueBadge({ count }: { count: number }) {
-  if (count <= 0) return null;
-  return (
-    <span
-      aria-label={queueCountLabel(count)}
-      className="pointer-events-none absolute -top-1 -right-1 grid h-4 min-w-4 place-items-center rounded-full bg-primary px-1 text-xs leading-none font-medium text-primary-fg tabular-nums"
-    >
-      {count}
-    </span>
-  );
-}
+export { QueueBadge } from "./QueueBadge";

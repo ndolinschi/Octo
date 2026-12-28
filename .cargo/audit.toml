@@ -9,4 +9,8 @@ ignore = [
   # rsa 0.9.10 (Marvin attack) is only in Cargo.lock through sqlx-mysql, which the router does not enable
   # (`cargo tree -i rsa` is empty): it is never built. No fixed 0.9.x exists.
   "RUSTSEC-2023-0071",
+  # zbus 5.19.0 (one bad message can cut a program off from D-Bus; medium, local), only in the desktop shell on Linux, via
+  # tauri-plugin-opener 2.7.3, which pins ^5.9. The fix is zbus >= 6.9.
+  # Remove when tauri-plugin-opener accepts zbus 6 (`cargo update -p tauri-plugin-opener`, then `cargo audit`).
+  "RUSTSEC-2026-0724",
 ]
