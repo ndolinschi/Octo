@@ -85,7 +85,7 @@ export function Home({ onNewProject, unseen }: { onNewProject(): void; unseen: S
                 captions and glyphs (card 8 + row 8) — instead of a centred heading over left-aligned rows. */}
             <h1 id="home-title" data-page-title tabIndex={-1} className="px-4 text-display text-fg focus-visible:shadow-none">
               {count > 0 && (
-                <span className="octo-lead block tabular-nums">
+                <span className="octo-lead block text-sm font-normal tracking-normal tabular-nums">
                   {count === 1 ? "1 project" : `${count} projects`}
                   {active > 0 ? ` · ${active} active ${active === 1 ? "session" : "sessions"}` : ""}
                 </span>

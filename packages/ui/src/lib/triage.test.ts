@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { needsYouCount, sessionTriageOf, triageGroups, triageOf } from "./triage";
+import { needsYouCount, sessionTriageOf, triageGroups, triageOf, workingSessions } from "./triage";
 
 test("triageOf", () => {
   assert.equal(triageOf({ kind: "needs", error: null, at: null }, true), "needs");
@@ -53,4 +53,15 @@ test("D8: the status bar counts failed and waiting sessions, and a needing proje
   ];
   assert.equal(needsYouCount(sessions, projects), 4);
   assert.equal(needsYouCount([], projects), 3);
+});
+
+test("the status bar's working count is Home's Working tile: sessions at work or queued, not archived ones or ones that wait", () => {
+  const states = [
+    { state: "working" },
+    { state: "queued" },
+    { state: "working", needs_you: true },
+    { state: "working", archived: true },
+    { state: "idle" },
+  ] as const;
+  assert.equal(workingSessions(states), 2);
 });

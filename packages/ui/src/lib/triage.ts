@@ -38,6 +38,10 @@ export function sessionTriageOf(
   return unseen && newest ? "review" : "idle";
 }
 
+/** The status bar's working count, the number of Home's "Working" tile: sessions at work or waiting for a slot. */
+export const workingSessions = (sessions: readonly (Parameters<typeof sessionTriageOf>[0] & { archived?: boolean })[]): number =>
+  sessions.filter((s) => !s.archived && sessionTriageOf(s, false, false) === "working").length;
+
 /**
  * What the status bar counts, in Home's unit: the sessions that need the person, plus the projects that do with no session
  * of their own at work or waiting to say so (an unreadable project, a missing folder). Bots are counted apart (`state/botTabs`).

@@ -49,7 +49,7 @@ export const PendingChangesBar = memo(function PendingChangesBar() {
       data-pending-changes-bar
       role="region"
       aria-label="Unreviewed file changes"
-      className="mb-2 flex min-h-strip items-center gap-2 rounded-xl bg-raised pr-1.5 pl-3 text-xs text-fg-2 outline-1 -outline-offset-1 outline-line phone:h-auto phone:py-1"
+      className="mb-2 flex min-h-strip items-center gap-2 rounded-xl bg-card pr-1.5 pl-3 text-xs text-fg-2 outline-1 -outline-offset-1 outline-line phone:h-auto phone:py-1"
     >
       <span aria-hidden className="grid w-slot shrink-0 place-items-center text-fg-3">
         <Glyph icon={FileDiff} size={14} />

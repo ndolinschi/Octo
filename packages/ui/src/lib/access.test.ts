@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ACCESS_CHIP_LABEL, ACCESS_DETAIL, ACCESS_LABEL, ACCESS_MODES } from "./access";
+import { ACCESS_DETAIL, ACCESS_LABEL, ACCESS_MODES } from "./access";
 import { MODE_LABEL, modeChipLabel } from "./modeLabels";
 
 // The copy rule: one name per thing. "Ask" is the composer mode (Agent / Ask / Plan); a permission level must not reuse it.
@@ -18,7 +18,7 @@ test("permission levels: Ask before edits, Accept edits, Bypass permissions, eac
 });
 
 test("a grant has one short name on the Permissions chip and the Mode chip", () => {
-  assert.equal(ACCESS_CHIP_LABEL.supervised, modeChipLabel("default"));
-  assert.equal(ACCESS_CHIP_LABEL.accept_edits, modeChipLabel("accept_edits"));
-  assert.equal(ACCESS_CHIP_LABEL.full, modeChipLabel("bypass"));
+  assert.equal(ACCESS_LABEL.supervised, modeChipLabel("default"));
+  assert.equal(ACCESS_LABEL.accept_edits, modeChipLabel("accept_edits"));
+  assert.equal(ACCESS_LABEL.full, modeChipLabel("bypass"));
 });

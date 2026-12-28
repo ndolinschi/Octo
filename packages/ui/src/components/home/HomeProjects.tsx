@@ -255,7 +255,7 @@ function SessionRow({ session, now }: { session: GlobalSession; now: number }) {
       description={[computerName, session.project_name, agent, session.state !== "working" && state].filter(Boolean).join(" · ")}
       meta={when ?? undefined}
       leading={
-        <span className={cn("flex -translate-y-2", session.state !== "working" && STILL)}>
+        <span className={cn("flex -translate-y-2", STILL)}>
           <StateGlyph state={sessionGlyph(session)} size={14} box={16} label />
         </span>
       }

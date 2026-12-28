@@ -414,7 +414,7 @@ function ConversationBody({ agentId, tab = CHAT, rewindRef }: { agentId: string;
       )}
 
       <div ref={composerRow} className={cn(EDGES, "relative shrink-0", !empty && "pt-2 pb-3")}>
-        <div data-column-edge className={cn("mx-auto w-full", empty ? "max-w-float" : "max-w-measure")}>
+        <div data-column-edge className={"mx-auto w-full max-w-measure"}>
           {isOrchestrator ? (
             <div data-composer-shell={showProjectBar || undefined} className={cn(showProjectBar && "octo-composer-shell p-0.5")}>
               {showProjectBar && (

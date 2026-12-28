@@ -100,7 +100,7 @@ export function ListDetail(props: {
 
   return (
     // The container query lives on the outer element: a container cannot match its own query, so the row layout is on the inner one.
-    <div ref={outer} className={cn("@container/ld h-full min-h-0", props.className)}>
+    <div ref={outer} data-list-detail className={cn("@container/ld h-full min-h-0", props.className)}>
       <div role="group" aria-label={props.label} className="flex h-full min-h-0 flex-col @min-[640px]/ld:flex-row">
         <div
           // P7: nothing chosen yet. A list that pre-opens its first item beside it (wide) marks that row; one column shows no detail, so no row reads as chosen (styles.css).

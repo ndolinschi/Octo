@@ -24,9 +24,11 @@ test("a file changed in several turns counts once, the same path in another fold
 test("texts", () => {
   assert.equal(changedText(1), "1 changed file");
   assert.equal(changedText(2), "2 changed files");
-  assert.equal(workingText(0), null);
-  assert.equal(workingText(1), "1 project working");
-  assert.equal(workingText(2), "2 projects working");
+  assert.equal(workingText(0, "project"), null);
+  assert.equal(workingText(1, "project"), "1 project working");
+  assert.equal(workingText(2, "project"), "2 projects working");
+  assert.equal(workingText(1, "session"), "1 session working");
+  assert.equal(workingText(5, "session"), "5 sessions working");
   assert.equal(connectionText("online"), null);
   assert.equal(connectionText("offline")?.text, "Offline");
   assert.doesNotMatch(connectionText("offline")?.hint ?? "", /bridge/i);
