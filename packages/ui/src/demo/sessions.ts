@@ -23,7 +23,7 @@ import {
   type Workspace,
 } from "@octo/agent-client";
 import { addRoot, addTalk, announceRoot, startIn, SYNC_PROMPT, syncRefactor } from "./parallel";
-import { clone, emit, newId, type ProjectRecord } from "./store";
+import { clone, emit, isTour, newId, type ProjectRecord } from "./store";
 import { stopDemoAgent } from "./runtime";
 import { titleFromRequest } from "../lib/sessions/requestTitle";
 
@@ -194,6 +194,28 @@ const SEEDS: Seed[] = [
   },
 ];
 
+/** The tour's Atlas: the same sessions, with the two that ended badly told to their end. */
+const TOUR_SEEDS: Seed[] = SEEDS.map((s) => {
+  if (s.id === "flaky")
+    return {
+      ...s,
+      state: "idle",
+      talk: [
+        s.talk[0] ?? ["", ""],
+        ["Fix it.", "Fixed: the assertion now reads the file before the cleanup may remove it. The test passed 50 times in a row."],
+      ],
+      agents: (s.agents ?? []).map((a) => ({ ...a, state: "idle" as const, answer: "The upload test failed in 11 of 50 runs, always after the cleanup." })),
+    };
+  if (s.id === "build")
+    return {
+      ...s,
+      state: "idle",
+      talk: [[s.talk[0]?.[0] ?? "", "The dependency install doubled after the lockfile change. With the cache key fixed the build is back to five minutes."]],
+      agents: (s.agents ?? []).map((a) => ({ ...a, state: "idle" as const, answer: "Slowest step: the dependency install, 6 min 10 s of 11 min." })),
+    };
+  return s;
+});
+
 type Main = {
   id: string;
   title: string;
@@ -281,7 +303,7 @@ export function withDemoSessions(bridge: Bridge, records: Map<string, ProjectRec
     };
     if (orch) orch.session_id = first.id;
     // The seeded sessions belong to Atlas (the showcase project); every other project starts with its default session alone.
-    const seeded: Main[] = (knob() === "one" || !rec.project.name.startsWith("Atlas") ? [] : SEEDS).map((s) => {
+    const seeded: Main[] = (knob() === "one" || !rec.project.name.startsWith("Atlas") ? [] : isTour() ? TOUR_SEEDS : SEEDS).map((s) => {
       const sid = `ses_${id}_${s.id}`;
       const started = now - s.hoursAgo * 3_600_000;
       const at = new Date(started).toISOString();

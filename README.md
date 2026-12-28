@@ -1,17 +1,42 @@
-# Octo
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./docs/brand/octo-mark-dark.svg">
+    <img alt="" src="./docs/brand/octo-mark-light.svg" width="72" height="72">
+  </picture>
+</p>
+
+<h1 align="center">Octo</h1>
+
+<p align="center"><b>Your coding agents, in one window. Octo tells you when one needs you.</b></p>
+
+<p align="center">
+  <a href="#quickstart">Quickstart</a> · <a href="./docs/user-guide/README.md">User guide</a> · <a href="./docs/user-guide/privacy-and-data.md">Privacy</a> · <a href="#status">Status</a>
+</p>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./docs/images/octo-dark.png">
-  <img alt="Octo project view with agent output, changed files and the project sidebar" src="./docs/images/octo-light.png">
+  <source media="(prefers-color-scheme: dark)" srcset="./docs/images/octo-home-dark.png">
+  <img alt="Octo's Home: three sessions that need an answer, five at work across four projects" src="./docs/images/octo-home-light.png">
 </picture>
 
-**Octo is a local-first coding-agent workspace: a Cursor-style UI on your machine, with the models, subscriptions, and agent CLIs you already use. Octo ships no built-in telemetry.**
+Claude Code in one terminal, Copilot in another, and one of them has been waiting for a yes since lunch. Octo runs the agents and
+subscriptions you already have side by side, in your own folders, and puts the one that is waiting at the top.
 
-![Octo interactive demo in demo mode: cycling permission modes with Shift+Tab, opening the multi-agent model picker, and approving a command](./docs/images/octo-demo.gif)
+- **One board.** Every session of every project: what needs you, what is working, what is ready to review.
+- **Nothing runs behind your back.** New projects ask before edits and commands. You answer on a card, once or for good.
+- **See what changed.** Every file an agent touched, as a diff you keep or revert, one by one or all at once.
+- **From your phone.** Pair it with a code and answer from the sofa. The work stays on your computer.
+- **Local, open source, no telemetry.** Your code and history stay on your machine; only the models and agents you choose see your requests.
 
-## Status
+![An agent asks to run a command, one click allows it, its changes are read as a diff, and Home shows one less thing waiting](./docs/images/octo-demo.gif)
 
-Early and rough. Draft release binaries on `v*` tags come from [`.github/workflows/release.yml`](./.github/workflows/release.yml) (Linux `x86_64` AppImage, macOS Apple Silicon `.app` tarball; no Windows binary yet). Release CI and macOS bundles are **not verified** here; build from source per [`docs/user-guide/install.md`](./docs/user-guide/install.md). CI on Linux uses a mock model and scripted agents. See [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md#status) for verification detail.
+<table>
+<tr>
+<td width="74%"><picture><source media="(prefers-color-scheme: dark)" srcset="./docs/images/octo-changes-dark.png"><img alt="The Changes tab: files changed per request beside the diff, with Keep and Revert" src="./docs/images/octo-changes-light.png"></picture></td>
+<td width="26%"><picture><source media="(prefers-color-scheme: dark)" srcset="./docs/images/octo-phone-dark.png"><img alt="The same approval on a phone" src="./docs/images/octo-phone-light.png"></picture></td>
+</tr>
+</table>
+
+The pictures show the built-in demo: `pnpm install && pnpm --filter @octo/desktop dev`, then open `http://localhost:1420/?demo=tour#/`. No key, no account.
 
 ## What works in the default UI
 
@@ -24,7 +49,7 @@ Some experimental panels are behind feature flags and off by default.
 - **Add to chat** (`Ctrl/Cmd+L`) and **inline edit** (`Ctrl/Cmd+I`) from the code editor.
 - **Side questions** (Side tab) that stay out of the main agent thread.
 - **Changes** and **review** tabs for diffs and pull-request review.
-- **Ask first** as the default permission mode for new projects on `harness serve` (`supervised`; see [`apps/harness/docs/v7.md`](./apps/harness/docs/v7.md)).
+- **Ask before edits** as the default permission mode for new projects on `harness serve` (`supervised`; see [`apps/harness/docs/v7.md`](./apps/harness/docs/v7.md)).
 - **Provider and API settings** in the app.
 
 ## Models and agents
@@ -86,7 +111,7 @@ pnpm install
 pnpm dev:all -- --mock
 ```
 
-Opens the Vite dev server (default `http://localhost:1420` when ports are free) plus a harness with the mock model. `?demo=1` shows in-memory demo data with no backend.
+Opens the Vite dev server (default `http://localhost:1420` when ports are free) plus a harness with the mock model. `?demo=tour#/` shows the demo above with no backend (`?demo=1` is the larger one the UI checks use).
 
 Other root scripts from [`package.json`](./package.json): `pnpm dev:all`, `pnpm dev:all -- --router --mock`, `pnpm install:app`, `pnpm lint`.
 
@@ -105,6 +130,10 @@ cd apps/harness && go test ./...
 ```
 
 More commands: [`AGENTS.md`](./AGENTS.md).
+
+## Status
+
+Early and rough. Draft release binaries on `v*` tags come from [`.github/workflows/release.yml`](./.github/workflows/release.yml) (Linux `x86_64` AppImage, macOS Apple Silicon `.app` tarball; no Windows binary yet). Release CI and macOS bundles are **not verified** here; build from source per [`docs/user-guide/install.md`](./docs/user-guide/install.md). CI on Linux uses a mock model and scripted agents. See [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md#status) for verification detail.
 
 ## Privacy
 

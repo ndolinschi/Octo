@@ -41,6 +41,13 @@ const MODEL_FIELDS: { key: "orchestrator" | "fast" | "balanced" | "deep"; label:
   { key: "deep", label: "Deep tier" },
 ];
 
+/** What the closed "More options" says about permissions: the one default a person should know before they start. */
+const MORE_NOTE: Record<AccessMode, string> = {
+  supervised: "Agents ask before edits and commands.",
+  accept_edits: "Agents edit freely and ask before commands.",
+  full: "Agents run without asking.",
+};
+
 const FALLBACK_MODELS: Models = { orchestrator: "", fast: "", balanced: "", deep: "" };
 
 /**
@@ -108,6 +115,8 @@ export function ProjectDialog(props: { project?: Project; onClose(): void; onSub
     );
   }, [ready]);
   const [advanced, setAdvanced] = useState(false);
+  /** A new project asks for a folder and a name; everything with a sensible default waits under "More options". */
+  const [more, setMore] = useState(Boolean(kept?.description || kept?.instructions));
   /** The folder row whose picker opens by itself ("Add folder"). */
   const [openFolderKey, setOpenFolderKey] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
@@ -180,7 +189,10 @@ export function ProjectDialog(props: { project?: Project; onClose(): void; onSub
     const firstInvalid = !name.trim() ? `${id}-name` : badPath ? `${id}-folder-${badPath.key}` : !depthOk ? `${id}-depth` : !budgetOk ? `${id}-budget` : null;
     if (firstInvalid) {
       thenModels.current = false;
-      if (firstInvalid === `${id}-depth` || firstInvalid === `${id}-budget`) setAdvanced(true);
+      if (firstInvalid === `${id}-depth` || firstInvalid === `${id}-budget`) {
+        setMore(true);
+        setAdvanced(true);
+      }
       requestAnimationFrame(() => document.getElementById(firstInvalid)?.focus());
       return;
     }
@@ -240,11 +252,268 @@ export function ProjectDialog(props: { project?: Project; onClose(): void; onSub
       chooseLabel={saveFirst}
       onChoose={() => {
         if (editing) return toModels();
+        setMore(true);
         setAdvanced(true);
         requestAnimationFrame(() => document.getElementById(`${id}-models`)?.scrollIntoView({ block: "nearest" }));
       }}
     />
   ));
+
+  const nameField = (
+    <Field label="Name" htmlFor={`${id}-name`} error={nameError} errorId={`${id}-name-error`}>
+      <TextField
+        id={`${id}-name`}
+        data-autofocus={editing || undefined}
+        value={name}
+        onChange={(e) => {
+          setNameTouched(true);
+          setName(e.target.value);
+        }}
+        placeholder="e.g. Billing service"
+        aria-required
+        aria-invalid={nameError ? true : undefined}
+        aria-describedby={nameError ? `${id}-name-error` : undefined}
+      />
+    </Field>
+  );
+  const detailFields = (
+    <>
+      <Field label="Description" htmlFor={`${id}-desc`} optional>
+        <TextField id={`${id}-desc`} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="e.g. Payments API and webhook workers" />
+      </Field>
+      <Field label="Instructions" htmlFor={`${id}-instr`} optional>
+        <TextArea
+          id={`${id}-instr`}
+          rows={3}
+          value={instructions}
+          onChange={(e) => setInstructions(e.target.value)}
+          placeholder="e.g. Prefer small, reviewable changes. Never touch the migrations folder without asking."
+        />
+      </Field>
+    </>
+  );
+  const folderFields = (
+    <fieldset className="flex flex-col gap-2">
+      <legend className="mb-1.5 text-sm text-fg-2">
+        {editing ? "Folders" : "Folder"}{" "}
+        <span className="text-xs text-fg-3">{editing ? "agents can only work inside these" : "agents work only inside it"}</span>
+      </legend>
+      {!editing && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {filled.map((f) => (
+            <span key={f.key} title={f.path} className="inline-flex h-ctl-sm max-w-full items-center gap-1 rounded-sm bg-raised pr-0.5 pl-2 text-sm text-fg">
+              <Glyph icon={FolderOpen} size={14} className="shrink-0 text-fg-3" />
+              <span className="min-w-0 truncate">{folderName(f.path)}</span>
+              <IconButton icon={X} size="xs" label={`Remove ${folderName(f.path)}`} onClick={() => removeFolder(f.key)} />
+            </span>
+          ))}
+          <AddFolder
+            first={filled.length === 0}
+            current={filled.map((f) => f.path)}
+            onChoose={(path) => {
+              addFolder(path);
+            }}
+          />
+        </div>
+      )}
+      {editing &&
+        folders.map((f, i) => {
+          const invalid = f.path.trim() !== "" && !isAbsolute(f.path.trim());
+          return (
+            <div key={f.key} className="flex items-center gap-2">
+              <FolderField
+                id={`${id}-folder-${f.key}`}
+                index={i}
+                path={f.path}
+                invalid={invalid}
+                describedBy={invalid ? `${id}-folder-error` : undefined}
+                autoOpen={f.key === openFolderKey}
+                current={folders.map((x) => x.path).filter(Boolean)}
+                onChoose={(path) => updateFolder(f.key, { path })}
+              />
+              <IconButton
+                icon={X}
+                size="xs"
+                label={`Remove folder ${i + 1}`}
+                onClick={() => setFolders((rows) => (rows.length > 1 ? rows.filter((r) => r.key !== f.key) : [{ key: f.key + 1, path: "" }]))}
+              />
+            </div>
+          );
+        })}
+      {folderError && (
+        <p id={`${id}-folder-error`} className="text-xs text-err">
+          {folderError}
+        </p>
+      )}
+      {editing && (
+        <Button
+          size="sm"
+          variant="quiet"
+          icon={Plus}
+          className="-mb-1 -ml-2 w-fit"
+          onClick={() => {
+            const key = Math.max(-1, ...folders.map((r) => r.key)) + 1;
+            setOpenFolderKey(key);
+            setFolders((rows) => [...rows, { key, path: "" }]);
+          }}
+        >
+          Add folder
+        </Button>
+      )}
+    </fieldset>
+  );
+  const modelFields = (
+    <div>
+      <Button
+        variant="quiet"
+        iconEnd={advanced ? ChevronDown : ChevronRight}
+        aria-expanded={advanced}
+        onClick={() => setAdvanced((a) => !a)}
+        className="-mt-1.5 -ml-3"
+      >
+        {editing ? "Budget and agent depth" : "Models and agents"}
+      </Button>
+      <p className="text-xs text-fg-3">
+        {editing
+          ? "An optional budget, and how many levels of agents may start agents."
+          : "Which models do the work, how many levels of agents may start agents, and an optional budget."}
+      </p>
+      {advanced && (
+        <div id={`${id}-models`} className="mt-3 grid gap-3">
+          {!editing && (
+            <>
+              <p className="text-xs text-fg-3">Fast: quick, cheap work. Balanced: most tasks. Deep: hard problems, highest cost.</p>
+              <div className="grid gap-3 @min-[520px]/dialog:grid-cols-2">
+                {MODEL_FIELDS.map((m) => (
+                  // Decision 27 / ACP in the UI: a model, a tier's model or an ACP agent on a subscription; any other id by typing it.
+                  <Field key={m.key} label={m.label}>
+                    <ModelPicker
+                      variant="field"
+                      custom
+                      side="bottom"
+                      label={`${m.label} model`}
+                      value={models[m.key]}
+                      // The notice above the group says the problem once (B52).
+                      problemShown={providers.status === "ready" && unrunnable.length > 0}
+                      onChoose={(v) => {
+                        modelsTouched.current = true;
+                        setModels((cur) => (m.key === "orchestrator" ? { ...cur, ...modelsPatchForSessionChoice(v, cur) } : { ...cur, [m.key]: v }));
+                      }}
+                    />
+                  </Field>
+                ))}
+              </div>
+            </>
+          )}
+          {router && (
+            <Field
+              label="Model choice"
+              hint={
+                <span className="grid gap-0.5">
+                  {TIER_POLICIES.map((p) => (
+                    <span key={p.value}>
+                      <span className={p.value === policy ? "text-fg-2" : undefined}>{p.label}:</span> {p.detail}
+                    </span>
+                  ))}
+                </span>
+              }
+            >
+              <Segmented<TierPolicy>
+                label="Model choice"
+                value={policy}
+                onChange={setPolicy}
+                options={TIER_POLICIES.map((p) => ({ id: p.value, label: p.label, title: p.detail }))}
+              />
+            </Field>
+          )}
+          <FieldRow
+            fields={[
+              {
+                id: `${id}-budget`,
+                label: "Budget",
+                optional: true,
+                control: (
+                  <TextField
+                    id={`${id}-budget`}
+                    inputMode="decimal"
+                    leading="$"
+                    placeholder="Set budget"
+                    value={budget}
+                    aria-invalid={budgetError ? true : undefined}
+                    aria-describedby={budgetError ? `${id}-budget-error` : undefined}
+                    onChange={(e) => setBudget(e.target.value)}
+                    className="tabular-nums"
+                  />
+                ),
+              },
+              {
+                id: `${id}-depth`,
+                label: "Max agent depth",
+                control: (
+                  <TextField
+                    id={`${id}-depth`}
+                    type="number"
+                    min={1}
+                    max={8}
+                    aria-invalid={depthError ? true : undefined}
+                    aria-describedby={depthError ? `${id}-depth-error` : undefined}
+                    value={maxDepth}
+                    onChange={(e) => setMaxDepth(e.target.value)}
+                    className="tabular-nums"
+                  />
+                ),
+              },
+            ]}
+            hint={
+              <>
+                {spent
+                  ? `Spent ${spent.text}. Checked between steps, so a step already running can go over.`
+                  : "Budget in US dollars, checked between steps: a running step can go over."}{" "}
+                Agent depth: how many levels of agents may start other agents (1–8).
+              </>
+            }
+            status={
+              <>
+                {budgetError && (
+                  <div id={`${id}-budget-error`}>
+                    <Notice tone="error">{budgetError}</Notice>
+                  </div>
+                )}
+                {depthError && (
+                  <div id={`${id}-depth-error`}>
+                    <Notice tone="error">{depthError}</Notice>
+                  </div>
+                )}
+              </>
+            }
+          />
+        </div>
+      )}
+    </div>
+  );
+  const permissionField = (
+    <Field
+      label="Permissions"
+      hint={
+        <span className="grid gap-0.5">
+          {ACCESS_MODES.map((m) => (
+            <span key={m}>
+              <span className={m === access ? "text-fg-2" : undefined}>{ACCESS_LABEL[m]}:</span> {ACCESS_DETAIL[m]}.
+            </span>
+          ))}
+        </span>
+      }
+    >
+      <Segmented<AccessMode>
+        label="Permissions"
+        value={access}
+        onChange={setAccess}
+        options={ACCESS_MODES.map((m) => ({ id: m, label: ACCESS_LABEL[m], title: ACCESS_DETAIL[m] }))}
+        // The full names are wider than a 375px phone: they wrap rather than run out of the dialog.
+        className="phone:max-w-full phone:flex-wrap"
+      />
+    </Field>
+  );
 
   return (
     <Dialog
@@ -307,280 +576,58 @@ export function ProjectDialog(props: { project?: Project; onClose(): void; onSub
             </Button>
           </p>
         )}
-        <div className="grid gap-3">
-          <Field label="Name" htmlFor={`${id}-name`} error={nameError} errorId={`${id}-name-error`}>
-            <TextField
-              id={`${id}-name`}
-              data-autofocus
-              value={name}
-              onChange={(e) => {
-                setNameTouched(true);
-                setName(e.target.value);
-              }}
-              placeholder="e.g. Billing service"
-              aria-required
-              aria-invalid={nameError ? true : undefined}
-              aria-describedby={nameError ? `${id}-name-error` : undefined}
-            />
-          </Field>
-          <Field label="Description" htmlFor={`${id}-desc`} optional>
-            <TextField
-              id={`${id}-desc`}
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="e.g. Payments API and webhook workers"
-            />
-          </Field>
-          <Field label="Instructions" htmlFor={`${id}-instr`} optional>
-            <TextArea
-              id={`${id}-instr`}
-              rows={3}
-              value={instructions}
-              onChange={(e) => setInstructions(e.target.value)}
-              placeholder="e.g. Prefer small, reviewable changes. Never touch the migrations folder without asking."
-            />
-          </Field>
-        </div>
-
-        <fieldset className="flex flex-col gap-2">
-          <legend className="mb-1.5 text-sm text-fg-2">
-            Folders <span className="text-xs text-fg-3">agents can only work inside these</span>
-          </legend>
-          {!editing && (
-            <div className="flex flex-wrap items-center gap-1.5">
-              {filled.map((f) => (
-                <span
-                  key={f.key}
-                  title={f.path}
-                  className="inline-flex h-ctl-sm max-w-full items-center gap-1 rounded-sm bg-raised pr-0.5 pl-2 text-sm text-fg"
-                >
-                  <Glyph icon={FolderOpen} size={14} className="shrink-0 text-fg-3" />
-                  <span className="min-w-0 truncate">{folderName(f.path)}</span>
-                  <IconButton icon={X} size="xs" label={`Remove ${folderName(f.path)}`} onClick={() => removeFolder(f.key)} />
-                </span>
-              ))}
-              <AddFolder
-                first={filled.length === 0}
-                current={filled.map((f) => f.path)}
-                onChoose={(path) => {
-                  addFolder(path);
-                }}
-              />
+        {editing ? (
+          <>
+            <div className="grid gap-3">
+              {nameField}
+              {detailFields}
             </div>
-          )}
-          {editing &&
-            folders.map((f, i) => {
-              const invalid = f.path.trim() !== "" && !isAbsolute(f.path.trim());
-              return (
-                <div key={f.key} className="flex items-center gap-2">
-                  <FolderField
-                    id={`${id}-folder-${f.key}`}
-                    index={i}
-                    path={f.path}
-                    invalid={invalid}
-                    describedBy={invalid ? `${id}-folder-error` : undefined}
-                    autoOpen={f.key === openFolderKey}
-                    current={folders.map((x) => x.path).filter(Boolean)}
-                    onChoose={(path) => updateFolder(f.key, { path })}
-                  />
-                  <IconButton
-                    icon={X}
-                    size="xs"
-                    label={`Remove folder ${i + 1}`}
-                    onClick={() => setFolders((rows) => (rows.length > 1 ? rows.filter((r) => r.key !== f.key) : [{ key: f.key + 1, path: "" }]))}
-                  />
-                </div>
-              );
-            })}
-          {folderError && (
-            <p id={`${id}-folder-error`} className="text-xs text-err">
-              {folderError}
-            </p>
-          )}
-          {editing && (
-            <Button
-              size="sm"
-              variant="quiet"
-              icon={Plus}
-              className="-mb-1 -ml-2 w-fit"
-              onClick={() => {
-                const key = Math.max(-1, ...folders.map((r) => r.key)) + 1;
-                setOpenFolderKey(key);
-                setFolders((rows) => [...rows, { key, path: "" }]);
-              }}
-            >
-              Add folder
-            </Button>
-          )}
-        </fieldset>
-
-        <div>
-          <Button
-            variant="quiet"
-            iconEnd={advanced ? ChevronDown : ChevronRight}
-            aria-expanded={advanced}
-            onClick={() => setAdvanced((a) => !a)}
-            className="-mt-1.5 -ml-3"
-          >
-            {editing ? "Budget and agent depth" : "Models and agents"}
-          </Button>
-          <p className="text-xs text-fg-3">
-            {editing
-              ? "An optional budget, and how many levels of agents may start agents."
-              : "Which models do the work, how many levels of agents may start agents, and an optional budget."}
-          </p>
-          {advanced && (
-            <div id={`${id}-models`} className="mt-3 grid gap-3">
-              {!editing && (
-                <>
-                  <p className="text-xs text-fg-3">Fast: quick, cheap work. Balanced: most tasks. Deep: hard problems, highest cost.</p>
-                  <div className="grid gap-3 @min-[520px]/dialog:grid-cols-2">
-                    {MODEL_FIELDS.map((m) => (
-                      // Decision 27 / ACP in the UI: a model, a tier's model or an ACP agent on a subscription; any other id by typing it.
-                      <Field key={m.key} label={m.label}>
-                        <ModelPicker
-                          variant="field"
-                          custom
-                          side="bottom"
-                          label={`${m.label} model`}
-                          value={models[m.key]}
-                          // The notice above the group says the problem once (B52).
-                          problemShown={providers.status === "ready" && unrunnable.length > 0}
-                          onChoose={(v) => {
-                            modelsTouched.current = true;
-                            setModels((cur) => (m.key === "orchestrator" ? { ...cur, ...modelsPatchForSessionChoice(v, cur) } : { ...cur, [m.key]: v }));
-                          }}
-                        />
-                      </Field>
-                    ))}
+            {folderFields}
+            {modelFields}
+            {/* Editing: a model that cannot run is said here, where the way to the models page is, not below the fold. */}
+            {editing &&
+              (issues.length > 0 ? (
+                notices
+              ) : (
+                <Button variant="quiet" iconEnd={ArrowRight} disabled={busy} className="-mt-3 -ml-3 w-fit" onClick={toModels}>
+                  {saveFirst ?? "Models and Code Mode in Settings"}
+                </Button>
+              ))}
+            {permissionField}
+          </>
+        ) : (
+          <>
+            {folderFields}
+            {nameField}
+            <div className="flex flex-col gap-1">
+              <Button
+                variant="quiet"
+                iconEnd={more ? ChevronDown : ChevronRight}
+                aria-expanded={more}
+                onClick={() => setMore((m) => !m)}
+                className="-ml-3 w-fit"
+              >
+                More options
+              </Button>
+              {!more && <p className="text-xs text-fg-3">{MORE_NOTE[access]} Instructions, models and budget can be set now or later.</p>}
+            </div>
+            {more && (
+              <>
+                <div className="grid gap-3">{detailFields}</div>
+                {modelFields}
+                {permissionField}
+                <div className="flex items-start justify-between gap-4 rounded-md bg-raised px-3 py-3">
+                  <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                    <label htmlFor={`${id}-code-mode`} className="text-sm font-medium text-fg">
+                      Code Mode
+                    </label>
+                    <p className="text-xs text-fg-3">Agents write one script instead of many tool calls. Uses fewer tokens.</p>
                   </div>
-                </>
-              )}
-              {router && (
-                <Field
-                  label="Model choice"
-                  hint={
-                    <span className="grid gap-0.5">
-                      {TIER_POLICIES.map((p) => (
-                        <span key={p.value}>
-                          <span className={p.value === policy ? "text-fg-2" : undefined}>{p.label}:</span> {p.detail}
-                        </span>
-                      ))}
-                    </span>
-                  }
-                >
-                  <Segmented<TierPolicy>
-                    label="Model choice"
-                    value={policy}
-                    onChange={setPolicy}
-                    options={TIER_POLICIES.map((p) => ({ id: p.value, label: p.label, title: p.detail }))}
-                  />
-                </Field>
-              )}
-              <FieldRow
-                fields={[
-                  {
-                    id: `${id}-budget`,
-                    label: "Budget",
-                    optional: true,
-                    control: (
-                      <TextField
-                        id={`${id}-budget`}
-                        inputMode="decimal"
-                        leading="$"
-                        placeholder="Set budget"
-                        value={budget}
-                        aria-invalid={budgetError ? true : undefined}
-                        aria-describedby={budgetError ? `${id}-budget-error` : undefined}
-                        onChange={(e) => setBudget(e.target.value)}
-                        className="tabular-nums"
-                      />
-                    ),
-                  },
-                  {
-                    id: `${id}-depth`,
-                    label: "Max agent depth",
-                    control: (
-                      <TextField
-                        id={`${id}-depth`}
-                        type="number"
-                        min={1}
-                        max={8}
-                        aria-invalid={depthError ? true : undefined}
-                        aria-describedby={depthError ? `${id}-depth-error` : undefined}
-                        value={maxDepth}
-                        onChange={(e) => setMaxDepth(e.target.value)}
-                        className="tabular-nums"
-                      />
-                    ),
-                  },
-                ]}
-                hint={
-                  <>
-                    {spent
-                      ? `Spent ${spent.text}. Checked between steps, so a step already running can go over.`
-                      : "Budget in US dollars, checked between steps: a running step can go over."}{" "}
-                    Agent depth: how many levels of agents may start other agents (1–8).
-                  </>
-                }
-                status={
-                  <>
-                    {budgetError && (
-                      <div id={`${id}-budget-error`}>
-                        <Notice tone="error">{budgetError}</Notice>
-                      </div>
-                    )}
-                    {depthError && (
-                      <div id={`${id}-depth-error`}>
-                        <Notice tone="error">{depthError}</Notice>
-                      </div>
-                    )}
-                  </>
-                }
-              />
-            </div>
-          )}
-        </div>
-        {/* Editing: a model that cannot run is said here, where the way to the models page is, not below the fold. */}
-        {editing &&
-          (issues.length > 0 ? (
-            notices
-          ) : (
-            <Button variant="quiet" iconEnd={ArrowRight} disabled={busy} className="-mt-3 -ml-3 w-fit" onClick={toModels}>
-              {saveFirst ?? "Models and Code Mode in Settings"}
-            </Button>
-          ))}
-        <Field
-          label="Permissions"
-          hint={
-            <span className="grid gap-0.5">
-              {ACCESS_MODES.map((m) => (
-                <span key={m}>
-                  <span className={m === access ? "text-fg-2" : undefined}>{ACCESS_LABEL[m]}:</span> {ACCESS_DETAIL[m]}.
-                </span>
-              ))}
-            </span>
-          }
-        >
-          <Segmented<AccessMode>
-            label="Permissions"
-            value={access}
-            onChange={setAccess}
-            options={ACCESS_MODES.map((m) => ({ id: m, label: ACCESS_LABEL[m], title: ACCESS_DETAIL[m] }))}
-            // The full names are wider than a 375px phone: they wrap rather than run out of the dialog.
-            className="phone:max-w-full phone:flex-wrap"
-          />
-        </Field>
-        {!editing && (
-          <div className="flex items-start justify-between gap-4 rounded-md bg-raised px-3 py-3">
-            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <label htmlFor={`${id}-code-mode`} className="text-sm font-medium text-fg">
-                Code Mode
-              </label>
-              <p className="text-xs text-fg-3">Agents write one script instead of many tool calls. Uses fewer tokens.</p>
-            </div>
-            <Switch id={`${id}-code-mode`} label="Code Mode" checked={codeMode} onChange={setCodeMode} />
-          </div>
+                  <Switch id={`${id}-code-mode`} label="Code Mode" checked={codeMode} onChange={setCodeMode} />
+                </div>
+              </>
+            )}
+          </>
         )}
         {props.project && <ApprovalRules projectId={props.project.id} />}
         {!editing && notices}
@@ -649,13 +696,11 @@ function AddFolder(props: { first: boolean; current: string[]; onChoose(path: st
     <>
       <Button
         ref={button}
-        size="sm"
-        variant="quiet"
-        icon={Plus}
+        {...(props.first
+          ? { icon: FolderOpen, "data-autofocus": true }
+          : { size: "sm" as const, variant: "quiet" as const, icon: Plus, className: "text-fg-2" })}
         aria-haspopup="dialog"
         aria-expanded={open}
-        // The glyph of the first button sits on the fields' left edge (C3): its 8px padding is pulled out.
-        className={props.first ? "-mb-1 -ml-2" : "text-fg-2"}
         onClick={() => setOpen((o) => !o)}
       >
         {props.first ? "Choose a folder…" : "Add folder"}

@@ -10,7 +10,7 @@ import {
   type QueueState,
   type TurnChanges,
 } from "@octo/agent-client";
-import { emit, newId, orchestratorOf, type ProjectRecord } from "./store";
+import { emit, isTour, newId, orchestratorOf, type ProjectRecord } from "./store";
 import { CLIENT_AFTER, CLIENT_BEFORE, RETRY_AFTER, RETRY_BEFORE, SHOWCASE_PROMPT } from "./toolShowcase";
 import { countLines, lineDiff } from "./reviewDiff";
 import { demoFormKeys, demoRefusal, demoSchemaForms, secretIds } from "./forms";
@@ -103,14 +103,17 @@ function seed(rec: ProjectRecord): V7 {
   };
   add(change(1, turnA, orch.id, "src/lib/format.ts", "modified", 9, 5), FORMAT_BEFORE, FORMAT_AFTER);
   add(change(2, turnA, orch.id, "src/lib/format.test.ts", "created", 6, 0), null, TEST_AFTER);
-  add(change(3, turnA, orch.id, "dist/app.wasm", "modified", null, null, { note: "binary", source: "bash" }), null, null);
-  add(change(4, turnB, orch.id, "docs/notes.md", "modified", null, null, { note: "no_preimage", source: "acp_turn" }), null, null);
-  add(
-    change(6, turnB, orch.id, "width/wide.txt", "modified", 1, 1),
-    "wide line: " + "0123456789 ".repeat(40) + "\n",
-    "wide line: " + "0123456789 ".repeat(40) + "changed\n",
-  );
-  add(change(5, turnB, orch.id, "src/stale.ts", "modified", 1, 1), "export const retries = 2;\n", "export const retries = 5;\n");
+  // Files with no diff, one very wide line and one that changed on disk: states the scripts check, not a first look.
+  if (!isTour()) {
+    add(change(3, turnA, orch.id, "dist/app.wasm", "modified", null, null, { note: "binary", source: "bash" }), null, null);
+    add(change(4, turnB, orch.id, "docs/notes.md", "modified", null, null, { note: "no_preimage", source: "acp_turn" }), null, null);
+    add(
+      change(6, turnB, orch.id, "width/wide.txt", "modified", 1, 1),
+      "wide line: " + "0123456789 ".repeat(40) + "\n",
+      "wide line: " + "0123456789 ".repeat(40) + "changed\n",
+    );
+    add(change(5, turnB, orch.id, "src/stale.ts", "modified", 1, 1), "export const retries = 2;\n", "export const retries = 5;\n");
+  }
   // retest3 G2: the tool showcase turn's two edited files (real before / after, so the chat's previews and Changes agree).
   const showcase = users.find((m) => m.content.some((b) => b.type === "text" && b.text === SHOWCASE_PROMPT))?.id;
   if (showcase !== undefined) {
@@ -125,17 +128,20 @@ function seed(rec: ProjectRecord): V7 {
     real(10, "src/http/timeouts.ts", "", "export const REQUEST_TIMEOUT_MS = 10_000;\n");
     real(11, "docs/retries.md", "# Retries\n", "# Retries\n\nUp to 5 attempts; each one is logged with its delay.\n");
   }
+  const tests = isTour() ? "pnpm test" : "pnpm --filter @octo/ui test";
   v.approvals.push({
     id: newId("apr"),
     agent_id: orch.id,
     agent_label: "orchestrator",
     turn_id: turnB,
     kind: "command",
-    title: "pnpm --filter @octo/ui test",
-    detail: { command: "pnpm --filter @octo/ui test && git commit -am 'Handle zero and negative sizes'" },
+    title: tests,
+    detail: { command: `${tests} && git commit -am 'Handle zero and negative sizes'` },
     no_turn_grant: true,
     created_at: iso(40_000),
   });
+  // The tour asks one question at a time: no form and no queue behind the approval.
+  if (isTour()) return v;
   v.inputs.push({
     id: newId("inp"),
     agent_id: orch.id,

@@ -11,6 +11,7 @@ import { cn } from "../../lib/cn";
 import { settingsHref } from "../../lib/route";
 import { openShortcuts } from "../../lib/openShortcuts";
 import { useApp } from "../../state/app";
+import { BrandMark } from "../primitives/BrandMark";
 import { Button } from "../primitives/Button";
 import { ListFrame } from "../primitives/Card";
 import { ListRow } from "../primitives/ListRow";
@@ -269,6 +270,13 @@ function AboutPage() {
   const phone = usePhone();
   return (
     <>
+      <div className="flex items-center gap-3 px-3">
+        <BrandMark size={40} />
+        <div>
+          <p className="text-title text-fg">Octo</p>
+          <p className="text-sm text-fg-2">Coding agents side by side, on your computer.</p>
+        </div>
+      </div>
       <SettingsGroup label="Versions">
         <SettingsRow
           rowId="version"

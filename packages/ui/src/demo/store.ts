@@ -50,6 +50,12 @@ export type ProjectRecord = {
   }[];
 };
 
+/**
+ * `?demo=tour`: the demo people are shown (README pictures, a first look). The same projects without the test fixtures of
+ * `?demo=1` (the stress project, the failed turns, files that have no diff), which the browser scripts need as they are.
+ */
+export const isTour = (): boolean => typeof window !== "undefined" && new URLSearchParams(window.location.search).get("demo") === "tour";
+
 let idCounter = 0;
 export function newId(prefix: string): string {
   idCounter += 1;

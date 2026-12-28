@@ -284,6 +284,12 @@ Other agent apps are a yardstick for care, not a source of layout. What makes a 
 - **Things keep their identity.** A request rises from the composer to its place, the round button turns from Send to Stop, a
   segment's fill glides to the chosen one. Each runs once, for an act of the person or the end of work, never on opening a screen.
 
+### The mark (decision 104)
+
+Eight arms round an open centre, one of them lagoon: many agents, one that is live. `BrandMark` draws it in `currentColor` and
+`accent` on the first-run screens and in About; the app icons and files for the web are made from `docs/brand/`. It does not turn
+(the ring does, decision 103) and is not used as a loader, a bullet or a decoration.
+
 ## Tool-tab anatomy
 
 Every dock tool tab (Sessions, Memory, Notes, Usage, Agents, Details, Changes, Processes, Review) is a `Panel`
@@ -335,6 +341,7 @@ One line each; the text in full is in the UI spec (headings "Decision NN").
 | 100 | The composer's branch chip is the real branch and picks another; a refused switch offers a worktree (code comments still say "98") |
 | 102 | Octo's own look: ink and paper, one live colour (lagoon), flat cards told apart by tone; other apps lend care, never layout        |
 | 103 | The ring is how Octo moves: eight reaches while it works, a closed ring when it is done; no shimmer, no motion on opening          |
+| 104 | The mark is eight arms round an open centre, one of them live; it stands where a person meets Octo, still, never in working views  |
 
 ## Adding a tool tab or a card
 

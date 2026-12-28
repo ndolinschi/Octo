@@ -139,5 +139,6 @@ because of it, Octo re-runs the check, so a login you just did is noticed.
 ## Then create a project
 
 From Home or the sidebar choose **New project**, pick a folder (Recent, a typed path, or **Browse…** for the system's folder
-dialog), and create it. A project never needs a login to be created; if its agent is not ready the project says so calmly and
+dialog), and create it. Octo names the project after the folder and asks before edits and commands; **More options** has the
+description, instructions, models, permissions and budget, and all of them can change later. A project never needs a login to be created; if its agent is not ready the project says so calmly and
 tells you the next step. See [Projects and sessions](projects-and-sessions.md).

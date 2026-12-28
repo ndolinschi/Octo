@@ -62,8 +62,9 @@ import { act, Interrupted, say, sleep, turn, type Ctx } from "./runtime";
 import { clone, emit, newId, orchestratorOf, type ProjectRecord } from "./store";
 
 /** full: the regular demo (plus a Stress test project) · empty: no projects · one: a single project ·
+ *  tour: the demo people are shown (`isTour`) ·
  *  many: 30 projects with short, typical and 120+ character names (0, 1 and 30 requests in the first three). */
-export type DemoSeed = "full" | "empty" | "one" | "many";
+export type DemoSeed = "full" | "empty" | "one" | "many" | "tour";
 
 /** How the demo language servers behave: ok · fail-once (first start of each server fails, Retry works) ·
  *  slow (3s to start) · exit (crashes 4s after starting). */
@@ -510,7 +511,28 @@ function seedOne(): ProjectRecord[] {
   return [rec];
 }
 
-const SEEDERS: Record<DemoSeed, () => ProjectRecord[]> = { full: seed, empty: () => [], one: seedOne, many: seedMany };
+/** Short names, in the order of the story: what runs, what waits, what rests. */
+const TOUR_NAMES: [starts: string, name: string][] = [
+  ["Orbit mobile", "Orbit mobile"],
+  ["Atlas API", "Atlas API"],
+  ["Payments ledger", "Ledger"],
+  ["Infrastructure", "Infrastructure"],
+  ["Release notes", "Release notes"],
+  ["Docs site", "Docs site"],
+  ["Design system", "Design tokens"],
+];
+
+function seedTour(): ProjectRecord[] {
+  const all = seed();
+  return TOUR_NAMES.flatMap(([starts, name]) => {
+    const rec = all.find((r) => r.project.name.startsWith(starts));
+    if (!rec) return [];
+    rec.project.name = name;
+    return [rec];
+  });
+}
+
+const SEEDERS: Record<DemoSeed, () => ProjectRecord[]> = { tour: seedTour, full: seed, empty: () => [], one: seedOne, many: seedMany };
 
 const SIDE_ANSWER = "The orchestrator is between steps: it is waiting on its agents. Nothing you ask here is added to its conversation.";
 

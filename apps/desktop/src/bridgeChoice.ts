@@ -4,12 +4,12 @@ import type { DemoLsp, DemoOptions, DemoSeed } from "@octo/ui/demo";
 /** Which bridge the app talks to: the harness over HTTP, or the in-memory demo (`?demo=…`). */
 export type BridgeChoice = { kind: "http"; baseUrl: string; token?: string } | { kind: "demo"; options: DemoOptions };
 
-const SEEDS: readonly DemoSeed[] = ["empty", "one", "many"];
+const SEEDS: readonly DemoSeed[] = ["empty", "one", "many", "tour"];
 const LSP_MODES: readonly DemoLsp[] = ["fail-once", "slow", "exit"];
 
 /**
  * Chooses the bridge from the page's query string and the build environment. Any non-empty `demo` runs the demo
- * bridge: `?demo=empty|one|many` picks the seed (anything else is the full one), `?lsp=fail-once|slow|exit` the
+ * bridge: `?demo=empty|one|many|tour` picks the seed (anything else is the full one), `?lsp=fail-once|slow|exit` the
  * language-server behaviour, `?plugins=none` no plugins. Otherwise the harness is reached at
  * `VITE_HARNESS_BRIDGE_URL` (default http://127.0.0.1:8790). `hostUrl` is the address the Tauri shell reports for the
  * harness it started, `hostToken` the API token the shell generated for it; they win over the default and the
