@@ -3,7 +3,6 @@ import { fileURLToPath } from "node:url";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
-import { mermaidTrim } from "../../scripts/mermaid-trim.mjs";
 import { vscodeIconsSubset } from "../../scripts/vscode-icons-subset.mjs";
 
 const rootDir = fileURLToPath(new URL(".", import.meta.url));
@@ -29,7 +28,7 @@ const collectInitialChunks: Plugin = {
 };
 
 export default defineConfig(() => ({
-  plugins: [react(), tailwindcss(), collectInitialChunks, vscodeIconsSubset(), mermaidTrim()],
+  plugins: [react(), tailwindcss(), collectInitialChunks, vscodeIconsSubset()],
   build: {
     chunkSizeWarningLimit: 3000,
     rolldownOptions: {
