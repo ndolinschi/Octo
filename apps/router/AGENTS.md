@@ -36,8 +36,6 @@ User-facing curl examples and model samples: [README.md](./README.md).
 
 ## Environment setup
 
-Rust toolchain: install via [rustup](https://rustup.rs/). Verify with `cargo --version`.
-
 Run the proxy from **this app directory** (`apps/router`) so `./config/` resolves (cwd-relative) unless overridden:
 
 ```bash

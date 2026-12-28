@@ -5,6 +5,7 @@ mod layer2;
 mod layer3;
 mod routes;
 mod session;
+mod short_session;
 mod validate;
 
 pub use validate::{
@@ -36,6 +37,13 @@ pub use routes::{compose_context, compose_session, compose_step};
 pub use session::{
     new_session_id, ComposeStepRequest, ComposeStepResponse, CompositionSession,
     MlCompositionEngine, SessionEconomics, SessionRegistry,
+};
+pub use short_session::{
+    adjust_rung_for_tier, cache_aware_input_cost_usd, evaluate_octo_short_session_rule_v1,
+    n_star_cache_break_even, rung_tier_floor, short_session_prompt_prefix_tokens,
+    sticky_resolve_tier, validate_short_session_patch, CacheAwareTurnInput, CacheTtl,
+    ShortSessionInputs, ShortSessionInputsPatch, ShortSessionOutcome, CACHE_READ_MULTIPLIER,
+    DEFAULT_MIN_CACHE_PREFIX_TOKENS, RULE_VERSION,
 };
 
 use std::sync::Arc;

@@ -70,6 +70,8 @@ func resizePTY(master *os.File, cols, rows uint16) error {
 	return ioctlErr
 }
 
+func notifyPTYResize(_ *exec.Cmd) {}
+
 func attachPTY(cmd *exec.Cmd, slave *os.File) {
 	cmd.Stdin = slave
 	cmd.Stdout = slave

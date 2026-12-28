@@ -1,7 +1,6 @@
-# `@octo/desktop` — agent instructions
+# `@octo/desktop` agent instructions
 
-Host for the shared UI: a Vite app (`src/`) inside a Tauri 2 shell (`src-tauri/`). It contains wiring only —
-screens live in [`packages/ui`](../../packages/ui/AGENTS.md), the bridge client in
+Host for the shared UI: a Vite app (`src/`) inside a Tauri 2 shell (`src-tauri/`). Wiring only. Screens live in [`packages/ui`](../../packages/ui/AGENTS.md), the bridge client in
 [`packages/agent-client`](../../packages/agent-client/AGENTS.md). Architecture: [`docs/architecture.md`](./docs/architecture.md); the whole system and where data lives: [`docs/ARCHITECTURE.md`](../../docs/ARCHITECTURE.md); start-up order, timings and failure modes: [`docs/SYSTEM.md`](../../docs/SYSTEM.md#start-up).
 
 ## What belongs here

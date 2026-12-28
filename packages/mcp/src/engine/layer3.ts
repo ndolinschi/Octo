@@ -10,6 +10,7 @@ import {
   sessionToFeatures,
   type PricingProfile,
 } from "./economics.js";
+import { evaluateOctoShortSessionRuleV1, shortSessionInputsFromPartial, shortSessionPromptPrefixTokens } from "./shortSession.js";
 import type { ContextAction, ContextManageResult, SessionStateInput } from "./types.js";
 
 let defaultPolicy: OctoHybridContextPolicy | undefined;
@@ -107,7 +108,12 @@ export function clearDefaultContextPolicyForTests(): void {
   defaultPolicy = undefined;
 }
 
-export function manageContext(state: SessionStateInput, profileName = "frontier_200k_cliff", nextStepTokensIn = 0): ContextManageResult {
+export function manageContext(
+  state: SessionStateInput,
+  profileName = "frontier_200k_cliff",
+  nextStepTokensIn = 0,
+  warmCacheOverride?: boolean,
+): ContextManageResult {
   const profile = PROFILES[profileName] ?? PROFILES.frontier_200k_cliff!;
   const policy = getDefaultContextPolicy();
   const [action, meta] = policy.decide(state, profile);
@@ -161,6 +167,21 @@ export function manageContext(state: SessionStateInput, profileName = "frontier_
               : state.context_tokens,
   };
 
+  const turnIndex = state.turn_index ?? 1;
+  const prefix = shortSessionPromptPrefixTokens(state.context_tokens, nextStepTokensIn);
+  const warmCache = warmCacheOverride ?? state.cache_hit_streak > 0;
+  const short = evaluateOctoShortSessionRuleV1(
+    turnIndex,
+    prefix,
+    warmCache,
+    shortSessionInputsFromPartial({
+      cache_ttl: state.cache_ttl,
+      min_cache_prefix_tokens: state.min_cache_prefix_tokens,
+      declared_short_task: state.declared_short_task,
+      expected_turns_hint: state.expected_turns_hint,
+    }),
+  );
+
   return {
     action: actionFinal,
     meta,
@@ -171,6 +192,13 @@ export function manageContext(state: SessionStateInput, profileName = "frontier_
     compaction_cost_usd: compactionCost,
     kv_cache_cost_delta_usd: kvDelta,
     plan,
+    cache_write_enabled: short.cache_write_enabled,
+    cache_ttl: short.cache_ttl,
+    min_cache_prefix_tokens: short.min_cache_prefix_tokens,
+    cache_write_multiplier: short.cache_write_multiplier,
+    n_star_cache: short.n_star_cache,
+    short_session_rule: short.rule_version,
+    short_1h: short.short_1h,
   };
 }
 

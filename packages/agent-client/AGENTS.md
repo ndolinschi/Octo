@@ -1,4 +1,4 @@
-# `@octo/agent-client` — agent instructions
+# `@octo/agent-client` agent instructions
 
 TypeScript client for the harness bridge (`harness serve`): types, HTTP + SSE client, the pure project-state
 reducer, a message-port bridge for embedded hosts, and language-server sessions. No React, no DOM types.
