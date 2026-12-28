@@ -188,3 +188,51 @@ func TestDeviceCannotTurnOnBypass(t *testing.T) {
 		}
 	}
 }
+
+// Autopilot goes on working by itself, so a device cannot turn it on either; the computer can.
+func TestDeviceCannotTurnOnAutopilot(t *testing.T) {
+	l := newLiveRig(t)
+	pid := l.project(t.TempDir())
+	p := "/v1/projects/" + pid
+	list, _ := l.call(l.local, "local-tok", "GET", p+"/sessions", nil).body["sessions"].([]any)
+	if len(list) == 0 {
+		t.Fatal("no session")
+	}
+	sid, _ := list[0].(map[string]any)["id"].(string)
+	s := p + "/sessions/" + sid
+	if err := l.m.SetFullWorkspace(l.devID, true); err != nil {
+		t.Fatal(err)
+	}
+	routes := []struct{ method, path, field string }{
+		{"POST", p + "/messages", "mode"},
+		{"POST", s + "/messages", "mode"},
+		{"POST", p + "/sessions", "mode"},
+		{"PUT", p + "/mode", "mode"},
+		{"PUT", s + "/mode", "mode"},
+		{"POST", p + "/plans/x/approve", "next_mode"},
+		{"POST", "/v1/bots/b1/messages", "mode"},
+	}
+	for _, base := range []string{l.tunnel, l.lan} {
+		for _, rt := range routes {
+			for _, mode := range []string{modes.ModeAutopilot, " autopilot "} {
+				got := l.call(base, l.token, rt.method, rt.path, map[string]any{rt.field: mode, "text": "[write:auto.txt]"})
+				if got.status != 403 || got.code() != "autopilot_remote_denied" {
+					t.Errorf("%s %s %s %q = %d %s", base, rt.method, rt.path, mode, got.status, got.raw)
+				}
+			}
+		}
+	}
+	if got := l.call(l.lan, l.token, "PATCH", s, map[string]any{"mode": modes.ModeAutopilot}); got.status != 403 || got.code() != "autopilot_remote_denied" {
+		t.Errorf("device PATCH = %d %s", got.status, got.raw)
+	}
+	if got := l.call(l.local, "local-tok", "GET", s+"/messages", nil); got.status != 200 || bytes.Contains([]byte(got.raw), []byte("auto.txt")) {
+		t.Fatalf("messages after refusals: %d %s", got.status, got.raw)
+	}
+	if got := l.call(l.local, "local-tok", "PUT", s+"/mode", map[string]any{"mode": modes.ModeAutopilot}); got.status != 200 {
+		t.Fatalf("local autopilot = %d %s", got.status, got.raw)
+	}
+	// Turned on at the computer, the session still takes a device's message.
+	if got := l.call(l.tunnel, l.token, "POST", s+"/messages", map[string]any{"text": "hi"}); got.status >= 300 {
+		t.Fatalf("device message to an Autopilot session = %d %s", got.status, got.raw)
+	}
+}

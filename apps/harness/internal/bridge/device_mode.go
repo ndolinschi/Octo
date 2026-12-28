@@ -7,13 +7,14 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/ndolinschi/Octo/apps/harness/internal/modes"
 	"github.com/ndolinschi/Octo/apps/harness/internal/usererr"
 )
 
-// refuseDeviceBypass is the one check of a paired device's requests (NewAPI): Bypass permissions, and any mode based
-// on it, can be turned on only on the computer, whichever route's body names it ("mode", a plan's "next_mode"). It
+// refuseDeviceMode is the one check of a paired device's requests (NewAPI): Bypass permissions, any mode based on it, and
+// Autopilot can be turned on only on the computer, whichever route's body names them ("mode", a plan's "next_mode"). It
 // wraps the routes themselves, so it reads the body the handler reads (after any plugin middleware).
-func (s *Server) refuseDeviceBypass(next http.Handler) http.Handler {
+func (s *Server) refuseDeviceMode(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost && r.Method != http.MethodPut && r.Method != http.MethodPatch {
 			next.ServeHTTP(w, r)
@@ -33,7 +34,12 @@ func (s *Server) refuseDeviceBypass(next http.Handler) http.Handler {
 		}
 		_ = json.NewDecoder(bytes.NewReader(head)).Decode(&in)
 		for _, m := range []string{in.Mode, in.NextMode} {
-			if m = strings.TrimSpace(m); m != "" && s.svc.ModeRequiresConfirmation(m) {
+			m = strings.TrimSpace(m)
+			if m == modes.ModeAutopilot {
+				writeProblem(w, http.StatusForbidden, usererr.SessionRefused("autopilot_remote_denied", "", "autopilot mode cannot be enabled from a remote device"))
+				return
+			}
+			if m != "" && s.svc.ModeRequiresConfirmation(m) {
 				writeProblem(w, http.StatusForbidden, usererr.SessionRefused("bypass_remote_denied", "", "bypass mode cannot be enabled from a remote device"))
 				return
 			}
