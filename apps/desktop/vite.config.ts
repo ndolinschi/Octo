@@ -3,7 +3,6 @@ import { fileURLToPath } from "node:url";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
-import { mermaidTrim } from "../../scripts/mermaid-trim.mjs";
 import { vscodeIconsSubset } from "../../scripts/vscode-icons-subset.mjs";
 
 const rootDir = fileURLToPath(new URL(".", import.meta.url));
@@ -39,11 +38,10 @@ const collectInitialChunks: Plugin = {
 
 export default defineConfig(() => ({
   // vscodeIconsSubset: curated modern dev icons (<300 KiB raw, <5 KiB/icon; was 1.72 MB).
-  // mermaidTrim: strips elk (1.50 MB) and cose-bilkent (81 kB) layout loaders; Mermaid falls back to dagre.
-  plugins: [react(), tailwindcss(), collectInitialChunks, vscodeIconsSubset(), mermaidTrim()],
+  plugins: [react(), tailwindcss(), collectInitialChunks, vscodeIconsSubset()],
   build: {
-    // Irreducible upstream lazy chunks: Monaco's `editor.api` (~2.7 MB) and `@mermaid-js/parser` (`chunk-NGNAAXSQ`,
-    // ~629 kB, used by pie/gitGraph). Real initial-JS and total-dist budgets are enforced by `scripts/check-bundle-size.mjs`.
+    // Irreducible upstream lazy chunk: Monaco's `editor.api` (~2.7 MB). Real initial-JS and total-dist budgets are enforced by
+    // `scripts/check-bundle-size.mjs`.
     chunkSizeWarningLimit: 3000,
     rolldownOptions: {
       output: {
