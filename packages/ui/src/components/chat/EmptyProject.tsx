@@ -31,8 +31,11 @@ export function EmptyTitle({ project, agent }: { project: Project; agent: Agent 
     // The edge is the shell's 2px (`p-0.5`) and the text's 12px (`px-3`), so heading, notices and prompt start on one line.
     <div className="relative mx-auto w-full max-w-measure px-0.5 [&>*]:px-3">
       {/* Decision 28: one sentence in two tones — the lead-in muted, the statement in fg. */}
-      {/* P2-10: a long name without spaces wraps anywhere and the sentence stops at two lines; the tooltip has it all. */}
-      <h1 className="relative line-clamp-2 text-display text-balance wrap-anywhere text-fg" title={`${project.name}. What should we work on?`}>
+      {/* P2-10: a long name without spaces wraps anywhere and the sentence stops at two lines (three on the phone); the tooltip has it all. */}
+      <h1
+        className="relative line-clamp-2 text-display text-balance wrap-anywhere text-fg phone:line-clamp-3 phone:text-pretty"
+        title={`${project.name}. What should we work on?`}
+      >
         <span className="octo-lead">{project.name}.</span> What should we work on?
       </h1>
       {(stuck ?? noFolder) && (

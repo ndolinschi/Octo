@@ -37,7 +37,8 @@ export const ComposerProjectBar = memo(function ComposerProjectBar(props: {
   return (
     <>
       <div data-composer-project-bar className="flex min-h-ctl-md min-w-0 items-center gap-2 px-1.5 py-1 phone:min-h-ctl-lg phone:flex-wrap">
-        <div className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">
+        {/* The phone gives the project and its branch a row of their own when the two and the switch do not fit in one. */}
+        <div className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden phone:basis-56">
           <Chip
             ref={projectBtn}
             size="xs"
