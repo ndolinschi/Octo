@@ -444,8 +444,9 @@ const ComposerView = forwardRef<ComposerHandle, ComposerProps>(function Composer
     }
   };
   const submit = async () => {
-    if (!canSend || submittingRef.current) return;
     const text = inputRef.current?.getText() ?? "";
+    // `hasContent` follows the field one render later: Enter right after a paste must read the field itself, or it is lost.
+    if (disabled || sending || pics.busy || !(hasContent || text.trim()) || submittingRef.current) return;
     submittingRef.current = true;
     try {
       // An Octo command typed out in full runs here; an agent's is sent as typed (B11).
