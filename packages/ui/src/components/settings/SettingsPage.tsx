@@ -184,10 +184,10 @@ export function SettingsPage(props: {
                 {/* S4: under the floor the page's Back and the section menu are one header line, the search under it. */}
                 <div className={cn("flex flex-col gap-2 settings:hidden", phone && "hidden")}>
                   <div className="flex h-ctl-lg items-center gap-2">
-                    <Button variant="quiet" icon={ArrowLeft} onClick={onBack} title="Back to the app" className="-ml-2 shrink-0">
+                    <Button variant="quiet" icon={ArrowLeft} onClick={onBack} title="Back to the app" className="-ml-2 shrink-0 titlebar-back:hidden">
                       Back
                     </Button>
-                    <div className="ml-auto w-48 min-w-0">
+                    <div className="ml-auto w-48 min-w-0 titlebar-back:flex-1">
                       <Select
                         label="Section"
                         value={section}
@@ -344,7 +344,16 @@ function Results({
                 {results
                   .filter((r) => r.section === s.id)
                   .map((r) => (
-                    <ListRow key={r.id} size="lg" inset="md" title={r.title} description={r.description} onClick={() => onOpen(r)} />
+                    <ListRow
+                      key={r.id}
+                      size="lg"
+                      inset="md"
+                      title={r.title}
+                      description={r.description}
+                      onClick={() => onOpen(r)}
+                      // A result is as tall as the settings row it leads to (min-height, not padding: the whole row is the button).
+                      className="min-h-settings-row"
+                    />
                   ))}
               </ListFrame>
             </section>

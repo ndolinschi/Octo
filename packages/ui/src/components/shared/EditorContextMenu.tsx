@@ -1,6 +1,7 @@
 import type * as Monaco from "monaco-editor";
 import { useEffect, useState } from "react";
 import { chatMention, selectedLines } from "../../lib/chatMention";
+import { copyText, pageClipboard } from "../../lib/hooksMore";
 import { addToChat, canAddToChat } from "../../state/chatInsert";
 import { Menu, type MenuItem } from "../primitives/Menu";
 import { Presence } from "../primitives/Presence";
@@ -63,17 +64,17 @@ function build(editor: Monaco.editor.ICodeEditor, path: string | undefined): Men
 
   const clip: MenuItem[] = [];
   if (editable) clip.push({ id: "cut", label: "Cut", disabled: !text, run: () => void cut(editor, text) });
-  clip.push({ id: "copy", label: "Copy", disabled: !text, run: () => void navigator.clipboard.writeText(text) });
-  if (editable) clip.push({ id: "paste", label: "Paste", run: () => void paste(editor) });
-  if (path) clip.push({ id: "path", label: "Copy path", run: () => void navigator.clipboard.writeText(path) });
+  clip.push({ id: "copy", label: "Copy", disabled: !text, run: () => void copyText(text) });
+  // No paste without the clipboard API (plain http): nothing else may read the clipboard.
+  if (editable && pageClipboard()) clip.push({ id: "paste", label: "Paste", run: () => void paste(editor) });
+  if (path) clip.push({ id: "path", label: "Copy path", run: () => void copyText(path) });
 
   return nav.length ? [...nav, { id: "sep", separator: true }, ...clip] : clip;
 }
 
 async function cut(editor: Monaco.editor.ICodeEditor, text: string) {
   const sel = editor.getSelection();
-  if (!sel || !text) return;
-  await navigator.clipboard.writeText(text);
+  if (!sel || !text || !(await copyText(text))) return;
   editor.executeEdits("octo.cut", [{ range: sel, text: "" }]);
   editor.focus();
 }

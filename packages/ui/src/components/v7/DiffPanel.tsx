@@ -2,6 +2,7 @@ import { ArrowLeft, Check, ChevronDown, ChevronUp, ExternalLink, Undo2 } from "l
 import { memo, useCallback, useState, type ReactNode } from "react";
 import { cn } from "../../lib/cn";
 import { useDelayedLoading } from "../../lib/hooksMore";
+import { usePhone } from "../../lib/phone";
 import { kindLabel, kindLetter, splitPath, type DiffLayout } from "../../lib/v7/changes";
 import { Button } from "../primitives/Button";
 import { EmptyState } from "../primitives/EmptyState";
@@ -39,7 +40,8 @@ export const DiffPanel = memo(function DiffPanel(props: {
   onPrev: (() => void) | null;
   onNext: (() => void) | null;
   onToggleWhitespace?(): void;
-  onRevert(): void;
+  /** Absent: this device cannot revert. */
+  onRevert?(): void;
   onRetry(): void;
   /** Opens the file in the editor, at a line when given. */
   onOpenFile?(line?: number): void;
@@ -52,8 +54,13 @@ export const DiffPanel = memo(function DiffPanel(props: {
   const reverting = props.row !== undefined && "reverting" in props.row;
   const problem = props.row !== undefined && "problem" in props.row ? props.row.problem : null;
   const loading = useDelayedLoading(props.diff.status === "loading");
+  // On the phone the screen's header already has a Back that returns to the list (ChangesView's history layer).
+  const phone = usePhone();
   const { onOpenFile } = props;
   const canOpen = onOpenFile !== undefined && file.kind !== "deleted";
+  // No Revert button where the harness would refuse it (`revert_unavailable`).
+  const noRevert = props.diff.status === "ready" && "unavailable" in props.diff && !props.diff.revertable;
+  const onRevert = noRevert ? undefined : props.onRevert;
   const onGoToLine = useCallback((line: number) => onOpenFile?.(line), [onOpenFile]);
 
   const hasReady = props.diff.status === "ready" && "before" in props.diff;
@@ -71,7 +78,12 @@ export const DiffPanel = memo(function DiffPanel(props: {
   let cover: ReactNode = null;
   if (!hasReady) {
     if (props.diff.status === "ready" && "unavailable" in props.diff) {
-      cover = <EmptyState title={props.diff.unavailable}>Only line counts are shown, but revert still works because the earlier content was kept.</EmptyState>;
+      cover = (
+        <EmptyState title={props.diff.unavailable}>
+          {/* `props.onRevert` is absent on a device that may not revert: then neither sentence. */}
+          {props.onRevert && (noRevert ? `Octo cannot revert it.${canOpen ? " Open the file to undo it by hand." : ""}` : "Revert still works.")}
+        </EmptyState>
+      );
     } else if (props.diff.status === "error") {
       cover = (
         <EmptyState
@@ -110,7 +122,7 @@ export const DiffPanel = memo(function DiffPanel(props: {
   return (
     <div className="@container/diff flex min-h-0 min-w-0 flex-1 flex-col">
       <div className="flex h-ctl-lg shrink-0 items-center gap-1 px-pane shadow-[inset_0_-1px_0_var(--octo-line)] touch:h-auto touch:min-h-ctl-lg touch:py-1">
-        {props.onBack && <IconButton icon={ArrowLeft} label="Back to the list" onClick={props.onBack} />}
+        {props.onBack && !phone && <IconButton icon={ArrowLeft} label="Back to the list" onClick={props.onBack} />}
         <span className={cn("w-4 shrink-0 text-center font-mono text-xs font-medium", KIND_TONE[letter])}>
           <span aria-hidden>{letter}</span>
           <span className="sr-only">{kindLabel(file.kind)}</span>
@@ -122,14 +134,16 @@ export const DiffPanel = memo(function DiffPanel(props: {
         <LineCounts added={file.added} removed={file.removed} className="ml-2 shrink-0 @max-[520px]/diff:hidden" />
         <span className="hidden shrink-0 items-center gap-1 @max-[480px]/diff:flex">
           <IconMenu label="More actions for this file" items={moreItems} />
-          <IconButton
-            icon={Undo2}
-            size="sm"
-            label={reverted ? "Reverted" : "Revert"}
-            disabled={reverted || reverting}
-            aria-busy={reverting}
-            onClick={props.onRevert}
-          />
+          {onRevert && (
+            <IconButton
+              icon={Undo2}
+              size="sm"
+              label={reverted ? "Reverted" : "Revert"}
+              disabled={reverted || reverting}
+              aria-busy={reverting}
+              onClick={onRevert}
+            />
+          )}
         </span>
         <span className="flex shrink-0 items-center gap-1 @max-[480px]/diff:hidden">
           <IconButton icon={ChevronUp} label="Previous file" shortcut="Alt+[" disabled={!props.onPrev} onClick={() => props.onPrev?.()} />
@@ -162,22 +176,26 @@ export const DiffPanel = memo(function DiffPanel(props: {
               </span>
             </>
           )}
-          <span className="contents @max-[620px]/diff:hidden">
-            <Button
-              variant="secondary"
-              size="sm"
-              icon={Undo2}
-              title={reverted ? "Reverted" : "Revert"}
-              disabled={reverted || reverting}
-              loading={reverting}
-              onClick={props.onRevert}
-            >
-              {reverted ? "Reverted" : "Revert"}
-            </Button>
-          </span>
-          <span className="hidden @max-[620px]/diff:contents">
-            <IconButton icon={Undo2} label={reverted ? "Reverted" : "Revert"} disabled={reverted || reverting} aria-busy={reverting} onClick={props.onRevert} />
-          </span>
+          {onRevert && (
+            <>
+              <span className="contents @max-[620px]/diff:hidden">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  icon={Undo2}
+                  title={reverted ? "Reverted" : "Revert"}
+                  disabled={reverted || reverting}
+                  loading={reverting}
+                  onClick={onRevert}
+                >
+                  {reverted ? "Reverted" : "Revert"}
+                </Button>
+              </span>
+              <span className="hidden @max-[620px]/diff:contents">
+                <IconButton icon={Undo2} label={reverted ? "Reverted" : "Revert"} disabled={reverted || reverting} aria-busy={reverting} onClick={onRevert} />
+              </span>
+            </>
+          )}
         </span>
       </div>
       {reverted && <Banner tone="ok">Reverted. The file is back to its content from before this request.</Banner>}

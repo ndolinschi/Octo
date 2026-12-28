@@ -188,6 +188,7 @@ func (o *Orchestrator) ClearSession(ctx context.Context, pid, sid string) (Clear
 					o.defaultChanged(bg, db, sid, next)
 				} else {
 					o.publishSession(bg, db, sid, false)
+					o.publishAttention(pid)
 				}
 			})
 		}

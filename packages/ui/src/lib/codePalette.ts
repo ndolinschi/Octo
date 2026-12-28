@@ -39,11 +39,11 @@ export const CODE_DARK: CodePalette = {
   type: "#88c0d0",
   lineNumber: "#7d7d7d",
   lineNumberActive: "#f5f5f5",
-  overlay: "#222222",
-  raised: "#1a1a1a",
-  err: "#fc6b83",
+  overlay: "#20272e",
+  raised: "#1a2026",
+  err: "#ff8296",
   warn: "#f1b467",
-  link: "#eaa83e",
+  link: "#74d3da",
   tint: (a) => `#ffffff${a}`,
 };
 
@@ -173,10 +173,10 @@ export const CODE_LIGHT: CodePalette = {
   lineNumber: "#707070",
   lineNumberActive: "#1a1a1a",
   overlay: "#ffffff",
-  raised: "#f5f5f5",
+  raised: "#eef2f3",
   err: "#b42a23",
   warn: "#8a5512",
-  link: "#0958c2",
+  link: "#0b6a78",
   tint: (a) => `#000000${a}`,
 };
 

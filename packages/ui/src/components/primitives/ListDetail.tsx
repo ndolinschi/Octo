@@ -2,6 +2,7 @@ import { ArrowLeft } from "lucide-react";
 import { useReducer, useRef, type KeyboardEvent, type ReactNode } from "react";
 import { cn } from "../../lib/cn";
 import { useRowKeys } from "../../lib/hooksMore";
+import { usePhone } from "../../lib/phone";
 import { escapeTarget, paneReducer } from "../../lib/listDetail";
 import { Button } from "./Button";
 import { DetailBackContext } from "./Panel";
@@ -56,6 +57,8 @@ export function ListDetail(props: {
    * `role="list"` the list's name goes on; `"own"` is a list the owner builds itself (a `<ul>` of `<li>`, a tree) and names.
    */
   listSemantics?: "rows" | "own";
+  /** The owner holds a history layer for its selection, so on the phone the shell's Back closes the detail: draw no second Back here. */
+  shellBack?: boolean;
   className?: string;
 }) {
   const [pane, dispatch] = useReducer(paneReducer, props.selected, (selected) => ({ selected, open: selected !== null }));
@@ -78,6 +81,8 @@ export function ListDetail(props: {
     dispatch({ type: "back" });
     focusList();
   };
+  const ownBack = !(usePhone() && props.shellBack);
+  const back = ownBack ? { back: goBack, label: props.listLabel } : null;
   const select = (id: string) => {
     dispatch({ type: "pick", id });
     props.onSelect(id);
@@ -95,7 +100,7 @@ export function ListDetail(props: {
 
   return (
     // The container query lives on the outer element: a container cannot match its own query, so the row layout is on the inner one.
-    <div ref={outer} className={cn("@container/ld h-full min-h-0", props.className)}>
+    <div ref={outer} data-list-detail className={cn("@container/ld h-full min-h-0", props.className)}>
       <div role="group" aria-label={props.label} className="flex h-full min-h-0 flex-col @min-[640px]/ld:flex-row">
         <div
           // P7: nothing chosen yet. A list that pre-opens its first item beside it (wide) marks that row; one column shows no detail, so no row reads as chosen (styles.css).
@@ -121,20 +126,22 @@ export function ListDetail(props: {
           className={cn("group/detail min-h-0 min-w-0 flex-1 flex-col @min-[640px]/ld:flex", open ? "flex" : "hidden")}
         >
           {/* A `DetailHeader` in the detail carries its own Back control (decision 95f): then this row is not drawn. */}
-          <div className="flex h-ctl-md shrink-0 items-center px-pane group-has-[[data-detail-header]]/detail:hidden @min-[640px]/ld:hidden">
-            <Button variant="quiet" size="sm" icon={ArrowLeft} onClick={goBack}>
-              {props.listLabel}
-            </Button>
-          </div>
+          {ownBack && (
+            <div className="flex h-ctl-md shrink-0 items-center px-pane group-has-[[data-detail-header]]/detail:hidden @min-[640px]/ld:hidden">
+              <Button variant="quiet" size="sm" icon={ArrowLeft} onClick={goBack}>
+                {props.listLabel}
+              </Button>
+            </div>
+          )}
           {props.loading ? (
             <div className={cn("px-4 pt-4", !open && "hidden @min-[640px]/ld:block")}>{props.detailSkeleton ?? <SkeletonText lines={5} />}</div>
           ) : hasDetail && props.detailFills ? (
             <div className="flex min-h-0 flex-1 flex-col px-pane">
-              <DetailBackContext value={{ back: goBack, label: props.listLabel }}>{props.detail}</DetailBackContext>
+              <DetailBackContext value={back}>{props.detail}</DetailBackContext>
             </div>
           ) : hasDetail ? (
             <ScrollArea className={cn("min-h-0 flex-1", props.detailClassName ?? "px-pane pb-4")}>
-              <DetailBackContext value={{ back: goBack, label: props.listLabel }}>{props.detail}</DetailBackContext>
+              <DetailBackContext value={back}>{props.detail}</DetailBackContext>
               <FloatRoom />
             </ScrollArea>
           ) : (

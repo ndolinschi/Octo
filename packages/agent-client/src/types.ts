@@ -135,11 +135,11 @@ export type ProjectSummary = {
   agent_count: number;
   created_at: string;
   updated_at: string;
-  /** v7: an approval or a form waits for the user (a turn that waits is still `running`). */
+  /** v7: an approval, a form or a plan to approve waits for the user (a turn that waits is still `running`). */
   needs_you?: boolean;
   pending_approvals?: number;
   pending_inputs?: number;
-  /** "needs_you" while an approval or a form waits; "failed" when the last turn failed and nothing waits; else "none". */
+  /** "needs_you" while an approval, a form or a plan to approve waits; "failed" when the last turn failed and nothing waits; else "none". */
   attention?: ProjectAttentionKind;
   /** Parallel sessions (schema 15): the project's main sessions (not archived) by live state. */
   sessions?: ProjectSessionsSummary;

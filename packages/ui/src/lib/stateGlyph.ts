@@ -18,7 +18,7 @@ export const GLYPH_DASHES = 6;
 
 /** Colour role of each state (a token name; the component maps it to a class). */
 export const GLYPH_TONE: Record<GlyphState, "fg" | "fg-3" | "warn" | "accent" | "err"> = {
-  working: "fg",
+  working: "accent",
   queued: "fg-3",
   needs: "warn",
   unseen: "accent",

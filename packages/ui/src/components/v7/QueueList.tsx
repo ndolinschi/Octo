@@ -115,7 +115,7 @@ function QueueBody(props: QueueListProps & { inSheet?: boolean }) {
 
   const count = messages.length;
   const sectionClass = cn(
-    "@container/queue flex min-w-0 flex-col gap-1 px-1.5 py-1.5 text-sm",
+    "@container/queue flex min-w-0 flex-col gap-1 px-1 py-1.5 text-sm",
     props.inSheet ? "rounded-md bg-panel" : "rounded-t-xl border-b border-line bg-panel/45",
   );
   if (!unfolded && !props.paused && error === null) {

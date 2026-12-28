@@ -42,10 +42,12 @@ export function addImages(files: readonly File[], sink: ImageSink): void {
     urls.current.set(id, url);
     setImages((cur) => [...cur, { id, name: file.name || "image", bytes: file.size, url, state: "working" }]);
     void (async () => {
+      let drawn = false;
       try {
         const { prepare } = await import("./prepareImage");
         const { blob, name } = await prepare(file);
         if (!urls.current.has(id)) return;
+        drawn = true;
         const shown = URL.createObjectURL(blob);
         const prev = urls.current.get(id);
         urls.current.set(id, shown);
@@ -57,7 +59,15 @@ export function addImages(files: readonly File[], sink: ImageSink): void {
         patch(id, { state: "ready", attachmentId: att.id });
       } catch (e) {
         if (!urls.current.has(id)) return;
-        patch(id, { state: "failed", problem: errorMessage(e) });
+        const problem = errorMessage(e);
+        patch(id, { state: "failed", problem });
+        // The chip's title is out of reach for touch and keyboard: the line above the composer says it too.
+        const named = file.name || "image";
+        setNote(
+          !drawn && e instanceof DOMException
+            ? `${named} can't be read as an image. Remove it or attach a PNG or JPEG.`
+            : `Couldn't attach ${named}: ${problem.replace(/\.$/, "")}. Remove it and try again.`,
+        );
       }
     })();
   }

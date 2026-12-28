@@ -25,6 +25,7 @@ import { transcriptSession } from "../lib/sessions/current";
 import { errorMessage } from "../lib/format";
 import { SUMMARY_DISAGREE_MS } from "../lib/constants";
 import { useLatest } from "../lib/hooks";
+import { streamLegacyBatching } from "../lib/streamPerf";
 import { createRequiredContext } from "../lib/context";
 import { keepLatest, projectSnapshots, type ProjectKept, type ProjectSnapshot } from "./projectCache";
 import { createStreamStore, StreamStoreProvider } from "./streamStore";
@@ -331,8 +332,20 @@ export function ProjectProvider({ projectId, children }: { projectId: string; ch
       "side.tool",
     ]);
     // Coalesce high-frequency streaming deltas into one `streamStore` batch per animation frame without touching `projectReducer`.
-    const scheduleFrame = typeof requestAnimationFrame === "function" ? requestAnimationFrame : (fn: () => void) => window.setTimeout(fn, 16);
-    const cancelFrame = typeof cancelAnimationFrame === "function" ? cancelAnimationFrame : (id: number) => window.clearTimeout(id);
+    const legacyStream = streamLegacyBatching();
+    const scheduleFrame = legacyStream
+      ? (fn: () => void) => {
+          fn();
+          return 0;
+        }
+      : typeof requestAnimationFrame === "function"
+        ? requestAnimationFrame
+        : (fn: () => void) => window.setTimeout(fn, 16);
+    const cancelFrame = legacyStream
+      ? (_id: number) => undefined
+      : typeof cancelAnimationFrame === "function"
+        ? cancelAnimationFrame
+        : (id: number) => window.clearTimeout(id);
     let pending: BridgeEvent[] = [];
     let raf = 0;
     const flush = () => {

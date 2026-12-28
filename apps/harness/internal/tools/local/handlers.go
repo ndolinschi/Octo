@@ -54,10 +54,8 @@ func bashHandler(rs *rootSet, lim tools.Limits) tools.Handler {
 		defer cancel()
 		cmd := exec.CommandContext(runCtx, "bash", "-c", in.Command)
 		killGroupOnCancel(cmd)
-		// Whatever still holds the output pipes after the cancel does not keep the call open.
 		cmd.WaitDelay = bashWaitDelay
 		cmd.Dir = dir
-		// Same allow-list as plugin processes: no provider keys or other secrets.
 		cmd.Env = childenv.Build(os.Environ(), extra)
 		capBytes := max(lim.Resolved().ResultBytes*4, 2<<20)
 		stdout := cappedBuffer{limit: capBytes}

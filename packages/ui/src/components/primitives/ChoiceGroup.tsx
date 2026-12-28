@@ -81,7 +81,7 @@ export const ChoiceGroup = forwardRef<
             className={cn(
               "touch-hit flex min-h-ctl-md w-full items-center gap-2 rounded-md border px-3 py-1.5 text-left text-sm press-row focus-inset transition-[background-color,border-color,color] duration-fast phone:min-h-ctl-lg phone:text-input-touch",
               disabled
-                ? cn(invalid ? "border-err" : "border-field-edge", "bg-panel text-fg-3")
+                ? cn(invalid ? "border-err" : "border-line-strong", "bg-panel text-fg-3")
                 : on
                   ? cn(
                       invalid ? "border-err" : "border-input-border",
@@ -89,7 +89,7 @@ export const ChoiceGroup = forwardRef<
                     )
                   : invalid
                     ? "border-err bg-panel text-fg-2 hover:bg-hover hover:text-fg"
-                    : "border-field-edge bg-panel text-fg-2 hover:bg-hover hover:text-fg",
+                    : "border-line-strong bg-panel text-fg-2 hover:bg-hover hover:text-fg",
             )}
           >
             <span

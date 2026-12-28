@@ -1,11 +1,11 @@
 import { createContext, useContext } from "react";
 
 /** Maximum viewport width (or coarse-pointer landscape height) in px where the mobile phone layout applies. */
-export const PHONE_MAX_WIDTH = 414;
+export const PHONE_MAX_WIDTH = 440;
 
 /**
- * Phone layout mode (direction 7): ONE switch for phone screens (<= 414px wide, or landscape <= 414px tall with a coarse
- * pointer). `OctoApp` reads it once (or takes the host's `layout`), sets `data-phone` on the root element (the `phone:` CSS
+ * Phone layout mode (direction 7): ONE switch for phone screens (<= 440px wide, the largest iPhone, or landscape <= 440px tall
+ * with a coarse pointer). `OctoApp` reads it once (or takes the host's `layout`), sets `data-phone` on the root element (the `phone:` CSS
  * variant) and provides `usePhone()`; components never invent their own breakpoint for it. The container-query sheds of
  * narrow panes on desktop are a different thing and stay.
  */

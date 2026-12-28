@@ -49,7 +49,7 @@ export function mayChangeProject(device: RemoteDevice | undefined): boolean {
 
 /**
  * Whether this device may answer an approval beyond the one request: "Always allow" (a saved rule), "Allow … for this
- * request", "Allow all for this request", or an ACP agent's own "always" option. Allowed locally and on LAN full-workspace
+ * request", "Allow all until this request ends", or an ACP agent's own "always" option. Allowed locally and on LAN full-workspace
  * devices; refused (`403 remote_decision_forbidden`) over tunnels or standard devices.
  */
 export function mayGrantBeyondOnce(device: RemoteDevice | undefined): boolean {
@@ -69,6 +69,12 @@ export function deviceMayOpenTool(device: RemoteDevice | undefined, tool: string
   if (DEVICE_ALWAYS_DENIED_TOOLS.has(tool)) return false;
   if (DEVICE_WORKSPACE_TOOLS.has(tool)) return deviceMayWorkspace(device);
   return true;
+}
+
+/** Whether an Octo slash command would only end in a refusal on this device. */
+export function slashLocked(device: RemoteDevice | undefined, name: string): boolean {
+  if (name === "settings") return !mayChangeProject(device);
+  return (name === "compact" || name === "clear" || name === "remember") && !deviceMayWorkspace(device);
 }
 
 /** Settings sections a paired device may still use (must stay in sync with {@link DEVICE_SECTIONS}). */

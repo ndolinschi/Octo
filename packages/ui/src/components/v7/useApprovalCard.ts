@@ -89,17 +89,19 @@ export function useApprovalCard(props: {
 
   const onKeyDown = useCallback(
     (e: KeyboardEvent) => {
-      // Enter on a button inside the card presses that button; on the card itself it allows.
+      // Enter on a button inside the card presses that button; on the card itself, the filled one.
       if (e.key === "Enter" && e.target !== card.current) return;
-      const action = keyAction(e.key, { ctrl: e.ctrlKey, meta: e.metaKey, alt: e.altKey }, isField(e.target));
+      // A note fills the deny button, unless the "Always allow" panel is open: that one keeps the filled button.
+      const denies = note.trim() !== "" && !alwaysOpen;
+      const action = keyAction(e.key, { ctrl: e.ctrlKey, meta: e.metaKey, alt: e.altKey }, isField(e.target), denies);
       if (!action) return;
       e.preventDefault();
-      // With ACP options, A / Enter take the agent's first allow option (the harness would pick the same one).
+      // With ACP options, an allow or deny key takes the agent's first such option (the harness would pick the same one).
       const first = approval.detail.options?.find((o) => (action === "deny" ? o.kind.startsWith("reject") : o.kind.startsWith("allow")));
       if (first) choose(first);
       else act(action);
     },
-    [act, approval.detail.options, card, choose],
+    [act, alwaysOpen, approval.detail.options, card, choose, note],
   );
 
   // Focus on arrival only (the first render's choice), and never out of a field the user is typing in.

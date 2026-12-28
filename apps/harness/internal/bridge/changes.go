@@ -5,6 +5,7 @@ import (
 	"strconv"
 
 	"github.com/ndolinschi/Octo/apps/harness/internal/project"
+	"github.com/ndolinschi/Octo/apps/harness/internal/usererr"
 )
 
 func (s *Server) listChanges(w http.ResponseWriter, r *http.Request) {
@@ -45,6 +46,10 @@ func (s *Server) getChange(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
+	if IsRemoteDevice(r.Context()) && SecretFile(d.Path) {
+		writeProblem(w, http.StatusForbidden, usererr.Remote("remote_forbidden"))
+		return
+	}
 	writeJSON(w, http.StatusOK, d)
 }
 
@@ -67,7 +72,7 @@ func (s *Server) listApprovals(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"approvals": list})
+	writeJSON(w, http.StatusOK, map[string]any{"approvals": approvalsFor(r.Context(), list)})
 }
 
 func (s *Server) resolveApproval(w http.ResponseWriter, r *http.Request) {

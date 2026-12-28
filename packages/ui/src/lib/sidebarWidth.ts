@@ -8,7 +8,7 @@ import { PREFS, readPref, writePref } from "./storage";
 export const SIDEBAR_MIN = 200;
 export const SIDEBAR_MAX = 480;
 /** The `--spacing-sidebar` token's value (`styles.css`). */
-export const SIDEBAR_DEFAULT = 260;
+export const SIDEBAR_DEFAULT = 280;
 
 /** Within 200–480 and whole; anything that is not a number (nothing stored, foreign text) is the default. */
 export const clampSidebar = (px: number): number =>

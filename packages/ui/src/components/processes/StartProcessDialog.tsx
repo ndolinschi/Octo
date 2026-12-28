@@ -138,12 +138,14 @@ export function StartProcessDialog(props: {
           fields={[
             {
               id: ids[1],
-              label: "Name (optional)",
+              label: "Name",
+              optional: true,
               control: <TextField id={ids[1]} value={name} onChange={(e) => setName(e.target.value)} placeholder="Dev server" />,
             },
             {
               id: ids[2],
-              label: "Folder (optional)",
+              label: "Folder",
+              optional: true,
               control: (
                 <TextField
                   id={ids[2]}
