@@ -1,7 +1,12 @@
-import { BridgeError, type ExtensionRecord, type ExtensionsApi, type PluginEventEnvelope } from "@octo/agent-client";
+import { BridgeError, type Bridge, type BridgeConfig, type ExtensionRecord, type ExtensionsApi, type PluginEventEnvelope } from "@octo/agent-client";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { subscribePluginBusEvents, subscribePluginBusReconnect } from "../../state/pluginRuntimeBus";
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
+import { AppProvider } from "../../state/app";
+import { publishPluginBusReconnect, subscribePluginBusEvents, subscribePluginBusReconnect } from "../../state/pluginRuntimeBus";
+import { ToolGuardProvider, useToolGuardBlocked } from "../../state/toolGuard";
+import { installMinimalDom } from "../../lib/minimalDom";
 import { getSlotSnapshot, unregisterPluginSlots } from "../../state/pluginSlots";
 import { getPluginPanel, isPluginPanelAllowed, unregisterPluginPanels } from "../../state/pluginTabs";
 import { clearToasts, getToastsSnapshot } from "../../state/toasts";
@@ -601,10 +606,18 @@ test("runtimeHost broadcasts plugin.* events and reconnect notifications to plug
       timestamp: "2026-12-08T00:00:00Z",
       payload: { pluginId: "octo.bus" },
     });
+    hooks.onEvent?.({
+      eventId: "ev_4",
+      seq: 4,
+      type: "harness.tool.blocked",
+      source: "harness",
+      timestamp: "2026-12-08T00:00:00Z",
+      payload: { id: "blk_1", timestamp: "2026-12-08T00:00:00Z", tool: "bash", reason: "denied" },
+    });
 
     assert.deepEqual(
       busEvents.map((e) => e.type),
-      ["plugin.installed", "plugin.uninstalled"],
+      ["plugin.installed", "plugin.uninstalled", "harness.tool.blocked"],
     );
 
     // Initial SSE open should not trigger a reconnect signal.
@@ -655,5 +668,134 @@ test("runtimeHost marks plugin panels synced after startup and resets on dispose
     unregisterPluginSlots("octo.sample");
     unregisterPluginPanels("octo.sample");
     clearToasts();
+  }
+});
+
+test("runtimeHost forwards harness.tool.blocked through plugin bus into Tool Guard store", async () => {
+  const restore = installMinimalDom();
+  let onEventCb: ((ev: PluginEventEnvelope) => void) | undefined;
+  let listCalls = 0;
+
+  const extensions: ExtensionsApi = {
+    list: async () => [],
+    get: async () => {
+      throw new Error("unused");
+    },
+    installZip: async () => {
+      throw new Error("unused");
+    },
+    enable: async () => {
+      throw new Error("unused");
+    },
+    disable: async () => {
+      throw new Error("unused");
+    },
+    uninstall: async () => ({ deleted: true, id: "x" }),
+    getConfig: async () => ({ config: {} }),
+    setConfig: async () => {
+      throw new Error("unused");
+    },
+    fetchAssetText: async () => "",
+    callRpc: async <T = unknown>() => ({}) as T,
+    emitEvent: async () => ({
+      eventId: "ev_emit",
+      seq: 1,
+      type: "ext.test.ping",
+      source: "plugin:test",
+      timestamp: "2026-12-20T20:00:00Z",
+      payload: {},
+    }),
+    subscribeEvents: (onEvent) => {
+      onEventCb = onEvent;
+      return () => {
+        onEventCb = undefined;
+      };
+    },
+  };
+
+  const bridge = {
+    async health() {
+      return { ok: true, version: "test" };
+    },
+    async listProjects() {
+      return [];
+    },
+    async getConfig() {
+      return { builtin_loop: { available: true } } as BridgeConfig;
+    },
+    extensions,
+    toolGuard: {
+      async listBlocked() {
+        listCalls += 1;
+        return { items: [], total: 0 };
+      },
+    },
+  } as unknown as Bridge;
+
+  let probe: { count: number; loaded: boolean; tool: string | null } = { count: 0, loaded: false, tool: null };
+  function Probe() {
+    const snap = useToolGuardBlocked();
+    probe = { count: snap.count, loaded: snap.loaded, tool: snap.items[0]?.tool ?? null };
+    return null;
+  }
+
+  const runtime = createPluginRuntimeHost({
+    extensions,
+    getWorkspaceSnapshot: () => ({ projectId: "prj_1", sessionId: "ses_1", theme: "dark", health: "online" }),
+    subscribeWorkspace: () => () => undefined,
+  });
+
+  const container = document.createElement("div");
+  const root = createRoot(container);
+
+  try {
+    await act(async () => {
+      root.render(
+        createElement(AppProvider, {
+          bridge,
+          bridgeUrl: "http://127.0.0.1:8790",
+          shell: "desktop",
+          demo: false,
+          children: createElement(ToolGuardProvider, {
+            projectId: "prj_1",
+            sessionId: "ses_1",
+            children: createElement(Probe),
+          }),
+        }),
+      );
+    });
+    for (let i = 0; i < 8; i++) await act(async () => Promise.resolve());
+    await flushAsync();
+    assert.ok(probe.loaded);
+    assert.equal(probe.count, 0);
+    assert.ok(listCalls >= 1);
+
+    onEventCb?.({
+      eventId: "ev_blocked",
+      seq: 10,
+      type: "harness.tool.blocked",
+      source: "harness",
+      timestamp: "2026-12-20T20:00:00Z",
+      payload: {
+        id: "blk_sse",
+        timestamp: "2026-12-20T20:00:00Z",
+        tool: "bash",
+        reason: "denied",
+        projectId: "prj_1",
+        sessionId: "ses_1",
+      },
+    });
+    await act(async () => Promise.resolve());
+    assert.equal(probe.count, 1);
+    assert.equal(probe.tool, "bash");
+
+    publishPluginBusReconnect();
+    await act(async () => Promise.resolve());
+    await flushAsync();
+    assert.ok(listCalls >= 2);
+  } finally {
+    await act(async () => root.unmount());
+    runtime.dispose();
+    restore();
   }
 });

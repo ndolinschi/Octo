@@ -522,7 +522,9 @@ export function withDemoSessions(bridge: Bridge, records: Map<string, ProjectRec
     if (plan?.status !== "pending") return false;
     const root = defaultOf(id).root;
     // A request has text: tool results are "user" messages too.
-    return rec.messages.findLast((m) => m.agent_id === root && m.role === "user" && m.command === undefined && textOf(m).trim() !== "")?.id === plan.turn_id;
+    return (
+      rec.messages.filter((m) => m.agent_id === root && m.role === "user" && m.command === undefined && textOf(m).trim() !== "").at(-1)?.id === plan.turn_id
+    );
   };
 
   /** As `project/dto.go`: a plan to approve marks the project too. */

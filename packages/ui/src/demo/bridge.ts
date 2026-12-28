@@ -54,6 +54,7 @@ import { withDemoReview } from "./review";
 import { withDemoParity } from "./parity";
 import { withDemoV7 } from "./v7";
 import { withDemoSlash } from "./slash";
+import { withDemoToolGuard } from "./toolGuard";
 import { manyProjectNames, requestsHistory, stressHistory } from "./stress";
 import { addStreamBenchProject, installStreamBenchApi } from "./streamBench";
 import { streamBenchFromUrl } from "../lib/streamPerf";
@@ -1100,5 +1101,5 @@ export function createDemoBridge(options: DemoOptions = {}): Bridge {
     readFileBytes,
     extensions: createDemoExtensions(pluginsOn, delay),
   };
-  return withBytes;
+  return withDemoToolGuard(withBytes, atlasId, () => delay().then(() => undefined));
 }

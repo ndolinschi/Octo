@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/ndolinschi/Octo/apps/harness/internal/eventbus"
 	"github.com/ndolinschi/Octo/apps/harness/internal/middleware"
 	"github.com/ndolinschi/Octo/apps/harness/internal/modes"
 	"github.com/ndolinschi/Octo/apps/harness/internal/projectstore"
+	"github.com/ndolinschi/Octo/apps/harness/internal/toolguard"
 	"github.com/ndolinschi/Octo/apps/harness/internal/tools"
 )
 
@@ -57,6 +59,65 @@ func (rt *runtime) relPathForPolicy(p string) string {
 		return filepath.ToSlash(filepath.Clean(p))
 	}
 	return filepath.ToSlash(filepath.Clean(p))
+}
+
+func previewToolArgs(input json.RawMessage, max int) string {
+	if max <= 0 {
+		max = 240
+	}
+	s := strings.TrimSpace(string(input))
+	if s == "" {
+		return ""
+	}
+	if utf8.RuneCountInString(s) <= max {
+		return s
+	}
+	n := 0
+	for i := range s {
+		if n == max {
+			return s[:i] + "…"
+		}
+		n++
+	}
+	return s
+}
+
+func (o *Orchestrator) emitToolBlockedNormalized(pid, sid string, turnID int64, agentID, toolUseID string, ident middleware.ToolIdentity, mode string, input json.RawMessage, reason, src string) {
+	if o == nil {
+		return
+	}
+	if strings.TrimSpace(reason) == "" {
+		reason = "Blocked by tool policy."
+	}
+	entry := toolguard.Call{
+		ID:          strings.TrimSpace(toolUseID),
+		Tool:        ident.RawName,
+		ArgsPreview: previewToolArgs(input, 280),
+		Reason:      reason,
+		SessionID:   sid,
+		ProjectID:   pid,
+		Source:      toolguard.MapRuntimeSource(src),
+	}
+	if o.opts.ToolGuard != nil {
+		entry = o.opts.ToolGuard.Record(entry)
+	}
+	payload := map[string]any{
+		"id":          entry.ID,
+		"timestamp":   entry.Timestamp,
+		"tool":        entry.Tool,
+		"argsPreview": entry.ArgsPreview,
+		"reason":      entry.Reason,
+		"sessionId":   entry.SessionID,
+		"projectId":   entry.ProjectID,
+		"source":      entry.Source,
+	}
+	if entry.RuleID != "" {
+		payload["ruleId"] = entry.RuleID
+	}
+	if entry.PluginID != "" {
+		payload["pluginId"] = entry.PluginID
+	}
+	o.publishBus(eventbus.TopicToolBlocked, pid, sid, payload)
 }
 
 func (o *Orchestrator) emitToolExecutedNormalized(pid, sid string, turnID int64, agentID, toolUseID string, ident middleware.ToolIdentity, enforcement middleware.Enforcement, mode string, input any, isErr bool, durationMs int64, src string) {

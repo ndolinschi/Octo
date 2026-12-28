@@ -203,6 +203,9 @@ export function ModeChip(
 
   return (
     <>
+      <span className="sr-only" aria-live="polite" aria-atomic="true">
+        {`Mode ${label}. Shift+Tab cycles modes.`}
+      </span>
       <Chip
         ref={ref}
         icon={icon}

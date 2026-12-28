@@ -589,6 +589,8 @@ test("PluginEventEnvelope narrows cleanly across all core domain events and cust
         return `chunk:${ev.payload.text ?? ""}`;
       case "harness.tool.executed":
         return `tool:${ev.payload.toolName ?? ""}`;
+      case "harness.tool.blocked":
+        return `blocked:${ev.payload.tool ?? ""}`;
       case "harness.turn.completed":
         return `turn_done:${ev.payload.status ?? ""}`;
       default: {

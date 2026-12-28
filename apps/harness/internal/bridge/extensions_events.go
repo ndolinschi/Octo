@@ -25,6 +25,7 @@ var defaultExtensionEventTopics = []string{
 	"ext.*",
 	eventbus.TopicTurnStarted,
 	eventbus.TopicToolExecuted,
+	eventbus.TopicToolBlocked,
 	eventbus.TopicTurnCompleted,
 }
 
