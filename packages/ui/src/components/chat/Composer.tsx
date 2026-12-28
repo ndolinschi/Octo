@@ -114,7 +114,7 @@ export type ComposerProps = {
   tier: { value: TierPolicy; choose(policy: TierPolicy): Promise<void> } | null;
   /** Null when the harness has no modes. */
   mode?: ComposerMode | null;
-  /** v7 permissions mode (Ask first / Accept edits / Allow all); null when unified into session modes or not connected. */
+  /** v7 permissions mode (Ask before edits / Accept edits / Bypass permissions); null when unified into session modes or not connected. */
   access?: { value: AccessMode; choose(next: AccessMode): Promise<void> } | null;
   /** True when Code Mode (`run_code` sandboxed TypeScript tool) is enabled for this project. */
   codeMode?: boolean;
@@ -777,7 +777,7 @@ const ComposerView = forwardRef<ComposerHandle, ComposerProps>(function Composer
         </p>
       )}
       {pics.note && (
-        <Notice>
+        <Notice role="status">
           <span className="text-fg-2">{pics.note}</span>
           <Button size="sm" variant="ghost" className="ml-auto" onClick={pics.dismissNote}>
             Dismiss
@@ -847,6 +847,7 @@ const ComposerView = forwardRef<ComposerHandle, ComposerProps>(function Composer
               box={box}
               commands={slashCommands}
               query={slash.query}
+              mode={props.mode}
               listId={slashListId}
               onActive={setSlashActive}
               onChoose={chooseSlash}
@@ -1017,9 +1018,9 @@ const ComposerView = forwardRef<ComposerHandle, ComposerProps>(function Composer
 /** Memoised: the conversation around it re-renders as the reader scrolls past turns and on every project event. */
 export const Composer = memo(ComposerView);
 
-function Notice({ children }: { children: ReactNode }) {
+function Notice({ children, role = "alert" }: { children: ReactNode; role?: "alert" | "status" }) {
   return (
-    <div role="alert" className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 px-3 text-sm text-fg-2">
+    <div role={role} className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 px-3 text-sm text-fg-2">
       {children}
     </div>
   );

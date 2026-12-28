@@ -51,7 +51,9 @@ export const PendingChangesBar = memo(function PendingChangesBar() {
       aria-label="Unreviewed file changes"
       className="mb-2 flex min-h-strip items-center gap-2 rounded-xl bg-raised pr-1.5 pl-3 text-xs text-fg-2 outline-1 -outline-offset-1 outline-line phone:h-auto phone:py-1"
     >
-      <Glyph icon={FileDiff} size={14} className="shrink-0 text-fg-3" />
+      <span aria-hidden className="grid w-slot shrink-0 place-items-center text-fg-3">
+        <Glyph icon={FileDiff} size={14} />
+      </span>
       <span className="shrink-0 font-medium text-fg">{filesChanged(summary.fileCount)}</span>
       <span className="inline-flex shrink-0 items-center gap-1.5 tabular-nums">
         {(summary.added > 0 || summary.removed === 0) && <span className="text-ok">+{summary.added}</span>}

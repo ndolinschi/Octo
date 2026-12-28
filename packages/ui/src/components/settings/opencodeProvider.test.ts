@@ -475,7 +475,7 @@ test("ProvidersSection keeps Anthropic vs OpenCode restart status separate and O
       const apiRow = dom.walk(rootNode, (el) => el.getAttribute("id") === "row-provider-api")[0];
       assert.ok(apiRow);
       assert.match(apiRow.textContent, /Restart needed/, "Anthropic API shows Restart needed");
-      const showMoreBtn = dom.walk(rootNode, (el) => el.tagName === "BUTTON" && el.textContent === "Show")[0];
+      const showMoreBtn = dom.walk(rootNode, (el) => el.getAttribute("aria-label") === "Show more providers")[0];
       assert.ok(showMoreBtn, "Not set up group starts folded when Anthropic API is ready");
       await act(async () => {
         (dom.propsOf(showMoreBtn).onClick as (() => void) | undefined)?.();

@@ -24,7 +24,7 @@ export function runTabStatus(state: RunsState, name: string): "running" | "faile
   return latest.status === "error" || (latest.status === "finished" && latest.exit_code !== 0) ? "failed" : null;
 }
 
-/** "1 running" / "3 running"; null when none (the status bar shows nothing). */
+/** "1 process" / "3 processes" (running ones, beside "3 projects working"); null when none (the status bar shows nothing). */
 export function runningText(n: number): string | null {
-  return n > 0 ? `${n} running` : null;
+  return n > 0 ? `${n} ${n === 1 ? "process" : "processes"}` : null;
 }

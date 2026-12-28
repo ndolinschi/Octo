@@ -9,12 +9,13 @@ import { readable } from "../../lib/errors/plain";
 import type { OrchestratorState } from "../../lib/orchestrator";
 import { agentStack, projectWhen, stateLine } from "../../lib/orchestratorMore";
 import { sessionAgentName } from "../../lib/sessionAgent";
-import { navigate } from "../../lib/route";
+import { navigate, navigateToBot } from "../../lib/route";
 import { computerNameForProject, sessionItemKey } from "../../lib/sessions/computers";
 import { createAndOpenSession } from "../../lib/sessions/createSession";
 import { TRIAGE_LABEL, TRIAGE_ORDER, triageGroups, type Triage } from "../../lib/triage";
 import { useActivity } from "../../state/activity";
 import { useApp } from "../../state/app";
+import type { BotTabEntry } from "../../state/botTabs";
 import { useHost } from "../../state/host";
 import { useAcpNames } from "../../state/models";
 import { isPending } from "../../state/orchestrators";
@@ -58,6 +59,7 @@ export type SessionItem = { session: GlobalSession; triage: Triage };
 export function Projects({
   items,
   sessions = null,
+  bots,
   data,
   now,
   filter,
@@ -66,6 +68,8 @@ export function Projects({
   items: Item[];
   /** With parallel sessions: the session rows of the groups before Idle (Idle lists `items`). */
   sessions?: readonly SessionItem[] | null;
+  /** Bots that need the person: rows of "Needs you". */
+  bots: readonly BotTabEntry[];
   data: ReturnType<typeof useOverview>;
   now: number;
   filter: Triage | null;
@@ -96,14 +100,15 @@ export function Projects({
       const rows = NEVER_CUT.includes(t) ? by[t] : by[t].slice(0, Math.max(0, limit - used));
       const cutSessions = NEVER_CUT.includes(t) ? own : own.slice(0, Math.max(0, limit - used));
       used += rows.length + cutSessions.length;
-      if (rows.length || cutSessions.length)
+      if (rows.length || cutSessions.length || (t === "needs" && bots.length))
         out.push({ triage: t, sessions: cutSessions, rows: rows.map((p) => ({ p, s: stateOf.get(p.id) ?? ({ kind: "idle", at: p.updated_at } as const) })) });
     }
     return out;
-  }, [items, sessions, filter, all]);
+  }, [items, sessions, bots, filter, all]);
   const shownRows = groups.reduce((n, g) => n + g.rows.length, 0);
   const shownSessions = groups.reduce((n, g) => n + g.sessions.length, 0);
-  const shown = shownRows + shownSessions;
+  const shownBots = filter && filter !== "needs" ? [] : bots;
+  const shown = shownRows + shownSessions + shownBots.length;
   const totalRows = filter ? items.filter((x) => x.triage === filter).length : items.length;
   const totalSessions = filter ? (sessions ?? []).filter((x) => x.triage === filter).length : (sessions?.length ?? 0);
   const restRows = totalRows - shownRows;
@@ -135,7 +140,7 @@ export function Projects({
     ...(!device
       ? [
           { id: "sep", separator: true as const },
-          { id: "delete", label: "Delete project…", run: () => setDeletingProject(project) },
+          { id: "delete", label: "Delete project…", danger: true, run: () => setDeletingProject(project) },
         ]
       : []),
   ];
@@ -158,6 +163,7 @@ export function Projects({
               {g.sessions.map((s) => (
                 <SessionRow key={sessionItemKey(s.project_id, s.id)} session={s} now={now} />
               ))}
+              {g.triage === "needs" && shownBots.map((b) => <BotRow key={b.id} bot={b} />)}
               {g.rows.map(({ p, s }) => (
                 <ProjectRow
                   key={p.id}
@@ -214,20 +220,39 @@ export function Projects({
   );
 }
 
+function BotRow({ bot }: { bot: BotTabEntry }) {
+  const state = bot.state === "failed" ? "Failed" : "Waiting for you";
+  return (
+    <ListRow
+      size="lg"
+      title={bot.name}
+      description={`Bot · ${state}`}
+      leading={
+        <span className={cn("flex -translate-y-2", STILL)}>
+          <StateGlyph state={bot.glyph} size={14} box={16} label />
+        </span>
+      }
+      tip={`${bot.name}: ${state}`}
+      onClick={() => navigateToBot(bot.id)}
+    />
+  );
+}
+
 /** Decision 96 (criterion 36): a session row of Home — its glyph, title, the project as meta and its state in words. */
 function SessionRow({ session, now }: { session: GlobalSession; now: number }) {
   const host = useHost();
   const computerName = computerNameForProject(host.computers, host.computerOfProject, session.project_id);
   const title = sessionTitle(session);
   const state = sessionStateWord(session);
-  const when = sessionMeta(session, now);
+  // Its group ("Working") and its meta ("queued") say a state once; the glyph's label and the tip still name it.
+  const when = session.state === "queued" ? null : sessionMeta(session, now);
   // Who runs the session (the harness this one drives), between where and how it is: "Atlas API · Claude Code · Waiting for you".
   const agent = sessionAgentName(session.model, useAcpNames());
   return (
     <ListRow
       size="lg"
       title={title}
-      description={[computerName, session.project_name, agent, state].filter(Boolean).join(" · ")}
+      description={[computerName, session.project_name, agent, session.state !== "working" && state].filter(Boolean).join(" · ")}
       meta={when ?? undefined}
       leading={
         <span className={cn("flex -translate-y-2", session.state !== "working" && STILL)}>
@@ -264,7 +289,8 @@ function ProjectRow({
   const second = secondLine(state, reply, loaded);
   // Decision 91k: the glyph carries the state's tone; the words stay neutral.
   // B54: a project never started says "No requests yet" once (its state line and its second line were the same words).
-  const status = state.kind === "idle" || state.kind === "new" ? "" : `${line}${second ? " · " : ""}`;
+  // A working row is under "Working": its second line says who is at work.
+  const status = state.kind === "needs" ? `${line}${second ? " · " : ""}` : "";
   return (
     <div onContextMenu={onMenu}>
       <ListRow
@@ -272,7 +298,8 @@ function ProjectRow({
         title={project.name}
         description={`${computerName ? `${computerName} · ` : ""}${status}${second}`}
         // B6: the sidebar's time, from the same function (since the last turn, else since the project changed).
-        meta={projectWhen(state, now, project.updated_at) ?? undefined}
+        // "new" says no more than "No requests yet" under the name.
+        meta={state.kind === "new" && !reply ? undefined : (projectWhen(state, now, project.updated_at) ?? undefined)}
         // Decision 76: only a project that is working right now turns its arc; a needs-you row does not pulse. C2: the glyph sits
         // on the name's line (the 20px title line's centre is 8px above the 36px two-line block's centre).
         leading={

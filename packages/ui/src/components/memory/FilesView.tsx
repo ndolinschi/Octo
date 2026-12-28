@@ -50,6 +50,7 @@ export function FilesView(props: {
     <ListDetail
       label="Files"
       listLabel="Files"
+      shellBack
       placeholder="Choose a file to read or edit it."
       loading={props.load.status === "loading"}
       selected={current?.path ?? null}

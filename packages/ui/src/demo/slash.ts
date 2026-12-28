@@ -16,8 +16,8 @@ const OCTO: SlashCommands["octo"] = [
   },
   {
     name: "mode",
-    description: "Choose Agent, Autopilot, Ask or Plan for the next message",
-    args: "agent|autopilot|ask|plan",
+    description: "Choose the mode",
+    args: "mode",
     available: true,
     endpoint: "ui:mode",
   },

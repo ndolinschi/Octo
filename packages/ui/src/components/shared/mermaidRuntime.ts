@@ -466,7 +466,7 @@ function buildThemeVariables(): Record<string, string | boolean> {
 
   const codeBg = read("--octo-code-bg", isLight ? "#efefef" : "#0e0e0e");
   const panel = read("--octo-panel", isLight ? "#ffffff" : "#121212");
-  const raised = read("--octo-raised", isLight ? "#f3f3f3" : "#1a1a1a");
+  const raised = read("--octo-raised", isLight ? "#f6f6f6" : "#1a1a1a");
   const fg = read("--octo-fg", isLight ? "#1a1a1a" : "#f5f5f5");
   const fg2 = read("--octo-fg-2", isLight ? "#424242" : "#b8b8b8");
   const fg3 = read("--octo-fg-3", isLight ? "#5e5e5e" : "#989898");

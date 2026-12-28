@@ -27,9 +27,9 @@
   --octo-panel-edge: rgb(255 255 255 / 0.08);
   --octo-panel-highlight: rgb(255 255 255 / 0.04);
   --octo-input-border: #858585; /* ≥ 3.2:1 on raised and on selected rows across all dark themes */
-  /* T3: a text field's edge at rest is a hairline no brighter than a card's; focus turns it `fg` (decision 90c).
-     `input-border` stays for the small boxes that need a strong edge to be seen (checkbox) and the composer's focus. */
-  --octo-field-edge: rgb(255 255 255 / 0.13);
+  /* A text field's edge at rest has the 3:1 of a control's boundary (WCAG 1.4.11; was a 13% hairline, 1.4:1); focus turns
+     it `fg` (decision 90c). One declaration for every theme: `var` resolves against that theme's `input-border`. */
+  --octo-field-edge: var(--octo-input-border);
   /* Polish step 3, C4: a segmented control reads as a control at rest: a recessed track (a tint, no outline) and the chosen
      segment one step up. */
   --octo-seg-track: rgb(255 255 255 / 0.055);
@@ -97,7 +97,6 @@
   --octo-line-hover: rgb(255 250 245 / 0.22);
   --octo-panel-edge: rgb(255 250 245 / 0.08);
   --octo-panel-highlight: rgb(255 250 245 / 0.04);
-  --octo-field-edge: rgb(255 250 245 / 0.13);
   --octo-input-border: #8a8680;
   --octo-fg: #fcfcfc;
   --octo-fg-2: #bcb8b2;
@@ -133,7 +132,6 @@
   --octo-line-hover: rgb(255 255 255 / 0.22);
   --octo-panel-edge: rgb(255 255 255 / 0.08);
   --octo-panel-highlight: rgb(255 255 255 / 0.04);
-  --octo-field-edge: rgb(255 255 255 / 0.13);
   --octo-input-border: #878582;
   --octo-fg: #fcfcfc;
   --octo-fg-2: #b9b6b2;
@@ -165,7 +163,6 @@
   --octo-line-hover: rgb(255 255 255 / 0.22);
   --octo-panel-edge: rgb(255 255 255 / 0.08);
   --octo-panel-highlight: rgb(255 255 255 / 0.04);
-  --octo-field-edge: rgb(255 255 255 / 0.13);
   --octo-input-border: #858585;
   --octo-fg: #f0f0f0;
   --octo-fg-2: #bababa;
@@ -200,7 +197,6 @@
   --octo-line-hover: rgb(255 242 225 / 0.22);
   --octo-panel-edge: rgb(255 242 225 / 0.08);
   --octo-panel-highlight: rgb(255 242 225 / 0.04);
-  --octo-field-edge: rgb(255 242 225 / 0.13);
   --octo-input-border: #8c857b;
   --octo-fg: #f2efe9;
   --octo-fg-2: #c6bfb4;
@@ -234,7 +230,6 @@
   --octo-line-hover: rgb(235 245 240 / 0.22);
   --octo-panel-edge: rgb(235 245 240 / 0.08);
   --octo-panel-highlight: rgb(235 245 240 / 0.04);
-  --octo-field-edge: rgb(235 245 240 / 0.13);
   --octo-input-border: #848d89;
   --octo-fg: #f0f2f1;
   --octo-fg-2: #b9c1bd;
@@ -268,7 +263,6 @@
   --octo-line-hover: rgb(240 238 255 / 0.22);
   --octo-panel-edge: rgb(240 238 255 / 0.08);
   --octo-panel-highlight: rgb(240 238 255 / 0.04);
-  --octo-field-edge: rgb(240 238 255 / 0.13);
   --octo-input-border: #858594;
   --octo-fg: #f0f0f5;
   --octo-fg-2: #bcbcc8;
@@ -292,10 +286,10 @@
 
 :root[data-theme="light"] {
   color-scheme: light;
-  /* T4: a light, clean ground (was #ececec) under white panels; raised sits below window with a subtle neutral edge so cards read on both #f5f5f5 and #ffffff. */
+  /* T4: a light, clean ground (was #ececec) under white panels. A card is a faint tint with its own neutral edge (shadow-card), which carries it on both #f5f5f5 and #ffffff. */
   --octo-window: #f5f5f5;
   --octo-panel: #ffffff;
-  --octo-raised: #efefef;
+  --octo-raised: #f6f6f6;
   --octo-overlay: #ffffff;
   --octo-code-bg: #e9e9e9;
   --octo-hover: rgb(0 0 0 / 0.035);
@@ -310,12 +304,11 @@
   --octo-panel-edge: rgb(0 0 0 / 0.1);
   --octo-panel-highlight: rgb(255 255 255 / 0);
   --octo-input-border: #828282; /* ≥ 3.3:1 on white panels and on selected rows (#eeeeee) */
-  --octo-field-edge: rgb(0 0 0 / 0.14);
   --octo-seg-track: rgb(0 0 0 / 0.05);
   --octo-seg-on: #ffffff;
   --octo-fg: #1a1a1a;
   --octo-fg-2: #424242;
-  /* Stream 2: dim text ≥ 4.5:1 on panel, raised (#efefef), and window. */
+  /* Stream 2: dim text ≥ 4.5:1 on panel, raised (#f6f6f6), and window. */
   --octo-fg-3: #555555;
   --octo-placeholder: #5c5c5c;
   --octo-fg-disabled: #9a9a9a;
@@ -760,9 +753,32 @@
 [data-tree-row]:is(:hover, :focus-within) > [data-tree-actions] {
   opacity: 1;
 }
-/* The meta (and its slot's inset) leaves the row rather than keeping its width: the title gets the room it frees. */
-[data-tree-row]:not([data-phone] *):is(:hover, :focus-within) :has(> [data-tree-meta]) {
+/* A project row's meta (a time) leaves the row: its title gets the room, less the three buttons. */
+[data-tree-project]:not([data-phone] *):is(:hover, :focus-within) :has(> [data-tree-meta]) {
   display: none;
+}
+/* A session's "⋯" takes its meta's place: the meta keeps its width (hidden), the button lies over the row's end on the row's
+   own fill, and the title does not move (D12). */
+[data-tree-row]:not([data-tree-project], [data-phone] *):is(:hover, :focus-within) :has(> [data-tree-meta]) {
+  visibility: hidden;
+}
+@media (min-width: 768px) {
+  @media not (pointer: coarse) {
+    [data-tree-row]:not([data-tree-project]) > [data-tree-actions] {
+      inset-block: 0;
+      right: 0;
+      display: flex;
+      align-items: center;
+      padding: 0 4px 0 12px;
+      border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+      --row-tint: var(--octo-hover);
+      background: linear-gradient(var(--row-tint), var(--row-tint)), var(--row-surface, var(--octo-panel));
+      mask-image: linear-gradient(to right, transparent, black 12px);
+    }
+    [data-tree-row]:not([data-tree-project]) > .bg-active ~ [data-tree-actions] {
+      --row-tint: var(--octo-active);
+    }
+  }
 }
 /* MiddleText with a distinguishing tail (lib/distinctSplit): the head gives way first, down to its first letter; then the tail. */
 .octo-mid[data-distinct] > :first-child {
@@ -790,12 +806,9 @@
 [data-tree-level="2"] [data-row] {
   padding-left: 24px;
 }
-/* The title gives way to the actions instead of running under them: a tree project row has three (80px), a session one (32px). */
+/* A project's title gives way to its three actions instead of running under them. */
 [data-tree-project]:is(:hover, :focus-within) [data-row] {
   padding-right: 80px;
-}
-[data-tree-row]:not([data-tree-project]):is(:hover, :focus-within) [data-row] {
-  padding-right: 32px;
 }
 @media (pointer: coarse), (max-width: 767.98px) {
   [data-tree-row] > [data-tree-actions] {
@@ -803,6 +816,10 @@
   }
   [data-tree-row]:not([data-phone] *) :has(> [data-tree-meta]) {
     display: none;
+  }
+  /* The hidden name must not keep its 64px from the title (`metaYields`). */
+  [data-tree-row]:not([data-phone] *) [data-meta-yields] > :first-child {
+    max-width: 100%;
   }
   [data-tree-project] [data-row] {
     padding-right: 80px;
@@ -1921,7 +1938,6 @@
   }
   [data-v7-approval] :is([data-approval-actions], [data-request-actions]) > button {
     width: 100%;
-    justify-content: flex-start;
     padding-inline: 12px;
   }
   [data-v7-approval-group] [data-request-actions] > button {
@@ -2150,6 +2166,11 @@
    stays for words changed inside a changed line. R2: the same in Changes (`data-v7-changes`, ChangesView). */
 :is([data-review], [data-v7-changes]) .monaco-diff-editor .view-overlays .cdr:is(.char-insert, .char-delete)[style*="width:100%"] {
   background: transparent;
+}
+/* The unified diff's removed lines are real text in a view zone, where Monaco's 1px border on `.line-delete`/`.char-delete`
+   set them 2px low, 1px right and each changed run 2px wide (on the phone the last character was cut). */
+.monaco-editor .view-zones :is(.line-delete, .char-delete) {
+  border-width: 0;
 }
 /* Polish pass F3 (B4.3): focus the app moved by itself (a panel opening, a list's search field) draws no ring until the
    first key pressed there (lib/quietFocus.ts). */
@@ -2484,6 +2505,8 @@ svg.lucide :where(path, circle, rect, line, polyline, polygon, ellipse) {
    meta (0 without it); the visual-viewport variables come from `app/phone/useVisualViewport` (`--octo-frame` before it runs:
    `100dvh` where the engine supports it, else `100vh`). */
 @custom-variant phone (&:where([data-phone], [data-phone] *));
+/* The iOS host's title bar (hidden on the phone) has its own Back arrow: a page's own Back or Close control hides under it. */
+@custom-variant titlebar-back (&:where([data-ios]:not([data-phone]) *));
 
 :root[data-phone] {
   /* Every touch target is at least 44px: the touch row and control size, and the hit area around smaller controls. */
@@ -2530,7 +2553,7 @@ svg.lucide :where(path, circle, rect, line, polyline, polygon, ellipse) {
 }
 :is(:root[data-ios], :root[data-touch]):not([data-phone]) {
   --octo-frame: 100vh;
-  --octo-status-h: var(--spacing-ctl-md);
+  --octo-status-h: var(--spacing-ctl-lg);
 }
 @supports (height: 100dvh) {
   :is(:root[data-ios], :root[data-touch]):not([data-phone]) {
@@ -2576,6 +2599,17 @@ svg.lucide :where(path, circle, rect, line, polyline, polygon, ellipse) {
 :is(:root[data-ios], :root[data-touch]):not([data-phone]) [data-palette-backdrop] {
   padding-top: max(12px, var(--octo-safe-top));
   padding-bottom: calc(12px + var(--octo-kb, 0px) + var(--octo-safe-bottom));
+}
+/* Tablet with the keyboard up: the dialog is centred in what is still visible; its body scrolls, the actions stay. (The
+   full-window sheet below pads itself instead.) */
+@media (min-height: 560px) and (min-width: 600px) {
+  :is(:root[data-ios], :root[data-touch]):not([data-phone])[data-keyboard] [data-dialog-frame] {
+    padding-top: calc(var(--octo-vv-top, 0px) + 12px);
+    padding-bottom: calc(var(--octo-kb, 0px) + 12px);
+  }
+  :is(:root[data-ios], :root[data-touch]):not([data-phone])[data-keyboard] [data-dialog-panel] {
+    max-height: calc(var(--octo-vvh) - 24px);
+  }
 }
 @media (max-height: 559px), (max-width: 599px) {
   :is(:root[data-ios], :root[data-touch]) [data-dialog-panel] {
@@ -2900,7 +2934,8 @@ svg.lucide :where(path, circle, rect, line, polyline, polygon, ellipse) {
   padding-block: 4px;
 }
 /* Approval and form cards: the whole column, their buttons 44px. */
-[data-phone] :is([data-v7-approval], [data-v7-form]) button:not([aria-label], [role="radio"], [role="checkbox"]) {
+/* The header's agent link stays a line of text (its touch-hit zone is the target): 44px of box pushed the header to 97px. */
+[data-phone] :is([data-v7-approval], [data-v7-form]) button:not([aria-label], [role="radio"], [role="checkbox"], [data-request-asks] button) {
   min-height: var(--spacing-touch);
   padding-inline: 16px;
 }
@@ -2910,9 +2945,10 @@ svg.lucide :where(path, circle, rect, line, polyline, polygon, ellipse) {
   flex-wrap: wrap;
   height: auto;
   align-items: center;
+  padding-block: 8px;
 }
 [data-phone] :is([data-v7-approval], [data-v7-approval-group]) h3 {
-  flex: 1 1 8rem;
+  flex: 1 1 4rem;
   min-width: 8ch;
   white-space: normal;
   overflow: visible;
@@ -2920,7 +2956,6 @@ svg.lucide :where(path, circle, rect, line, polyline, polygon, ellipse) {
   overflow-wrap: break-word;
 }
 [data-phone] :is([data-v7-approval], [data-v7-approval-group]) [data-request-asks] {
-  flex: 1 1 100%;
   white-space: normal;
   overflow: visible;
   text-overflow: unset;
@@ -2948,7 +2983,6 @@ svg.lucide :where(path, circle, rect, line, polyline, polygon, ellipse) {
 }
 [data-phone] [data-v7-approval] :is([data-approval-actions], [data-request-actions]) > button {
   width: 100%;
-  justify-content: flex-start;
 }
 [data-phone] [data-v7-approval-group] [data-request-actions] > button {
   width: 100%;
@@ -2979,7 +3013,7 @@ svg.lucide :where(path, circle, rect, line, polyline, polygon, ellipse) {
   font-size: var(--text-title);
   line-height: 24px;
 }
-[data-phone] [data-home] [aria-label="Filter projects by state"] {
+[data-phone] [data-home] [aria-label$="by state"] {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 /* Diffs: a compact gutter (the new line's number and the sign; the old number goes), so code gets the width. */
@@ -2994,6 +3028,16 @@ svg.lucide :where(path, circle, rect, line, polyline, polygon, ellipse) {
 }
 [data-phone] .octo-diff[data-numbered] .octo-diff-gutter > .octo-diff-num:first-child {
   display: none;
+}
+/* The Review diff's inline mode on the phone draws the old and new numbers edge to edge ("5" "16" read as "516"): the new
+   ones move into the +/− lane, which ReviewDiff widens for it. */
+[data-phone] [data-review] .monaco-diff-editor:not(.side-by-side) .editor.modified .margin-view-overlays .line-numbers {
+  padding-left: 5px;
+}
+/* A file's bar and the review's header are one touch row (44px): a 44px text button filled it from hairline to hairline.
+   32px here; `touch-hit`'s ::after keeps the 44px target. */
+[data-phone] :is([data-file-bar], [data-review-header]) button.touch-hit:where(.h-ctl-xs, .h-ctl-sm, .h-ctl-md) {
+  height: var(--spacing-ctl-md);
 }
 /* A7.2: on the phone a diff line wraps instead of scrolling sideways (the change of a long line was cut off at 390): the gutter
    keeps its column for the whole wrapped row, and a continuation hangs 2ch past the line's own indentation (`--diff-lead`, set
@@ -3078,10 +3122,6 @@ svg.lucide :where(path, circle, rect, line, polyline, polygon, ellipse) {
 [data-phone] [data-panel-bar]:not(:has([data-panel-header] > :not(:empty))) {
   display: none;
 }
-/* PanelFilters holds 44px touch fields on phone: keep the same 4px vertical breathing room as desktop's 28px-in-36px row. */
-[data-phone] [data-panel-filters] {
-  padding-block: 4px;
-}
 /* Memory RememberedHeader reserves a 24px slot for desktop's xs `+`; match the 44px touch button so it aligns with the rows' `—¯` column. */
 [data-phone] [data-memory] span.size-6:has(> button.touch-hit) {
   width: var(--spacing-ctl-lg);
@@ -3102,8 +3142,13 @@ article:not(:has(> [data-turn-changes])) [data-restore] {
 article:not(:has(> [data-turn-changes])):is(:hover, :focus-within) [data-restore] {
   opacity: 1;
 }
-[data-phone] article:not(:has(> [data-turn-changes])):hover [data-restore]:not(:focus-visible) {
+/* Hidden means untappable: the phone keeps it hidden (the second rule); a tablet has no hover, so it is shown at rest. */
+[data-phone] article:not(:has(> [data-turn-changes])) [data-restore]:not(:focus-visible) {
   opacity: 0;
+  pointer-events: none;
+}
+:root[data-touch]:not([data-phone]) article:not(:has(> [data-turn-changes])) [data-restore] {
+  opacity: 1;
 }
 
 /* ── R2, owner's addition 10: the request bubble (design study A, variant V1) ─────────────────────────────────────────────
@@ -3113,7 +3158,7 @@ article:not(:has(> [data-turn-changes])):is(:hover, :focus-within) [data-restore
    Octo was working) sits above it, its right edge on the text's. Not scoped to `[data-conv]`: a session's transcript in the
    Sessions tab and Memory draw the same request (it lost its card there when the classes moved here).
    Owner, 2026-11-18 (E1): the fill is neutral — the raised tone of cards and menus with `fg` text (13.8:1 dark, 15.7:1 light),
-   not teal. Raised against the panel is only 1.14:1 (dark) and 1.11:1 (light), so the 1px edge is the `line` hairline. */
+   not teal. Raised against the panel is only 1.08:1 (both themes), so the 1px edge is the `line` hairline. */
 [data-prompt] {
   display: flex;
   flex-direction: column;

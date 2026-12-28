@@ -6,8 +6,8 @@ import type { SelectOption } from "../primitives/Select";
 export const UNAVAILABLE_REASON = "This model can't run with the providers connected now. Connect its provider, or choose another model.";
 
 /**
- * U3 (polish 2026-12): `modelOptions` names a chosen model that can't run "… (not available)", which truncates in a 256px
- * select. The row says it in its status slot instead (`UnavailableStatus`), so the option keeps only the model's name.
+ * U3 (polish 2026-12): `modelOptions` names a chosen model that can't run "Not available: …". Where the row says it in its
+ * status slot (`UnavailableStatus`), the option keeps only the model's name.
  */
 export function withAvailability(list: ProviderList, options: readonly SelectOption[], value: string): { options: SelectOption[]; unavailable: boolean } {
   const unavailable = value !== "" && !canRun(list, value);

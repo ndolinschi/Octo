@@ -43,6 +43,10 @@ bridge's route table and fails for a `/v1` route that no rule names, so a new ro
 | workspace | file writes/dirs/renames/deletes (`PUT …/files/content`, `POST …/files/mkdir`, `POST …/files/rename`, `DELETE …/files`), PTY terminals, process/command run & stop, `lsp`, inline `complete`, change revert, rewind, compact, clear, facts/memory/notes writes, approval-rule deletes, session patch/delete, review writes, git branch switch & worktrees | **LAN only** (`TransportLAN` + private/LAN/Tailscale peer IP) AND `full_workspace: true` AND not read-only |
 | deny | `GET/PUT /v1/settings`, diagnostics, `fs/*`, `remote/*`, `browser/*` (and browser-tab proxy), provider writes, project create/patch/delete, secrets, extension/bot writes, `/mcp` | never |
 
+**Bypass permissions** (and any mode based on it) cannot be turned on by a device, on either transport: every route whose body names a mode (`mode`: messages, sessions, session patch, `PUT …/mode`, bot messages; `next_mode`: plan approval) answers `403 bypass_remote_denied`. One check in `bridge.NewAPI` covers them; the computer's own requests are unchanged.
+
+**Secret files** (`.env*` except the examples, private keys, certificates, credential files and directories; `bridge.SecretFile`): a device gets none of their content, on either transport. `GET …/files/content`, `GET …/changes/{cid}` and a review's `GET …/files/{path}` (diff and `?raw=`, also under a renamed file's new name) answer `403 remote_forbidden`; a content search leaves their lines out; an approval to write one comes without `detail.patch` (list, stream and long poll). The conversation itself (messages, tool output, export) is not filtered.
+
 Over a public Cloudflare tunnel (`TransportTunnel`), an approval answer is for that one request only: `allow_always`, `allow_for_turn`, `allow_all_for_turn`, or an unreadable body returns `403 remote_decision_forbidden`. When connected directly on LAN with `full_workspace: true` (and `read_only: false`), all approval decisions including saved rules and ACP options are unlocked. A read-only device (`403 remote_read_only`) gets the read class only (even if `full_workspace` is true). `HARNESS_REMOTE_ALLOW` removes a class for every device.
 
 ### Local Wi-Fi / LAN listener (native iPadOS & LAN devices)
@@ -52,6 +56,7 @@ Beside the optional Cloudflare tunnel, Settings offers an independent **Local Wi
 - Binds `HARNESS_REMOTE_LAN_ADDR` (default `:0`, free ephemeral port on all interfaces) and discovers local LAN/Tailscale URLs.
 - Optionally advertises `_octo._tcp` over Bonjour/mDNS (`HARNESS_REMOTE_MDNS`, default on: `dns-sd -R` on macOS, `avahi-publish-service` on Linux) with TXT keys `id=<host_id>` and `name=<host_name>`.
 - Carries true streaming SSE (`GET /v1/projects/{pid}/events`, terminal PTY SSE, LSP SSE) with `Authorization: Bearer` headers; Cloudflare tunnels continue using `GET /v1/projects/{pid}/events/poll` because quick tunnels do not carry SSE.
+- It is HTTP/1.1, where a browser allows six connections to a host: the web client (`apps/web/src/pollingEventSource.ts`) holds at most four terminal and language server streams and refuses the next with a message, so messages and approvals still get through.
 - Assigns a stable persistent `host_id` (`host_<16 hex>`) stored in `{data-dir}/remote/devices.json` so mobile clients verify laptop identity on LAN reconnection.
 
 ## Pairing and devices

@@ -47,7 +47,8 @@ export function RowToggle(props: { open: boolean; label: string; controls?: stri
       aria-expanded={props.open}
       aria-controls={props.controls}
       onClick={props.onToggle}
-      className="static! -mr-1.5 before:absolute before:inset-0 before:content-['']"
+      // The press scale would make the button the containing block while held, and the release would miss the row.
+      className="static! -mr-1.5 before:absolute before:inset-0 before:content-[''] active:scale-none!"
     />
   );
 }

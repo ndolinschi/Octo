@@ -56,8 +56,8 @@ const (
 // the project: failed (with the error) or none. It is the same event as the
 // approval counts, with the counts of now.
 func (rt *runtime) publishTurnState(state string, problem *usererr.Error) {
-	a, in := rt.o.Attention(rt.pid())
-	fields := map[string]any{"needs_you": a+in > 0, "approvals": a, "inputs": in, "state": state, "sessions": rt.o.SessionsAttention(rt.pid())}
+	fields := rt.o.attentionFields(rt.pid())
+	fields["state"] = state
 	if problem != nil {
 		fields["error"] = problem.Message
 		problem.AddTo(fields, "hint", "command", "action", "details")

@@ -1,5 +1,5 @@
 import type { DemoNote } from "./notes";
-import type { Agent, BridgeEvent, ErrorAction, Message, Project, SubscribeHandlers } from "@octo/agent-client";
+import type { Agent, BridgeEvent, ErrorAction, Message, Plan, Project, SubscribeHandlers } from "@octo/agent-client";
 
 type EventBody = BridgeEvent extends infer E ? (E extends BridgeEvent ? Omit<E, "seq"> : never) : never;
 
@@ -16,6 +16,8 @@ export type ProjectRecord = {
   listeners: Set<SubscribeHandlers>;
   seq: number;
   nextMessageId: number;
+  /** The plans of the default session, newest first (`parity.ts` writes them, `sessions.ts` reads whether one waits). */
+  plans?: Plan[];
   /** The default session's running turn (what the project routes stop). */
   turn: { cancelled: boolean } | null;
   /** Parallel sessions: the running turn of each main session, by its root agent id. */

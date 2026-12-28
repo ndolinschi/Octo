@@ -46,7 +46,9 @@ published then. `GET /agents` lists every root; `GET /agents/{aid}/messages` wor
   `memory_inherited`: it equals the project's default for new sessions. `mode`: the session's mode, "" for the project's.
   `model`: the session's chosen orchestrator model, else the model of its newest exchange or of its root.
 - `queued` / `queue_paused`: the session's own queue. `needs_you`, `pending_approvals`, `pending_inputs`: what waits for the
-  person in this session.
+  person in this session. `needs_you` is also true, with both counts 0, while a plan waits to be approved: a pending plan
+  with no later request in the session, unless `/clear` replaced the session (a plan made in it afterwards, or making it the
+  default again, counts). It does not change `state` (no turn is waiting).
 - `can_message` / `message_blocked {code, message}`: a main session can always take a message unless the built-in loop it needs is
   unavailable (`builtin_loop_unavailable`); `not_current` is no longer produced. Agent session: true while a built-in agent runs
   (steer) or when a finished agent can continue; otherwise `steer_unsupported`, `not_running`, `not_continuable`,
@@ -122,6 +124,7 @@ Every event about a session's work carries `session_id`: `message.*`, `tool.*`, 
   `project.updated {project}` (its `orchestrator_agent_id` is the new default's root).
 - `project.attention` gains `sessions: [{session_id, needs_you, approvals, inputs, failed}]`; the project summary gains
   `sessions: {total, running, queued, needs_you, failed}` and `status` is `running` while any session runs.
+  It is also sent after a turn that left a plan to approve, and when the next request of that session starts.
 - `plan.created` carries `suggested_next_modes: ["accept_edits", "default"]`, and `turn.finished` carries `plan_ready: true, plan_id` when a Plan turn produces a pending plan.
 
 ## Per-session Modes & Mods

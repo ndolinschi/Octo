@@ -41,7 +41,8 @@ test("buildProcessList orders active commands and workers ahead of stopped proce
     items.map((i) => i.key),
     ["cmd:r_dev", "wrk:lsp:ts", "cmd:r_old_done"],
   );
-  assert.deepEqual(processCounts(items), { all: 3, running: 2, stopped: 1 });
+  // The idle language server is alive (not stopped) and not running: All only.
+  assert.deepEqual(processCounts(items), { all: 3, running: 1, stopped: 1 });
   assert.equal(processPid(must(items[0])), 48210);
   assert.equal(processPid(must(items[2])), undefined);
   assert.equal(processStatusText(must(items[1])), "Idle");

@@ -1,8 +1,8 @@
 import "@xterm/xterm/css/xterm.css";
 import type { ProjectSession } from "@octo/agent-client";
 import { Eraser, GitBranch, Plus, RotateCw } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { mayChangeProject, ON_YOUR_COMPUTER } from "../../lib/remoteDevice";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { deviceMayWorkspace, mayChangeProject, ON_YOUR_COMPUTER } from "../../lib/remoteDevice";
 import { sessionWorkspaceLabel } from "../../lib/sessions/current";
 import { useAppBridge } from "../../state/app";
 import { useOptionalCode } from "../../state/code";
@@ -25,6 +25,24 @@ import { useTerminalSurface } from "./useTerminalSurface";
 
 const STATUS_WORD: Record<TerminalStatus, string> = { connecting: "Connecting", running: "Running", exited: "Exited", error: "Not running" };
 
+/** The touch bar's keys: label, what it types, and a spoken name for the arrows. */
+const TOUCH_KEYS: readonly (readonly [string, string, string?])[] = [
+  ["Esc", "\x1b"],
+  ["Tab", "\t"],
+  ["^C", "\x03"],
+  ["^D", "\x04"],
+  ["^L", "\x0c"],
+  ["↑", "\x1b[A", "Up arrow"],
+  ["↓", "\x1b[B", "Down arrow"],
+  ["←", "\x1b[D", "Left arrow"],
+  ["→", "\x1b[C", "Right arrow"],
+  ["|", "|"],
+  ["/", "/"],
+  ["~", "~"],
+];
+/** A tap on the touch bar must not take the focus (and the keyboard) away from the terminal. */
+const keepFocus = (e: { preventDefault(): void }) => e.preventDefault();
+
 function workspaceLabel(sessions: readonly ProjectSession[], workspaceId: string | undefined): string | null {
   if (!workspaceId || workspaceId === "shared") return null;
   const match = sessions.find((s) => s.workspace?.id === workspaceId);
@@ -38,7 +56,7 @@ export default function TerminalTab(props: { tab: TabId; terminalId: string }) {
   const { project, projectId, state: projectState, synced } = useProject();
   const code = useOptionalCode();
   const ws = useOptionalWorkspace();
-  const canRunLocal = mayChangeProject(remoteDevice);
+  const canRunLocal = deviceMayWorkspace(remoteDevice);
 
   const folders = useMemo(() => (code && code.folders.length > 0 ? code.folders : (project?.folders ?? [])), [code, project?.folders]);
   const defaultFolder = folders[0]?.label ?? "";
@@ -301,7 +319,7 @@ export default function TerminalTab(props: { tab: TabId; terminalId: string }) {
           <PanelEmpty
             title="No project folder"
             actions={
-              ws ? (
+              ws && mayChangeProject(remoteDevice) ? (
                 <Button variant="secondary" size="sm" onClick={ws.openSettings}>
                   Project settings
                 </Button>
@@ -321,52 +339,19 @@ export default function TerminalTab(props: { tab: TabId; terminalId: string }) {
               aria-label="Terminal keys"
               className="hidden shrink-0 items-center gap-1 overflow-x-auto border-t border-line bg-panel px-2 py-1.5 touch:flex"
             >
-              <Button size="xs" variant="secondary" onPointerDown={(e) => e.preventDefault()} onClick={() => sendKey("\x1b")}>
-                Esc
-              </Button>
-              <Button size="xs" variant="secondary" onPointerDown={(e) => e.preventDefault()} onClick={() => sendKey("\t")}>
-                Tab
-              </Button>
-              <Button
-                size="xs"
-                variant={ctrlArmed ? "primary" : "secondary"}
-                aria-pressed={ctrlArmed}
-                onPointerDown={(e) => e.preventDefault()}
-                onClick={toggleCtrl}
-              >
-                Ctrl
-              </Button>
-              <Button size="xs" variant="secondary" onPointerDown={(e) => e.preventDefault()} onClick={() => sendKey("\x03")}>
-                ^C
-              </Button>
-              <Button size="xs" variant="secondary" onPointerDown={(e) => e.preventDefault()} onClick={() => sendKey("\x04")}>
-                ^D
-              </Button>
-              <Button size="xs" variant="secondary" onPointerDown={(e) => e.preventDefault()} onClick={() => sendKey("\x0c")}>
-                ^L
-              </Button>
-              <Button size="xs" variant="secondary" aria-label="Up arrow" onPointerDown={(e) => e.preventDefault()} onClick={() => sendKey("\x1b[A")}>
-                ↑
-              </Button>
-              <Button size="xs" variant="secondary" aria-label="Down arrow" onPointerDown={(e) => e.preventDefault()} onClick={() => sendKey("\x1b[B")}>
-                ↓
-              </Button>
-              <Button size="xs" variant="secondary" aria-label="Left arrow" onPointerDown={(e) => e.preventDefault()} onClick={() => sendKey("\x1b[D")}>
-                ←
-              </Button>
-              <Button size="xs" variant="secondary" aria-label="Right arrow" onPointerDown={(e) => e.preventDefault()} onClick={() => sendKey("\x1b[C")}>
-                →
-              </Button>
-              <Button size="xs" variant="secondary" onPointerDown={(e) => e.preventDefault()} onClick={() => sendKey("|")}>
-                |
-              </Button>
-              <Button size="xs" variant="secondary" onPointerDown={(e) => e.preventDefault()} onClick={() => sendKey("/")}>
-                /
-              </Button>
-              <Button size="xs" variant="secondary" onPointerDown={(e) => e.preventDefault()} onClick={() => sendKey("~")}>
-                ~
-              </Button>
-              <Button size="xs" variant="secondary" onPointerDown={(e) => e.preventDefault()} onClick={pasteClipboard}>
+              {TOUCH_KEYS.map(([label, seq, name]) => (
+                <Fragment key={label}>
+                  <Button size="xs" variant="secondary" aria-label={name} onPointerDown={keepFocus} onClick={() => sendKey(seq)}>
+                    {label}
+                  </Button>
+                  {label === "Tab" && (
+                    <Button size="xs" variant={ctrlArmed ? "primary" : "secondary"} aria-pressed={ctrlArmed} onPointerDown={keepFocus} onClick={toggleCtrl}>
+                      Ctrl
+                    </Button>
+                  )}
+                </Fragment>
+              ))}
+              <Button size="xs" variant="secondary" onPointerDown={keepFocus} onClick={pasteClipboard}>
                 Paste
               </Button>
             </div>

@@ -64,9 +64,9 @@ func (o *Orchestrator) effectiveBaseMode(modeID string) string {
 	return modes.ModeDefault
 }
 
-// modeRequiresConfirmation reports whether switching to modeID requires explicit
+// ModeRequiresConfirmation reports whether switching to modeID requires explicit
 // user confirmation (Bypass or any Mod based on Bypass).
-func (o *Orchestrator) modeRequiresConfirmation(modeID string) bool {
+func (o *Orchestrator) ModeRequiresConfirmation(modeID string) bool {
 	if modeID == modes.ModeBypass {
 		return true
 	}

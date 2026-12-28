@@ -1,4 +1,6 @@
 import type { ProjectSession } from "@octo/agent-client";
+import { deviceMayWorkspace } from "../../lib/remoteDevice";
+import { useHost } from "../../state/host";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { CLOCK_MINUTE_MS } from "../../lib/constants";
 import { useHistoryLayer } from "../../lib/historyLayer";
@@ -96,9 +98,11 @@ export function SessionsTab(props: { renderTranscript: TranscriptSlot; onOpenInT
   );
   const onToggle = useCallback((s: ProjectSession) => setOpen((cur) => toggleOpen(cur, s.id)), []);
   const { archive, clear } = actions;
+  const locked = !deviceMayWorkspace(useHost().remoteDevice);
   const rowMenu = useMemo(
     () => ({
       list,
+      locked,
       onResume: (s: ProjectSession) => (ws ? ws.showSession(s.id) : undefined),
       ...(bridge.moveSessionToWorktree ? { onMoveToWorktree: (s: ProjectSession) => setMoving(s) } : {}),
       onArchive: (s: ProjectSession, archived: boolean) => void archive(s.id, archived),
@@ -107,7 +111,7 @@ export function SessionsTab(props: { renderTranscript: TranscriptSlot; onOpenInT
         setDeleting(s);
       },
     }),
-    [list, ws, bridge.moveSessionToWorktree, archive, clear],
+    [list, locked, ws, bridge.moveSessionToWorktree, archive, clear],
   );
 
   if (!bridge.listSessions) {
@@ -166,6 +170,7 @@ export function SessionsTab(props: { renderTranscript: TranscriptSlot; onOpenInT
           <ListDetail
             label="Sessions"
             listLabel="Sessions"
+            shellBack
             listSemantics="own"
             detailClassName="px-pane"
             placeholder="Choose a session to read its conversation."

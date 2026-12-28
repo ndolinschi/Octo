@@ -37,3 +37,31 @@ export function sessionTriageOf(
   if (s.state === "working" || s.state === "queued") return "working";
   return unseen && newest ? "review" : "idle";
 }
+
+/**
+ * What the status bar counts, in Home's unit: the sessions that need the person, plus the projects that do with no session
+ * of their own at work or waiting to say so (an unreadable project, a missing folder). Bots are counted apart (`state/botTabs`).
+ */
+export function needsYouCount(
+  sessions: readonly (Parameters<typeof sessionTriageOf>[0] & { project_id: string; archived?: boolean })[],
+  projects: readonly { id: string; status: string; error?: unknown; needs_you?: boolean; attention?: string }[],
+): number {
+  const busy = new Set<string>();
+  let n = 0;
+  for (const s of sessions) {
+    const triage = s.archived ? "idle" : sessionTriageOf(s, false, false);
+    if (triage === "idle") continue;
+    busy.add(s.project_id);
+    if (triage === "needs") n++;
+  }
+  for (const p of projects) {
+    const needs =
+      p.status === "unavailable" ||
+      (Boolean(p.error) && p.status === "idle") ||
+      p.needs_you === true ||
+      p.attention === "needs_you" ||
+      p.attention === "failed";
+    if (needs && !busy.has(p.id)) n++;
+  }
+  return n;
+}

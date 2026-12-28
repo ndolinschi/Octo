@@ -79,3 +79,11 @@ test("ApprovalGroup countdown tracks the earliest approval deadline regardless o
   // Oldest approval has ~15s left out of 60s (never > 20s).
   assert.match(html, /Auto-deny in <\/span>0:1[45]/);
 });
+
+test("no filled button grants beyond the shown requests, and the group can be denied at once (D13)", () => {
+  const html = render([approval("a", "Researcher"), approval("b", "Researcher")]);
+  const actions = html.slice(html.indexOf("data-request-actions"));
+  assert.match(actions, />Allow all until this request ends</);
+  assert.match(actions, />Deny all</);
+  assert.doesNotMatch(html, /bg-primary/);
+});

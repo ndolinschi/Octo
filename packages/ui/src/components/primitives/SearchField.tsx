@@ -11,7 +11,7 @@ const FRAME: Record<Variant, string> = {
   // A framed field in a page or toolbar: the shared field look and focus rule.
   bordered: cn(FIELD_FRAME, "px-3"),
   // The header row of a picker, palette or popover: a 40px row with a hairline under it, no frame.
-  header: "h-ctl-lg border-b border-line px-3",
+  header: "h-ctl-lg shrink-0 border-b border-line px-3",
   // Only the glyph and the input, on the surface of whatever holds it (a side-question input).
   bare: "px-0",
 };
@@ -19,7 +19,7 @@ const FRAME: Record<Variant, string> = {
 // `align="rows"`: the frame's edge is an overlay (`after`) that takes no room, so the field's own 8px padding is the rows' 8: the
 // glyph box is on x+8 and the text on x+32, the rows' label edge. The edge is a real border, so forced-colors keeps it.
 const ROWS_FRAME =
-  "relative rounded-md bg-panel px-2 text-sm text-fg after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:border after:border-field-edge after:transition-[border-color] after:duration-fast hover:not-focus-within:after:border-line-hover focus-within:after:border-fg touch:text-input-touch";
+  "relative rounded-md bg-panel px-2 text-sm text-fg after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:border after:border-field-edge after:transition-[border-color] after:duration-fast hover:not-focus-within:after:border-fg-3 focus-within:after:border-fg touch:text-input-touch";
 
 /**
  * The one search input (decision 90): a 14px search glyph, the text, a clear button while there is text, and a `shortcut`

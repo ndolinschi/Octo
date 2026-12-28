@@ -8,6 +8,7 @@ import { Glyph } from "../primitives/Glyph";
 import { IconButton } from "../primitives/IconButton";
 import { StateGlyph } from "../primitives/StateGlyph";
 import { CommentCount, commentsDescription } from "../files/CommentCount";
+import { holdTouch } from "./drag";
 import { TAB_MAX, TAB_MIN } from "../../state/workspace/tabStrip";
 import { renderBotAvatar } from "../../state/botTabs";
 import type { TabInfo } from "./tabInfo";
@@ -76,6 +77,7 @@ export const Tab = memo(
     if (tint !== undefined) style["--tab-tint"] = `var(--octo-session-tint-${tint})`;
     return (
       <div
+        ref={holdTouch}
         data-tab-wrapper
         data-touch-menu=""
         role="none"

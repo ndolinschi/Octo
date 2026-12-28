@@ -3,6 +3,7 @@ package project
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"slices"
 	"strconv"
 	"strings"
@@ -612,10 +613,25 @@ func (s *Service) summarizeSessions(ctx context.Context, db *projectstore.DB) Se
 		active = s.turns.Active(pid)
 		approvals, inputs = s.turns.Attention(pid)
 	}
-	return s.summarizeSessionsWithState(ctx, db, active, approvals, inputs)
+	return s.summarizeSessionsWithState(ctx, db, active, approvals, inputs, s.planWaiting(ctx, db))
 }
 
-func (s *Service) summarizeSessionsWithState(ctx context.Context, db *projectstore.DB, projectActive bool, pendingApprovals, pendingInputs int) SessionsSummary {
+// planWaiting is the main sessions with a plan to approve (projectstore.PlanWaiting); empty when it cannot be read.
+func (s *Service) planWaiting(ctx context.Context, db *projectstore.DB) map[string]bool {
+	pid := db.ID()
+	waiting, err := db.PlanWaiting(ctx, func(sid string) bool {
+		if st, ok := s.turns.(SessionTurns); ok {
+			return st.ActiveSession(pid, sid)
+		}
+		return s.turns != nil && s.turns.Active(pid)
+	})
+	if err != nil {
+		slog.Warn("pending plans: read failed", "project", pid, "err", err)
+	}
+	return waiting
+}
+
+func (s *Service) summarizeSessionsWithState(ctx context.Context, db *projectstore.DB, projectActive bool, pendingApprovals, pendingInputs int, plans map[string]bool) SessionsSummary {
 	var out SessionsSummary
 	st, isSessionTurns := s.turns.(SessionTurns)
 	if s.turns != nil && !isSessionTurns {
@@ -633,7 +649,7 @@ func (s *Service) summarizeSessionsWithState(ctx context.Context, db *projectsto
 			case projectstore.SessionFailed:
 				out.Failed++
 			}
-			if v.NeedsYou {
+			if v.NeedsYou || plans[v.ID] {
 				out.NeedsYou++
 			}
 		}
@@ -645,6 +661,7 @@ func (s *Service) summarizeSessionsWithState(ctx context.Context, db *projectsto
 			return out
 		}
 		out.Total, out.Queued, out.Failed = total, queued, failed
+		out.NeedsYou = len(plans)
 		return out
 	}
 	rows, err := db.MainSessionStatuses(ctx)
@@ -672,7 +689,7 @@ func (s *Service) summarizeSessionsWithState(ctx context.Context, db *projectsto
 	}
 	for _, row := range rows {
 		out.Total++
-		if needsSet[row.ID] {
+		if needsSet[row.ID] || plans[row.ID] {
 			out.NeedsYou++
 		}
 		switch {

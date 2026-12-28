@@ -4,20 +4,22 @@ import { modelsPatchForSessionChoice } from "../../lib/models";
 import { budgetState, parseBudget, TIER_POLICIES } from "../../lib/modelsMore";
 import { ModelPicker } from "../shared/ModelPicker";
 import { Segmented } from "../primitives/Segmented";
-import { ChevronDown, ChevronRight, FolderOpen, Plus, X } from "lucide-react";
+import { ArrowRight, ChevronDown, ChevronRight, FolderOpen, Plus, X } from "lucide-react";
 import { lazy, Suspense, useEffect, useRef } from "react";
 import { Presence } from "../primitives/Presence";
 
 /** The folder picker loads with the first folder field opened (its own chunk). */
 const FolderPicker = lazy(() => import("../shared/FolderPicker").then((m) => ({ default: m.FolderPicker })));
 import { Glyph } from "../primitives/Glyph";
-import { useId, useState, type FormEvent } from "react";
+import { Fragment, useId, useState, type FormEvent } from "react";
 import { cn } from "../../lib/cn";
 import { FIELD } from "../../lib/controls";
 import { errorMessage } from "../../lib/format";
 import { folderName, labelsForFolders } from "../../lib/folderPick";
 import { canRun, choosable, chipLabel, useProviders } from "../../lib/providers";
+import { openProjectModels } from "../../lib/route";
 import { useApp } from "../../state/app";
+import { DELETE_PROJECT_NOTE } from "../../lib/deleteProject";
 import { Button } from "../primitives/Button";
 import { Dialog } from "../primitives/Dialog";
 import { Field } from "../primitives/Field";
@@ -113,6 +115,23 @@ export function ProjectDialog(props: { project?: Project; onClose(): void; onSub
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const id = useId();
+  // Editing: models and Code Mode are set on the Models settings page only (it saves at once), so there is one place.
+  const edited = JSON.stringify([name, description, instructions, folders.map((x) => x.path), access, maxDepth, budget, policy]);
+  const [unedited] = useState(edited);
+  /** While editing with unsaved changes, anything that leaves for Settings says that it saves them. */
+  const saveFirst = editing && edited !== unedited ? "Save, then set models and Code Mode" : undefined;
+  /** Leaving for Settings with unsaved changes saves them first. */
+  const thenModels = useRef(false);
+  const formRef = useRef<HTMLFormElement>(null);
+  const showModels = () => {
+    props.onClose();
+    openProjectModels();
+  };
+  const toModels = () => {
+    if (edited === unedited) return showModels();
+    thenModels.current = true;
+    formRef.current?.requestSubmit();
+  };
   const live = useRef<Draft>({ name, nameTouched, description, instructions, folders });
   live.current = { name, nameTouched, description, instructions, folders };
   const created = useRef(false);
@@ -160,6 +179,7 @@ export function ProjectDialog(props: { project?: Project; onClose(): void; onSub
     setSubmitted(true);
     const firstInvalid = !name.trim() ? `${id}-name` : badPath ? `${id}-folder-${badPath.key}` : !depthOk ? `${id}-depth` : !budgetOk ? `${id}-budget` : null;
     if (firstInvalid) {
+      thenModels.current = false;
       if (firstInvalid === `${id}-depth` || firstInvalid === `${id}-budget`) setAdvanced(true);
       requestAnimationFrame(() => document.getElementById(firstInvalid)?.focus());
       return;
@@ -167,7 +187,9 @@ export function ProjectDialog(props: { project?: Project; onClose(): void; onSub
     setBusy(true);
     setError(null);
     const changedModels: Partial<Models> = Object.fromEntries(
-      Object.entries(models).flatMap(([k, v]) => (k !== "tier_policy" && k !== "side" && typeof v === "string" && v.trim() ? [[k, v.trim()]] : [])),
+      Object.entries(editing ? {} : models).flatMap(([k, v]) =>
+        k !== "tier_policy" && k !== "side" && typeof v === "string" && v.trim() ? [[k, v.trim()]] : [],
+      ),
     );
     if (router) changedModels.tier_policy = policy;
     // A budget is set or changed; an emptied field removes it (PATCH only: a new project simply has none).
@@ -185,12 +207,14 @@ export function ProjectDialog(props: { project?: Project; onClose(): void; onSub
         models: changedModels,
         max_depth: parsedDepth,
         access,
-        code_mode: codeMode,
+        ...(editing ? {} : { code_mode: codeMode }),
         ...budgetPatch,
       });
       created.current = true;
       draftStore.draft = null;
+      if (thenModels.current) showModels();
     } catch (err) {
+      thenModels.current = false;
       setError(errorMessage(err));
       setBusy(false);
     }
@@ -208,6 +232,20 @@ export function ProjectDialog(props: { project?: Project; onClose(): void; onSub
     }
   };
 
+  // Decision 2026-11-15: a model that cannot run is said calmly with the way forward; Create stays on.
+  const notices = issues.map((issue) => (
+    <ModelNotice
+      key={issue.text}
+      issue={issue}
+      chooseLabel={saveFirst}
+      onChoose={() => {
+        if (editing) return toModels();
+        setAdvanced(true);
+        requestAnimationFrame(() => document.getElementById(`${id}-models`)?.scrollIntoView({ block: "nearest" }));
+      }}
+    />
+  ));
+
   return (
     <Dialog
       title={editing ? "Project settings" : "New project"}
@@ -217,21 +255,31 @@ export function ProjectDialog(props: { project?: Project; onClose(): void; onSub
       }}
       footer={
         confirmDelete ? (
-          <>
-            <p className="min-w-0 basis-full text-sm break-words text-fg-2 max-[420px]:order-last max-[420px]:basis-auto sm:flex-1 sm:basis-0">
-              Delete <span className="text-fg">{props.project?.name}</span> and its history? This can't be undone.
+          // The two states are keyed apart: a reused button would leave focus on the page, or on the danger button.
+          <Fragment key="confirm">
+            <p className="min-w-0 basis-full text-sm break-words text-fg-2 max-[420px]:order-last max-[420px]:basis-auto">
+              Delete <span className="text-fg">{props.project?.name}</span>? {DELETE_PROJECT_NOTE}
             </p>
-            <Button variant="quiet" onClick={() => setConfirmDelete(false)} disabled={busy}>
+            <Button
+              variant="quiet"
+              onClick={() => {
+                setConfirmDelete(false);
+                requestAnimationFrame(() => document.getElementById(`${id}-delete`)?.focus());
+              }}
+              disabled={busy}
+              autoFocus
+            >
               Cancel
             </Button>
-            <Button variant="danger" loading={busy} onClick={() => void remove()} disabled={busy} autoFocus>
+            <Button variant="danger" loading={busy} onClick={() => void remove()} disabled={busy}>
               Delete project
             </Button>
-          </>
+          </Fragment>
         ) : (
-          <>
+          <Fragment key="actions">
             {props.onDelete && (
               <Button
+                id={`${id}-delete`}
                 variant="quiet"
                 className="text-err! hover:text-err! min-[421px]:mr-auto min-[421px]:-ml-3"
                 onClick={() => setConfirmDelete(true)}
@@ -246,11 +294,11 @@ export function ProjectDialog(props: { project?: Project; onClose(): void; onSub
             <Button variant="primary" type="submit" form={id} loading={busy} disabled={busy}>
               {editing ? "Save changes" : "Create project"}
             </Button>
-          </>
+          </Fragment>
         )
       }
     >
-      <form id={id} onSubmit={submit} noValidate className="@container flex flex-col gap-6">
+      <form ref={formRef} id={id} onSubmit={submit} noValidate className="@container flex flex-col gap-6">
         {hadDraft && (
           <p className="-mb-3 flex flex-wrap items-center gap-1.5 text-xs text-fg-3">
             Your earlier draft is back.
@@ -295,7 +343,7 @@ export function ProjectDialog(props: { project?: Project; onClose(): void; onSub
         </div>
 
         <fieldset className="flex flex-col gap-2">
-          <legend className="text-sm text-fg-2">
+          <legend className="mb-1.5 text-sm text-fg-2">
             Folders <span className="text-xs text-fg-3">agents can only work inside these</span>
           </legend>
           {!editing && (
@@ -374,32 +422,40 @@ export function ProjectDialog(props: { project?: Project; onClose(): void; onSub
             onClick={() => setAdvanced((a) => !a)}
             className="-mt-1.5 -ml-3"
           >
-            Models and agents
+            {editing ? "Budget and agent depth" : "Models and agents"}
           </Button>
-          <p className="text-xs text-fg-3">Which models do the work, how many levels of agents may start agents, and an optional budget.</p>
+          <p className="text-xs text-fg-3">
+            {editing
+              ? "An optional budget, and how many levels of agents may start agents."
+              : "Which models do the work, how many levels of agents may start agents, and an optional budget."}
+          </p>
           {advanced && (
             <div id={`${id}-models`} className="mt-3 grid gap-3">
-              <p className="text-xs text-fg-3">Fast: quick, cheap work. Balanced: most tasks. Deep: hard problems, highest cost.</p>
-              <div className="grid gap-3 @min-[520px]/dialog:grid-cols-2">
-                {MODEL_FIELDS.map((m) => (
-                  // Decision 27 / ACP in the UI: a model, a tier's model or an ACP agent on a subscription; any other id by typing it.
-                  <Field key={m.key} label={m.label}>
-                    <ModelPicker
-                      variant="field"
-                      custom
-                      side="bottom"
-                      label={`${m.label} model`}
-                      value={models[m.key]}
-                      // The notice above the group says the problem once (B52).
-                      problemShown={providers.status === "ready" && unrunnable.length > 0}
-                      onChoose={(v) => {
-                        modelsTouched.current = true;
-                        setModels((cur) => (m.key === "orchestrator" ? { ...cur, ...modelsPatchForSessionChoice(v, cur) } : { ...cur, [m.key]: v }));
-                      }}
-                    />
-                  </Field>
-                ))}
-              </div>
+              {!editing && (
+                <>
+                  <p className="text-xs text-fg-3">Fast: quick, cheap work. Balanced: most tasks. Deep: hard problems, highest cost.</p>
+                  <div className="grid gap-3 @min-[520px]/dialog:grid-cols-2">
+                    {MODEL_FIELDS.map((m) => (
+                      // Decision 27 / ACP in the UI: a model, a tier's model or an ACP agent on a subscription; any other id by typing it.
+                      <Field key={m.key} label={m.label}>
+                        <ModelPicker
+                          variant="field"
+                          custom
+                          side="bottom"
+                          label={`${m.label} model`}
+                          value={models[m.key]}
+                          // The notice above the group says the problem once (B52).
+                          problemShown={providers.status === "ready" && unrunnable.length > 0}
+                          onChoose={(v) => {
+                            modelsTouched.current = true;
+                            setModels((cur) => (m.key === "orchestrator" ? { ...cur, ...modelsPatchForSessionChoice(v, cur) } : { ...cur, [m.key]: v }));
+                          }}
+                        />
+                      </Field>
+                    ))}
+                  </div>
+                </>
+              )}
               {router && (
                 <Field
                   label="Model choice"
@@ -425,7 +481,8 @@ export function ProjectDialog(props: { project?: Project; onClose(): void; onSub
                 fields={[
                   {
                     id: `${id}-budget`,
-                    label: "Budget (optional)",
+                    label: "Budget",
+                    optional: true,
                     control: (
                       <TextField
                         id={`${id}-budget`}
@@ -484,6 +541,15 @@ export function ProjectDialog(props: { project?: Project; onClose(): void; onSub
             </div>
           )}
         </div>
+        {/* Editing: a model that cannot run is said here, where the way to the models page is, not below the fold. */}
+        {editing &&
+          (issues.length > 0 ? (
+            notices
+          ) : (
+            <Button variant="quiet" iconEnd={ArrowRight} disabled={busy} className="-mt-3 -ml-3 w-fit" onClick={toModels}>
+              {saveFirst ?? "Models and Code Mode in Settings"}
+            </Button>
+          ))}
         <Field
           label="Permissions"
           hint={
@@ -501,31 +567,23 @@ export function ProjectDialog(props: { project?: Project; onClose(): void; onSub
             value={access}
             onChange={setAccess}
             options={ACCESS_MODES.map((m) => ({ id: m, label: ACCESS_LABEL[m], title: ACCESS_DETAIL[m] }))}
+            // The full names are wider than a 375px phone: they wrap rather than run out of the dialog.
+            className="phone:max-w-full phone:flex-wrap"
           />
         </Field>
-        <div className="flex items-start justify-between gap-4 rounded-md bg-raised px-3 py-3">
-          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <label htmlFor={`${id}-code-mode`} className="text-sm font-medium text-fg">
-              Code Mode
-            </label>
-            <p className="text-xs text-fg-3">
-              Expose a single sandboxed <code className="font-mono text-fg-2">run_code</code> TypeScript tool instead of individual tool definitions.
-            </p>
+        {!editing && (
+          <div className="flex items-start justify-between gap-4 rounded-md bg-raised px-3 py-3">
+            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <label htmlFor={`${id}-code-mode`} className="text-sm font-medium text-fg">
+                Code Mode
+              </label>
+              <p className="text-xs text-fg-3">Agents write one script instead of many tool calls. Uses fewer tokens.</p>
+            </div>
+            <Switch id={`${id}-code-mode`} label="Code Mode" checked={codeMode} onChange={setCodeMode} />
           </div>
-          <Switch id={`${id}-code-mode`} label="Code Mode" checked={codeMode} onChange={setCodeMode} />
-        </div>
+        )}
         {props.project && <ApprovalRules projectId={props.project.id} />}
-        {/* Decision 2026-11-15: a model that cannot run is said calmly with the way forward; Create stays on. */}
-        {issues.map((issue) => (
-          <ModelNotice
-            key={issue.text}
-            issue={issue}
-            onChoose={() => {
-              setAdvanced(true);
-              requestAnimationFrame(() => document.getElementById(`${id}-models`)?.scrollIntoView({ block: "nearest" }));
-            }}
-          />
-        ))}
+        {!editing && notices}
         {error && <Notice tone="error">{error}</Notice>}
       </form>
     </Dialog>

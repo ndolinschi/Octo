@@ -36,7 +36,7 @@ Contents: [Rules](#rules-of-use) · [Primitives](#primitives) · [Shared composi
 
 | Component (file)                    | For                                                                              | Main props and variants                                                                                                                   | Not for                                                                                            | Importers (most)                                 |
 | ----------------------------------- | -------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
-| `Button` (`Button.tsx`)             | A labelled action                                                                | `variant` primary, secondary, quiet, danger, link (`ghost` = `quiet`); `size` xs-lg; `icon`, `iconEnd`, `pressed`, `loading`, `fullWidth` | icon-only (`IconButton`), a value that opens a list (`Chip`, `Select`), a row (`ListRow`)          | 128 (chat 20, settings 19, review 12, shared 12) |
+| `Button` (`Button.tsx`)             | A labelled action                                                                | `variant` primary, secondary, quiet, warn, danger, link (`ghost` = `quiet`); `size` xs-lg; `icon`, `iconEnd`, `pressed`, `loading`, `fullWidth` | icon-only (`IconButton`), a value that opens a list (`Chip`, `Select`), a row (`ListRow`)          | 128 (chat 20, settings 19, review 12, shared 12) |
 | `IconButton` (`IconButton.tsx`)     | An icon-only action; the required `label` is its name and tooltip                | `size` xs 24, sm 28 (default), md 32, lg 40; `variant` quiet, primary, round; `tone` default, danger; `shortcut`                          | a visible label (`Button`), a chip with a value (`Chip`)                                           | 51 (primitives 10, chat 7, browser 5)            |
 | `IconMenu` (`IconMenu.tsx`)         | The "⋯" of a detail or card: an icon button that opens a `Menu`                  | `label`, items                                                                                                                            | a trigger with a word (`MenuButton`), a value (`Select`), a context menu (`Menu`)                  | 11 (memory 3, review 2, sessions 2)              |
 | `MenuButton` (`MenuButton.tsx`)     | A quiet text button with a chevron that opens a menu (decision 33)               | 24px, `fg-2`                                                                                                                              | a value choice (`Select`)                                                                          | 2 (commands, terminal)                           |
@@ -183,12 +183,12 @@ Eight palettes on `:root[data-theme]`: the default `dark` (pure jet black; also 
 | ------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | ------------------------------- | ------------------------------- |
 | `window`                                          | The window behind the panels                                                                         | `#090909`                       | `#f5f5f5`                       |
 | `panel`                                           | A panel (card on the window)                                                                         | `#121212`                       | `#ffffff`                       |
-| `raised`                                          | A box on a panel; the chosen tab                                                                     | `#1a1a1a`                       | `#f3f3f3`                       |
+| `raised`                                          | A box on a panel; the chosen tab                                                                     | `#1a1a1a`                       | `#f6f6f6`                       |
 | `overlay`                                         | Menus, popovers, dialogs                                                                             | `#222222`                       | `#ffffff`                       |
-| `code-bg`                                         | Code blocks                                                                                          | `#0e0e0e`                       | `#efefef`                       |
+| `code-bg`                                         | Code blocks                                                                                          | `#0e0e0e`                       | `#e9e9e9`                       |
 | `hover`, `active`                                 | Hover fill; the selected row or tab (clearly above hover)                                            | white 4.5%, 9.5%                | black 3.5%, 6.5%                |
 | `line`, `line-strong`, `line-hover`, `panel-edge` | Hairlines; a stronger line; hover border; a panel's edge                                             | white 8%, 14%, 22%, 8%          | black 9%, 14%, 22%, 6%          |
-| `field-edge`, `input-border`                      | A text field's edge at rest; strong edges (checkbox, composer focus)                                 | white 13%, `#858585`            | black 14%, `#828282`            |
+| `field-edge`, `input-border`                      | A field's edge at rest and strong edges (checkbox, composer focus): one value, ≥ 3:1                 | `#858585`                       | `#828282`                       |
 | `seg-track`, `seg-on`                             | Segmented track and chosen segment                                                                   | white 5.5%, 11%                 | black 5%, white                 |
 | `fg`, `fg-2`, `fg-3`                              | Text: primary, secondary, dim                                                                        | `#f5f5f5`, `#b8b8b8`, `#a0a0a0` | `#1a1a1a`, `#424242`, `#555555` |
 | `placeholder`                                     | Field and composer placeholder text (≥ 4.5:1 on raised)                                              | `#a8a8a8`                       | `#5c5c5c`                       |
@@ -284,6 +284,8 @@ Every dock tool tab (Sessions, Memory, Notes, Usage, Agents, Details, Changes, P
 | Empty state | One block centred at about 42% of the height                                 | `PanelEmpty` / `EmptyState` | Never a sentence at the top of an empty page                                                                                                                  |
 | Footer      | One dim line                                                                 |                             |                                                                                                                                                               |
 
+On the phone the detail header's title keeps at least 160px (actions that would squeeze it wrap under the meta), and a `ListDetail` whose owner holds a history layer for the selection passes `shellBack`: the shell's Back is the one way back to the list.
+
 `scripts/spacing-audit.mjs` checks the frame through the `data-panel` markers ("panel-frame");
 `scripts/panel-measure.mjs` measures and screenshots every tab.
 
@@ -335,7 +337,8 @@ One line each; the text in full is in the UI spec (headings "Decision NN").
    (must print `total=0`), `panel-measure.mjs`, `frame-colours.mjs`, in dark and light, at 1440, 1100 and 390 wide.
 
 **A card that needs the person** (an approval-like request): use `shared/RequestCard` in the transcript slot the shell fills
-(`state/chatSlots`), with a `StateGlyph`, a neutral border (decision 81), one primary `Button`, and keyboard answers listed
+(`state/chatSlots`), with a `StateGlyph`, a neutral border (decision 81), at most one primary `Button` (never one that grants more than the card
+shows, so a group of approvals has none), and keyboard answers listed
 in the tooltip, never as boxed letters (decision 92). Check it with `frame-colours.mjs`.
 
 ## Check scripts

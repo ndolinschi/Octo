@@ -18,7 +18,7 @@ export function SessionHeader(props: {
   line: string;
   renaming: boolean;
   busy: string | null;
-  onStartRename(): void;
+  onStartRename?: (() => void) | undefined;
   onRename(title: string): void;
   onCancelRename(): void;
   onMoveToWorktree?: (() => void) | undefined;
@@ -37,13 +37,13 @@ export function SessionHeader(props: {
   const main = s.kind === "main";
   const items: MenuItem[] = [];
   if (props.onOpen) items.push({ id: "open", label: "Open", run: props.onOpen });
-  if (main) items.push({ id: "rename", label: "Rename", run: props.onStartRename });
+  if (main && props.onStartRename) items.push({ id: "rename", label: "Rename", run: props.onStartRename });
   if (props.onMoveToWorktree && canMoveToWorktree(s)) items.push({ id: "worktree", label: "Move to worktree…", run: props.onMoveToWorktree });
   if (props.onOpenInTab) items.push({ id: "tab", label: "Open in new tab", run: props.onOpenInTab });
   if (props.canArchive !== false) {
     items.push({ id: "archive", label: s.archived ? "Unarchive" : "Archive", run: () => props.onArchive(!s.archived) });
   }
-  if (props.canDelete) items.push({ id: "sep", separator: true }, { id: "delete", label: "Delete", run: props.onDelete });
+  if (props.canDelete) items.push({ id: "sep", separator: true }, { id: "delete", label: "Delete", danger: true, run: props.onDelete });
   const working = s.state === "working" || s.state === "waiting";
   return (
     <DetailHeader
