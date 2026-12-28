@@ -44,7 +44,7 @@ function NavRow(props: {
 }
 
 /**
- * The sidebar is the window's own tint beside the panes (decision 102): 8px gutter on both sides, 8px
+ * The sidebar is a borderless card on the window: 8px gutter to the window and to the first panel, 8px
  * inset to its rows (the panels' rule). Its header sits on the panels' tab-strip line.
  */
 export function Sidebar(props: {
@@ -76,7 +76,7 @@ export function Sidebar(props: {
     <nav
       ref={nav}
       aria-label="Projects"
-      className="relative flex h-full w-sidebar shrink-0 flex-col bg-window px-gutter [--row-surface:var(--octo-window)] phone:min-h-0 phone:w-full phone:flex-1 phone:bg-transparent phone:px-0"
+      className="relative flex h-full w-sidebar shrink-0 flex-col bg-window pl-gutter [--row-surface:var(--octo-window)] phone:min-h-0 phone:w-full phone:flex-1 phone:bg-transparent phone:pl-0"
     >
       {!phone && !ios && (
         <Suspense fallback={null}>

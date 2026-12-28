@@ -16,10 +16,10 @@ import { StatusButton } from "./StatusButton";
 /**
  * Decision 73: one quiet 24px row at the bottom of the window, at most five items, each a button. The open project fills the
  * left end (its folder, its changed files) and the budget (`ProjectStatus`); this row itself shows what needs the person and
- * the projects whose agents are working (both open Home, which lists them; not while `listed`: Home or the sidebar shows them) and the connection, only when it is not fine. Nothing moves unless something is
+ * the projects whose agents are working (both open Home, which lists them) and the connection, only when it is not fine. Nothing moves unless something is
  * in progress (decision 76): the one glyph that turns is the working item's. Hidden below 600px of window height.
  */
-export function StatusBar(props: { listed: boolean; startRef(el: HTMLElement | null): void; endRef(el: HTMLElement | null): void }) {
+export function StatusBar(props: { home: boolean; startRef(el: HTMLElement | null): void; endRef(el: HTMLElement | null): void }) {
   const { projects, health, retry, cause } = useApp();
   const host = useHost();
   const index = useSessionIndex(projects);
@@ -33,16 +33,17 @@ export function StatusBar(props: { listed: boolean; startRef(el: HTMLElement | n
     return index.loaded ? needsYouCount(index.all, projects ?? []) : 0;
   }, [byProjects, orchestrators, index, projects]);
   const busy = useMemo(() => workingCount(projects), [projects]);
-  const working = props.listed ? null : workingText(busy);
-  const waiting = props.listed ? null : waitingText(needs + bots);
+  // Home lists them itself (its tiles): the items would only repeat it.
+  const working = props.home ? null : workingText(busy);
+  const waiting = props.home ? null : waitingText(needs + bots);
   const connection = connectionText(health, cause);
   return (
     <footer
       aria-label="Status"
       data-status-bar
-      // Decision 102: the panes' last line, on their own surface; one size (12px), one quiet colour. Under 560px the project's end
-      // keeps the count of changed files alone (`ProjectStatus`), so nothing is cut into half words.
-      className="@container/status flex h-ctl-sm shrink-0 items-center gap-4 overflow-hidden bg-panel px-2 text-xs text-fg-3 touch:h-ctl-lg [@media(max-height:599px)]:hidden"
+      // Polish step 2 (F4): the first item's glyph starts on the sidebar's glyph column (24 = 16 here + the button's 8), the last
+      // item's text ends on the panel's right edge (the button's 8px inset is the gutter); one size (12px), one colour.
+      className="flex h-ctl-sm shrink-0 items-center gap-4 overflow-hidden pr-2 pl-4 text-xs text-fg-2 touch:h-ctl-lg [@media(max-height:599px)]:hidden"
     >
       <div
         ref={props.startRef}

@@ -369,6 +369,12 @@
   --motion-fast: 100ms;
   --motion-base: 150ms;
   --motion-slow: 220ms;
+  --octo-status-h: var(--spacing-ctl-sm);
+}
+@media (max-height: 599px) {
+  :root {
+    --octo-status-h: 0px;
+  }
 }
 @utility duration-fast {
   transition-duration: var(--motion-fast);
@@ -453,8 +459,10 @@
   /* Home only: the page title and the cards' figures. */
   --text-display: 28px;
   --text-display--line-height: 36px;
-  --text-display--letter-spacing: -0.022em;
   --text-display--font-weight: 600;
+  --text-figure: 24px;
+  --text-figure--line-height: 32px;
+  --text-figure--font-weight: 600;
   --text-heading: 14px;
   --text-heading--line-height: 20px;
   --text-heading--font-weight: 600;
@@ -1017,6 +1025,34 @@
   }
 }
 
+/* Decision 101 b: a run without a plan has no denominator, so its current step is an indeterminate mark: a short accent
+   segment that travels the track while the agent works (motion only while something is in progress, decision 76). Under
+   reduced motion it stands still at the start: "working, extent unknown", never a fill level. */
+.octo-run-indeterminate::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  width: 16%;
+  border-radius: inherit;
+  background: var(--octo-accent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .octo-run-indeterminate::after {
+    animation: octo-run-travel calc(var(--motion-slow) * 7) ease-in-out infinite alternate;
+  }
+}
+:root[data-motion="reduced"] .octo-run-indeterminate::after {
+  animation: none;
+}
+@keyframes octo-run-travel {
+  from {
+    translate: 0;
+  }
+  to {
+    translate: 525%;
+  }
+}
 /* Decision 101 f: the run card's actions take a 44px target on a coarse pointer (the app's touch-hit is 40). */
 [data-run-actions] {
   --spacing-touch: 44px;
@@ -1733,16 +1769,6 @@
     opacity: 1;
   }
 }
-/* A reply's agent, model and tokens: while it is pointed at or focused (always on touch). */
-@media (hover: hover) {
-  [data-conv] [data-turn-usage] {
-    opacity: 0;
-    transition: opacity var(--motion-fast);
-  }
-  [data-conv] article:is(:hover, :focus-within) [data-turn-usage] {
-    opacity: 1;
-  }
-}
 /* Below 360: the composer's chips are icons only. */
 @container conv (max-width: 359.98px) {
   [data-conv] [data-composer-chip] {
@@ -2318,7 +2344,8 @@
 }
 @theme {
   --text-title--letter-spacing: -0.011em;
-  --text-display--letter-spacing: -0.017em;
+  --text-display--letter-spacing: -0.022em;
+  --text-figure--letter-spacing: -0.019em;
 }
 /* end audit C: typeface */
 
@@ -2556,11 +2583,20 @@ svg.lucide :where(path, circle, rect, line, polyline, polygon, ellipse) {
 }
 :is(:root[data-ios], :root[data-touch]):not([data-phone]) {
   --octo-frame: 100vh;
+  --octo-status-h: var(--spacing-ctl-lg);
 }
 @supports (height: 100dvh) {
   :is(:root[data-ios], :root[data-touch]):not([data-phone]) {
     --octo-frame: 100dvh;
   }
+}
+@media (max-height: 599px) {
+  :is(:root[data-ios], :root[data-touch]):not([data-phone]) {
+    --octo-status-h: 0px;
+  }
+}
+:is(:root[data-ios], :root[data-touch]):not([data-phone])[data-keyboard] {
+  --octo-status-h: 0px;
 }
 /* The shell must fill the visual viewport exactly: sidebar/session content scrolls inside panes, never by growing the page. */
 :is(:root[data-ios], :root[data-touch]):not([data-phone]) html,
@@ -2586,7 +2622,7 @@ svg.lucide :where(path, circle, rect, line, polyline, polygon, ellipse) {
 }
 :is(:root[data-ios], :root[data-touch]):not([data-phone]) [data-sidebar-drawer] {
   top: calc(var(--spacing-bar) + var(--octo-safe-top));
-  bottom: var(--octo-safe-bottom);
+  bottom: calc(var(--octo-status-h) + var(--octo-safe-bottom));
   left: var(--octo-safe-left);
   right: var(--octo-safe-right);
 }

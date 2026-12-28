@@ -8,7 +8,7 @@ import { useWorkspace } from "../../state/workspace/WorkspaceProvider";
 type Drag = { layout: Layout; inner: number; floorA: number; floorB: number; moved: number; shown: readonly Group[] | null };
 
 /**
- * The hairline between two groups (decision 102), as a resize handle: drag, or arrows (±16px, Shift ±64);
+ * The 8px gap between two groups, as a resize handle: drag, or arrows (±16px, Shift ±64);
  * double-click makes all groups equal. A drag shows the new widths through `preview` (the groups' own elements, once per
  * frame) and changes the layout once, when it lets go: a layout change renders the whole dock (every open conversation, the
  * composer, the file tree), and doing that on every pointer move dropped frames.
@@ -51,11 +51,11 @@ export default function Divider({ index, value, preview }: { index: number; valu
       }}
       onKey={(dx) => ws.resize(index, dx)}
       onReset={() => ws.equalize()}
-      className="group/divider relative z-10 mt-bar w-px shrink-0 cursor-col-resize outline-none before:absolute before:-inset-x-1 before:inset-y-0 before:content-[''] focus-visible:shadow-none touch:before:-inset-x-3"
+      className="group/divider relative mt-bar w-gutter shrink-0 cursor-col-resize outline-none before:absolute before:-inset-x-1 before:inset-y-0 before:content-[''] focus-visible:shadow-none touch:before:-inset-x-3"
     >
       <span
         aria-hidden
-        className="pointer-events-none absolute -top-bar bottom-0 left-0 w-px bg-line transition-[background-color] duration-fast group-hover/divider:bg-line-hover group-focus-visible/divider:bg-focus group-data-[dragging]/divider:bg-focus"
+        className="absolute top-0 bottom-3 left-1/2 w-0.5 -translate-x-1/2 rounded-full transition-[background-color] duration-fast group-hover/divider:bg-line-strong group-focus-visible/divider:bg-focus group-data-[dragging]/divider:bg-focus"
       />
     </ResizeHandle>
   );

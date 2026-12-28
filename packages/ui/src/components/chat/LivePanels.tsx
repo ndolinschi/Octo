@@ -69,7 +69,6 @@ export function PlanList({ entries }: { entries: PlanEntry[] }) {
         {entries.map((e, i) => (
           <li key={i}>
             <ActivityRow
-              mark="lead"
               state={e.status === "completed" ? "done" : e.status === "in_progress" ? "running" : "pending"}
               verb={<span className={e.status === "completed" ? "text-fg-3 line-through decoration-line-strong" : undefined}>{e.content}</span>}
               tip={e.content}

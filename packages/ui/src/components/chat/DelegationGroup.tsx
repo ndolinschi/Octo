@@ -23,6 +23,7 @@ import { Button } from "../primitives/Button";
 import { CHAT } from "../../state/workspace/layout";
 import { prefillComposer } from "./composerDraft";
 import { GLYPH } from "../primitives/glyphs";
+import { labelParts } from "./activity";
 import { waitedCards } from "./runCard";
 import { useRunCardOpen, useRunHead } from "./useRunCard";
 import { RUN_CARD_FRAME, runCardBody } from "./runCardPart";
@@ -83,7 +84,7 @@ export const DelegationGroup = memo(function DelegationGroup({
   return (
     // Polish step 3, C3: no frame of its own. A meta caption ("3 agents · 1/3 done") over activity rows on the steps' glyph column.
     <section data-activity="" aria-label={uses.length === 1 ? "Delegated task" : `${caption} in parallel`} className="@container">
-      <p className="flex h-6 min-w-0 items-center gap-1.5 text-xs text-fg-3">
+      <p className="flex h-6 min-w-0 items-center gap-1.5 pl-6 text-xs text-fg-3">
         <span className="shrink-0 whitespace-nowrap">{caption}</span>
         {status && <span aria-hidden>·</span>}
         {status && <span className="min-w-0 truncate tabular-nums">{status}</span>}
@@ -109,6 +110,23 @@ export function retryText(role: string, task: string | undefined): string {
 }
 
 const STATE: Record<string, ActivityState> = { running: "running", completed: "done", failed: "failed", cancelled: "stopped", pending: "running" };
+
+/** A label with `code` parts (a command) in mono, as the activity line shows it. */
+function LabelText({ label }: { label: string }) {
+  return (
+    <>
+      {labelParts(label).map((p, i) =>
+        p.code ? (
+          <code key={i} className="font-mono text-xs">
+            {p.text}
+          </code>
+        ) : (
+          <span key={i}>{p.text}</span>
+        ),
+      )}
+    </>
+  );
+}
 
 function DelegationRow({
   use,
@@ -209,38 +227,54 @@ function DelegationRow({
       aria-label={open ? `${role}: run` : undefined}
       className={cn("@container/run min-w-0", open && RUN_CARD_FRAME)}
     >
-      {/* One row, folded or open: who works on what. Open, the card under it says the rest (what it does now, how it ended). */}
-      <ActivityRow
-        mark="lead"
-        // A waiting agent is not working: no spinner (ActivityRow has no needs-you glyph yet; "pending" is its still circle).
-        state={rowState}
-        {...(open ? { data: "run-head" } : wait ? { className: "octo-fade", data: "waiting" } : {})}
-        verb={
-          <>
-            {role}
-            {nested > 0 && <span className="ml-1 text-xs text-fg-3">+{nested}</span>}
-          </>
-        }
-        // 5c: on the phone what a running agent does leads its second line (in the meta column it was cut to "Running a com…").
-        detail={phoneActivity && !open ? [aside, title].filter(Boolean).join(" · ") : title}
-        stacked={phone}
-        aside={phoneActivity || open ? null : aside}
-        duration={duration}
-        note={open ? null : note}
-        {...(tip ? { tip } : {})}
-        trailingShown={status === "failed"}
-        {...(agent ? { expands: true, open, onOpenChange: card.toggle } : {})}
-        {...(retry || (openAgent && !open)
-          ? {
-              trailing: (
-                <>
-                  {retry}
-                  {openAgent && !open && <IconButton icon={GLYPH.sessions} label="Open session" size="xs" onClick={(e: MouseEvent) => openAgent(e.altKey)} />}
-                </>
-              ),
-            }
-          : {})}
-      />
+      {open ? (
+        // The head: the same row element, now saying what happens (or how it ended), its glyph and elapsed time unchanged.
+        <ActivityRow
+          state={head.state}
+          data="run-head"
+          verb={
+            <span className="text-fg">
+              <LabelText label={head.title} />
+            </span>
+          }
+          duration={duration}
+          tip={`${role}: ${head.title}`}
+          expands
+          open
+          onOpenChange={card.toggle}
+        />
+      ) : (
+        <ActivityRow
+          // A waiting agent is not working: no spinner (ActivityRow has no needs-you glyph yet; "pending" is its still circle).
+          state={rowState}
+          {...(wait ? { className: "octo-fade", data: "waiting" } : {})}
+          verb={
+            <>
+              {role}
+              {nested > 0 && <span className="ml-1 text-xs text-fg-3">+{nested}</span>}
+            </>
+          }
+          // 5c: on the phone what a running agent does leads its second line (in the meta column it was cut to "Running a com…").
+          detail={phoneActivity ? [aside, title].filter(Boolean).join(" · ") : title}
+          stacked={phone}
+          aside={phoneActivity ? null : aside}
+          duration={duration}
+          note={note}
+          {...(tip ? { tip } : {})}
+          trailingShown={status === "failed"}
+          {...(agent ? { expands: true, open: false, onOpenChange: card.toggle } : {})}
+          {...(retry || openAgent
+            ? {
+                trailing: (
+                  <>
+                    {retry}
+                    {openAgent && <IconButton icon={GLYPH.sessions} label="Open session" size="xs" onClick={(e: MouseEvent) => openAgent(e.altKey)} />}
+                  </>
+                ),
+              }
+            : {})}
+        />
+      )}
       {open && (
         <Suspense fallback={null}>
           <RunCardBody agentId={agent.id} title={head.title} onOpen={openAgent ? onOpen : undefined} onNeeds={revealNeeds} />

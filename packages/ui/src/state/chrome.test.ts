@@ -19,10 +19,10 @@ test("the shift stays inside the row", () => {
 });
 
 test("the first strip starts after the inset (at least the panel inset) and the three window buttons", () => {
-  assert.equal(controlsWidth(0), 8 + 92 + 16);
-  assert.equal(controlsWidth(78), 78 + 92 + 16);
+  assert.equal(controlsWidth(0), 8 + 92 + 8);
+  assert.equal(controlsWidth(78), 78 + 92 + 8);
 });
 
 test("iOS reserves a compact single-button inset for the sidebar toggle", () => {
-  assert.equal(IOS_CONTROLS_WIDTH, 56);
+  assert.equal(IOS_CONTROLS_WIDTH, 48);
 });

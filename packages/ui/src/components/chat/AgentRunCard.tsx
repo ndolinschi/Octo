@@ -16,7 +16,6 @@ import { Button } from "../primitives/Button";
 import { IconButton } from "../primitives/IconButton";
 import { Notice } from "../primitives/Notice";
 import { tierLabel } from "../primitives/statusMore";
-import { labelParts } from "./activity";
 import { RunSteps } from "./RunCardSteps";
 import { routeShort, runActions, runProgress, runSteps, type RunProgress } from "./runCard";
 import { useThrottledAnnouncement } from "./useRunCard";
@@ -109,44 +108,26 @@ export const RunCardView = memo(function RunCardView(p: {
   const route = routeShort(agent);
   const actions = runActions({ status: agent.status, waiting: p.wait !== null, canStop: p.sessionId !== null, canOpen: !p.header && p.onOpen !== undefined });
   const live = useThrottledAnnouncement(running ? p.title : null);
-  // A count has no total, so it is a fact of the meta line, not a bar.
-  const meta = [model, tokens, progress.kind === "count" ? progress.label : null, p.extra].filter(Boolean);
   const lastAt = p.messages?.at(-1)?.created_at;
   return (
     <div data-run-body className="flex min-w-0 flex-col gap-2 pb-1 pl-6 text-xs text-fg-3">
       <span ref={live} aria-live="polite" className="sr-only" />
-      {/* The head names the agent; how it ended is the first line here. While it works, the steps say what it does. */}
-      {!p.header && !running && (
-        <p data-run-outcome className="line-clamp-3 min-w-0 text-sm wrap-anywhere text-fg">
-          {labelParts(p.title).map((part, i) =>
-            part.code ? (
-              <code key={i} className="font-mono text-xs">
-                {part.text}
-              </code>
-            ) : (
-              part.text
-            ),
-          )}
-        </p>
-      )}
       {/* Who runs it: wraps under the title on a narrow column, never cut mid-name; a clipped leading middot hides at each line start. */}
-      {meta.length > 0 && (
-        <p data-run-meta className="min-w-0 overflow-x-clip tabular-nums" title={served.asked ? `${served.name} (asked for ${served.asked})` : undefined}>
-          <span className="-ml-4 flex flex-wrap items-baseline gap-y-0.5">
-            {meta.map((part, i) => (
-              <MetaPart key={i} first={i === 0}>
-                {part}
-              </MetaPart>
-            ))}
-          </span>
-        </p>
-      )}
+      <p data-run-meta className="min-w-0 overflow-x-clip tabular-nums" title={served.asked ? `${served.name} (asked for ${served.asked})` : undefined}>
+        <span className="-ml-4 flex flex-wrap items-baseline gap-y-0.5">
+          <MetaPart first>{agent.role || "Agent"}</MetaPart>
+          {model && <MetaPart>{model}</MetaPart>}
+          {tokens && <MetaPart>{tokens}</MetaPart>}
+          {p.extra && <MetaPart>{p.extra}</MetaPart>}
+        </span>
+      </p>
       {route && (
         <p data-run-route className="-mt-1 min-w-0 truncate" title={routeLine(agent, acp) ?? route}>
           {route}
         </p>
       )}
-      {progress.kind === "plan" && <PlanProgress progress={progress} />}
+      {/* Waiting for the person is not progress: the mark stands still until they answer. */}
+      <Progress progress={progress} still={p.wait !== null} />
       {!p.header && (
         <RunSteps
           steps={steps}
@@ -171,16 +152,21 @@ function MetaPart({ first = false, children }: { first?: boolean; children: Reac
 
 const SEGMENT: Record<"done" | "current" | "pending", string> = { done: "bg-fg-3", current: "bg-accent", pending: "bg-line-strong" };
 
-/** Decision 101 b: a plan's segments. */
-function PlanProgress({ progress }: { progress: Extract<RunProgress, { kind: "plan" }> }) {
+/** Decision 101 b: a plan's segments, or a count with an indeterminate mark (`runProgress` gives none before the first step). */
+function Progress({ progress, still = false }: { progress: RunProgress; still?: boolean }) {
+  if (progress.kind === "none") return null;
   return (
-    <div data-run-progress="plan" className="flex min-w-0 items-center gap-3">
+    <div data-run-progress={progress.kind} className="flex min-w-0 items-center gap-3">
       <span className="shrink-0 tabular-nums">{progress.label}</span>
-      <span aria-hidden className="flex h-1 min-w-0 flex-1 gap-0.5">
-        {progress.segments.map((s, i) => (
-          <span key={i} className={cn("h-full min-w-0 flex-1 rounded-full", SEGMENT[s])} />
-        ))}
-      </span>
+      {progress.kind === "plan" ? (
+        <span aria-hidden className="flex h-1 min-w-0 flex-1 gap-0.5">
+          {progress.segments.map((s, i) => (
+            <span key={i} className={cn("h-full min-w-0 flex-1 rounded-full", SEGMENT[s])} />
+          ))}
+        </span>
+      ) : progress.live ? (
+        <span aria-hidden className={cn(!still && "octo-run-indeterminate", "relative h-1 min-w-0 flex-1 overflow-hidden rounded-full bg-line-strong")} />
+      ) : null}
     </div>
   );
 }

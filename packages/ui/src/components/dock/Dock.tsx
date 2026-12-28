@@ -166,7 +166,7 @@ export function Dock() {
         return (
           <Fragment key={g.id}>
             {before && !alone && (
-              <Suspense fallback={<div className="mt-bar w-px shrink-0" />}>
+              <Suspense fallback={<div className="mt-bar w-gutter shrink-0" />}>
                 <Divider index={i - 1} value={before.size} preview={preview} />
               </Suspense>
             )}
@@ -279,7 +279,7 @@ const DockPanel = memo(function DockPanel(props: {
       hidden={hidden}
       onPointerDownCapture={focus}
       onFocusCapture={focus}
-      className="absolute flex flex-col overflow-clip focus:outline-none focus-visible:shadow-none"
+      className="absolute flex flex-col overflow-clip rounded-[calc(var(--radius-xl)-1px)] focus:outline-none focus-visible:shadow-none max-sm:rounded-none phone:rounded-none"
     >
       <PanelVisibleProvider visible={!hidden}>
         <GroupProvider group={group}>

@@ -1,5 +1,5 @@
 import type { ProjectSummary } from "@octo/agent-client";
-import { Check, FolderGit2, Settings, Star } from "lucide-react";
+import { Check, ChevronRight, FolderGit2, Settings, Star } from "lucide-react";
 import { useMemo, useState, type KeyboardEvent, type RefObject } from "react";
 import { cn } from "../../lib/cn";
 import { togglePinnedProject, usePinnedProjects } from "../../lib/pinnedProjectsPref";
@@ -163,8 +163,12 @@ export function ProjectSelectorPopover(props: {
             </SectionHeader>
             {rest.map(renderRow)}
             {hiddenCount > 0 && (
-              <Button variant="quiet" size="sm" onClick={() => setExpanded(true)} className="mt-0.5 w-full justify-start px-2.5 text-fg-2 tabular-nums">
-                Show {hiddenCount} more
+              <Button variant="quiet" size="sm" onClick={() => setExpanded(true)} className="mt-0.5 flex w-full items-center justify-between px-2 text-fg-2">
+                <span>More</span>
+                <span className="flex items-center gap-1 text-xs text-fg-3 tabular-nums">
+                  {hiddenCount}
+                  <Glyph icon={ChevronRight} size={12} />
+                </span>
               </Button>
             )}
           </div>

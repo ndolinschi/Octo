@@ -29,14 +29,13 @@ test("Dock renders a top h-bar drag backdrop before groups and offsets the Divid
   const dragBackdrop = dock.indexOf('data-drag-region className="absolute inset-x-0 top-0 h-bar phone:hidden"');
   const groupsMap = dock.indexOf("{groups.map(");
   assert.ok(dragBackdrop > 0 && groupsMap > dragBackdrop, "Dock drag backdrop sits before groups in DOM order");
-  assert.match(dock, /fallback=\{<div className="mt-bar w-px shrink-0" \/>\}/);
+  assert.match(dock, /fallback=\{<div className="mt-bar w-gutter shrink-0" \/>\}/);
 });
 
 test("Divider starts below the 40px tab strip so split-group gaps stay draggable", () => {
   const divider = read("../components/dock/Divider.tsx");
   assert.match(divider, /className="[^"]*\bmt-bar\b[^"]*cursor-col-resize/);
-  // The hairline runs up beside the strip but takes no pointer there.
-  assert.match(divider, /className="pointer-events-none absolute -top-bar bottom-0/);
+  assert.match(divider, /className="absolute top-0 bottom-3/);
   assert.doesNotMatch(divider, /className="absolute top-bar bottom-3/);
 });
 
