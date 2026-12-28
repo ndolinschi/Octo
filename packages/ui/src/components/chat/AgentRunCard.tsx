@@ -127,7 +127,7 @@ export const RunCardView = memo(function RunCardView(p: {
         </p>
       )}
       {/* Waiting for the person is not progress: the mark stands still until they answer. */}
-      <Progress progress={progress} still={p.wait !== null} hasSteps={steps.some((s) => s.state !== "running")} />
+      <Progress progress={progress} still={p.wait !== null} />
       {!p.header && (
         <RunSteps
           steps={steps}
@@ -152,8 +152,8 @@ function MetaPart({ first = false, children }: { first?: boolean; children: Reac
 
 const SEGMENT: Record<"done" | "current" | "pending", string> = { done: "bg-fg-3", current: "bg-accent", pending: "bg-line-strong" };
 
-/** Decision 101 b: a plan's segments, or a count with an indeterminate mark once a step finishes (0 steps shows no bar). */
-function Progress({ progress, still = false, hasSteps = true }: { progress: RunProgress; still?: boolean; hasSteps?: boolean }) {
+/** Decision 101 b: a plan's segments, or a count with an indeterminate mark (`runProgress` gives none before the first step). */
+function Progress({ progress, still = false }: { progress: RunProgress; still?: boolean }) {
   if (progress.kind === "none") return null;
   return (
     <div data-run-progress={progress.kind} className="flex min-w-0 items-center gap-3">
@@ -164,7 +164,7 @@ function Progress({ progress, still = false, hasSteps = true }: { progress: RunP
             <span key={i} className={cn("h-full min-w-0 flex-1 rounded-full", SEGMENT[s])} />
           ))}
         </span>
-      ) : progress.live && hasSteps ? (
+      ) : progress.live ? (
         <span aria-hidden className={cn(!still && "octo-run-indeterminate", "relative h-1 min-w-0 flex-1 overflow-hidden rounded-full bg-line-strong")} />
       ) : null}
     </div>
@@ -172,25 +172,18 @@ function Progress({ progress, still = false, hasSteps = true }: { progress: RunP
 }
 
 /** One action: a labelled button where the card has room, an icon button with the same name (and tooltip) where it has not. */
-function Action(props: { icon: LucideIcon; label: string; variant: "quiet" | "danger"; loading?: boolean; onClick(): void }) {
+function Action(props: { icon: LucideIcon; label: string; loading?: boolean; onClick(): void }) {
   return (
     // Decision 101 f: the switch is the card's own width (a container query), not the window's: the narrow chat beside an editor
     // and the phone get icons at the same card width.
     <>
       <span className="hidden @min-[20rem]/run:contents">
-        <Button variant={props.variant} size="xs" icon={props.icon} loading={props.loading ?? false} onClick={props.onClick}>
+        <Button variant="quiet" size="xs" icon={props.icon} loading={props.loading ?? false} onClick={props.onClick}>
           {props.label}
         </Button>
       </span>
       <span className="contents @min-[20rem]/run:hidden">
-        <IconButton
-          icon={props.icon}
-          label={props.label}
-          size="xs"
-          tone={props.variant === "danger" ? "danger" : "default"}
-          onClick={props.onClick}
-          disabled={props.loading ?? false}
-        />
+        <IconButton icon={props.icon} label={props.label} size="xs" onClick={props.onClick} disabled={props.loading ?? false} />
       </span>
     </>
   );
@@ -249,10 +242,10 @@ function Actions(p: {
         </p>
       )}
       <div ref={row} data-run-actions className="-ml-2 flex items-center gap-1">
-        {p.actions.includes("stop") && <Action icon={Square} label="Stop" variant="danger" loading={stopping} onClick={stop} />}
+        {p.actions.includes("stop") && <Action icon={Square} label="Stop" loading={stopping} onClick={stop} />}
         {p.actions.includes("open") && p.onOpen && (
           <span className="ml-auto">
-            <Action icon={ArrowUpRight} label="Open session" variant="quiet" onClick={p.onOpen} />
+            <Action icon={ArrowUpRight} label="Open session" onClick={p.onOpen} />
           </span>
         )}
       </div>

@@ -330,3 +330,20 @@ test("tabInfo resolves plugin dock panel metadata and falls back to viewId when 
   assert.equal(unloaded.title, "inspector (octo.turn-auditor)");
   assert.equal(unloaded.icon, GLYPH.plugin);
 });
+
+test("D10: session tabs and the chat tab show the sidebar's glyph: needs, failed, working, queued", () => {
+  const cases = [
+    [{ state: "waiting" }, "needs"],
+    [{ state: "idle", needs_you: true }, "needs"],
+    [{ state: "failed" }, "failed"],
+    [{ state: "working" }, "working"],
+    [{ state: "queued" }, "queued"],
+    [{ state: "stopped" }, "stopped"],
+    [{ state: "idle" }, null],
+  ] as const;
+  for (const [over, glyph] of cases) {
+    const ctx = { state: stateWithSession(over), orchestratorId: "agt_1", file: () => undefined, comments: () => 0, runStatus: () => null };
+    assert.equal(tabInfo(sessionTab("ses_2"), ctx).glyph, glyph, `session tab: ${over.state}`);
+    assert.equal(tabInfo(CHAT, { ...ctx, chatSessionId: "ses_2" }).glyph, glyph, `chat tab: ${over.state}`);
+  }
+});

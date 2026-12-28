@@ -1,5 +1,6 @@
 import type { GlobalSession, ProjectSession } from "@octo/agent-client";
 import { sessionTriageOf } from "../triage";
+import { sessionItemKey } from "./computers";
 import { hasSessionMessages } from "./tree";
 import { visibleSessions } from "./treeRows";
 
@@ -13,8 +14,28 @@ export function flatSessions(list: readonly GlobalSession[], _activeSessionId: s
   return list.filter((s) => s.kind === "main" && !s.archived && hasSessionMessages(s)).sort(byStarted);
 }
 
+/**
+ * Archived sessions, which only Ctrl+K lists: the sidebar's index (the open project's rows are live) wins over the
+ * `archived: true` read for the same session.
+ */
+export function archivedSessions(index: readonly GlobalSession[], read: readonly GlobalSession[]): GlobalSession[] {
+  const known = new Set(index.map((s) => sessionItemKey(s.project_id, s.id)));
+  return [...index, ...read.filter((s) => !known.has(sessionItemKey(s.project_id, s.id)))]
+    .filter((s) => s.kind === "main" && s.archived && hasSessionMessages(s))
+    .sort(byStarted);
+}
+
 /** Newest start first (ties: id). */
 const byStarted = (a: GlobalSession, b: GlobalSession): number => b.started_at.localeCompare(a.started_at) || a.id.localeCompare(b.id);
+
+/**
+ * While the open session's project has no listed row (nothing was sent yet), its session leads the list, so the sidebar
+ * still shows where the person is (D16). `openKey` is a `sessionItemKey`; it goes away with the next project.
+ */
+export function withOpenSession(rows: GlobalSession[], all: readonly GlobalSession[], openKey: string | null): GlobalSession[] {
+  const open = all.find((s) => sessionItemKey(s.project_id, s.id) === openKey && s.kind === "main" && !s.archived);
+  return open && !rows.some((s) => s.project_id === open.project_id) ? [open, ...rows] : rows;
+}
 
 /**
  * Owner decision F3 (2026-11-18): the flat list pins what needs the person on top — Home's "Needs you" (waiting for them,

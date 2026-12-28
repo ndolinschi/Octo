@@ -191,7 +191,7 @@ try {
   const dev = (await computer("GET", "/v1/remote")).devices[0];
   await computer("DELETE", `/v1/remote/devices/${dev.id}`);
   log("revoked on the computer");
-  await page.getByText("This phone was disconnected on your computer.").waitFor({ timeout: 40000 });
+  await page.getByText("This device was disconnected on your computer.").waitFor({ timeout: 40000 });
   await shot("9-revoked");
   const stored = await page.evaluate(() => localStorage.getItem("octo.remote.device"));
   if (stored) throw new Error("the token is still stored after the revoke");

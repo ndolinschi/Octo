@@ -151,7 +151,7 @@ export const SETTINGS_INDEX: readonly IndexedRow[] = [
     section: "models",
     id: "project-code-mode",
     title: "Code Mode",
-    description: "Replace individual tool schemas with a single sandboxed run_code TypeScript tool for a project",
+    description: "Agents write one script instead of many tool calls",
     keywords: "code mode run_code typescript sandbox tools project",
   },
   {
@@ -172,7 +172,7 @@ export const SETTINGS_INDEX: readonly IndexedRow[] = [
   {
     section: "modes",
     id: "modes-local",
-    title: "Local mods",
+    title: "Local modes",
     description: "Create, edit, delete, and export custom modes as plugin .zip bundles",
     keywords: "modes mods custom reviewer docs prompt tool policy export zip",
   },

@@ -9,65 +9,71 @@
 :root,
 :root:not([data-theme="light"]) {
   color-scheme: dark;
-  /* Pure jet-black hierarchy inspired by Grok Build glass & terminal surfaces (zero blue cast). */
-  --octo-window: #090909;
-  --octo-panel: #121212;
-  --octo-raised: #1a1a1a;
-  --octo-overlay: #222222;
-  --octo-code-bg: #0e0e0e;
-  --octo-hover: rgb(255 255 255 / 0.045);
-  --octo-hover-in-card: rgb(255 255 255 / 0.075);
-  --octo-btn-bg: rgb(255 255 255 / 0.045);
-  --octo-btn-hover: rgb(255 255 255 / 0.085);
+  /* Decision 102, "ink": greys with a little deep water in them, each surface one clear step above the last. One colour of its own,
+     lagoon (`accent`, `primary`, `focus`): what is live, and the button that moves work on. Nothing else is coloured with it. */
+  --octo-window: #0a0d10;
+  --octo-panel: #11161a;
+  --octo-raised: #1a2026;
+  /* A card is its own material (decision 102): one step above the pane and a hairline; depth is tone, not a drop shadow. */
+  --octo-card: var(--octo-raised);
+  --octo-overlay: #20272e;
+  --octo-code-bg: #0d1114;
+  --octo-hover: rgb(208 230 240 / 0.05);
+  --octo-hover-in-card: rgb(208 230 240 / 0.08);
+  --octo-btn-bg: rgb(208 230 240 / 0.05);
+  --octo-btn-hover: rgb(208 230 240 / 0.09);
   /* Selected rows/tabs sit clearly above hover (v6.1 review: 0.05 vs 0.09 read as two selections). */
-  --octo-active: rgb(255 255 255 / 0.095);
-  --octo-line: rgb(255 255 255 / 0.08);
-  --octo-line-strong: rgb(255 255 255 / 0.14);
-  --octo-line-hover: rgb(255 255 255 / 0.22);
-  --octo-panel-edge: rgb(255 255 255 / 0.08);
-  --octo-panel-highlight: rgb(255 255 255 / 0.04);
-  --octo-input-border: #858585; /* ≥ 3.2:1 on raised and on selected rows across all dark themes */
-  /* T3: a text field's edge at rest is a hairline no brighter than a card's; focus turns it `fg` (decision 90c).
-     `input-border` stays for the small boxes that need a strong edge to be seen (checkbox) and the composer's focus. */
-  --octo-field-edge: rgb(255 255 255 / 0.13);
+  --octo-active: rgb(208 230 240 / 0.1);
+  --octo-line: rgb(208 230 240 / 0.09);
+  --octo-line-strong: rgb(208 230 240 / 0.15);
+  --octo-line-hover: rgb(208 230 240 / 0.24);
+  --octo-panel-edge: rgb(208 230 240 / 0.09);
+  --octo-panel-highlight: rgb(208 230 240 / 0.05);
+  --octo-input-border: #7f8c95;
+  /* A text field's edge at rest has the 3:1 of a control's boundary (WCAG 1.4.11; was a 13% hairline, 1.4:1); focus turns
+     it `fg` (decision 90c). One declaration for every theme: `var` resolves against that theme's `input-border`. */
+  --octo-field-edge: color-mix(in srgb, var(--octo-input-border) 86%, #000);
   /* Polish step 3, C4: a segmented control reads as a control at rest: a recessed track (a tint, no outline) and the chosen
      segment one step up. */
-  --octo-seg-track: rgb(255 255 255 / 0.055);
-  --octo-seg-on: rgb(255 255 255 / 0.11);
-  --octo-fg: #f5f5f5;
-  --octo-fg-2: #b8b8b8;
-  /* Stream 2: dim text and metadata ≥ 4.5:1 on window (#090909) and raised (#1a1a1a). */
-  --octo-fg-3: #a0a0a0;
-  /* Placeholders sit on raised surfaces (composer, fields); a hair brighter than fg-3 on #1a1a1a. */
-  --octo-placeholder: #a8a8a8;
-  --octo-fg-disabled: #787878;
-  --octo-accent: #d4d4d4;
-  --octo-link: #eaa83e;
+  --octo-seg-track: rgb(208 230 240 / 0.06);
+  --octo-seg-on: rgb(208 230 240 / 0.12);
+  --octo-fg: #eef3f5;
+  --octo-fg-2: #b5c0c7;
+  /* Stream 2: dim text and metadata ≥ 4.5:1 on window and raised (#212121: 6.2). */
+  --octo-fg-3: #9aa6ae;
+  /* Placeholders sit on raised surfaces (composer, fields); a hair brighter than fg-3. */
+  --octo-placeholder: #a2adb5;
+  --octo-fg-disabled: #6f7a82;
+  --octo-accent: #5cc9d1;
+  --octo-link: #74d3da;
   --octo-ok: #70b489;
-  --octo-err: #fc6b83;
+  --octo-err: #ff8296;
   --octo-warn: #f1b467;
-  --octo-primary: #f5f5f5;
-  --octo-primary-fg: #090909;
-  --octo-focus: rgb(255 255 255 / 0.52);
+  --octo-primary: #6fd3da;
+  --octo-primary-fg: #06191c;
+  --octo-focus: #5cc9d1;
   --octo-scrim: rgb(0 0 0 / 0.68);
   --octo-shadow-btn: inset 0 1px 0 rgb(255 255 255 / 0.07), 0 1px 2px rgb(0 0 0 / 0.28);
-  --octo-shadow-btn-primary: inset 0 1px 0 rgb(255 255 255 / 0.3), 0 1px 2px rgb(0 0 0 / 0.45);
-  --octo-shadow-card: inset 0 0 0 1px rgb(255 255 255 / 0.07);
+  --octo-shadow-btn-primary: none;
+  --octo-shadow-card: inset 0 0 0 1px rgb(208 230 240 / 0.08);
+  --octo-shadow-composer: 0 8px 24px -16px rgb(0 0 0 / 0.6);
+  /* The composer in use: a soft ring of the focus colour round its edge (one declaration for every theme). */
+  --octo-halo: 0 0 0 4px color-mix(in srgb, var(--octo-focus) 14%, transparent);
   --octo-shadow-pop:
     0 0 0 1px rgb(255 255 255 / 0.12), inset 0 1px 0 rgb(255 255 255 / 0.045), 0 20px 48px -12px rgb(0 0 0 / 0.88), 0 4px 12px -2px rgb(0 0 0 / 0.6);
   --octo-shadow-panel: inset 0 1px 0 var(--octo-panel-highlight);
   --octo-shadow-float: 0 0 0 1px rgb(255 255 255 / 0.12), inset 0 1px 0 rgb(255 255 255 / 0.045), 0 10px 28px -8px rgb(0 0 0 / 0.84);
   --octo-tab-active: var(--octo-raised);
-  --octo-shadow-tab: inset 0 0 0 1px var(--octo-panel-edge), inset 0 1px 0 rgb(255 255 255 / 0.07);
+  --octo-shadow-tab: none;
   --octo-shadow-seg: inset 0 1px 0 rgb(255 255 255 / 0.08), 0 1px 2px rgb(0 0 0 / 0.3);
-  --octo-drop: rgb(255 255 255 / 0.08);
-  --octo-drop-edge: rgb(255 255 255 / 0.36);
-  --octo-selection: rgb(255 255 255 / 0.18);
+  --octo-drop: rgb(92 201 209 / 0.1);
+  --octo-drop-edge: rgb(92 201 209 / 0.45);
+  --octo-selection: rgb(92 201 209 / 0.26);
   /* Polish step 5, P7 (B33): a search match, a highlighter tint in the theme's warn hue. */
   --octo-mark: color-mix(in srgb, var(--octo-warn) 30%, transparent);
-  --octo-comment-line: rgb(255 255 255 / 0.06);
+  --octo-comment-line: rgb(92 201 209 / 0.08);
   /* Context meter parts (decision 38): one hue per part, legend swatches and the 3px bar only. */
-  --octo-ctx-messages: #d4d4d4;
+  --octo-ctx-messages: #5cc9d1;
   --octo-ctx-tool_results: #a48cf0;
   --octo-ctx-summary: #70b489;
   --octo-ctx-notes: #f1b467;
@@ -75,14 +81,53 @@
   --octo-ctx-system: #585858;
   --octo-ctx-other: #3e3e3e;
   /* Optional per-session tab tints (Settings → Appearance → "Session tab tints"; off by default). */
-  --octo-session-tint-0: #eaa83e;
+  --octo-session-tint-0: #5cc9d1;
   --octo-session-tint-1: #a48cf0;
   --octo-session-tint-2: #70b489;
-  --octo-session-tint-3: #88c0d0;
+  --octo-session-tint-3: #eaa83e;
   --octo-session-tint-4: #fc6b83;
   --octo-session-tint-5: #9ece6a;
   --octo-session-tint-6: #ff9554;
   --octo-session-tint-7: #c9a678;
+}
+
+/* The named dark themes keep neutral tints: "ink" is the default theme's own hue. They come before the themes, which may set more. */
+:root:is([data-theme="cursor"], [data-theme="grok"], [data-theme="grok-tui"], [data-theme="claude"], [data-theme="codex"], [data-theme="opencode"]) {
+  --octo-window: #0f0f0f;
+  --octo-panel: #171717;
+  --octo-raised: #212121;
+  --octo-overlay: #262626;
+  --octo-code-bg: #121212;
+  --octo-hover: rgb(255 255 255 / 0.045);
+  --octo-hover-in-card: rgb(255 255 255 / 0.075);
+  --octo-btn-bg: rgb(255 255 255 / 0.045);
+  --octo-btn-hover: rgb(255 255 255 / 0.085);
+  --octo-active: rgb(255 255 255 / 0.095);
+  --octo-line: rgb(255 255 255 / 0.08);
+  --octo-line-strong: rgb(255 255 255 / 0.14);
+  --octo-line-hover: rgb(255 255 255 / 0.22);
+  --octo-panel-edge: rgb(255 255 255 / 0.08);
+  --octo-panel-highlight: rgb(255 255 255 / 0.04);
+  --octo-input-border: #858585;
+  --octo-seg-track: rgb(255 255 255 / 0.055);
+  --octo-seg-on: rgb(255 255 255 / 0.11);
+  --octo-fg: #f5f5f5;
+  --octo-fg-2: #b8b8b8;
+  --octo-fg-3: #a0a0a0;
+  --octo-placeholder: #a8a8a8;
+  --octo-fg-disabled: #787878;
+  --octo-accent: #d4d4d4;
+  --octo-link: #eaa83e;
+  --octo-err: #fc6b83;
+  --octo-primary: #f5f5f5;
+  --octo-primary-fg: #0f0f0f;
+  --octo-focus: rgb(255 255 255 / 0.52);
+  --octo-shadow-card: inset 0 0 0 1px rgb(255 255 255 / 0.07);
+  --octo-drop: rgb(255 255 255 / 0.08);
+  --octo-drop-edge: rgb(255 255 255 / 0.36);
+  --octo-selection: rgb(255 255 255 / 0.18);
+  --octo-comment-line: rgb(255 255 255 / 0.06);
+  --octo-ctx-messages: #d4d4d4;
 }
 
 /* Cursor: neutral warm carbon black (hsl(30 5% ...), zero blue) with warm gold accents. */
@@ -97,7 +142,6 @@
   --octo-line-hover: rgb(255 250 245 / 0.22);
   --octo-panel-edge: rgb(255 250 245 / 0.08);
   --octo-panel-highlight: rgb(255 250 245 / 0.04);
-  --octo-field-edge: rgb(255 250 245 / 0.13);
   --octo-input-border: #8a8680;
   --octo-fg: #fcfcfc;
   --octo-fg-2: #bcb8b2;
@@ -110,7 +154,6 @@
   --octo-primary: #fcfcfc;
   --octo-primary-fg: #0b0a09;
   --octo-focus: rgb(255 250 245 / 0.54);
-  --octo-shadow-card: inset 0 0 0 1px rgb(255 250 245 / 0.075);
   --octo-shadow-pop:
     0 0 0 1px rgb(255 250 245 / 0.13), inset 0 1px 0 rgb(255 250 245 / 0.05), 0 20px 48px -12px rgb(0 0 0 / 0.88), 0 4px 12px -2px rgb(0 0 0 / 0.6);
   --octo-shadow-float: 0 0 0 1px rgb(255 250 245 / 0.12), inset 0 1px 0 rgb(255 250 245 / 0.045), 0 10px 28px -8px rgb(0 0 0 / 0.86);
@@ -133,7 +176,6 @@
   --octo-line-hover: rgb(255 255 255 / 0.22);
   --octo-panel-edge: rgb(255 255 255 / 0.08);
   --octo-panel-highlight: rgb(255 255 255 / 0.04);
-  --octo-field-edge: rgb(255 255 255 / 0.13);
   --octo-input-border: #878582;
   --octo-fg: #fcfcfc;
   --octo-fg-2: #b9b6b2;
@@ -165,7 +207,6 @@
   --octo-line-hover: rgb(255 255 255 / 0.22);
   --octo-panel-edge: rgb(255 255 255 / 0.08);
   --octo-panel-highlight: rgb(255 255 255 / 0.04);
-  --octo-field-edge: rgb(255 255 255 / 0.13);
   --octo-input-border: #858585;
   --octo-fg: #f0f0f0;
   --octo-fg-2: #bababa;
@@ -200,7 +241,6 @@
   --octo-line-hover: rgb(255 242 225 / 0.22);
   --octo-panel-edge: rgb(255 242 225 / 0.08);
   --octo-panel-highlight: rgb(255 242 225 / 0.04);
-  --octo-field-edge: rgb(255 242 225 / 0.13);
   --octo-input-border: #8c857b;
   --octo-fg: #f2efe9;
   --octo-fg-2: #c6bfb4;
@@ -234,7 +274,6 @@
   --octo-line-hover: rgb(235 245 240 / 0.22);
   --octo-panel-edge: rgb(235 245 240 / 0.08);
   --octo-panel-highlight: rgb(235 245 240 / 0.04);
-  --octo-field-edge: rgb(235 245 240 / 0.13);
   --octo-input-border: #848d89;
   --octo-fg: #f0f2f1;
   --octo-fg-2: #b9c1bd;
@@ -268,7 +307,6 @@
   --octo-line-hover: rgb(240 238 255 / 0.22);
   --octo-panel-edge: rgb(240 238 255 / 0.08);
   --octo-panel-highlight: rgb(240 238 255 / 0.04);
-  --octo-field-edge: rgb(240 238 255 / 0.13);
   --octo-input-border: #858594;
   --octo-fg: #f0f0f5;
   --octo-fg-2: #bcbcc8;
@@ -292,67 +330,70 @@
 
 :root[data-theme="light"] {
   color-scheme: light;
-  /* T4: a light, clean ground (was #ececec) under white panels; raised sits below window with a subtle neutral edge so cards read on both #f5f5f5 and #ffffff. */
-  --octo-window: #f5f5f5;
-  --octo-panel: #ffffff;
-  --octo-raised: #efefef;
+  /* Decision 102, "paper": the same hue as the dark theme's ink. The window is tinted, the pane is paper, and white is only for
+     what sits on it (cards, the composer, overlays); `raised` is the faint tint for chips, bubbles and boxes inside a card. */
+  --octo-window: #e9eef0;
+  --octo-panel: #f8fafa;
+  --octo-raised: #eef2f3;
+  --octo-card: #ffffff;
   --octo-overlay: #ffffff;
-  --octo-code-bg: #e9e9e9;
-  --octo-hover: rgb(0 0 0 / 0.035);
-  --octo-hover-in-card: rgb(0 0 0 / 0.055);
+  --octo-code-bg: #edf1f3;
+  --octo-hover: rgb(8 40 52 / 0.04);
+  --octo-hover-in-card: rgb(8 40 52 / 0.06);
   --octo-btn-bg: #ffffff;
-  --octo-btn-hover: #fafafa;
+  --octo-btn-hover: #f5f8f9;
   /* Selection is a tint, not mid-grey (was black 9 %); still clearly above hover. */
-  --octo-active: rgb(0 0 0 / 0.065);
-  --octo-line: rgb(0 0 0 / 0.09);
-  --octo-line-strong: rgb(0 0 0 / 0.14);
-  --octo-line-hover: rgb(0 0 0 / 0.22);
-  --octo-panel-edge: rgb(0 0 0 / 0.1);
+  --octo-active: rgb(8 40 52 / 0.08);
+  --octo-line: rgb(8 40 52 / 0.1);
+  --octo-line-strong: rgb(8 40 52 / 0.16);
+  --octo-line-hover: rgb(8 40 52 / 0.26);
+  --octo-panel-edge: rgb(8 40 52 / 0.11);
   --octo-panel-highlight: rgb(255 255 255 / 0);
-  --octo-input-border: #828282; /* ≥ 3.3:1 on white panels and on selected rows (#eeeeee) */
-  --octo-field-edge: rgb(0 0 0 / 0.14);
-  --octo-seg-track: rgb(0 0 0 / 0.05);
+  --octo-input-border: #6b7a82;
+  --octo-field-edge: #7a8890; /* 3:1 on the pane and the window */
+  --octo-seg-track: rgb(8 40 52 / 0.06);
   --octo-seg-on: #ffffff;
-  --octo-fg: #1a1a1a;
-  --octo-fg-2: #424242;
-  /* Stream 2: dim text ≥ 4.5:1 on panel, raised (#efefef), and window. */
-  --octo-fg-3: #555555;
-  --octo-placeholder: #5c5c5c;
-  --octo-fg-disabled: #9a9a9a;
-  --octo-accent: #0a66e0;
-  --octo-link: #0a5fd1;
+  --octo-fg: #10191e;
+  --octo-fg-2: #37444b;
+  /* Stream 2: dim text ≥ 4.5:1 on panel, raised (#f6f6f6), and window. */
+  --octo-fg-3: #4d5b63;
+  --octo-placeholder: #56646c;
+  --octo-fg-disabled: #94a0a7;
+  --octo-accent: #0b7583;
+  --octo-link: #0b6a78;
   --octo-ok: #17703d; /* 5d: ≥ 4.5:1 on a selected row (#eee: 5.29); #1a7f45 was 4.35 */
   --octo-err: #b42a23;
   --octo-warn: #8a5512;
-  --octo-primary: #1a1a1a;
+  --octo-primary: #0b6876;
   --octo-primary-fg: #ffffff;
-  --octo-focus: rgb(0 0 0 / 0.55);
+  --octo-focus: #0b7583;
   --octo-scrim: rgb(0 0 0 / 0.36);
   --octo-shadow-btn: 0 1px 2px rgb(0 0 0 / 0.05);
-  --octo-shadow-btn-primary: inset 0 1px 0 rgb(255 255 255 / 0.16), 0 1px 2px rgb(0 0 0 / 0.16);
-  --octo-shadow-card: inset 0 0 0 1px rgb(0 0 0 / 0.08);
+  --octo-shadow-btn-primary: none;
+  --octo-shadow-card: inset 0 0 0 1px rgb(8 40 52 / 0.09), 0 1px 2px rgb(8 40 52 / 0.04);
+  --octo-shadow-composer: 0 1px 2px rgb(8 40 52 / 0.04), 0 12px 28px -18px rgb(8 40 52 / 0.22);
   --octo-shadow-pop: 0 0 0 1px rgb(0 0 0 / 0.06), 0 2px 4px rgb(0 0 0 / 0.04), 0 16px 40px -12px rgb(0 0 0 / 0.18);
   --octo-shadow-panel: 0 1px 2px rgb(0 0 0 / 0.05);
   --octo-shadow-float: 0 0 0 1px rgb(0 0 0 / 0.08), 0 8px 24px -8px rgb(0 0 0 / 0.18);
-  --octo-tab-active: var(--octo-panel);
-  --octo-shadow-tab: var(--octo-shadow-seg);
+  --octo-tab-active: #dfe6e9;
+  --octo-shadow-tab: none;
   /* C4: the chosen segment lifts off its track in light (white on a grey tint needs a whisper of shadow to read). */
   --octo-shadow-seg: 0 0 0 0.5px rgb(0 0 0 / 0.08), 0 1px 2px rgb(0 0 0 / 0.08);
-  --octo-drop: rgb(10 102 224 / 0.08);
-  --octo-drop-edge: rgb(10 102 224 / 0.4);
-  --octo-selection: rgb(10 102 224 / 0.2);
+  --octo-drop: rgb(11 117 131 / 0.08);
+  --octo-drop-edge: rgb(11 117 131 / 0.4);
+  --octo-selection: rgb(11 117 131 / 0.18);
   --octo-mark: rgb(255 190 40 / 0.45);
-  --octo-comment-line: rgb(10 102 224 / 0.06);
-  --octo-ctx-messages: #0a66e0;
+  --octo-comment-line: rgb(11 117 131 / 0.06);
+  --octo-ctx-messages: #0b7583;
   --octo-ctx-tool_results: #6d4fd8;
-  --octo-ctx-summary: #12857c;
+  --octo-ctx-summary: #17703d;
   --octo-ctx-notes: #a8701c;
   --octo-ctx-tools: #8c8c8c;
   --octo-ctx-system: #b8b8b8;
   --octo-ctx-other: #d4d4d4;
-  --octo-session-tint-0: #2b74d8;
+  --octo-session-tint-0: #0b7583;
   --octo-session-tint-1: #6d4fd8;
-  --octo-session-tint-2: #12857c;
+  --octo-session-tint-2: #2b74d8;
   --octo-session-tint-3: #b07420;
   --octo-session-tint-4: #c44e6b;
   --octo-session-tint-5: #23864d;
@@ -398,6 +439,7 @@
   --color-window: var(--octo-window);
   --color-panel: var(--octo-panel);
   --color-raised: var(--octo-raised);
+  --color-card: var(--octo-card);
   --color-overlay: var(--octo-overlay);
   --color-code-bg: var(--octo-code-bg);
   --color-hover: var(--octo-hover);
@@ -457,8 +499,8 @@
   --text-title--line-height: 20px;
   --text-title--font-weight: 600;
   /* Home only: the page title and the cards' figures. */
-  --text-display: 20px;
-  --text-display--line-height: 28px;
+  --text-display: 28px;
+  --text-display--line-height: 36px;
   --text-display--font-weight: 600;
   --text-figure: 24px;
   --text-figure--line-height: 32px;
@@ -469,18 +511,19 @@
   /* Inputs on touch screens stay at 16px so iOS does not zoom. */
   --text-input-touch: 16px;
   --text-input-touch--line-height: 20px;
-  /* Radius scale (retest3 evenness): 6 · 8 · 12 + pill, plus 2 and 4 for tiny marks only. Concentric: a child at
+  /* Radius scale (retest3 evenness): 6 · 8 · 12 · 16 + pill, plus 2 and 4 for tiny marks only. Concentric: a child at
      inset i inside radius R takes R − i.
      2xs 2 kbd hints, composer marks · xs 4 inline code, focus marks, delegation rows (card 8 − 4) ·
      sm 6 chips, segments, tiny buttons (a segment sits 2px inside the 8px track) ·
-     md 8 fields, buttons, every selectable row (a row sits 4px inside a 12px overlay), cards, code blocks ·
-     xl 12 surfaces: panels, grouped-list cards, overlays (menu, popover, palette, dialog), composer.
+     md 8 fields, buttons, every selectable row (a row sits 4px inside a 12px overlay), code blocks ·
+     xl 12 surfaces: panels, cards, overlays (menu, popover, palette, dialog) · 2xl 16 the composer and dialogs.
      There is no 10: `--radius-lg` was removed, `rounded-lg` now falls back to Tailwind's 8px. Pill is `rounded-full`. */
   --radius-2xs: 2px;
   --radius-xs: 4px;
   --radius-sm: 6px;
   --radius-md: 8px;
   --radius-xl: 12px;
+  --radius-2xl: 16px;
   /* One rendered stroke for every lucide icon at every size (12 14 16 20): see "retest3: evenness" below. */
   --icon-stroke: 1.5px;
   /* Semantic spacing (all on the scale). */
@@ -505,7 +548,7 @@
   /* Running text of answers (paragraphs, lists, quotes, headings) stops here, inside the measure: ~80 characters of Inter
      at 14px (its average character is ~0.73ch). Tables, code blocks, the prompt and the composer keep the measure. */
   --spacing-answer: 60ch;
-  --spacing-sidebar: 260px;
+  --spacing-sidebar: 280px;
   --spacing-float: 640px; /* floating composer, max width */
   --spacing-details: 480px; /* Details and Usage content column: a measure for label ↔ value rows in a wide group */
   --spacing-home: 880px; /* Home's content column (two cards side by side) */
@@ -725,6 +768,14 @@
   /* Polish step 3, C4: on a raised card the page's hover tint was too faint to say "button"; one step stronger here. */
   --octo-hover: var(--octo-hover-in-card);
 }
+:root[data-theme="light"] .octo-in-card {
+  --octo-code-bg: var(--octo-window);
+}
+/* A card in a card does not lift twice: a flat tint with a hairline. */
+.octo-in-card .octo-in-card {
+  --octo-card: var(--octo-raised);
+  --octo-shadow-card: inset 0 0 0 1px var(--octo-line);
+}
 /* The one code surface (a Markdown fence, a tool body, an approval's command or diff, a command line): 8px radius, the code
    tone and a hairline. Inside a card the card is the outline and the tone tells the block apart, so the hairline goes: one
    outline per level. */
@@ -760,9 +811,32 @@
 [data-tree-row]:is(:hover, :focus-within) > [data-tree-actions] {
   opacity: 1;
 }
-/* The meta (and its slot's inset) leaves the row rather than keeping its width: the title gets the room it frees. */
-[data-tree-row]:not([data-phone] *):is(:hover, :focus-within) :has(> [data-tree-meta]) {
+/* A project row's meta (a time) leaves the row: its title gets the room, less the three buttons. */
+[data-tree-project]:not([data-phone] *):is(:hover, :focus-within) :has(> [data-tree-meta]) {
   display: none;
+}
+/* A session's "⋯" takes its meta's place: the meta keeps its width (hidden), the button lies over the row's end on the row's
+   own fill, and the title does not move (D12). */
+[data-tree-row]:not([data-tree-project], [data-phone] *):is(:hover, :focus-within) :has(> [data-tree-meta]) {
+  visibility: hidden;
+}
+@media (min-width: 768px) {
+  @media not (pointer: coarse) {
+    [data-tree-row]:not([data-tree-project]) > [data-tree-actions] {
+      inset-block: 0;
+      right: 0;
+      display: flex;
+      align-items: center;
+      padding: 0 4px 0 12px;
+      border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+      --row-tint: var(--octo-hover);
+      background: linear-gradient(var(--row-tint), var(--row-tint)), var(--row-surface, var(--octo-panel));
+      mask-image: linear-gradient(to right, transparent, black 12px);
+    }
+    [data-tree-row]:not([data-tree-project]) > .bg-active ~ [data-tree-actions] {
+      --row-tint: var(--octo-active);
+    }
+  }
 }
 /* MiddleText with a distinguishing tail (lib/distinctSplit): the head gives way first, down to its first letter; then the tail. */
 .octo-mid[data-distinct] > :first-child {
@@ -790,12 +864,9 @@
 [data-tree-level="2"] [data-row] {
   padding-left: 24px;
 }
-/* The title gives way to the actions instead of running under them: a tree project row has three (80px), a session one (32px). */
+/* A project's title gives way to its three actions instead of running under them. */
 [data-tree-project]:is(:hover, :focus-within) [data-row] {
   padding-right: 80px;
-}
-[data-tree-row]:not([data-tree-project]):is(:hover, :focus-within) [data-row] {
-  padding-right: 32px;
 }
 @media (pointer: coarse), (max-width: 767.98px) {
   [data-tree-row] > [data-tree-actions] {
@@ -803,6 +874,10 @@
   }
   [data-tree-row]:not([data-phone] *) :has(> [data-tree-meta]) {
     display: none;
+  }
+  /* The hidden name must not keep its 64px from the title (`metaYields`). */
+  [data-tree-row]:not([data-phone] *) [data-meta-yields] > :first-child {
+    max-width: 100%;
   }
   [data-tree-project] [data-row] {
     padding-right: 80px;
@@ -978,17 +1053,94 @@
   pointer-events: none;
 }
 
-/* Decisions 29 and 76: only the working ring's arc turns; the needs-you dot is static. Never under reduced motion. */
+/* Decisions 29, 76 and 103: only the working ring's arc turns; the needs-you dot is static. Octo has eight arms, so the arc
+   goes round in eight even reaches, each easing out of the last, never quite standing still. Never under reduced motion. */
 @media (prefers-reduced-motion: no-preference) {
   .octo-ring-turn {
     transform-origin: center;
     transform-box: view-box;
-    animation: octo-ring-turn 1s linear infinite;
+    animation: octo-ring-turn 1.6s infinite;
   }
 }
 @keyframes octo-ring-turn {
-  to {
+  0%,
+  12.5%,
+  25%,
+  37.5%,
+  50%,
+  62.5%,
+  75%,
+  87.5% {
+    animation-timing-function: cubic-bezier(0.45, 0.2, 0.3, 0.95);
+  }
+  12.5% {
+    rotate: 45deg;
+  }
+  25% {
+    rotate: 90deg;
+  }
+  37.5% {
+    rotate: 135deg;
+  }
+  50% {
+    rotate: 180deg;
+  }
+  62.5% {
+    rotate: 225deg;
+  }
+  75% {
+    rotate: 270deg;
+  }
+  87.5% {
+    rotate: 315deg;
+  }
+  100% {
     rotate: 360deg;
+  }
+}
+/* Off-screen, or in a window nobody looks at, the ring waits. */
+[data-paused] .octo-ring-turn {
+  animation-play-state: paused;
+}
+/* Decision 103: work that ends in front of the reader closes its ring: the arc runs on to a full circle and fades while the next
+   mark (a check, an idle dot) grows in its place. Once, 370 ms, a stroke of a 14px glyph: no layout, no loop. */
+.octo-ring-close {
+  rotate: -90deg;
+  stroke-dasharray: 1;
+  opacity: 0;
+  animation: octo-ring-close calc(var(--motion-slow) + var(--motion-base)) var(--ease-out-quint);
+}
+@keyframes octo-ring-close {
+  from {
+    stroke-dashoffset: 0.75;
+    opacity: 1;
+  }
+  60% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+    opacity: 0;
+  }
+}
+[data-closing] > svg:not(.octo-ring-close) {
+  animation: octo-mark-in var(--motion-base) var(--ease-out-quint) var(--motion-slow) backwards;
+}
+@keyframes octo-mark-in {
+  from {
+    opacity: 0;
+    scale: 0.5;
+  }
+}
+
+/* Reduced motion: no wait for a ring that does not close, the mark is there at once. */
+:root[data-motion="reduced"] [data-closing] > svg:not(.octo-ring-close) {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-closing] > svg:not(.octo-ring-close) {
+    animation: none;
   }
 }
 
@@ -1106,9 +1258,9 @@
   text-wrap: wrap;
 }
 .octo-prose.octo-doc h1 {
-  font-size: var(--text-display);
-  line-height: var(--text-display--line-height);
-  letter-spacing: var(--text-display--letter-spacing);
+  font-size: 20px;
+  line-height: 28px;
+  letter-spacing: -0.017em;
 }
 .octo-prose.octo-doc h2 {
   font-size: var(--text-title);
@@ -1566,32 +1718,55 @@
   visibility: hidden;
 }
 
-/* composer — decision 62: one container (radius 14, raised, a hairline that brightens on focus), 15px text. */
+/* composer — decisions 62 and 102: the one object of a conversation. A card with a 16px radius and a soft drop; the hairline
+   strengthens on focus. */
 .octo-composer {
-  border-radius: var(--radius-xl);
+  border-radius: var(--radius-2xl);
+  background-color: var(--octo-card);
   outline: 1px solid var(--octo-line-strong);
   outline-offset: -1px;
-  box-shadow: var(--octo-shadow-panel);
-  transition: outline-color var(--motion-fast);
+  box-shadow: var(--octo-shadow-composer);
+  transition:
+    outline-color var(--motion-base),
+    box-shadow var(--motion-base);
 }
 .octo-composer:not([data-floating]):hover:not(:focus-within) {
   outline-color: var(--octo-line-hover);
 }
 .octo-composer:focus-within {
-  outline-color: var(--octo-input-border);
+  outline-color: var(--octo-focus);
+  box-shadow: var(--octo-shadow-composer), var(--octo-halo);
 }
-/* Empty-session composer shell: outer rounded frame holding the inline project selector above the raised composer card. */
+/* Empty-session composer shell: the one frame around the project line and the composer (which gives up its own frame in it). */
 .octo-composer-shell {
-  border-radius: calc(var(--radius-xl) + 2px);
-  background-color: color-mix(in srgb, var(--octo-window) 75%, var(--octo-panel));
-  outline: 1px solid var(--octo-line);
+  border-radius: var(--radius-2xl);
+  background-color: var(--octo-card);
+  outline: 1px solid var(--octo-line-strong);
   outline-offset: -1px;
+  box-shadow: var(--octo-shadow-composer);
+  transition:
+    outline-color var(--motion-base),
+    box-shadow var(--motion-base);
 }
-:root[data-theme="light"] .octo-composer-shell {
-  background-color: var(--octo-window);
+.octo-composer-shell:hover:not(:focus-within) {
+  outline-color: var(--octo-line-hover);
 }
-:root[data-theme="light"] .octo-composer-shell .octo-composer {
-  background-color: var(--octo-panel);
+.octo-composer-shell:focus-within {
+  outline-color: var(--octo-focus);
+  box-shadow: var(--octo-shadow-composer), var(--octo-halo);
+}
+.octo-composer-shell .octo-composer:not([data-drop]) {
+  background-color: transparent;
+  outline-color: transparent !important;
+  box-shadow: none;
+}
+/* Over a list with its detail beside it (ListDetail, 640px and up) the floating composer belongs to the detail: centred there,
+   as over a file, never across the line between the two. The list's width is ListDetail's own clamp. */
+@container tool (width >= 640px) {
+  [data-list-detail] ~ [data-floating-composer],
+  :has([data-list-detail]) ~ [data-floating-composer] {
+    left: calc(clamp(17.5rem, 30%, 22.5rem) + 16px);
+  }
 }
 .octo-composer[data-floating] {
   outline-color: transparent;
@@ -1739,16 +1914,9 @@
   }
 }
 
-/* Decision 45 (b): the streaming line and the activity shimmer pause while hidden or off-screen ([data-paused]) and stand
-   still under reduced motion. Decision 87: the composer has no glow and no coloured edge. */
-[data-paused] .octo-shimmer-sweep,
-[data-paused] .octo-shimmer-text {
-  animation-play-state: paused;
-}
-
 /* While Octo's local service does not answer (`data-offline` on the app root), whatever was running is not known to be: the
-   working rings, the activity shimmer and the needs-you pulse stand still, and the working ring is drawn in the quiet tone. */
-[data-offline] :is(.octo-ring-turn, .octo-ring-pulse, .octo-shimmer-sweep, .octo-shimmer-text) {
+   working rings and the needs-you pulse stand still, and the working ring is drawn in the quiet tone. */
+[data-offline] :is(.octo-ring-turn, .octo-ring-pulse) {
   animation-play-state: paused;
 }
 [data-offline] [data-state-glyph="working"] {
@@ -1802,63 +1970,22 @@
 [data-live-enter] {
   animation: octo-msg-in var(--motion-base) var(--ease-out-quint) both;
 }
+/* Decision 103: a request leaves the composer: its bubble rises from there to its place, growing from the corner it was sent from. */
+[data-live-enter] [data-bubble] {
+  transform-origin: 100% 100%;
+  animation: octo-send var(--motion-slow) var(--ease-out-quint) backwards;
+}
+@keyframes octo-send {
+  from {
+    translate: 0 24px;
+    scale: 0.96;
+  }
+}
+/* The round button turns from Send to Stop (or Queue) as one object: its new glyph grows in place. */
+.octo-composer [data-action]:is([data-action="stop"], [data-action="queue"]) > svg {
+  animation: octo-mark-in var(--motion-base) var(--ease-out-quint);
+}
 
-/* The activity line's shimmer: a bright copy of the label seen through a moving soft window. The window and the
-   copy move in opposite directions by the same amount, so the copy stays on the label: transform only. */
-.octo-shimmer {
-  position: relative;
-  display: block;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.octo-shimmer-sweep {
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-  pointer-events: none;
-  mask-image: linear-gradient(90deg, transparent 30%, #000 50%, transparent 70%);
-  transform: translateX(-100%);
-}
-.octo-shimmer-text {
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  color: var(--octo-fg);
-  transform: translateX(100%);
-}
-@media (prefers-reduced-motion: no-preference) {
-  .octo-shimmer-sweep {
-    animation: octo-shimmer-sweep 1.8s linear infinite;
-  }
-  .octo-shimmer-text {
-    animation: octo-shimmer-hold 1.8s linear infinite;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .octo-shimmer-sweep {
-    display: none;
-  }
-}
-@keyframes octo-shimmer-sweep {
-  from {
-    transform: translateX(-100%);
-  }
-  to {
-    transform: translateX(100%);
-  }
-}
-@keyframes octo-shimmer-hold {
-  from {
-    transform: translateX(100%);
-  }
-  to {
-    transform: translateX(-100%);
-  }
-}
 /* v7 */
 /* Approvals, forms, the queue and the changes view (components/v7). Decision 81: a card that waits for the person has the
    neutral border of any card (no warn edge, no pulse); a key hint is a faint chip, never a coloured box. Changed lines
@@ -1912,8 +2039,9 @@
 .monaco-diff-editor .delete-sign {
   justify-content: center;
 }
-/* Narrow approval cards: stack options full width in one column with Deny last; long labels truncate inside their button. */
-@container v7 (width < 480px) {
+/* Very narrow approval cards: stack options full width in one column with Deny last; long labels truncate inside their button.
+   Wider ones (a split pane, 424px) keep one wrapping row. */
+@container v7 (width < 360px) {
   [data-v7-approval] :is([data-approval-actions], [data-request-actions]) {
     flex-direction: column;
     flex-wrap: nowrap;
@@ -1921,7 +2049,6 @@
   }
   [data-v7-approval] :is([data-approval-actions], [data-request-actions]) > button {
     width: 100%;
-    justify-content: flex-start;
     padding-inline: 12px;
   }
   [data-v7-approval-group] [data-request-actions] > button {
@@ -2151,11 +2278,20 @@
 :is([data-review], [data-v7-changes]) .monaco-diff-editor .view-overlays .cdr:is(.char-insert, .char-delete)[style*="width:100%"] {
   background: transparent;
 }
+/* The unified diff's removed lines are real text in a view zone, where Monaco's 1px border on `.line-delete`/`.char-delete`
+   set them 2px low, 1px right and each changed run 2px wide (on the phone the last character was cut). */
+.monaco-editor .view-zones :is(.line-delete, .char-delete) {
+  border-width: 0;
+}
 /* Polish pass F3 (B4.3): focus the app moved by itself (a panel opening, a list's search field) draws no ring until the
    first key pressed there (lib/quietFocus.ts). */
 :root [data-quiet-focus]:focus-visible,
 :root [data-quiet-root] :focus-visible {
   box-shadow: none;
+}
+/* A card that took focus by itself keeps its lift. */
+:root .octo-in-card[data-quiet-focus]:focus-visible {
+  box-shadow: var(--octo-shadow-card);
 }
 /* A framed field (FIELD_FRAME) darkens its edge while focused: not for that programmatic focus either. */
 :root [data-quiet-root] :has(> input:focus-visible),
@@ -2293,7 +2429,7 @@
 }
 @theme {
   --text-title--letter-spacing: -0.011em;
-  --text-display--letter-spacing: -0.017em;
+  --text-display--letter-spacing: -0.022em;
   --text-figure--letter-spacing: -0.019em;
 }
 /* end audit C: typeface */
@@ -2301,42 +2437,6 @@
 /* round 3: narrow — the composer's control row sheds by the composer's own width (container queries, not the window): the
    model chip's label truncates first (it shrinks), then goes icon-only; the mode chip goes icon-only before it. "+", the
    context ring and Send / Stop never shrink. The accessible names keep the labels. */
-/* Composer mode pill: high-contrast accents per active mode (Shift+Tab); stable min width set inline. */
-[data-composer-row] [data-chip="mode"].octo-mode-accent-ask {
-  color: var(--octo-fg);
-  background: color-mix(in srgb, var(--octo-ok) 14%, var(--octo-seg-track));
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--octo-ok) 42%, var(--octo-line));
-}
-[data-composer-row] [data-chip="mode"].octo-mode-accent-edits {
-  color: var(--octo-fg);
-  background: color-mix(in srgb, var(--octo-primary) 22%, var(--octo-seg-track));
-  box-shadow: inset 0 0 0 1px var(--octo-line-strong);
-}
-[data-composer-row] [data-chip="mode"].octo-mode-accent-plan {
-  color: var(--octo-fg);
-  background: color-mix(in srgb, var(--octo-warn) 16%, var(--octo-seg-track));
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--octo-warn) 45%, var(--octo-line));
-}
-[data-composer-row] [data-chip="mode"].octo-mode-accent-auto {
-  color: var(--octo-fg);
-  background: color-mix(in srgb, var(--octo-fg-2) 12%, var(--octo-seg-track));
-  box-shadow: inset 0 0 0 1px var(--octo-line-strong);
-}
-[data-composer-row] [data-chip="mode"].octo-mode-accent-bypass {
-  color: var(--octo-warn);
-  background: color-mix(in srgb, var(--octo-warn) 12%, var(--octo-seg-track));
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--octo-warn) 55%, var(--octo-line));
-}
-[data-composer-row] [data-chip="mode"].octo-mode-accent-mod {
-  color: var(--octo-fg);
-  background: color-mix(in srgb, var(--octo-fg-2) 10%, var(--octo-seg-track));
-  box-shadow: inset 0 0 0 1px var(--octo-line-strong);
-}
-[data-composer-row] [data-chip="mode"]:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--octo-fg) 55%, transparent);
-  outline-offset: 2px;
-}
-
 [data-composer-row] [data-model-picker] {
   flex-shrink: 1;
 }
@@ -2520,6 +2620,8 @@ svg.lucide :where(path, circle, rect, line, polyline, polygon, ellipse) {
    meta (0 without it); the visual-viewport variables come from `app/phone/useVisualViewport` (`--octo-frame` before it runs:
    `100dvh` where the engine supports it, else `100vh`). */
 @custom-variant phone (&:where([data-phone], [data-phone] *));
+/* The iOS host's title bar (hidden on the phone) has its own Back arrow: a page's own Back or Close control hides under it. */
+@custom-variant titlebar-back (&:where([data-ios]:not([data-phone]) *));
 
 :root[data-phone] {
   /* Every touch target is at least 44px: the touch row and control size, and the hit area around smaller controls. */
@@ -2566,7 +2668,7 @@ svg.lucide :where(path, circle, rect, line, polyline, polygon, ellipse) {
 }
 :is(:root[data-ios], :root[data-touch]):not([data-phone]) {
   --octo-frame: 100vh;
-  --octo-status-h: var(--spacing-ctl-md);
+  --octo-status-h: var(--spacing-ctl-lg);
 }
 @supports (height: 100dvh) {
   :is(:root[data-ios], :root[data-touch]):not([data-phone]) {
@@ -2612,6 +2714,17 @@ svg.lucide :where(path, circle, rect, line, polyline, polygon, ellipse) {
 :is(:root[data-ios], :root[data-touch]):not([data-phone]) [data-palette-backdrop] {
   padding-top: max(12px, var(--octo-safe-top));
   padding-bottom: calc(12px + var(--octo-kb, 0px) + var(--octo-safe-bottom));
+}
+/* Tablet with the keyboard up: the dialog is centred in what is still visible; its body scrolls, the actions stay. (The
+   full-window sheet below pads itself instead.) */
+@media (min-height: 560px) and (min-width: 600px) {
+  :is(:root[data-ios], :root[data-touch]):not([data-phone])[data-keyboard] [data-dialog-frame] {
+    padding-top: calc(var(--octo-vv-top, 0px) + 12px);
+    padding-bottom: calc(var(--octo-kb, 0px) + 12px);
+  }
+  :is(:root[data-ios], :root[data-touch]):not([data-phone])[data-keyboard] [data-dialog-panel] {
+    max-height: calc(var(--octo-vvh) - 24px);
+  }
 }
 @media (max-height: 559px), (max-width: 599px) {
   :is(:root[data-ios], :root[data-touch]) [data-dialog-panel] {
@@ -2936,7 +3049,8 @@ svg.lucide :where(path, circle, rect, line, polyline, polygon, ellipse) {
   padding-block: 4px;
 }
 /* Approval and form cards: the whole column, their buttons 44px. */
-[data-phone] :is([data-v7-approval], [data-v7-form]) button:not([aria-label], [role="radio"], [role="checkbox"]) {
+/* The header's agent link stays a line of text (its touch-hit zone is the target): 44px of box pushed the header to 97px. */
+[data-phone] :is([data-v7-approval], [data-v7-form]) button:not([aria-label], [role="radio"], [role="checkbox"], [data-request-asks] button) {
   min-height: var(--spacing-touch);
   padding-inline: 16px;
 }
@@ -2946,9 +3060,10 @@ svg.lucide :where(path, circle, rect, line, polyline, polygon, ellipse) {
   flex-wrap: wrap;
   height: auto;
   align-items: center;
+  padding-block: 8px;
 }
 [data-phone] :is([data-v7-approval], [data-v7-approval-group]) h3 {
-  flex: 1 1 8rem;
+  flex: 1 1 4rem;
   min-width: 8ch;
   white-space: normal;
   overflow: visible;
@@ -2956,7 +3071,6 @@ svg.lucide :where(path, circle, rect, line, polyline, polygon, ellipse) {
   overflow-wrap: break-word;
 }
 [data-phone] :is([data-v7-approval], [data-v7-approval-group]) [data-request-asks] {
-  flex: 1 1 100%;
   white-space: normal;
   overflow: visible;
   text-overflow: unset;
@@ -2984,7 +3098,6 @@ svg.lucide :where(path, circle, rect, line, polyline, polygon, ellipse) {
 }
 [data-phone] [data-v7-approval] :is([data-approval-actions], [data-request-actions]) > button {
   width: 100%;
-  justify-content: flex-start;
 }
 [data-phone] [data-v7-approval-group] [data-request-actions] > button {
   width: 100%;
@@ -3012,10 +3125,14 @@ svg.lucide :where(path, circle, rect, line, polyline, polygon, ellipse) {
   --octo-band-h: 32px;
 }
 [data-phone] #home-title {
-  font-size: var(--text-title);
-  line-height: 24px;
+  font-size: 20px;
+  line-height: 28px;
 }
-[data-phone] [data-home] [aria-label="Filter projects by state"] {
+/* The bar over the composer is 40px: its buttons keep their look and take the 44px target from `touch-hit`. */
+[data-phone] [data-pending-changes-bar] button.touch-hit:is(.h-ctl-xs) {
+  height: var(--spacing-ctl-md);
+}
+[data-phone] [data-home] [aria-label$="by state"] {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 /* Diffs: a compact gutter (the new line's number and the sign; the old number goes), so code gets the width. */
@@ -3030,6 +3147,16 @@ svg.lucide :where(path, circle, rect, line, polyline, polygon, ellipse) {
 }
 [data-phone] .octo-diff[data-numbered] .octo-diff-gutter > .octo-diff-num:first-child {
   display: none;
+}
+/* The Review diff's inline mode on the phone draws the old and new numbers edge to edge ("5" "16" read as "516"): the new
+   ones move into the +/− lane, which ReviewDiff widens for it. */
+[data-phone] [data-review] .monaco-diff-editor:not(.side-by-side) .editor.modified .margin-view-overlays .line-numbers {
+  padding-left: 5px;
+}
+/* A file's bar and the review's header are one touch row (44px): a 44px text button filled it from hairline to hairline.
+   32px here; `touch-hit`'s ::after keeps the 44px target. */
+[data-phone] :is([data-file-bar], [data-review-header]) button.touch-hit:where(.h-ctl-xs, .h-ctl-sm, .h-ctl-md) {
+  height: var(--spacing-ctl-md);
 }
 /* A7.2: on the phone a diff line wraps instead of scrolling sideways (the change of a long line was cut off at 390): the gutter
    keeps its column for the whole wrapped row, and a continuation hangs 2ch past the line's own indentation (`--diff-lead`, set
@@ -3114,10 +3241,6 @@ svg.lucide :where(path, circle, rect, line, polyline, polygon, ellipse) {
 [data-phone] [data-panel-bar]:not(:has([data-panel-header] > :not(:empty))) {
   display: none;
 }
-/* PanelFilters holds 44px touch fields on phone: keep the same 4px vertical breathing room as desktop's 28px-in-36px row. */
-[data-phone] [data-panel-filters] {
-  padding-block: 4px;
-}
 /* Memory RememberedHeader reserves a 24px slot for desktop's xs `+`; match the 44px touch button so it aligns with the rows' `—¯` column. */
 [data-phone] [data-memory] span.size-6:has(> button.touch-hit) {
   width: var(--spacing-ctl-lg);
@@ -3138,8 +3261,13 @@ article:not(:has(> [data-turn-changes])) [data-restore] {
 article:not(:has(> [data-turn-changes])):is(:hover, :focus-within) [data-restore] {
   opacity: 1;
 }
-[data-phone] article:not(:has(> [data-turn-changes])):hover [data-restore]:not(:focus-visible) {
+/* Hidden means untappable: the phone keeps it hidden (the second rule); a tablet has no hover, so it is shown at rest. */
+[data-phone] article:not(:has(> [data-turn-changes])) [data-restore]:not(:focus-visible) {
   opacity: 0;
+  pointer-events: none;
+}
+:root[data-touch]:not([data-phone]) article:not(:has(> [data-turn-changes])) [data-restore] {
+  opacity: 1;
 }
 
 /* ── R2, owner's addition 10: the request bubble (design study A, variant V1) ─────────────────────────────────────────────
@@ -3149,7 +3277,7 @@ article:not(:has(> [data-turn-changes])):is(:hover, :focus-within) [data-restore
    Octo was working) sits above it, its right edge on the text's. Not scoped to `[data-conv]`: a session's transcript in the
    Sessions tab and Memory draw the same request (it lost its card there when the classes moved here).
    Owner, 2026-11-18 (E1): the fill is neutral — the raised tone of cards and menus with `fg` text (13.8:1 dark, 15.7:1 light),
-   not teal. Raised against the panel is only 1.14:1 (dark) and 1.11:1 (light), so the 1px edge is the `line` hairline. */
+   not teal. Raised against the panel is only 1.08:1 (both themes), so the 1px edge is the `line` hairline. */
 [data-prompt] {
   display: flex;
   flex-direction: column;
@@ -3161,7 +3289,7 @@ article:not(:has(> [data-turn-changes])):is(:hover, :focus-within) [data-restore
 }
 [data-prompt] > [data-bubble] {
   max-width: 80%;
-  border-radius: 18px;
+  border-radius: 12px;
   padding: 12px 16px;
   border-color: transparent;
 }
@@ -3171,7 +3299,6 @@ article:not(:has(> [data-turn-changes])):is(:hover, :focus-within) [data-restore
 }
 [data-prompt] > [data-bubble][data-one-line],
 [data-pinned-box] > button[data-one-line] {
-  border-radius: 9999px;
   padding-block: 8px;
 }
 [data-prompt] > [data-steered],
@@ -3186,12 +3313,12 @@ article:not(:has(> [data-turn-changes])):is(:hover, :focus-within) [data-restore
 [data-pinned-box] > button {
   width: auto;
   max-width: 80%;
-  border-radius: 18px;
+  border-radius: 12px;
   padding: 12px 16px;
 }
 [data-prompt] > [data-bubble],
 [data-pinned-box] > button {
-  border: 1px solid var(--octo-line);
+  border: 1px solid transparent;
   background: var(--octo-raised);
   color: var(--octo-fg);
 }

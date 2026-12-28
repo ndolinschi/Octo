@@ -1,3 +1,5 @@
+import { useHost } from "../../state/host";
+import { deviceMayWorkspace } from "../../lib/remoteDevice";
 import type { ErrorFields } from "@octo/agent-client";
 import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { cn } from "../../lib/cn";
@@ -70,7 +72,8 @@ export function TurnBanner(props: {
   const fields = withLoginSteps(restarted ? { ...props.fields, action: "retry" as const } : props.fields, steps);
   const retryText = props.retryText;
   const compact = isCompactRetry(retryText, props.retryCommand);
-  const canRetry = (retryText !== null || compact) && !running;
+  const mayCompact = deviceMayWorkspace(useHost().remoteDevice);
+  const canRetry = (retryText !== null || compact) && !running && (mayCompact || !compact);
 
   const retry = async () => {
     if (compact && bridge.compactNow) {

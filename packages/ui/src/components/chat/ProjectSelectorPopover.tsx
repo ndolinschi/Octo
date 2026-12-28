@@ -23,9 +23,10 @@ export function ProjectSelectorPopover(props: {
   currentId: string;
   disabled?: boolean;
   onSelect(projectId: string): void;
-  onOpenSettings(projectId: string): void;
+  onOpenSettings?: ((projectId: string) => void) | undefined;
   onClose(): void;
 }) {
+  const openSettings = props.onOpenSettings;
   const pinnedIds = usePinnedProjects();
   const pinnedSet = useMemo(() => new Set(pinnedIds), [pinnedIds]);
   const [query, setQuery] = useState("");
@@ -95,17 +96,19 @@ export function ProjectSelectorPopover(props: {
           <span className="min-w-0 truncate text-sm text-fg">{p.name}</span>
         </Button>
         <span className="flex shrink-0 items-center gap-0.5">
-          <IconButton
-            icon={Settings}
-            size="xs"
-            label={`Settings for ${p.name}`}
-            title={`Project settings (${p.name})`}
-            className="opacity-0 transition-opacity duration-fast group-focus-within/prow:opacity-100 group-hover/prow:opacity-100 touch:opacity-100"
-            onClick={() => {
-              props.onClose();
-              props.onOpenSettings(p.id);
-            }}
-          />
+          {openSettings && (
+            <IconButton
+              icon={Settings}
+              size="xs"
+              label={`Settings for ${p.name}`}
+              title={`Project settings (${p.name})`}
+              className="opacity-0 transition-opacity duration-fast group-focus-within/prow:opacity-100 group-hover/prow:opacity-100 touch:opacity-100"
+              onClick={() => {
+                props.onClose();
+                openSettings(p.id);
+              }}
+            />
+          )}
           <IconButton
             icon={Star}
             size="xs"

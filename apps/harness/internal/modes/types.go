@@ -143,7 +143,7 @@ func BuiltinModes() []SessionModeInfo {
 		},
 		{
 			ID:                   ModeBypass,
-			Label:                "Bypass",
+			Label:                "Bypass permissions",
 			Description:          "Auto-approves all tools without prompting",
 			Icon:                 "zap",
 			Group:                GroupBuiltin,

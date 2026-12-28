@@ -23,7 +23,7 @@ export type BotSegmentOption<T extends string> = {
 
 export const UNATTENDED_POLICY_LABEL: Record<BotUnattendedPolicy, string> = {
   draft_only: "Draft only",
-  supervised: "Ask first",
+  supervised: "Ask before edits",
   autopilot: "Autopilot",
 };
 

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { BridgeError, createHttpBridge, type FetchLike } from "./client";
-import { applyEvent, emptyProjectState, withSessions } from "./state";
+import { applyEvent, emptyProjectState, projectNeedsYou, withSessions } from "./state";
 import type { ProjectSession } from "./types";
 
 type Call = { url: string; method: string | undefined; body: unknown };
@@ -224,4 +224,22 @@ test("UX-03: project.attention's per-session counts move a working session to wa
   const before = s.sessions;
   s = applyEvent(s, { type: "project.attention", seq: 3, needs_you: false, approvals: 0, inputs: 0, sessions: [] });
   assert.equal(s.sessions.list, before.list);
+});
+
+test("the project stops needing you when the clearing project.attention names a non-default session", () => {
+  const counts = { approvals: 0, inputs: 0 };
+  const of = (needs_you: boolean) => [{ session_id: "ses_b", needs_you, ...counts, failed: false }];
+  let s = withSessions(emptyProjectState(), [session({ id: "ses_a", current: true }), session({ id: "ses_b" })]);
+  s = applyEvent(s, { type: "project.attention", seq: 1, needs_you: true, ...counts, sessions: of(true) });
+  assert.equal(projectNeedsYou(s), true);
+  s = applyEvent(s, { type: "project.attention", seq: 2, needs_you: false, ...counts, session_id: "ses_b", sessions: of(false) });
+  assert.equal(s.attention.needs_you, true); // only ses_b's slice takes it
+  assert.equal(projectNeedsYou(s), false);
+});
+
+test("archive and rewind send only session.updated: the project follows it", () => {
+  let s = withSessions(emptyProjectState(), [session({ id: "ses_a", current: true, needs_you: true })]);
+  assert.equal(projectNeedsYou(s), true);
+  s = applyEvent(s, { type: "session.updated", seq: 1, session_id: "ses_a", session: session({ id: "ses_a", needs_you: false }) });
+  assert.equal(projectNeedsYou(s), false);
 });

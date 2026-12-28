@@ -136,7 +136,7 @@ function summarizeCapabilities(record: ExtensionRecord): string[] {
   if (slots.length > 0) parts.push(`${slots.length} ${slots.length === 1 ? "slot" : "slots"}`);
   if (panels.length > 0) parts.push(`${panels.length} ${panels.length === 1 ? "panel" : "panels"}`);
   if (events.length > 0) parts.push(`${events.length} ${events.length === 1 ? "event" : "events"}`);
-  if (modes.length > 0) parts.push(`${modes.length} ${modes.length === 1 ? "mod" : "mods"}`);
+  if (modes.length > 0) parts.push(`${modes.length} ${modes.length === 1 ? "mode" : "modes"}`);
   if (tools.length > 0) parts.push(`${tools.length} ${tools.length === 1 ? "tool" : "tools"}`);
   if (record.manifest.backend) parts.push(`Backend: ${record.manifest.backend.runtime}`);
   return parts;
@@ -302,13 +302,13 @@ export function PluginRow({
   };
 
   return (
-    // S3/I4 (polish 2026-12): the settings row's padding and right edge; the puzzle glyph in a `LeadingTile` centred on the
-    // row's text (grid row 1), and everything under the header (errors, the config form) on the text's edge (column 2).
+    // S3/I4 (polish 2026-12): the settings row's padding and right edge; the puzzle glyph in a `LeadingTile` and the controls
+    // at the top, by the plugin's name, and everything under the header (errors, the config form) on the text's edge (column 2).
     <div data-plugin-row={record.id} className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 px-settings-inset py-3">
-      <LeadingTile className="self-center">
+      <LeadingTile>
         <Glyph icon={Puzzle} size={16} />
       </LeadingTile>
-      <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
+      <div className="flex min-w-0 flex-wrap items-start gap-x-4 gap-y-2">
         <div className="flex min-w-0 flex-1 basis-64 flex-col">
           <div className="flex min-h-5 flex-wrap items-center gap-2">
             <span className="text-base/5 text-fg">{record.name}</span>
@@ -339,7 +339,7 @@ export function PluginRow({
           )}
         </div>
 
-        <div className="flex shrink-0 flex-wrap items-center gap-3">
+        <div className="flex min-h-ctl-md shrink-0 flex-wrap items-center gap-3">
           <SaveStatus state={saveState} />
           {canConfigure(record) && (
             <Button

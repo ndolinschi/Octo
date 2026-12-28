@@ -107,7 +107,7 @@ export function useLocalMods() {
     });
     notifyLocalModesUpdated(saved.id, isEdit ? "updated" : "created");
     setEditor(null);
-    setActionNotice({ tone: "success", text: `${isEdit ? "Saved" : "Created"} mod "${saved.name}".` });
+    setActionNotice({ tone: "success", text: `${isEdit ? "Saved" : "Created"} mode "${saved.name}".` });
   };
 
   const runDelete = async (mod: LocalModRecord) => {
@@ -119,7 +119,7 @@ export function useLocalMods() {
       setLoad((prev) => (prev.status === "ready" ? { ...prev, local: prev.local.filter((m) => m.id !== mod.id) } : prev));
       notifyLocalModesUpdated(mod.id, "deleted");
       setConfirmDelete(null);
-      setActionNotice({ tone: "success", text: `Deleted mod "${mod.name}".` });
+      setActionNotice({ tone: "success", text: `Deleted mode "${mod.name}".` });
     } catch (err) {
       setActionNotice({ tone: "error", text: structuredError(err)?.message ?? errorMessage(err) });
       setConfirmDelete(null);

@@ -57,6 +57,7 @@ export function SessionsView(props: {
     <ListDetail
       label="Sessions"
       listLabel="Sessions"
+      shellBack
       placeholder="Choose a session to read its requests and answers."
       loading={sessions.load.status === "loading"}
       selected={picked}

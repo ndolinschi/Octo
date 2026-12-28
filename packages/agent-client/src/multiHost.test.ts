@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { BridgeError, type Bridge, type SubscribeHandlers } from "./client";
 import { createMultiHostBridge, decodeHostProjectId, disambiguateHostNames, encodeHostProjectId, hostIdOfProject } from "./multiHost";
+import { sessionBridge } from "./sessionBridge";
 import type { Agent, BridgeEvent, Plugin, Project, ProjectSummary, RequestHit, UsageReport } from "./types";
 import type { GlobalSession } from "./typesSessions";
 
@@ -484,5 +485,17 @@ test("proxied Bridge methods reject async Promises instead of throwing synchrono
   const url = ctrl.bridge.exportConversationUrl?.(disconnectedPid);
   assert.equal(url, "");
 
+  ctrl.dispose();
+});
+
+test("a session scope of the federated bridge keeps the forwarded project methods", async () => {
+  const m1 = makeFakeBridge({ label: "m1" });
+  const seen: string[] = [];
+  const getChange = (id: string) => Promise.resolve(seen.push(id));
+  const ctrl = createMultiHostBridge({ initialHosts: [{ hostId: "h1", name: "Mac", bridge: { ...m1.bridge, getChange } as unknown as typeof m1.bridge }] });
+  assert.equal("getChange" in ctrl.bridge, true);
+  const scoped = sessionBridge(ctrl.bridge, "s1");
+  await scoped.getChange?.(encodeHostProjectId("h1", "p1"), 1);
+  assert.deepEqual(seen, ["p1"]);
   ctrl.dispose();
 });

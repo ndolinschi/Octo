@@ -11,6 +11,7 @@ import (
 type sessionModesController interface {
 	SessionModes(ctx context.Context, pid, sid string) (orchestrator.SessionModesReport, error)
 	SetSessionMode(ctx context.Context, pid, sid, modeID string, confirmed, isRemote bool) (orchestrator.SessionView, orchestrator.SessionModesReport, error)
+	ModeRequiresConfirmation(modeID string) bool
 }
 
 // SessionModes is GET /v1/projects/{pid}/sessions/{sid}/modes (and /modes for the default session).
@@ -55,4 +56,11 @@ func (s *Service) SetSessionMode(ctx context.Context, pid, sid, modeID string, c
 		return orchestrator.SessionView{}, orchestrator.SessionModesReport{}, sessionErr(err)
 	}
 	return v, rep, nil
+}
+
+// ModeRequiresConfirmation reports Bypass and every mode based on it. Without a
+// controller that can tell, every mode counts (fail closed).
+func (s *Service) ModeRequiresConfirmation(modeID string) bool {
+	ctrl, ok := s.turns.(sessionModesController)
+	return !ok || ctrl.ModeRequiresConfirmation(modeID)
 }

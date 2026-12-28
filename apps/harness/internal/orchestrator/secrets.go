@@ -127,7 +127,6 @@ type requestInputArgs struct {
 func formOf(in requestInputArgs) (inputs.Schema, error) {
 	raw := bytes.TrimSpace(in.Schema)
 	if len(raw) > 0 && raw[0] == '"' {
-		// A schema sent as a JSON string holding the object.
 		var s string
 		if json.Unmarshal(raw, &s) == nil {
 			raw = []byte(strings.TrimSpace(s))

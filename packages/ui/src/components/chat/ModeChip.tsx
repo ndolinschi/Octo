@@ -18,7 +18,6 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { MODE_DETAIL, MODE_LABEL, modeChipLabel } from "../../lib/modeLabels";
-import { modeAccentClass, MODE_CHIP_MIN_WIDTH_CH } from "../../lib/modeVisual";
 import { DEFAULT_SESSION_MODES, MODES, enforcementBadge, findSessionMode, requiresModeConfirmation } from "../../lib/modes";
 import { settingsHref } from "../../lib/route";
 import { Button } from "../primitives/Button";
@@ -66,17 +65,18 @@ function iconForMode(modeId: string, option?: SessionModeInfo): LucideIcon {
   return ShieldCheck;
 }
 
-function detailForOption(m: SessionModeInfo): string {
-  const badge = enforcementBadge(m.enforcement);
-  if (m.group === "mod" && m.source === "plugin") return `Plugin · ${badge}`;
-  if (m.group === "mod" && m.source === "local") return `Local · ${badge}`;
-  return badge;
+/** What sets a row apart: where a custom mode comes from, and "Native" where Octo is not the one enforcing it. */
+function detailForOption(m: SessionModeInfo): string | undefined {
+  const source = m.group !== "mod" ? null : m.source === "plugin" ? "Plugin" : m.source === "local" ? "Local" : null;
+  // Under "Agent modes" every row is native: the heading says it.
+  const native = m.enforcement === "native" && m.group !== "native" ? enforcementBadge(m.enforcement) : null;
+  return [source, native].filter(Boolean).join(" · ") || undefined;
 }
 
 /**
  * Claude Code-style Mode pill & picker in the composer control row.
- * Displays built-in modes (Ask before edits, Accept edits, Plan, Bypass), native ACP modes, and Mods
- * with explicit `"Native"` vs `"Enforced by Octo"` markers, and gates Bypass behind a confirmation dialog.
+ * Displays built-in modes (Ask before edits, Accept edits, Plan, Bypass), native ACP modes, and custom
+ * modes ("Enforced by Octo" once, or "Enforced by the agent" when every built-in is native; `"Native"` marks the exceptions), and gates Bypass behind a confirmation dialog.
  */
 export function ModeChip(
   props: ChipProps & {
@@ -101,6 +101,7 @@ export function ModeChip(
   const label = modeChipLabel(props.value, activeOption);
   const isBypass = requiresModeConfirmation(activeOption, props.value);
   const icon = iconForMode(props.value, activeOption);
+
   const selectMode = (option: SessionModeInfo) => {
     if (requiresModeConfirmation(option, option.id)) {
       setConfirmError(null);
@@ -151,23 +152,36 @@ export function ModeChip(
     const builtins = list.filter((m) => m.group === "builtin");
     const natives = list.filter((m) => m.group === "native");
     const mods = list.filter((m) => m.group === "mod");
-    const toRow = (m: SessionModeInfo): MenuItem => ({
-      id: m.id,
-      label: m.label,
-      icon: iconForMode(m.id, m),
-      ...(m.description ? { sub: m.description } : {}),
-      detail: detailForOption(m),
-      checked: m.id === props.value || m.id === activeOption?.id,
-      title: `${m.label} (${enforcementBadge(m.enforcement)})${m.description ? ` — ${m.description}` : ""}`,
-      run: () => selectMode(m),
-    });
+    const toRow = (m: SessionModeInfo): MenuItem => {
+      const detail = builtinsByAgent && m.group === "builtin" ? undefined : detailForOption(m);
+      return {
+        id: m.id,
+        label: m.label,
+        icon: iconForMode(m.id, m),
+        ...(m.description ? { sub: m.description } : {}),
+        ...(detail ? { detail } : {}),
+        checked: m.id === props.value || m.id === activeOption?.id,
+        title: `${m.label} (${enforcementBadge(m.enforcement)})${m.description ? ` — ${m.description}` : ""}`,
+        run: () => selectMode(m),
+      };
+    };
 
-    const items: MenuItem[] = [{ id: "cap-modes", caption: "Modes", shortcut: "Shift+Tab" }, ...builtins.map(toRow)];
+    const items: MenuItem[] = [{ id: "cap-modes", caption: "Modes", shortcut: "Shift+Tab" }];
+    // Said once, under the first heading it is true of. All built-ins the agent's own: one line says so; else a row Octo does not
+    // enforce is marked "Native".
+    const octoNote: MenuItem = { id: "cap-octo", caption: enforcementBadge("octo") };
+    const builtinsByOcto = builtins.some((m) => m.enforcement === "octo");
+    const builtinsByAgent = builtins.length > 0 && builtins.every((m) => m.enforcement === "native");
+    if (builtinsByOcto) items.push(octoNote);
+    if (builtinsByAgent) items.push({ id: "cap-agent", caption: "Enforced by the agent" });
+    items.push(...builtins.map(toRow));
     if (natives.length > 0) {
       items.push({ id: "sep-native", separator: true }, { id: "cap-native", caption: "Agent modes" }, ...natives.map(toRow));
     }
     if (mods.length > 0) {
-      items.push({ id: "sep-mods", separator: true }, { id: "cap-mods", caption: "Mods" }, ...mods.map(toRow));
+      items.push({ id: "sep-mods", separator: true }, { id: "cap-mods", caption: "Custom modes" });
+      if (!builtinsByOcto && mods.some((m) => m.enforcement === "octo")) items.push(octoNote);
+      items.push(...mods.map(toRow));
     }
     items.push(
       { id: "sep-manage", separator: true },
@@ -200,7 +214,6 @@ export function ModeChip(
         tip={tip}
         bare={props.bare}
         open={open}
-        pill
         warn={isBypass}
         disabled={props.disabled}
         aria-haspopup="menu"
@@ -208,8 +221,6 @@ export function ModeChip(
         data-chip="mode"
         data-mode-id={activeOption?.id ?? props.value}
         data-mode-enforcement={activeEnforcement}
-        className={modeAccentClass(props.value)}
-        style={props.bare ? undefined : { width: `${MODE_CHIP_MIN_WIDTH_CH}ch`, justifyContent: "flex-start" }}
         onClick={() => setOpen(!open)}
       />
       <Presence show={pos !== null}>
@@ -219,7 +230,7 @@ export function ModeChip(
         {confirmTarget && (
           <Dialog
             title={`Switch to ${confirmTarget.label}?`}
-            description="Bypass mode skips approval prompts for file edits and shell commands in this session."
+            description="Bypass permissions skips approval prompts for file edits and shell commands in this session."
             width="sm"
             onClose={() => {
               if (!confirmBusy) setConfirmTarget(null);

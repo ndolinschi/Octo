@@ -75,7 +75,10 @@ async function chooseMode(page, mode) {
   if (await chip.isVisible().catch(() => false)) {
     await chip.click();
     const nameRe = new RegExp("^" + mode + "\\b", "i");
-    const item = page.getByRole("menuitemradio", { name: nameRe }).or(page.getByRole("menuitem", { name: nameRe })).first();
+    const item = page
+      .getByRole("menuitemradio", { name: nameRe })
+      .or(page.getByRole("menuitem", { name: nameRe }))
+      .first();
     if (await item.isVisible().catch(() => false)) {
       await item.click();
       await page.waitForTimeout(300);
@@ -92,7 +95,7 @@ async function chooseMode(page, mode) {
 async function openProvider(page, label) {
   const more = page.getByText(/more providers? can be added/).filter({ visible: true });
   if (await more.count()) {
-    await page.getByRole("button", { name: "Show", exact: true }).filter({ visible: true }).first().click();
+    await page.getByRole("button", { name: "Show more providers", exact: true }).filter({ visible: true }).first().click();
     await page.waitForTimeout(400);
   }
   const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -475,7 +478,7 @@ export const GROUPS = {
     },
     {
       name: "plan-card-pending",
-      text: "Release notes in Plan mode: the turn ended with a plan card waiting (Approve and run / Keep editing).",
+      text: "Release notes in Plan mode: the turn ended with a plan card waiting (the two approvals / Revise in chat).",
       sizes: "one",
       run: async (page, env) => {
         await boot(page, env);
@@ -491,7 +494,7 @@ export const GROUPS = {
     },
     {
       name: "plan-card-approved",
-      text: "The same plan after 'Approve and run': folded to one line.",
+      text: "The same plan after an approval: folded to one line.",
       sizes: "one",
       run: async (page, env) => {
         await boot(page, env);
@@ -502,7 +505,7 @@ export const GROUPS = {
         await box.fill("plan the release checklist");
         await page.keyboard.press("Enter");
         await need(page, page.locator("[data-plan=pending]"), "pending plan card", 40000);
-        await click(page, /Approve and run/);
+        await click(page, /^Approve, accept edits$/);
         await need(page, page.locator("[data-plan=approved]"), "approved plan card", 20000);
         await page.waitForTimeout(1500);
       },
@@ -1252,7 +1255,7 @@ export const GROUPS = {
     })),
     {
       name: "project-settings-dialog",
-      text: "Atlas API: the project settings dialog (name, instructions, folders, models, budget).",
+      text: "Atlas API: the project settings dialog (name, instructions, folders, a link to the models, budget).",
       sizes: "one",
       run: async (page, env) => {
         await boot(page, env);
