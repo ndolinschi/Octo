@@ -454,7 +454,7 @@ export const Transcript = memo(function Transcript(props: {
           </Suspense>
         ))}
         {noticeFields && (
-          <div data-turn-warning className="-mx-3 -mt-4">
+          <div data-turn-warning className="-mt-2">
             <Suspense fallback={null}>
               <ErrorNotice tone="info" fields={noticeFields} raw={`warning: ${noticeFields.message}`} agent={agentName} />
             </Suspense>
@@ -893,7 +893,8 @@ const ENDINGS_WAIT_MS = 800;
 
 /**
  * Muted row under a finished orchestrator reply: copy it, when it finished, and the usage. Every segment is `whitespace-nowrap`
- * (the time never breaks as "3d / ago"); the usage gives way first (ellipsis from the right). `compact` (a narrow pane) keeps
+ * (the time never breaks as "3d / ago"); the usage shows while the reply is pointed at or focused (always on touch) and gives
+ * way first (ellipsis from the right). `compact` (a narrow pane) keeps
  * the time only and puts the usage in its tooltip.
  */
 function TurnFooter({
@@ -925,7 +926,7 @@ function TurnFooter({
           {timeAgo(at, now)}
         </time>
         {usage && !compact && (
-          <span className="min-w-0 truncate whitespace-nowrap tabular-nums">
+          <span data-turn-usage className="min-w-0 truncate whitespace-nowrap tabular-nums">
             <span aria-hidden data-turn-sep>
               {"· "}
             </span>

@@ -34,16 +34,16 @@ Contents: [Rules](#rules-of-use) · [Primitives](#primitives) · [Shared composi
 
 ### Actions
 
-| Component (file)                    | For                                                                              | Main props and variants                                                                                                                   | Not for                                                                                            | Importers (most)                                 |
-| ----------------------------------- | -------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| Component (file)                    | For                                                                              | Main props and variants                                                                                                                         | Not for                                                                                            | Importers (most)                                 |
+| ----------------------------------- | -------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
 | `Button` (`Button.tsx`)             | A labelled action                                                                | `variant` primary, secondary, quiet, warn, danger, link (`ghost` = `quiet`); `size` xs-lg; `icon`, `iconEnd`, `pressed`, `loading`, `fullWidth` | icon-only (`IconButton`), a value that opens a list (`Chip`, `Select`), a row (`ListRow`)          | 128 (chat 20, settings 19, review 12, shared 12) |
-| `IconButton` (`IconButton.tsx`)     | An icon-only action; the required `label` is its name and tooltip                | `size` xs 24, sm 28 (default), md 32, lg 40; `variant` quiet, primary, round; `tone` default, danger; `shortcut`                          | a visible label (`Button`), a chip with a value (`Chip`)                                           | 51 (primitives 10, chat 7, browser 5)            |
-| `IconMenu` (`IconMenu.tsx`)         | The "⋯" of a detail or card: an icon button that opens a `Menu`                  | `label`, items                                                                                                                            | a trigger with a word (`MenuButton`), a value (`Select`), a context menu (`Menu`)                  | 11 (memory 3, review 2, sessions 2)              |
-| `MenuButton` (`MenuButton.tsx`)     | A quiet text button with a chevron that opens a menu (decision 33)               | 24px, `fg-2`                                                                                                                              | a value choice (`Select`)                                                                          | 2 (commands, terminal)                           |
-| `Chip` (`Chip.tsx`)                 | The composer's control-row chip (model, mode, branch): glyph, label, one chevron | `size` xs 24 / sm 28 (default); `bare` drops the label; `pill`                                                                            | a plain action (`Button`)                                                                          | 5 (chat 3)                                       |
-| `Segmented` (`Segmented.tsx`)       | Two to five exclusive choices on a track (decision 33)                           | `size` sm 28 (default) / xs 24, `disabled`, text only                                                                                     | a menu of options (`Select`), descriptive multi-word choices (`ChoiceGroup`), an on/off (`Switch`) | 12 (review 3, files 2)                           |
-| `InlineButton` (`InlineButton.tsx`) | A button inside running text (a word that acts)                                  | Enter and Space press it                                                                                                                  | a toolbar, row or form control                                                                     | 3 (shared 2)                                     |
-| `FileInput` (`FileInput.tsx`)       | The platform file dialog, hidden; gives files to `onFiles`                       | with or without its own `button`                                                                                                          | dropping files, a visible file name                                                                | 2 (chat, notes)                                  |
+| `IconButton` (`IconButton.tsx`)     | An icon-only action; the required `label` is its name and tooltip                | `size` xs 24, sm 28 (default), md 32, lg 40; `variant` quiet, primary, round; `tone` default, danger; `shortcut`                                | a visible label (`Button`), a chip with a value (`Chip`)                                           | 51 (primitives 10, chat 7, browser 5)            |
+| `IconMenu` (`IconMenu.tsx`)         | The "⋯" of a detail or card: an icon button that opens a `Menu`                  | `label`, items                                                                                                                                  | a trigger with a word (`MenuButton`), a value (`Select`), a context menu (`Menu`)                  | 11 (memory 3, review 2, sessions 2)              |
+| `MenuButton` (`MenuButton.tsx`)     | A quiet text button with a chevron that opens a menu (decision 33)               | 24px, `fg-2`                                                                                                                                    | a value choice (`Select`)                                                                          | 2 (commands, terminal)                           |
+| `Chip` (`Chip.tsx`)                 | The composer's control-row chip (model, mode, branch): glyph, label, one chevron | `size` xs 24 / sm 28 (default); `bare` drops the label; `pill`                                                                                  | a plain action (`Button`)                                                                          | 5 (chat 3)                                       |
+| `Segmented` (`Segmented.tsx`)       | Two to five exclusive choices on a track (decision 33)                           | `size` sm 28 (default) / xs 24, `disabled`, text only                                                                                           | a menu of options (`Select`), descriptive multi-word choices (`ChoiceGroup`), an on/off (`Switch`) | 12 (review 3, files 2)                           |
+| `InlineButton` (`InlineButton.tsx`) | A button inside running text (a word that acts)                                  | Enter and Space press it                                                                                                                        | a toolbar, row or form control                                                                     | 3 (shared 2)                                     |
+| `FileInput` (`FileInput.tsx`)       | The platform file dialog, hidden; gives files to `onFiles`                       | with or without its own `button`                                                                                                                | dropping files, a visible file name                                                                | 2 (chat, notes)                                  |
 
 ### Fields
 
@@ -89,7 +89,7 @@ Contents: [Rules](#rules-of-use) · [Primitives](#primitives) · [Shared composi
 
 | Component                                                                                        | For                                                                           | Main props and variants                                                                                                         | Not for                                                              | Importers                            |
 | ------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- | ------------------------------------ |
-| `Card` (`Card.tsx`)                                                                              | A block one tone above its panel, no outline (trial T3)                       | `surface` raised (default), code (`panel` = deprecated alias of raised); `padding` none, sm 8, md 12, lg 16; `header`, `footer` | a card in a card, a divided list (`ListFrame`), a message (`Notice`) | 11 (home 3)                          |
+| `Card` (`Card.tsx`)                                                                              | The card material: a step of tone and a hairline (102)                        | `surface` raised (default), code (`panel` = deprecated alias of raised); `padding` none, sm 8, md 12, lg 16; `header`, `footer` | a card in a card, a divided list (`ListFrame`), a message (`Notice`) | 11 (home 3)                          |
 | `Panel` + `PanelFilters`, `PanelBody`, `PanelEmpty`, `DetailHeader`, `FormActions` (`Panel.tsx`) | The one frame of every tool tab (decision 95f): [anatomy](#tool-tab-anatomy)  | `name`, `title`, `lead`, `actions`, `notice`, `filters`, `views`, `footer`, `column="measure"`                                  | the chat, a code editor, a page, a dialog                            | 28 (memory 6, review 4, notes 3)     |
 | `Dialog` (`Dialog.tsx`)                                                                          | A modal dialog that always fits the window (decision 51); primary action last | `title`, `footer`                                                                                                               | a non-modal panel (`Popover`), the phone layout (`Sheet`)            | 21 (settings 4, shared 3)            |
 | `Popover` (`Popover.tsx`)                                                                        | A small non-modal panel anchored to a control (problems, pending comments)    | `side`, `align`                                                                                                                 | a modal choice (`Dialog`)                                            | 10 (chat 3)                          |
@@ -181,25 +181,27 @@ Eight palettes on `:root[data-theme]`: the default `dark` (pure jet black; also 
 
 | Token (Tailwind name)                             | Role                                                                                                 | Dark default                    | Light                           |
 | ------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | ------------------------------- | ------------------------------- |
-| `window`                                          | The window behind the panels                                                                         | `#090909`                       | `#f5f5f5`                       |
-| `panel`                                           | A panel (card on the window)                                                                         | `#121212`                       | `#ffffff`                       |
-| `raised`                                          | A box on a panel; the chosen tab                                                                     | `#1a1a1a`                       | `#f6f6f6`                       |
-| `overlay`                                         | Menus, popovers, dialogs                                                                             | `#222222`                       | `#ffffff`                       |
-| `code-bg`                                         | Code blocks                                                                                          | `#0e0e0e`                       | `#e9e9e9`                       |
+| `window`                                          | The window behind the panels                                                                         | `#0f0f0f`                       | `#f0f0f0`                       |
+| `panel`                                           | A pane of the window                                                                                 | `#171717`                       | `#fafafa`                       |
+| `raised`                                          | A tint: chips, bubbles, a box inside a card; the chosen tab                                          | `#212121`                       | `#f1f1f1`                       |
+| `card`                                            | A card and the composer: its own material, with `shadow-card` or the composer shadow (decision 102)  | `raised`                        | `#ffffff`                       |
+| `overlay`                                         | Menus, popovers, dialogs                                                                             | `#262626`                       | `#ffffff`                       |
+| `code-bg`                                         | Code blocks                                                                                          | `#121212`                       | `#f0f0f0`                       |
 | `hover`, `active`                                 | Hover fill; the selected row or tab (clearly above hover)                                            | white 4.5%, 9.5%                | black 3.5%, 6.5%                |
 | `line`, `line-strong`, `line-hover`, `panel-edge` | Hairlines; a stronger line; hover border; a panel's edge                                             | white 8%, 14%, 22%, 8%          | black 9%, 14%, 22%, 6%          |
-| `field-edge`, `input-border`                      | A field's edge at rest and strong edges (checkbox, composer focus): one value, ≥ 3:1                 | `#858585`                       | `#828282`                       |
+| `field-edge`                                      | A field's edge at rest, an off switch: ≥ 3:1, one step quieter than `input-border`                   | `input-border` at 86%           | `#8f8f8f`                       |
+| `input-border`                                    | Strong edges (checkbox, composer focus), ≥ 3:1                                                       | `#858585`                       | `#828282`                       |
 | `seg-track`, `seg-on`                             | Segmented track and chosen segment                                                                   | white 5.5%, 11%                 | black 5%, white                 |
 | `fg`, `fg-2`, `fg-3`                              | Text: primary, secondary, dim                                                                        | `#f5f5f5`, `#b8b8b8`, `#a0a0a0` | `#1a1a1a`, `#424242`, `#555555` |
 | `placeholder`                                     | Field and composer placeholder text (≥ 4.5:1 on raised)                                              | `#a8a8a8`                       | `#5c5c5c`                       |
 | `accent`                                          | Activity: running, unseen                                                                            | `#d4d4d4`                       | `#0a66e0`                       |
 | `link`                                            | Links                                                                                                | `#eaa83e`                       | `#0a5fd1`                       |
 | `ok`, `err`, `warn`                               | Done, failed, attention (glyph and text only)                                                        | `#70b489`, `#fc6b83`, `#f1b467` | `#17703d`, `#b42a23`, `#8a5512` |
-| `primary`, `primary-fg`                           | The one filled button                                                                                | `#f5f5f5` on `#090909`          | `#1a1a1a` on white              |
+| `primary`, `primary-fg`                           | The one filled button                                                                                | `#f5f5f5` on `#0f0f0f`          | `#1a1a1a` on white              |
 | `focus`, `scrim`, `mark`, `drop`, `drop-edge`     | Focus ring; overlay scrim; search-match tint; drop target                                            |                                 |                                 |
 | `--octo-ctx-*`                                    | One hue per context part (messages, tool results, summary, notes, tools, system, other; decision 38) |                                 |                                 |
 
-Shadows: `shadow-card` (dark-only inset card hairline), `shadow-pop` (overlays), `shadow-panel`, `shadow-float`, `shadow-tab`, `shadow-seg`.
+Shadows: `shadow-card` (a card's hairline), `--octo-shadow-composer`, `shadow-pop` (overlays), `shadow-panel`, `shadow-float`, `shadow-tab`, `shadow-seg`.
 
 ### Spacing
 
@@ -208,7 +210,7 @@ fails on any other value.
 
 | Token                                                          | Value                      | For                                              |
 | -------------------------------------------------------------- | -------------------------- | ------------------------------------------------ |
-| `gutter`                                                       | 8                          | Window edge to panel, panel to panel             |
+| `gutter`                                                       | 8                          | Sidebar edge to its rows (panes are full-bleed)  |
 | `pane`                                                         | 8                          | Panel edge to its strip, rows and bars           |
 | `card`                                                         | 12                         | Card edge to content                             |
 | `dialog`                                                       | 20 (16 under 640px)        | Dialog edge to content                           |
@@ -233,14 +235,15 @@ New code writes only the `ctl` names, and only inside a primitive (`lib/controls
 
 ### Radii, type, icons
 
-| Radius | px   | For                                                  |
-| ------ | ---- | ---------------------------------------------------- |
-| `2xs`  | 2    | Key hints, composer marks                            |
-| `xs`   | 4    | Inline code, focus marks, delegation rows            |
-| `sm`   | 6    | Chips, segments, tiny buttons                        |
-| `md`   | 8    | Fields, buttons, selectable rows, cards, code blocks |
-| `xl`   | 12   | Panels, grouped-list cards, overlays, the composer   |
-| `full` | pill | Only a `round` variant                               |
+| Radius | px   | For                                           |
+| ------ | ---- | --------------------------------------------- |
+| `2xs`  | 2    | Key hints, composer marks                     |
+| `xs`   | 4    | Inline code, focus marks, delegation rows     |
+| `sm`   | 6    | Chips, segments, tiny buttons                 |
+| `md`   | 8    | Fields, buttons, selectable rows, code blocks |
+| `xl`   | 12   | Panels, cards, overlays                       |
+| `2xl`  | 16   | The composer, dialogs                         |
+| `full` | pill | Only a `round` variant                        |
 
 | Type                | Size / line      | Weight | For                                         |
 | ------------------- | ---------------- | ------ | ------------------------------------------- |
@@ -249,7 +252,7 @@ New code writes only the `ctl` names, and only inside a primitive (`lib/controls
 | `base`              | 14 / 22          |        | Answers, fields                             |
 | `heading`           | 14 / 20          | 600    | Dialog and section titles                   |
 | `title`             | 16 / 20          | 600    | Page titles, Markdown h1-h2                 |
-| `display`, `figure` | 20 / 28, 24 / 32 | 600    | Home only                                   |
+| `display`, `figure` | 28 / 36, 24 / 32 | 600    | Home only                                   |
 | `input-touch`       | 16 / 20          |        | Fields on touch screens (iOS does not zoom) |
 
 Fonts: `Inter Variable` (UI), the system mono stack (code). Icons: lucide with `--icon-stroke: 1.5px` at 12, 14, 16, 20.
@@ -289,34 +292,37 @@ On the phone the detail header's title keeps at least 160px (actions that would 
 `scripts/spacing-audit.mjs` checks the frame through the `data-panel` markers ("panel-frame");
 `scripts/panel-measure.mjs` measures and screenshots every tab.
 
-## UI decisions 79 to 100
+## UI decisions 79 to 102
 
 One line each; the text in full is in the UI spec (headings "Decision NN").
 
-| #   | Rule                                                                                                                               |
-| --- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| 79  | A pane's width comes from the layout state only, never from what it shows                                                          |
-| 80  | A folder has no label anywhere                                                                                                     |
-| 81  | No coloured frames: a card that waits for you has a neutral border; the glyph and the one filled button say so                     |
-| 82  | View tabs (a hairline under the row) and filters never look alike                                                                  |
-| 83  | A tab is as wide as its title                                                                                                      |
-| 84  | Fields in a row share one baseline (`FieldRow`); local review is a list, not a form                                                |
-| 85  | Opening a file changes nothing but the editor's content (one `FileView` per group; the tree is a column)                           |
-| 86  | Tokens per model, per project, in Usage; across projects in Settings; on the turn line                                             |
-| 87  | The composer does not glow                                                                                                         |
-| 88  | `/context` shows the whole window, itemised down to each tool and file                                                             |
-| 89  | Providers is a list and a detail with equal rows                                                                                   |
-| 90  | One component library: extend primitives, do not repeat them                                                                       |
-| 91  | UI review round 1, rules a to k (the backdrop never behind content, one "needs you" card, one activity row, ...)                   |
-| 92  | A keyboard shortcut is never a boxed letter inside a control                                                                       |
-| 93  | Memory is Sessions, Knowledge and Files under one search, read in compact prose                                                    |
-| 94  | UI review round 2, rules a to g (the tree stays a column, errors in the person's words, ...)                                       |
-| 95  | Every popup list takes the keys at once (`popupNav`); one panel frame for every tool tab (95f)                                     |
-| 96  | Parallel sessions: the sidebar is a tree of projects and sessions; every main session runs at once                                 |
-| 97  | Forms are built from a JSON schema (one renderer, `SchemaForm`)                                                                    |
-| 98  | Compact folders in the file tree (`chain` on `GET /files`)                                                                         |
-| 99  | Changing project never blinks (shown only when it can be painted complete in one frame)                                            |
-| 100 | The composer's branch chip is the real branch and picks another; a refused switch offers a worktree (code comments still say "98") |
+| #   | Rule                                                                                                                                                                                                                                                                                                                   |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 79  | A pane's width comes from the layout state only, never from what it shows                                                                                                                                                                                                                                              |
+| 80  | A folder has no label anywhere                                                                                                                                                                                                                                                                                         |
+| 81  | No coloured frames: a card that waits for you has a neutral border; the glyph and the one filled button say so                                                                                                                                                                                                         |
+| 82  | View tabs (a hairline under the row) and filters never look alike                                                                                                                                                                                                                                                      |
+| 83  | A tab is as wide as its title                                                                                                                                                                                                                                                                                          |
+| 84  | Fields in a row share one baseline (`FieldRow`); local review is a list, not a form                                                                                                                                                                                                                                    |
+| 85  | Opening a file changes nothing but the editor's content (one `FileView` per group; the tree is a column)                                                                                                                                                                                                               |
+| 86  | Tokens per model, per project, in Usage; across projects in Settings; on the turn line                                                                                                                                                                                                                                 |
+| 87  | The composer does not glow                                                                                                                                                                                                                                                                                             |
+| 88  | `/context` shows the whole window, itemised down to each tool and file                                                                                                                                                                                                                                                 |
+| 89  | Providers is a list and a detail with equal rows                                                                                                                                                                                                                                                                       |
+| 90  | One component library: extend primitives, do not repeat them                                                                                                                                                                                                                                                           |
+| 91  | UI review round 1, rules a to k (the backdrop never behind content, one "needs you" card, one activity row, ...)                                                                                                                                                                                                       |
+| 92  | A keyboard shortcut is never a boxed letter inside a control                                                                                                                                                                                                                                                           |
+| 93  | Memory is Sessions, Knowledge and Files under one search, read in compact prose                                                                                                                                                                                                                                        |
+| 94  | UI review round 2, rules a to g (the tree stays a column, errors in the person's words, ...)                                                                                                                                                                                                                           |
+| 95  | Every popup list takes the keys at once (`popupNav`); one panel frame for every tool tab (95f)                                                                                                                                                                                                                         |
+| 96  | Parallel sessions: the sidebar is a tree of projects and sessions; every main session runs at once                                                                                                                                                                                                                     |
+| 97  | Forms are built from a JSON schema (one renderer, `SchemaForm`)                                                                                                                                                                                                                                                        |
+| 98  | Compact folders in the file tree (`chain` on `GET /files`)                                                                                                                                                                                                                                                             |
+| 99  | Changing project never blinks (shown only when it can be painted complete in one frame)                                                                                                                                                                                                                                |
+| 100 | The composer's branch chip is the real branch and picks another; a refused switch offers a worktree (code comments still say "98")                                                                                                                                                                                     |
+| 101 | A sub-agent's run opens in place as a card: the row stays its head (who, on what, how long), under it how it ended, model · tokens · steps done, a plan's segments, the last steps, Stop and Open session. What it does now is said once, in the running step                                                          |
+| 102 | The window takes the look of Claude Desktop and Cursor's agents window, not their structure (the sidebar's lists stay Octo's own): full-bleed panes parted by hairlines; a tinted sidebar; depth is tone (white only on top in light), no gradients or drop shadows on cards and buttons; a settled step is plain text |
+| 103 | Nothing is said twice: Home's question has a composer (a new session in the chosen project) and its state filters are one quiet row; the pinned commands' menu is a chevron; a count, a frame or a caption that repeats its neighbour goes; a reply's model and tokens show while it is pointed at                     |
 
 ## Adding a tool tab or a card
 

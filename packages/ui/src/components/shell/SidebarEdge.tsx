@@ -3,7 +3,7 @@ import { applySidebarWidth, SIDEBAR_DEFAULT, SIDEBAR_MAX, SIDEBAR_MIN, useSideba
 import { ResizeHandle } from "../primitives/ResizeHandle";
 
 /**
- * Item 3: the sidebar's edge, in the 8px gutter to the first panel (not in the drawer: its width is the drawer's). A drag
+ * Item 3: the sidebar's edge, on the hairline to the first pane (not in the drawer: its width is the drawer's). A drag
  * previews the width once per animation frame (`ResizeHandle`'s `onFrame`) without a React render (the conversation beside it must not re-render per pointer
  * move); the release stores it. It also applies the stored width: it loads with the Projects list's chunk, which the sidebar
  * asks for at once, so the app's first load does not carry it (the bundle budget); a width other than the default can show
@@ -26,11 +26,11 @@ export function SidebarEdge({ nav }: { nav: RefObject<HTMLElement | null> }) {
       onDragEnd={() => props.commit(to.current)}
       onKey={(dx) => props.commit(props.width + dx)}
       onReset={() => props.commit(SIDEBAR_DEFAULT)}
-      className="group/divider absolute inset-y-0 -right-1 z-10 w-2 cursor-col-resize outline-none before:absolute before:-inset-x-1 before:inset-y-0 before:content-[''] focus-visible:shadow-none max-drawer:hidden touch:before:-inset-x-3"
+      className="group/divider absolute -top-bar -right-1 bottom-0 z-10 w-2 cursor-col-resize outline-none before:absolute before:-inset-x-1 before:inset-y-0 before:content-[''] focus-visible:shadow-none max-drawer:hidden touch:before:-inset-x-3"
     >
       <span
         aria-hidden
-        className="absolute inset-y-2 left-1/2 w-0.5 -translate-x-1/2 rounded-full transition-[background-color] duration-fast group-hover/divider:bg-line-strong group-focus-visible/divider:bg-focus group-data-[dragging]/divider:bg-focus"
+        className="absolute inset-y-0 left-1/2 w-px bg-transparent transition-[background-color] duration-fast group-hover/divider:bg-line-hover group-focus-visible/divider:bg-focus group-data-[dragging]/divider:bg-focus"
       />
     </ResizeHandle>
   );

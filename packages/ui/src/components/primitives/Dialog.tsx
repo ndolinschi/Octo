@@ -61,7 +61,7 @@ export function DialogFrame(
         data-dialog-panel
         data-state={state}
         className={cn(
-          "octo-overlay @container/dialog relative flex max-h-[calc(100dvh-24px)] min-h-0 w-full max-w-[calc(100vw-24px)] shrink flex-col overscroll-contain rounded-xl border border-transparent bg-overlay shadow-pop",
+          "octo-overlay @container/dialog relative flex max-h-[calc(100dvh-24px)] min-h-0 w-full max-w-[calc(100vw-24px)] shrink flex-col overscroll-contain rounded-2xl border border-transparent bg-overlay shadow-pop",
           props.width === "sm"
             ? "sm:max-w-[400px]"
             : props.width === "lg"

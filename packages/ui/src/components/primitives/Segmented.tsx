@@ -59,11 +59,11 @@ export function Segmented<T extends string | number>(props: {
       aria-disabled={disabled || undefined}
       onKeyDown={onKeyDown}
       // On the phone every segmented option is a 44px touch target without relying on pseudo-element overlap. 6e: with nothing chosen yet
-      // each segment is its own outlined tile, 2px apart and off the track, so the row reads as options to pick.
+      // each segment is its own outlined tile, 6px apart, off the track and on the fields' left edge, so the row reads as options to pick.
       className={cn(
-        "flex w-fit shrink-0 p-0.5 phone:h-auto",
+        "flex w-fit shrink-0 phone:h-auto",
         TRACK_SIZE[size],
-        chosen ? "bg-seg-track" : "gap-0.5 bg-transparent",
+        chosen ? "bg-seg-track p-0.5" : "gap-1.5 bg-transparent",
         disabled && "pointer-events-none opacity-100",
         props.className,
       )}
@@ -89,6 +89,7 @@ export function Segmented<T extends string | number>(props: {
                   ? // 6d: forced colours flatten the tones; the chosen segment is the system's highlight there.
                     "bg-seg-on font-medium text-fg shadow-seg forced-colors:bg-[Highlight] forced-colors:text-[HighlightText] forced-colors:forced-color-adjust-none"
                   : "text-fg-2 hover:text-fg",
+              !chosen && "rounded-md px-3",
               // Nothing chosen: a tile is a field to fill, so it has a field's fill and 3:1 edge (disabled stays faint).
               !chosen && (disabled ? "shadow-[inset_0_0_0_1px_var(--octo-line-strong)]" : "bg-panel shadow-[inset_0_0_0_1px_var(--octo-field-edge)]"),
             )}

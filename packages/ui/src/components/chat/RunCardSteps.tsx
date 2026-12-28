@@ -22,8 +22,7 @@ const STATE: Record<RunStep["state"], ActivityState> = { running: "running", don
 export function RunSteps(props: { steps: readonly RunStep[]; current: { label: string; since: number | null } | null }) {
   const [all, setAll] = useState(false);
   const { earlier, steps } = visibleSteps(props.steps, all);
-  // Until a step has settled the head row already says what runs and for how long (two calls at once still list).
-  if (props.steps.length < 2 && props.steps.every((s) => s.state === "running")) return null;
+  if (props.steps.length === 0 && !props.current) return null;
   return (
     <div data-run-steps className="-ml-6 flex min-w-0 flex-col">
       {earlier > 0 && (
@@ -142,6 +141,7 @@ const tipOf = (t: StepText) => [t.verb, t.object, t.qualifier].filter(Boolean).j
 const SettledStep = memo(function SettledStep(p: StepText & { state: Exclude<RunStep["state"], "running">; durationMs: number | null; reason: string | null }) {
   return (
     <ActivityRow
+      mark="lead"
       state={STATE[p.state]}
       verb={p.verb}
       detail={<Detail verb={p.verb} object={p.object} path={p.path} mono={p.mono} qualifier={p.qualifier} />}
@@ -163,6 +163,7 @@ function CurrentStep({ label, since }: { label: string; since: number | null }) 
   const parts = labelParts(label);
   return (
     <ActivityRow
+      mark="lead"
       state="running"
       verb={
         <span className="text-fg-3">

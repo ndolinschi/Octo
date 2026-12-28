@@ -13,7 +13,8 @@ export type ActivityState = "running" | "done" | "failed" | "stopped" | "pending
  * Decision 91d: the one row of a turn's steps (thinking, tool groups, searches, sub-agent steps, plan steps). State glyph
  * (a spinner only while it runs; every glyph 14) · verb phrase · dim detail · a chevron right after the text when the row
  * expands (polish step 3, C2: the affordance sits where the eye is, not at the far edge) · duration right-aligned in meta
- * style. They differ in text, never in layout. Expandable rows open `children` under the row; a row with `expands` toggles
+ * style. They differ in text, never in layout. Decision 102: the words start on the prose's edge and a settled step has no mark; any
+ * other state shows its glyph after the words. `mark="lead"` keeps a glyph column. Expandable rows open `children` under the row; a row with `expands` toggles
  * something rendered elsewhere (the "Worked for…" head opens the turn's steps in place).
  */
 export function ActivityRow(props: {
@@ -50,6 +51,8 @@ export function ActivityRow(props: {
   /** A dim line under the row (why a step failed, in words; the glyph carries the tone). */
   note?: ReactNode;
   className?: string;
+  /** `lead`: the state glyph in a column of its own, for a list read by state (a plan, a run card). */
+  mark?: "lead" | "trail";
   data?: string;
   /** Direction 7 (phone): the detail goes on a second line under the verb, so neither is cut to fit the other. */
   stacked?: boolean;
@@ -100,7 +103,8 @@ export function ActivityRow(props: {
     props.onOpenChange?.(!open);
     setInner(!open);
   };
-  const leading =
+  const lead = props.mark === "lead";
+  const glyph =
     props.state === "running" ? (
       <Spinner size="md" still={props.still} className="text-accent" />
     ) : props.state === "failed" ? (
@@ -112,9 +116,9 @@ export function ActivityRow(props: {
       <StateGlyph state="needs" size={14} />
     ) : props.state === "pending" ? (
       <Glyph icon={Circle} size={14} />
-    ) : (
+    ) : lead ? (
       <Glyph icon={Check} size={14} />
-    );
+    ) : null;
   // Balance pass: a hover-only action (a helper's "Open session") takes the meta's place on hover, as the sidebar tree's do,
   // instead of reserving its width on every row: the durations of a delegation group and the live row under it stay in one
   // column. A stacked (phone) row and a row whose action always shows keep it in the row.
@@ -132,10 +136,10 @@ export function ActivityRow(props: {
       <ListRow
         tone="quiet"
         hover="text"
-        leading={leading}
+        {...(lead ? { leading: glyph } : {})}
         title={
           <span className="flex min-w-0 items-center gap-1">
-            <span className={cn("flex min-w-0 items-baseline gap-1.5", !expandable && "flex-1")}>
+            <span className={cn("flex min-w-0 items-baseline gap-1.5", !expandable && (lead || !glyph) && "flex-1")}>
               <span className={props.detail === undefined || props.detail === null || props.stacked ? "min-w-0 truncate" : "shrink-0"}>{props.verb}</span>
               {!props.stacked && props.detail !== undefined && props.detail !== null && (
                 <span className={cn("min-w-0 truncate text-fg-3", !expandable && "flex-1", clickable && "transition-colors group-hover:text-fg-2")}>
@@ -143,6 +147,7 @@ export function ActivityRow(props: {
                 </span>
               )}
             </span>
+            {!lead && glyph && <span className="grid size-4 shrink-0 place-items-center">{glyph}</span>}
             {expandable && (
               <Glyph
                 icon={ChevronRight}
@@ -163,13 +168,13 @@ export function ActivityRow(props: {
       />
       {overlay && <span data-row-actions>{props.trailing}</span>}
       {/* On the row's text line (16 glyph + 8 gap), as what a row opens: it stood 8px right of the text it explains. */}
-      {props.error && <p className="-mt-1 truncate pb-1 pl-6 text-xs text-err">{props.error}</p>}
-      {props.note && <p className="-mt-1 truncate pb-1 pl-6 text-xs text-fg-3">{props.note}</p>}
+      {props.error && <p className={cn("-mt-1 truncate pb-1 text-xs text-err", lead && "pl-6")}>{props.error}</p>}
+      {props.note && <p className={cn("-mt-1 truncate pb-1 text-xs text-fg-3", lead && "pl-6")}>{props.note}</p>}
       {mounted && (
         <div data-activity-drawer data-open={shown || undefined} inert={!shown || undefined} aria-hidden={!shown || undefined} className="octo-drawer-rows">
           <div className="min-h-0 overflow-hidden">
             {/* C1: a subtle tree guide under the parent's glyph center (8px) with 16px indent puts nested content on the parent's text line. */}
-            <div id={id} data-activity-body className="mt-0.5 mb-2 ml-2 flex flex-col gap-0.5 border-l border-line pl-4">
+            <div id={id} data-activity-body className={cn("mt-0.5 mb-2 flex flex-col gap-0.5 border-l border-line pl-4", lead && "ml-2")}>
               {props.children}
             </div>
           </div>

@@ -76,6 +76,8 @@ export function SettingsPage(props: {
   restart: (() => void) | undefined;
   /** The project open in the app when Settings was opened; null from Home. */
   projectId?: string | null;
+  /** The window's status row, under the section (decision 102: the navigation runs the window's full height, as the sidebar does). */
+  footer?: ReactNode;
 }) {
   const section = sectionOf(props.section);
   // Direction 7: on the phone `#/settings/` is the list of sections and a section is a screen of its own, Back between them.
@@ -172,87 +174,90 @@ export function SettingsPage(props: {
         <ProjectScopeProvider openProject={props.projectId ?? null}>
           <div data-settings className="flex h-full overflow-hidden bg-window text-fg">
             <SettingsNav section={section} searching={searching} query={query} onQuery={setQuery} onBack={onBack} onSearchKey={searchKeys} />
-            <ScrollArea ref={scroller} role="main" aria-labelledby="octo-page-title" className="min-w-0 flex-1 overflow-x-hidden">
-              <div
-                // S1: one column for every section (Providers included) and one left edge (`settings-inset`) for the title, the
-                // group captions and the rows' labels.
-                // S5 (polish 2026-12): the 40px title row starts 8px under the top, level with the navigation's "Close settings".
-                className="mx-auto flex w-full max-w-settings-page flex-col gap-6 px-6 pt-2 pb-10 max-sm:px-4 max-sm:pt-4"
-              >
-                {/* A9.1: on the phone the way back to the list is the header's "←" (PhoneChrome, `sectionBack`), not a link here. */}
-                {index && <SearchField label="Search settings" value={query} onChange={setQuery} onKeyDown={searchKeys} />}
-                {/* S4: under the floor the page's Back and the section menu are one header line, the search under it. */}
-                <div className={cn("flex flex-col gap-2 settings:hidden", phone && "hidden")}>
-                  <div className="flex h-ctl-lg items-center gap-2">
-                    <Button variant="quiet" icon={ArrowLeft} onClick={onBack} title="Back to the app" className="-ml-2 shrink-0 titlebar-back:hidden">
-                      Back
-                    </Button>
-                    <div className="ml-auto w-48 min-w-0 titlebar-back:flex-1">
-                      <Select
-                        label="Section"
-                        value={section}
-                        options={SECTIONS.filter((x) => !sectionLocked(device, x.id) || x.id === section).map((x) => ({ value: x.id, label: x.label }))}
-                        onChange={(v) => (window.location.hash = settingsHref(sectionOf(v)))}
-                      />
-                    </div>
-                  </div>
-                  <SearchField label="Search settings" value={query} onChange={setQuery} onKeyDown={searchKeys} />
-                </div>
-                {/* S5/U1 (polish 2026-12): one 40px title row, the section's project picker at its right; under the settings
-                    breakpoint the picker takes its own line. On the phone (the title is for a screen reader) only the picker shows. */}
-                {titleHidden ? (
-                  <>
-                    {title}
-                    {aside}
-                  </>
-                ) : (
-                  <div className="flex min-h-ctl-lg flex-wrap items-center gap-x-4 gap-y-2">
-                    {title}
-                    {aside}
-                  </div>
-                )}
-                {index && !searching ? (
-                  <ListFrame>
-                    {SECTIONS.map((x) =>
-                      sectionLocked(device, x.id) ? (
-                        // Remote access: what this device may not change stays listed, disabled, with where to change it.
-                        <ListRow key={x.id} size="lg" inset="lg" title={x.label} description={ON_YOUR_COMPUTER} disabled />
-                      ) : (
-                        <ListRow
-                          key={x.id}
-                          size="lg"
-                          inset="lg"
-                          title={x.label}
-                          trailing={<Glyph icon={ChevronRight} size={16} className="text-fg-3" />}
-                          trailingShown
-                          onClick={() => {
-                            markFromList();
-                            window.location.hash = settingsHref(x.id);
-                          }}
+            <div className="flex min-w-0 flex-1 flex-col border-line bg-panel pt-bar settings:border-l phone:border-l-0">
+              <ScrollArea ref={scroller} role="main" aria-labelledby="octo-page-title" className="min-h-0 flex-1 overflow-x-hidden">
+                <div
+                  // S1: one column for every section (Providers included) and one left edge (`settings-inset`) for the title, the
+                  // group captions and the rows' labels.
+                  // S5 (polish 2026-12): the 40px title row starts 8px under the top, level with the navigation's "Close settings".
+                  className="mx-auto flex w-full max-w-settings-page flex-col gap-6 px-6 pt-2 pb-10 max-sm:px-4 max-sm:pt-4"
+                >
+                  {/* A9.1: on the phone the way back to the list is the header's "←" (PhoneChrome, `sectionBack`), not a link here. */}
+                  {index && <SearchField label="Search settings" value={query} onChange={setQuery} onKeyDown={searchKeys} />}
+                  {/* S4: under the floor the page's Back and the section menu are one header line, the search under it. */}
+                  <div className={cn("flex flex-col gap-2 settings:hidden", phone && "hidden")}>
+                    <div className="flex h-ctl-lg items-center gap-2">
+                      <Button variant="quiet" icon={ArrowLeft} onClick={onBack} title="Back to the app" className="-ml-2 shrink-0 titlebar-back:hidden">
+                        Back
+                      </Button>
+                      <div className="ml-auto w-48 min-w-0 titlebar-back:flex-1">
+                        <Select
+                          label="Section"
+                          value={section}
+                          options={SECTIONS.filter((x) => !sectionLocked(device, x.id) || x.id === section).map((x) => ({ value: x.id, label: x.label }))}
+                          onChange={(v) => (window.location.hash = settingsHref(sectionOf(v)))}
                         />
-                      ),
-                    )}
-                  </ListFrame>
-                ) : searching ? (
-                  <Results query={query} results={results} onOpen={open} list={resultList} />
-                ) : (
-                  // B (a+b): every section, rows and tables alike, takes the whole centred column, so the page has one left
-                  // and one right edge; a row's explanation keeps its own reading measure (SettingsRow).
-                  <div className="flex flex-col gap-6">
-                    {sectionLocked(device, section) ? (
-                      // Reached by a link or a search result: the harness would refuse every change here.
-                      <Notice tone="info">{`${sectionLabel(section)} can't be changed from this device. ${ON_YOUR_COMPUTER}.`}</Notice>
-                    ) : (
-                      <TitleAsideSlot.Provider value={titleAside}>
-                        <ChunkErrorBoundary key={section}>
-                          <Suspense fallback={SECTION_FALLBACK}>{CONTENT[section](props.projectId ?? null)}</Suspense>
-                        </ChunkErrorBoundary>
-                      </TitleAsideSlot.Provider>
-                    )}
+                      </div>
+                    </div>
+                    <SearchField label="Search settings" value={query} onChange={setQuery} onKeyDown={searchKeys} />
                   </div>
-                )}
-              </div>
-            </ScrollArea>
+                  {/* S5/U1 (polish 2026-12): one 40px title row, the section's project picker at its right; under the settings
+                    breakpoint the picker takes its own line. On the phone (the title is for a screen reader) only the picker shows. */}
+                  {titleHidden ? (
+                    <>
+                      {title}
+                      {aside}
+                    </>
+                  ) : (
+                    <div className="flex min-h-ctl-lg flex-wrap items-center gap-x-4 gap-y-2">
+                      {title}
+                      {aside}
+                    </div>
+                  )}
+                  {index && !searching ? (
+                    <ListFrame>
+                      {SECTIONS.map((x) =>
+                        sectionLocked(device, x.id) ? (
+                          // Remote access: what this device may not change stays listed, disabled, with where to change it.
+                          <ListRow key={x.id} size="lg" inset="lg" title={x.label} description={ON_YOUR_COMPUTER} disabled />
+                        ) : (
+                          <ListRow
+                            key={x.id}
+                            size="lg"
+                            inset="lg"
+                            title={x.label}
+                            trailing={<Glyph icon={ChevronRight} size={16} className="text-fg-3" />}
+                            trailingShown
+                            onClick={() => {
+                              markFromList();
+                              window.location.hash = settingsHref(x.id);
+                            }}
+                          />
+                        ),
+                      )}
+                    </ListFrame>
+                  ) : searching ? (
+                    <Results query={query} results={results} onOpen={open} list={resultList} />
+                  ) : (
+                    // B (a+b): every section, rows and tables alike, takes the whole centred column, so the page has one left
+                    // and one right edge; a row's explanation keeps its own reading measure (SettingsRow).
+                    <div className="flex flex-col gap-6">
+                      {sectionLocked(device, section) ? (
+                        // Reached by a link or a search result: the harness would refuse every change here.
+                        <Notice tone="info">{`${sectionLabel(section)} can't be changed from this device. ${ON_YOUR_COMPUTER}.`}</Notice>
+                      ) : (
+                        <TitleAsideSlot.Provider value={titleAside}>
+                          <ChunkErrorBoundary key={section}>
+                            <Suspense fallback={SECTION_FALLBACK}>{CONTENT[section](props.projectId ?? null)}</Suspense>
+                          </ChunkErrorBoundary>
+                        </TitleAsideSlot.Provider>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </ScrollArea>
+              {props.footer}
+            </div>
           </div>
         </ProjectScopeProvider>
       </SettingsActionsProvider>

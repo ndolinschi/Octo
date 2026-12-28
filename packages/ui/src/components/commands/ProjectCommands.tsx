@@ -7,7 +7,7 @@ import { useOptionalCode } from "../../state/code";
 import { useProject } from "../../state/project";
 import { useRunsMetaSelector, useRunsStore } from "../../state/projectRuns";
 import { useOptionalWorkspace } from "../../state/workspace/WorkspaceProvider";
-import { Minimize2, Play, Plus, Settings } from "lucide-react";
+import { ChevronDown, Minimize2, Play, Plus, Settings } from "lucide-react";
 import { Glyph } from "../primitives/Glyph";
 import { GLYPH } from "../primitives/glyphs";
 import { MOD_LABEL } from "../../lib/keys";
@@ -55,6 +55,8 @@ export default function ProjectCommands({
   const { project } = useProject();
   const workspaceId = useOptionalCode()?.workspaceId;
   const [problem, setProblem] = useState<string | null>(null);
+  /** The window has room for the pinned buttons (they go under `lg`). */
+  const [pinsFit, setPinsFit] = useState(false);
   const busyKey = useRunsMetaSelector((s) =>
     runningRuns(s)
       .map((r) => r.name.toLowerCase())
@@ -79,7 +81,11 @@ export default function ProjectCommands({
         .slice(0, PINNED_SHOWN).length;
   useLayoutEffect(() => {
     const box = pinnedBox.current;
-    const report = () => onPinnedWidth?.(box && pinnedCount > 0 ? box.getBoundingClientRect().width + (box.getBoundingClientRect().width > 0 ? 4 : 0) : 0);
+    const report = () => {
+      const width = box && pinnedCount > 0 ? box.getBoundingClientRect().width : 0;
+      setPinsFit(width > 0);
+      onPinnedWidth?.(width > 0 ? width + 4 : 0);
+    };
     report();
     if (!box) return;
     const ro = new ResizeObserver(report);
@@ -162,10 +168,10 @@ export default function ProjectCommands({
             );
           })}
         </span>
-        {/* Run uses the Play icon button by default (matching mobile) to keep the end cluster compact. */}
+        {/* Alone it is Play; after the pinned commands (each with a play glyph) it is their "more": a chevron, as a split button's. */}
         <IconButton
           ref={runButton}
-          icon={Play}
+          icon={pinsFit && !collapsePinned ? ChevronDown : Play}
           size="sm"
           label="Run a project command"
           aria-haspopup="menu"

@@ -23,7 +23,7 @@ export function SectionTitle({ children, aside }: { children: ReactNode; aside?:
 /** Neutral pill carrying the semantic state dot and status text (decision 81: tone on dot only, no coloured frame). */
 export function ProviderStatusPill({ tone, label }: { tone: Tone; label: string }) {
   return (
-    <span className="inline-flex h-ctl-xs shrink-0 items-center gap-2 rounded-full bg-raised px-3 text-xs text-fg-2">
+    <span className="inline-flex h-ctl-xs shrink-0 items-center gap-2 rounded-full bg-seg-track px-3 text-xs text-fg-2">
       <ToneDot tone={tone} />
       <span>{label}</span>
     </span>

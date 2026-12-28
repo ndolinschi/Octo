@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { TabMemory } from "../../state/workspace/tabMemory";
 import { CHAT } from "../../state/workspace/layout";
-import { applyCrossProjectDraft, clearDraft, draftOf, prefillComposer, stashCrossProjectDraft, takeCrossProjectDraft } from "./composerDraft";
+import { stashCrossProjectDraft, takeCrossProjectDraft } from "../../lib/draftHandoff";
+import { applyCrossProjectDraft, clearDraft, draftOf, prefillComposer } from "./composerDraft";
 
 test("clearDraft clears the draft and notifies active members without leaking a listener", () => {
   const memory = new TabMemory();

@@ -27,6 +27,8 @@ A **session** is one conversation with an agent in a project. A project has as m
 - **Every session is open and can run at the same time.** The sidebar is a tree of projects and their sessions (Settings →
   General → "Sidebar shows" switches to projects only, or a flat list of sessions). A session that waits for you or failed is
   listed first in the flat view.
+- **From Home**: type what you want under "What should we work on?", pick the project next to it and press Enter. Octo starts a
+  new session there with that request and opens it.
 - **New session** makes an empty one. A session's title comes from its first request; "New session" is the title until then.
 - **Running limits.** A project runs at most 3 turns at once and Octo at most 6 across all projects
   (`HARNESS_MAX_RUNNING_SESSIONS`). A further message waits in its session's queue and says "Waiting for a free slot".
