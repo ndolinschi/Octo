@@ -13,7 +13,8 @@ import (
 
 func TestSandbox_BootstrapInterruptIsTimeout(t *testing.T) {
 	t.Parallel()
-	const timeout = time.Millisecond
+	// Already over when the sandbox starts: a fast machine finishes the script within any real timeout.
+	const timeout = time.Nanosecond
 	_, err := NewQuickJSEngine().Run(context.Background(), ExecRequest{
 		Code:    `return 1;`,
 		Timeout: timeout,

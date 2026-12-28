@@ -841,8 +841,7 @@ S((host, int(port)), H).serve_forever()
 
             // Eager warm fails once and caches the error.
             b.warm();
-            let count_after_warm =
-                wait_file_line_count(&count_file, 1, Duration::from_secs(2));
+            let count_after_warm = wait_file_line_count(&count_file, 1, Duration::from_secs(2));
             assert_eq!(count_after_warm, 1);
 
             // First connection() consumes cached error without re-spawning.
