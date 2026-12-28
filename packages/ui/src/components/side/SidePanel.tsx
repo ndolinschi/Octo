@@ -280,7 +280,7 @@ function SidePanelBody() {
           {/* Centred reading measure matching Chat and Bots chat, while the header bar spans the full pane width. */}
           <div className={cn("relative mx-auto mt-auto shrink-0 px-pane pb-pane", PANEL_COLUMN)}>
             <form
-              className="octo-composer flex w-full flex-col bg-raised"
+              className="octo-composer flex w-full flex-col"
               onSubmit={(e) => {
                 e.preventDefault();
                 void ask(text);

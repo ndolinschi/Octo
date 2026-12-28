@@ -158,25 +158,21 @@ test("contextRingView: thresholds, min arc, clamping, and label formatting", () 
   assert.ok(low);
   assert.equal(low.percent, 1);
   assert.equal(low.arcShare, 0.04);
-  assert.equal(low.showPercent, false);
   assert.equal(low.warn, false);
   assert.equal(low.label, "Context: 1% full (1k of 200k)");
 
   const mid = contextRingView(100_000, 200_000);
   assert.ok(mid);
-  assert.equal(mid.showPercent, false);
   assert.equal(mid.warn, false);
 
   const overHalf = contextRingView(120_000, 200_000);
   assert.ok(overHalf);
   assert.equal(overHalf.percent, 60);
-  assert.equal(overHalf.showPercent, true);
   assert.equal(overHalf.warn, false);
 
   const warn = contextRingView(160_000, 200_000);
   assert.ok(warn);
   assert.equal(warn.percent, 80);
-  assert.equal(warn.showPercent, true);
   assert.equal(warn.warn, true);
 
   const overflow = contextRingView(250_000, 200_000);

@@ -126,7 +126,10 @@ async function openSearchPalette(page) {
   } catch {
     skip("Ctrl+K did not open search");
   }
-  const box = page.locator("[data-command-palette]").getByRole("combobox", { name: /^Search/ }).first();
+  const box = page
+    .locator("[data-command-palette]")
+    .getByRole("combobox", { name: /^Search/ })
+    .first();
   try {
     await box.waitFor({ timeout: T });
   } catch {
@@ -256,7 +259,7 @@ async function openTool(page, label) {
   const plus = page.locator("[data-tab-plus]:visible").last();
   const more = page.locator("[data-phone-header]").getByRole("button", { name: "More" }).first();
   if (!(await plus.count()) && (await more.isVisible().catch(() => false))) {
-    // The phone layout (a window at or under 414px is one, touch or not): the tool opens from the "⋯" sheet, as a person would.
+    // The phone layout (a window at or under 440px is one, touch or not): the tool opens from the "⋯" sheet, as a person would.
     const name = PHONE_PANELS[TOOL_ROWS[label] ?? label];
     if (!name) skip(`"${label}" has no row on the phone's "⋯" sheet`);
     await more.click({ timeout: T });
@@ -282,6 +285,13 @@ async function openTool(page, label) {
   await settle(page, 900);
 }
 
+async function openProjectSettings(page, ctx) {
+  await openProject(page, ctx, "Docs site");
+  await waitChat(page);
+  await page.getByRole("button", { name: "Project actions" }).first().click({ timeout: T });
+  await page.getByRole("menuitem", { name: "Project settings" }).click({ timeout: T });
+}
+
 async function openMemoryTab(page, ctx) {
   await openProject(page, ctx, "Atlas API");
   await openTool(page, "memory");
@@ -291,6 +301,17 @@ async function openMemoryTab(page, ctx) {
     skip("Memory tab did not render");
   }
   await settle(page, 500);
+}
+
+/** One column shows the chosen session over the list: Back is the shell's on the phone, the detail's own in a narrow panel. */
+async function backToSessionList(page) {
+  const back = page
+    .locator("[data-phone-header]")
+    .getByRole("button", { name: "Back", exact: true })
+    .or(page.locator("[data-sessions]").getByRole("button", { name: /^(Back to )?Sessions$/ }))
+    .filter({ visible: true });
+  if (await back.count()) await back.first().click({ timeout: T });
+  await page.locator('[data-sessions] ul[aria-label="Sessions"]').filter({ visible: true }).first().waitFor({ timeout: T });
 }
 
 async function openSessionsTab(page, ctx) {
@@ -556,12 +577,8 @@ const STATES = [
       await openSessionsTab(page, ctx);
       await page.locator("[data-sessions] [data-row]").first().click({ timeout: T });
       await settle(page, 400);
-      // Narrow: the click opened the detail; Back returns to the list with the row open.
-      const backButton = page
-        .locator("[data-sessions]")
-        .getByRole("button", { name: /^(Back to )?Sessions$/ })
-        .first();
-      if (await backButton.isVisible().catch(() => false)) await backButton.click({ timeout: T });
+      // One column: the click opened the detail; Back returns to the list with the row open.
+      await backToSessionList(page);
       await settle(page, 300);
     },
   },
@@ -584,11 +601,7 @@ const STATES = [
       const second = page.locator('[data-sessions] ul[aria-label="Sessions"] > li').nth(1).locator("[data-row]").first();
       await second.click({ timeout: T });
       await settle(page, 300);
-      const backButton = page
-        .locator("[data-sessions]")
-        .getByRole("button", { name: /^(Back to )?Sessions$/ })
-        .first();
-      if (await backButton.isVisible().catch(() => false)) await backButton.click({ timeout: T });
+      await backToSessionList(page);
       const agent = page.locator("[data-sessions] [data-row]", { hasText: "Collect the open pull requests" }).first();
       if (!(await agent.count())) skip("no agent session under the second session");
       await agent.click({ timeout: T });
@@ -726,7 +739,7 @@ const STATES = [
       try {
         await page.locator("#row-provider-claude-code").waitFor({ timeout: T });
         const notSetUp = page.getByRole("region", { name: "Not set up" });
-        const folded = notSetUp.getByRole("button", { name: "Show" });
+        const folded = notSetUp.getByRole("button", { name: "Show more providers" });
         if (await folded.count()) await folded.click({ timeout: T });
         await page.locator("#row-provider-api").getByRole("button", { name: /^Show/ }).click({ timeout: T });
       } catch {
@@ -873,17 +886,34 @@ const STATES = [
     },
   },
   {
+    // The dialog with its folded section open.
+    id: "project-settings-budget",
+    viewports: WIDE,
+    async run(page, ctx) {
+      await openProjectSettings(page, ctx);
+      try {
+        await page.getByRole("dialog").getByRole("button", { name: "Budget and agent depth" }).click({ timeout: T });
+      } catch {
+        skip("project settings did not open");
+      }
+      await settle(page, 500);
+    },
+  },
+  {
+    // A project's models are set in Settings: the dialog's link opens them for this project.
     id: "project-settings-models",
     viewports: WIDE,
     async run(page, ctx) {
-      await openProject(page, ctx, "Docs site");
-      await waitChat(page);
-      await page.getByRole("button", { name: "Project actions" }).first().click({ timeout: T });
-      await page.getByRole("menuitem", { name: "Project settings" }).click({ timeout: T });
+      await openProjectSettings(page, ctx);
       try {
-        await page.getByRole("button", { name: /Models and (delegation|agents)/ }).click({ timeout: T });
+        await page
+          .getByRole("dialog")
+          .getByRole("button", { name: /^(Models and Code Mode in Settings|Choose another model)$/ })
+          .first()
+          .click({ timeout: T });
+        await page.locator("[data-settings]").waitFor({ timeout: T });
       } catch {
-        skip("project settings did not open");
+        skip("the project's models did not open in Settings");
       }
       await settle(page, 500);
     },
@@ -1080,7 +1110,10 @@ const STATES = [
       } catch {
         skip("Browser tab did not render");
       }
-      const openBtn = page.locator("[data-browser-tab]").getByRole("button", { name: /^Open / }).first();
+      const openBtn = page
+        .locator("[data-browser-tab]")
+        .getByRole("button", { name: /^Open / })
+        .first();
       if (await openBtn.isVisible().catch(() => false)) {
         await openBtn.click({ timeout: T });
         await settle(page, 600);
@@ -1199,7 +1232,10 @@ const STATES = [
         const plus = page.locator("[data-tab-plus]:visible").first();
         if (await plus.count()) {
           await plus.click({ timeout: T });
-          await page.getByRole("option", { name: /^Config$/i }).first().click({ timeout: T });
+          await page
+            .getByRole("option", { name: /^Config$/i })
+            .first()
+            .click({ timeout: T });
         } else {
           await page.locator("[data-phone-header] button[aria-label='More']").first().click({ timeout: T });
           await page.locator("[data-phone-more]").getByText("Config", { exact: true }).first().click({ timeout: T });
@@ -1224,7 +1260,10 @@ const STATES = [
         const plus = page.locator("[data-tab-plus]:visible").first();
         if (await plus.count()) {
           await plus.click({ timeout: T });
-          await page.getByRole("option", { name: /^Routines$/i }).first().click({ timeout: T });
+          await page
+            .getByRole("option", { name: /^Routines$/i })
+            .first()
+            .click({ timeout: T });
         } else {
           await page.locator("[data-phone-header] button[aria-label='More']").first().click({ timeout: T });
           await page.locator("[data-phone-more]").getByText("Routines", { exact: true }).first().click({ timeout: T });
@@ -1249,7 +1288,10 @@ const STATES = [
         const plus = page.locator("[data-tab-plus]:visible").first();
         if (await plus.count()) {
           await plus.click({ timeout: T });
-          await page.getByRole("option", { name: /^Routines$/i }).first().click({ timeout: T });
+          await page
+            .getByRole("option", { name: /^Routines$/i })
+            .first()
+            .click({ timeout: T });
         } else {
           await page.locator("[data-phone-header] button[aria-label='More']").first().click({ timeout: T });
           await page.locator("[data-phone-more]").getByText("Routines", { exact: true }).first().click({ timeout: T });
@@ -1277,7 +1319,10 @@ const STATES = [
         const plus = page.locator("[data-tab-plus]:visible").first();
         if (await plus.count()) {
           await plus.click({ timeout: T });
-          await page.getByRole("option", { name: /^Library$/i }).first().click({ timeout: T });
+          await page
+            .getByRole("option", { name: /^Library$/i })
+            .first()
+            .click({ timeout: T });
         } else {
           await page.locator("[data-phone-header] button[aria-label='More']").first().click({ timeout: T });
           await page.locator("[data-phone-more]").getByText("Library", { exact: true }).first().click({ timeout: T });
@@ -1380,7 +1425,10 @@ function PHONE_STATES() {
       viewports: vps,
       async run(page) {
         await panel("Browser")(page);
-        const openBtn = page.locator("[data-browser-tab]").getByRole("button", { name: /^Open / }).first();
+        const openBtn = page
+          .locator("[data-browser-tab]")
+          .getByRole("button", { name: /^Open / })
+          .first();
         if (await openBtn.isVisible().catch(() => false)) {
           await openBtn.click({ timeout: T });
           await settle(page, 600);
@@ -1969,8 +2017,8 @@ async function main() {
               (document.querySelector("[data-column]")?.closest(".overflow-y-auto") ?? document.body).appendChild(t);
             });
           }
-          // A window at or below 414px is the phone layout whether or not it is a touch context (`lib/phone.ts`).
-          const rows = vp.touch || vp.width <= 414 ? PHONE_ROW_HEIGHTS : ROW_HEIGHTS;
+          // A window at or below 440px is the phone layout whether or not it is a touch context (`lib/phone.ts`).
+          const rows = vp.touch || vp.width <= 440 ? PHONE_ROW_HEIGHTS : ROW_HEIGHTS;
           const res = await page.evaluate(auditInPage, { SCALE, ROW_HEIGHTS: rows, TOL, ICON_GAP_MIN, allow: ALLOW, rules: pass.rules });
           merged.violations.push(...res.violations);
           for (const [k, v] of Object.entries(res.suppressed)) merged.suppressed[k] = (merged.suppressed[k] ?? 0) + v;

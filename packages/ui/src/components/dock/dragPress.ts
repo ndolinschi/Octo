@@ -3,13 +3,13 @@ import { parseTabId, type TabId } from "../../state/workspace/layout";
 import { clampLeft, insertionIndex, narrowStripDropTarget, toMoveIndex, type Slot } from "../../state/workspace/tabStrip";
 import type { DropTarget, WorkspaceValue } from "../../state/workspace/WorkspaceProvider";
 import { getDrag, setDrag, setSettle, type Rect } from "./dragStore";
-import { MOTION_BASE_MS, MOTION_FAST_MS } from "../../lib/constants";
+import { MOTION_BASE_MS, MOTION_FAST_MS, TOUCH_HOLD_MS } from "../../lib/constants";
 
 /* The pointer part of dragging a tab (decision 25), loaded with the first press (`drag.ts`). It reads the dock's `data-*` drag protocol. */
 
-/** Movement before a press on a tab becomes a drag; touch needs a hold first. */
+/** Movement before a press on a tab becomes a drag; touch needs a hold first, and a finger's jitter is wider (`useTouchHelpers`). */
 const THRESHOLD = 4;
-const TOUCH_HOLD_MS = 250;
+const TOUCH_THRESHOLD = 10;
 /** How far the pointer may leave its own strip (above / below) before the tab detaches. */
 const DETACH = 24;
 /** Inset of a drop zone inside the group body; share of the body's width, either side, that means "split here". */
@@ -162,7 +162,7 @@ export function trackPress(p: Press, ws: WorkspaceValue, tab: TabId, label: stri
   const move = (ev: PointerEvent) => {
     if (ev.pointerId !== pointerId) return;
     if (!dragging) {
-      const far = Math.hypot(ev.clientX - startX, ev.clientY - startY) >= THRESHOLD;
+      const far = Math.hypot(ev.clientX - startX, ev.clientY - startY) >= (touch ? TOUCH_THRESHOLD : THRESHOLD);
       if (!far) return;
       // Touch: a move before the hold is a scroll, not a drag.
       if (touch && performance.now() - pressedAt < TOUCH_HOLD_MS) return end(false);
@@ -188,6 +188,7 @@ export function trackPress(p: Press, ws: WorkspaceValue, tab: TabId, label: stri
     window.removeEventListener("pointercancel", cancel, true);
     window.removeEventListener("keydown", key, true);
     window.removeEventListener("blur", cancel);
+    window.removeEventListener("contextmenu", menu, true);
     body.cursor = "";
     body.userSelect = "";
     delete document.documentElement.dataset.dragging;
@@ -202,6 +203,12 @@ export function trackPress(p: Press, ws: WorkspaceValue, tab: TabId, label: stri
     if (ev.pointerId === pointerId) end(true);
   };
   const cancel = () => end(false);
+  // A long press that opened the menu ends the press; a drag under way does not open one.
+  const menu = (ev: Event) => {
+    if (!dragging) return end(false);
+    ev.preventDefault();
+    ev.stopPropagation();
+  };
   const key = (ev: KeyboardEvent) => {
     if (ev.key !== "Escape" || !dragging) return;
     ev.preventDefault();
@@ -213,4 +220,5 @@ export function trackPress(p: Press, ws: WorkspaceValue, tab: TabId, label: stri
   window.addEventListener("pointercancel", cancel, true);
   window.addEventListener("keydown", key, true);
   window.addEventListener("blur", cancel);
+  window.addEventListener("contextmenu", menu, true);
 }

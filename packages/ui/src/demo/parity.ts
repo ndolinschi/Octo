@@ -23,7 +23,6 @@ import { clone, emit, newId, orchestratorOf, type ProjectRecord } from "./store"
 type Demo = {
   rules: ApprovalRule[];
   approvals: Approval[];
-  plans: Plan[];
   /** Manual compactions: the marker and how many tokens the conversation shrank to (for the context overview). */
   compacted: CompactionMarker[];
   /** `src/stale.ts` changes on disk between a rewind's dry run and its confirmation, once. */
@@ -69,7 +68,7 @@ export function withDemoParity(base: Bridge, records: Map<string, ProjectRecord>
     if (!rec) throw new BridgeError(404, "not_found", "project not found");
     let d = states.get(id);
     if (!d) {
-      d = { rules: [], approvals: [], plans: [], compacted: [], staleSeen: false };
+      d = { rules: [], approvals: [], compacted: [], staleSeen: false };
       states.set(id, d);
     }
     return { rec, d };
@@ -183,7 +182,7 @@ export function withDemoParity(base: Bridge, records: Map<string, ProjectRecord>
 
   /** A plan-mode turn ends with a plan once its script is done. */
   const planWhenDone = (id: string, turnId: number) => {
-    const { rec, d } = demo(id);
+    const { rec } = demo(id);
     let ticks = 0;
     const poll = setInterval(() => {
       if (++ticks > 40) {
@@ -193,7 +192,7 @@ export function withDemoParity(base: Bridge, records: Map<string, ProjectRecord>
       if (rec.turn) return;
       clearInterval(poll);
       const made: Plan = { id: newId("plan"), turn_id: turnId, text: PLAN_TEXT, status: "pending", created_at: iso(), approved_at: null };
-      d.plans.unshift(made);
+      (rec.plans ??= []).unshift(made);
       emit(rec, { type: "plan.created", plan: clone(made) });
     }, 400);
   };
@@ -235,25 +234,24 @@ export function withDemoParity(base: Bridge, records: Map<string, ProjectRecord>
     // B3 — plans
     listPlans: async (id) => {
       await delay();
-      const { d } = demo(id);
-      return clone(d.plans);
+      return clone(demo(id).rec.plans ?? []);
     },
     getLatestPlan: async (id) => {
       await delay();
-      const { d } = demo(id);
-      const latest = d.plans[0];
+      const latest = demo(id).rec.plans?.[0];
       return latest ? clone(latest) : null;
     },
     approvePlan: async (id, planId, opts) => {
       await delay();
-      const { rec, d } = demo(id);
-      const idx = d.plans.findIndex((p) => p.id === planId);
-      const found = idx >= 0 ? d.plans[idx] : undefined;
+      const { rec } = demo(id);
+      const plans = rec.plans ?? [];
+      const idx = plans.findIndex((p) => p.id === planId);
+      const found = idx >= 0 ? plans[idx] : undefined;
       if (!found) throw new BridgeError(404, "not_found", "plan not found");
       if (found.status !== "pending") throw new BridgeError(409, "plan_not_pending", "this plan was already approved");
       if (rec.turn) throw new BridgeError(409, "turn_in_progress", "a turn is running");
       const approved: Plan = { ...found, status: "approved", approved_at: iso() };
-      d.plans[idx] = approved;
+      plans[idx] = approved;
       emit(rec, { type: "plan.approved", plan: clone(approved) });
       const nextMode = opts?.next_mode ?? "default";
       const sent = await startTurn(id, "The plan above is approved. Carry it out.", { mode: nextMode });
@@ -331,7 +329,7 @@ export function withDemoParity(base: Bridge, records: Map<string, ProjectRecord>
       rec.agents = rec.agents.filter((a) => !hidden.has(a.id));
       rec.project.agent_count = rec.agents.length;
       d.compacted = d.compacted.filter((c) => c.upto_message_id < input.message_id);
-      d.plans = d.plans.filter((p) => p.turn_id < input.message_id);
+      rec.plans = (rec.plans ?? []).filter((p) => p.turn_id < input.message_id);
       emit(rec, { type: "conversation.rewound", message_id: input.message_id, request_text: report.request_text });
       contextUpdated(rec);
       return report;

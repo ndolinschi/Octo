@@ -238,7 +238,6 @@ export default function ProcessesTab() {
         name="processes"
         title="Processes"
         className="flex-1"
-        meta={counts.running > 0 ? `${counts.running} running` : undefined}
         lead={<PanelPurpose tool="processes" />}
         notice={problem ? <Notice tone="error">{problem}</Notice> : undefined}
         actions={
@@ -270,6 +269,7 @@ export default function ProcessesTab() {
           <ListDetail
             label="Processes"
             listLabel="Processes"
+            shellBack
             listSemantics="own"
             placeholder="Choose a process to inspect its output."
             selected={picked?.key ?? null}
@@ -333,7 +333,7 @@ export default function ProcessesTab() {
               shown.length === 0 ? (
                 <PanelEmpty>{query.trim() ? `No process matches "${query.trim()}".` : "No processes in this state."}</PanelEmpty>
               ) : (
-                <ul ref={listRef} aria-label="Processes" className="flex flex-col gap-1.5">
+                <ul ref={listRef} aria-label="Processes" className="@container/plist flex flex-col gap-1.5">
                   {shown.map((item) => (
                     <li key={item.key}>
                       <ProcessRow
@@ -421,7 +421,8 @@ function ProcessRow(props: {
       title={name}
       meta={
         pid !== undefined ? (
-          <span className="font-mono tabular-nums">PID {pid}</span>
+          // A narrow list on touch has no room beside the row's actions: no PID rather than "PID 4…" (the detail has it).
+          <span className="font-mono tabular-nums touch:@max-xs/plist:hidden">PID {pid}</span>
         ) : item.kind === "command" && item.run.duration_ms > 0 ? (
           <span className="tabular-nums">{durationText(item.run.duration_ms)}</span>
         ) : (

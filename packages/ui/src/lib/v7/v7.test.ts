@@ -15,6 +15,7 @@ import {
   resolutionLabel,
   shouldPruneCompleted,
   turnScopeLabel,
+  planNextModes,
 } from "./approval";
 import { answeredLine, SECRET_MIN_BYTES, utf8Length } from "./form";
 import { queueLine, queueSummary, queueView, withoutQueued } from "./queue";
@@ -156,7 +157,31 @@ test("changes: revert newest first, net diff from first before to last after", (
   assert.deepEqual(netDiff({ kind: "created", note: "" }, detail({ before: null }), detail({ after: "x" })), { before: "", after: "x" });
   assert.deepEqual(netDiff({ kind: "modified", note: "too_large" }, detail({ diff_available: false }), detail({})), {
     unavailable: "Too large to diff (over 2 MB).",
+    revertable: true,
   });
+});
+
+test("changes: without a diff, revert is offered only where the earlier content was kept (or the file is new)", () => {
+  const gone = detail({ before: null, after: null, diff_available: false });
+  const revertable = (kind: "modified" | "created", note: "binary" | "too_large" | "no_preimage" | "pruned", first = gone) => {
+    const d = netDiff({ kind, note }, first, first);
+    return "revertable" in d && d.revertable;
+  };
+  for (const note of ["binary", "too_large", "no_preimage", "pruned"] as const) assert.equal(revertable("modified", note), false, note);
+  // A text file that became binary: the earlier text was kept.
+  assert.equal(revertable("modified", "binary", detail({ before: "text", after: null, diff_available: false })), true);
+  assert.equal(revertable("created", "binary", detail({ ...gone, kind: "created" })), true);
+});
+
+test("changes: a binary file created and then changed in one request cannot be reverted; one created change can", () => {
+  const gone = { before: null, after: null, diff_available: false };
+  const created = detail({ ...gone, kind: "created", note: "binary" });
+  const revertable = (last: typeof created) => {
+    const d = netDiff({ kind: "created", note: "binary" }, created, last);
+    return "revertable" in d && d.revertable;
+  };
+  assert.equal(revertable(detail({ ...gone, note: "no_preimage" })), false);
+  assert.equal(revertable(created), true);
 });
 
 test("changes: 409s become a next step; sources and layout", () => {
@@ -179,7 +204,7 @@ test("changes: a turn whose request is not loaded is an earlier request with the
   assert.equal(earlierRequestLabel({ files: [] }, now), "Earlier request");
   assert.equal(earlierRequestLabel({ files: [at("")] } as never, now), "Earlier request");
   const label = earlierRequestLabel({ files: [at("2026-11-13T10:05:00"), at("2026-11-13T09:30:00")] } as never, now);
-  assert.match(label, /^Earlier request · Today 9:30/);
+  assert.match(label, /^Today 9:30.* · earlier$/);
 });
 
 test("approvalCaption: memory approval falls back cleanly and preserves title", () => {
@@ -248,4 +273,11 @@ test("shouldPruneCompleted & pruneCompleted: clear resolved/closed cards on new 
 
   const items = [{ id: "in_done" }, { id: "in_pending" }, { id: "in_closed" }];
   assert.deepEqual(pruneCompleted(items, { in_done: { status: "submitted" }, in_closed: { status: "cancelled" } }), [{ id: "in_pending" }]);
+});
+
+test("a plan's filled approval is the project's own permission level (D13)", () => {
+  assert.equal(planNextModes("supervised")[0], "default");
+  assert.equal(planNextModes(undefined)[0], "default");
+  assert.equal(planNextModes("accept_edits")[0], "accept_edits");
+  assert.equal(planNextModes("full")[0], "accept_edits");
 });

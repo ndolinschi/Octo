@@ -1,3 +1,5 @@
+import { useHost } from "../../state/host";
+import { deviceMayWorkspace } from "../../lib/remoteDevice";
 import type { ContextBreakdown, ContextOverview } from "@octo/agent-client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { cn } from "../../lib/cn";
@@ -69,7 +71,7 @@ export function ContextPopover(props: {
   const sourceNote = contextSourceNote(view);
   const meterRows = contextMeterRows(view);
   const cache = cacheLine(view);
-  const compact = bridge.compactNow;
+  const compact = deviceMayWorkspace(useHost().remoteDevice) ? bridge.compactNow : undefined;
   return (
     <Popover anchor={props.anchor} label="Context" side="top" align="end" onClose={props.onClose} className="w-[min(340px,calc(100vw-24px))]">
       <div className="flex min-h-0 flex-col gap-3 overflow-y-auto p-3 text-sm">
@@ -91,7 +93,7 @@ export function ContextPopover(props: {
               aria-valuemin={0}
               aria-valuemax={100}
               aria-valuenow={view.usedPercent ?? 0}
-              className="flex h-1.5 overflow-hidden rounded-full bg-line"
+              className="flex h-1.5 shrink-0 overflow-hidden rounded-full bg-line"
             >
               {meterRows.map((r) => (
                 <span key={r.id} className={cn("h-full", contextKey(r).segment)} style={{ width: `${r.percent}%` }} />
@@ -115,43 +117,44 @@ export function ContextPopover(props: {
           </p>
         )}
         {cache && <p className="text-xs text-fg-3">{cache}</p>}
+      </div>
+      {/* Outside the scroller: the popover is capped, and "Compact now" adds a line. */}
+      <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-line p-3 text-sm">
         {note && (
-          <p role="status" className="text-xs text-fg-2">
+          <p role="status" className="w-full text-xs text-fg-2">
             {note}
           </p>
         )}
-        <div className="flex flex-wrap items-center gap-2">
-          {compact && canCompactContext(view) && (
-            <Button
-              size="sm"
-              variant="secondary"
-              loading={compacting}
-              onClick={() => {
-                setCompacting(true);
-                setNote(null);
-                compact.call(bridge, projectId).then(
-                  (result) => {
-                    if (!mounted.current) return;
-                    setCompacting(false);
-                    // The marker in the transcript comes with `agent.compacted`; the numbers with `context.updated`.
-                    setNote(compactedLine(result));
-                    load();
-                  },
-                  (e: unknown) => {
-                    if (!mounted.current) return;
-                    setCompacting(false);
-                    setNote(compactError(errorCode(e)) ?? `Could not compact: ${errorMessage(e).replace(/\.$/, "")}.`);
-                  },
-                );
-              }}
-            >
-              Compact now
-            </Button>
-          )}
-          <Button size="sm" variant="quiet" className="-mr-2 ml-auto" onClick={props.onOpenDetails}>
-            Open context details
+        {compact && canCompactContext(view) && (
+          <Button
+            size="sm"
+            variant="secondary"
+            loading={compacting}
+            onClick={() => {
+              setCompacting(true);
+              setNote(null);
+              compact.call(bridge, projectId).then(
+                (result) => {
+                  if (!mounted.current) return;
+                  setCompacting(false);
+                  // The marker in the transcript comes with `agent.compacted`; the numbers with `context.updated`.
+                  setNote(compactedLine(result));
+                  load();
+                },
+                (e: unknown) => {
+                  if (!mounted.current) return;
+                  setCompacting(false);
+                  setNote(compactError(errorCode(e)) ?? `Could not compact: ${errorMessage(e).replace(/\.$/, "")}.`);
+                },
+              );
+            }}
+          >
+            Compact now
           </Button>
-        </div>
+        )}
+        <Button size="sm" variant="quiet" className="-mr-2 ml-auto" onClick={props.onOpenDetails}>
+          Open context details
+        </Button>
       </div>
     </Popover>
   );

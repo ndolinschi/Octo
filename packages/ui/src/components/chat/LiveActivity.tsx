@@ -8,8 +8,7 @@ import { useAnimationGate } from "./useAnimationGate";
 
 /**
  * The activity line (decision 55 a): what the agent is doing now — "Thinking…", "Reading src/x.ts", "Running `pnpm
- * test`", "Still working — no output from Claude Code yet" — with the timer, and the shimmer of decision 45 b while the
- * conversation is watched. Labels come from `agent.activity`, else from the transcript (the running tool row).
+ * test`", "Still working — no output from Claude Code yet" — with the timer. The ring is the one thing that moves (decision 103). Labels come from `agent.activity`, else from the transcript (the running tool row).
  */
 export function ActivityLine({
   agentId,
@@ -70,22 +69,7 @@ export function ActivityLine({
   );
   return (
     <div ref={ref} data-activity={line.kind} data-paused={paused || undefined} className="tabular-nums">
-      <ActivityRow
-        state="running"
-        verb={
-          watched ? (
-            <span className="octo-shimmer" title={line.label}>
-              {text}
-              <span aria-hidden className="octo-shimmer-sweep">
-                <span className="octo-shimmer-text">{text}</span>
-              </span>
-            </span>
-          ) : (
-            <span title={line.label}>{text}</span>
-          )
-        }
-        duration={startedAt !== null ? now - startedAt : null}
-      />
+      <ActivityRow state="running" still={paused} verb={<span title={line.label}>{text}</span>} duration={startedAt !== null ? now - startedAt : null} />
     </div>
   );
 }

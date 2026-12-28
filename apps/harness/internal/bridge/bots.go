@@ -183,6 +183,7 @@ func (s *Server) getBotThread(w http.ResponseWriter, r *http.Request) {
 		writeBotsErr(w, err)
 		return
 	}
+	thread.Approvals = approvalsFor(r.Context(), thread.Approvals)
 	writeJSON(w, http.StatusOK, thread)
 }
 

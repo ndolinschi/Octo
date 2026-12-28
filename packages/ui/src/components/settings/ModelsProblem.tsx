@@ -47,7 +47,7 @@ export function ModelsProblem(props: { list: ProviderList; values: readonly stri
     );
   }
   const names = [...new Set(stuck.map((v) => chipLabel(v, list)))];
-  // One line with its action: the rows below name each model ("… (not available)"), so several are counted here, not listed.
+  // One line with its action: the rows below name each model ("Not available: …"), so several are counted here, not listed.
   const subject = names.length > 1 ? `${String(names.length)} models` : (names[0] ?? "A model");
   const needAgent = stuck.find((v) => v.startsWith("acp:"));
   const sentence = needAgent

@@ -2,6 +2,8 @@ import type { Project, ProjectSummary } from "@octo/agent-client";
 import { FolderGit2, GitBranch } from "lucide-react";
 import { lazy, memo, Suspense, useRef } from "react";
 import { branchLabel, branchTitle } from "../../lib/branches";
+import { mayChangeProject } from "../../lib/remoteDevice";
+import { useHost } from "../../state/host";
 import { Chip } from "../primitives/Chip";
 import { Glyph } from "../primitives/Glyph";
 import { Presence } from "../primitives/Presence";
@@ -29,6 +31,7 @@ export const ComposerProjectBar = memo(function ComposerProjectBar(props: {
   const projectBtn = useRef<HTMLButtonElement>(null);
   const wsBtn = useRef<HTMLButtonElement>(null);
   const bar = useComposerProjectBar(props);
+  const mayChange = mayChangeProject(useHost().remoteDevice);
   const hasRef = bar.worktreeLabel !== null || Boolean(bar.repo) || (!bar.hasBranchesApi && bar.canMove);
 
   return (
@@ -131,7 +134,7 @@ export const ComposerProjectBar = memo(function ComposerProjectBar(props: {
               currentId={props.project.id}
               disabled={bar.switching}
               onSelect={(id) => void bar.switchProject(id)}
-              onOpenSettings={bar.openProjectSettings}
+              onOpenSettings={mayChange ? bar.openProjectSettings : undefined}
               onClose={() => bar.setProjectPickerOpen(false)}
             />
           </Suspense>

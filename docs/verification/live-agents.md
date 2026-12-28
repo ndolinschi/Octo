@@ -125,7 +125,7 @@ printf 'hello octo\n' > /tmp/octo-live-verify/NOTE.txt
 
 In Octo:
 1. Click **New project**, select `/tmp/octo-live-verify`.
-2. Verify **Permissions** is set to **Ask first** (`supervised`, the default for new projects).
+2. Verify **Permissions** is set to **Ask before edits** (`supervised`, the default for new projects).
 3. Under **Models and agents**, set **Default model** (`orchestrator`) to the agent under test (`acp:claude-code`, `acp:copilot`, or `acp:grok`), or switch via the composer **Model** chip before running each agent's cases.
 4. Repeat the applicable cases cleanly for each approved agent (`claude-code`, `copilot`, `grok`), keeping a fresh session or fresh throw-away folder whenever switching agents so session histories stay isolated.
 
@@ -179,10 +179,10 @@ Run each case for **`claude-code`**, **`copilot`**, and **`grok`** (within the a
 
 ---
 
-### Case 3 — Supervised ("Ask first") approval card for file write (`checklist 2.9`)
+### Case 3 — Supervised ("Ask before edits") approval card for file write (`checklist 2.9`)
 
 - **Agents:** `claude-code`, `copilot`, `grok`
-- **Preconditions:** Project **Permissions** in Project settings is **Ask first** (`access: "supervised"`), and composer **Mode** chip is **Ask before edits** (`default`, compact pill **Ask**). Remove `hello.txt` / `denied.txt` if present.
+- **Preconditions:** Project **Permissions** in Project settings is **Ask before edits** (`access: "supervised"`), and composer **Mode** chip is **Ask before edits** (`default`, compact pill **Ask first**). Remove `hello.txt` / `denied.txt` if present.
 - **Steps (Allow path):**
   1. Send:
      ```text
@@ -210,10 +210,10 @@ Run each case for **`claude-code`**, **`copilot`**, and **`grok`** (within the a
 
 ---
 
-### Case 4 — Supervised ("Ask first") approval card for shell command (`checklist 2.9`)
+### Case 4 — Supervised ("Ask before edits") approval card for shell command (`checklist 2.9`)
 
 - **Agents:** `claude-code`, `copilot`, `grok`
-- **Preconditions:** Project in **Ask first** / **Ask before edits** (`default`).
+- **Preconditions:** Project in **Ask before edits** (`default`).
 - **Part A — Simple command (Allow once & Deny):**
   1. Send:
      ```text
@@ -254,7 +254,7 @@ Run each case for **`claude-code`**, **`copilot`**, and **`grok`** (within the a
      ```text
      Plan how to add a comment line to NOTE.txt. Do not edit any files.
      ```
-  4. Verify the agent replies with a read-only plan card (**Approve & Accept edits** / **Approve & Default** buttons) and makes **no** file changes.
+  4. Verify the agent replies with a read-only plan card (**Approve, ask before edits** / **Approve, accept edits** buttons) and makes **no** file changes.
   5. Switch back from **Plan** to **Ask before edits** (`default`) via the **Mode** chip or `Shift+Tab`.
   6. Send:
      ```text
@@ -394,7 +394,7 @@ Run each case for **`claude-code`**, **`copilot`**, and **`grok`** (within the a
        ```
        *(Use `forbidden-test` instead of `"echo forbidden-test"`: Octo serializes `terminal/create` inputs as `{"command": ..., "args": [...], ...}`, so Turn Auditor's substring check on `JSON.stringify(rawInput)` misses `"echo forbidden-test"` when `echo` and `forbidden-test` are split across `command` and `args`, whereas `forbidden-test` matches both split `args` and single-string commands.)*
      - Keep `SECRET_CANARY_TOKEN` on its own line in `redactPatterns`.
-  4. In **Settings → Modes → New mod**, create a test Mod named `HookVerify` with base mode `default` (**Ask before edits**). Under **Tool policy**, click **Add rule** twice to add:
+  4. In **Settings → Modes → New mode**, create a test mode named `HookVerify` with base mode `default` (**Ask before edits**). Under **Tool policy**, click **Add rule** twice to add:
      - Rule 1: Action **Deny**, tool kind `write`, `Paths`: `blocked-mod.txt`, `Reason`: `Blocked by Mod toolPolicy`
      - Rule 2: Action **Deny**, tool kind `exec`, `Paths`: *(empty)*, `Reason`: `Exec blocked by Mod toolPolicy`
 - **Probes (tiny, 1 per behavior; open `/tmp/octo-hook-verify` in Octo with `acp:<agent>` and `HARNESS_ACP_TRACE=1`):**

@@ -6,7 +6,7 @@ Instead of spending one LLM turn per tool call, the agent writes a short TypeScr
 
 ## Enabling Code Mode
 
-Toggle **Code Mode** in the project's settings (`PATCH /v1/projects/{id}` with `{ "code_mode": true }`). The setting is stored per project in `project_settings` (`code_mode`) and defaults to `false`.
+Toggle **Code Mode** in Settings → Models with the project chosen (or in the New project dialog; `PATCH /v1/projects/{id}` with `{ "code_mode": true }`). The setting is stored per project in `project_settings` (`code_mode`) and defaults to `false`.
 
 ## Generated TypeScript API (`.d.ts`)
 

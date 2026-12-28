@@ -1,3 +1,4 @@
+import { reducedMotion } from "../../lib/motion";
 import type * as Monaco from "monaco-editor";
 import { lazy, memo, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { FilePosition } from "../../lib/files";
@@ -135,7 +136,7 @@ export const CodeEditor = memo(function CodeEditor(props: {
     const monaco: MonacoApi = mod.monaco;
     buffers.attach(monaco);
     onMonaco.current(mod);
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const reduced = reducedMotion();
     const touch = window.matchMedia("(pointer: coarse)").matches || document.documentElement.hasAttribute("data-ios");
     // Hover, suggest and peek widgets live in a layer on <body> above the app (fixed positions), so the
     // tree column, the breadcrumb row and the panel's clipping can never cut them or slide over them.

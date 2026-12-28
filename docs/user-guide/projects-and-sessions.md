@@ -11,7 +11,7 @@ a budget and a list of commands. It is not a copy of your files: the agent works
   stay apart in lists (the part that differs is kept: "product-co…management-system" and "product-co…facade-service"); the full
   name is in the tooltip. The status bar says "2 folders" and lists them in its tooltip. An agent's own session starts in the
   project's first folder, and file access is confined to the project's folders.
-- **Project settings** (the project's "⋯" menu): name, folders, permission level, models, budget, the **Always allowed** list,
+- **Project settings** (the project's "⋯" menu): name, folders, permission level, budget, a link to its models in Settings, the **Always allowed** list,
   commands. Changes apply from the next request.
 - **Delete project…** removes the project's history from Octo. It does **not** touch the files in your folders.
   See [Privacy and data](privacy-and-data.md#delete-things).
@@ -33,6 +33,7 @@ A **session** is one conversation with an agent in a project. A project has as m
 - **Default session.** The default is where a message goes when no session is named. **Make default** (the session's menu)
   changes it. You cannot archive or delete the default one, or one that is running.
 - **Rename, archive, delete.** Deleting a session removes its conversation from Octo; what you wrote to Memory about it stays.
+  Archiving only takes a session out of the sidebar: **Undo** right after (in a narrow window or on a phone, open the menu again: it is at the bottom), or find it in Ctrl+K (marked "Archived").
   **Settings → Privacy and data → Delete all sessions** removes every session of every project.
 - **`/clear`** starts a new session that carries a short summary (at most about 600 tokens) of the old one. The old session is
   kept whole and can be opened and continued.
