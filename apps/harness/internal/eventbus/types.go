@@ -23,6 +23,7 @@ const (
 	TopicTurnStarted        = "harness.turn.started"
 	TopicStreamChunk        = "harness.stream.chunk"
 	TopicToolExecuted       = "harness.tool.executed"
+	TopicToolBlocked        = "harness.tool.blocked"
 	TopicTurnCompleted      = "harness.turn.completed"
 )
 
