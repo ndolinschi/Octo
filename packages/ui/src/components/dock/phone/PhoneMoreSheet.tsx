@@ -129,7 +129,7 @@ export default function PhoneMoreSheet(props: { active: TabId; tabs: TabId[]; se
   const ref = parseTab(props.active);
   const purpose = ref?.kind === "tool" ? TOOL_PURPOSE[ref.tool] : null;
   const others = (projects ?? []).filter((p) => p.status === "running" && p.id !== projectId).length;
-  const working = workingText(others);
+  const working = workingText(others, "project");
   return (
     <Sheet label="More" onClose={props.onClose}>
       <div data-phone-more className="flex flex-col pb-2">

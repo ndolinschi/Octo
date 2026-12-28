@@ -12,9 +12,9 @@ export function changedText(n: number): string {
   return `${n} changed ${n === 1 ? "file" : "files"}`;
 }
 
-/** Projects with an agent at work: "1 project working" / "3 projects working" (the unit said: the count is of projects); null when none (the item is not shown). */
-export function workingText(projectsRunning: number): string | null {
-  return projectsRunning > 0 ? `${projectsRunning} ${projectsRunning === 1 ? "project" : "projects"} working` : null;
+/** What is at work, its unit said: "5 sessions working", "1 project working"; null when none (the item is not shown). */
+export function workingText(n: number, unit: "session" | "project"): string | null {
+  return n > 0 ? `${n} ${unit}${n === 1 ? "" : "s"} working` : null;
 }
 
 /** UX-03: a project whose agent waits for the person (an approval, a form) is not counted as working: waiting wins. */

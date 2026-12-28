@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { connectionText, waitingText, workingCount, workingText } from "../../lib/statusBar";
 import { PREFS, sidebarViewCodec, usePref } from "../../lib/storage";
-import { needsYouCount } from "../../lib/triage";
+import { needsYouCount, workingSessions } from "../../lib/triage";
 import { useApp } from "../../state/app";
 import { useBotsNeedingYou } from "../../state/botTabs";
 import { useHost } from "../../state/host";
@@ -16,7 +16,7 @@ import { StatusButton } from "./StatusButton";
 /**
  * Decision 73: one quiet 24px row at the bottom of the window, at most five items, each a button. The open project fills the
  * left end (its folder, its changed files) and the budget (`ProjectStatus`); this row itself shows what needs the person and
- * the projects whose agents are working (both open Home, which lists them) and the connection, only when it is not fine. Nothing moves unless something is
+ * the sessions at work (both open Home, which lists them) and the connection, only when it is not fine. Nothing moves unless something is
  * in progress (decision 76): the one glyph that turns is the working item's. Hidden below 600px of window height.
  */
 export function StatusBar(props: { home: boolean; startRef(el: HTMLElement | null): void; endRef(el: HTMLElement | null): void }) {
@@ -32,9 +32,11 @@ export function StatusBar(props: { home: boolean; startRef(el: HTMLElement | nul
     if (byProjects) return [...orchestrators.values()].filter((s) => s.kind === "needs").length;
     return index.loaded ? needsYouCount(index.all, projects ?? []) : 0;
   }, [byProjects, orchestrators, index, projects]);
-  const busy = useMemo(() => workingCount(projects), [projects]);
+  const working = useMemo(() => {
+    if (byProjects) return workingText(workingCount(projects), "project");
+    return index.loaded ? workingText(workingSessions(index.all), "session") : null;
+  }, [byProjects, index, projects]);
   // Home lists them itself (its tiles): the items would only repeat it.
-  const working = props.home ? null : workingText(busy);
   const waiting = props.home ? null : waitingText(needs + bots);
   const connection = connectionText(health, cause);
   return (
@@ -56,8 +58,8 @@ export function StatusBar(props: { home: boolean; startRef(el: HTMLElement | nul
             <span className="truncate">{waiting}</span>
           </StatusButton>
         )}
-        {working && (
-          <StatusButton className="min-w-0 shrink overflow-hidden" title="Agents are working. Show the projects." onClick={() => navigate(null)}>
+        {working && !props.home && (
+          <StatusButton className="min-w-0 shrink overflow-hidden" title="Agents are working. Show Home." onClick={() => navigate(null)}>
             <StateGlyph state="working" />
             <span className="truncate">{working}</span>
           </StatusButton>

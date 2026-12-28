@@ -279,7 +279,8 @@ Other agent apps are a yardstick for care, not a source of layout. What makes a 
 - **Lagoon means live, or yours to move.** `accent`, `primary` and `focus` are one colour: the working ring, the one filled
   button, the field in use. Never decoration; `ok`, `warn` and `err` keep their meanings.
 - **The ring is how Octo moves.** While work runs, the arc goes round in eight even reaches. When it ends in front of the reader,
-  the arc closes into a full ring and gives way to the next mark (`RingClose`). Text never shimmers.
+  the arc closes into a full ring and gives way to the next mark (`RingClose`). Text never shimmers. Home lists work and stays still:
+  its rings do not turn, the sidebar's and the status bar's do.
 - **Things keep their identity.** A request rises from the composer to its place, the round button turns from Send to Stop, a
   segment's fill glides to the chosen one. Each runs once, for an act of the person or the end of work, never on opening a screen.
 

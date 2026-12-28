@@ -1134,6 +1134,16 @@
   }
 }
 
+/* Reduced motion: no wait for a ring that does not close, the mark is there at once. */
+:root[data-motion="reduced"] [data-closing] > svg:not(.octo-ring-close) {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-closing] > svg:not(.octo-ring-close) {
+    animation: none;
+  }
+}
+
 /* Decision 101 b: a run without a plan has no denominator, so its current step is an indeterminate mark: a short accent
    segment that travels the track while the agent works (motion only while something is in progress, decision 76). Under
    reduced motion it stands still at the start: "working, extent unknown", never a fill level. */

@@ -1,3 +1,4 @@
+import { reducedMotion } from "../../lib/motion";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { MOTION_FAST_MS } from "../../lib/constants";
 
@@ -11,7 +12,7 @@ const EXIT_MS = MOTION_FAST_MS;
 function instantExit(): boolean {
   if (typeof document === "undefined") return false;
   if (document.documentElement.dataset.input === "keyboard") return true;
-  return typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  return reducedMotion();
 }
 
 /**
