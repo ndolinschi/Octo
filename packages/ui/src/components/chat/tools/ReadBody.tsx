@@ -1,10 +1,9 @@
 import { useState } from "react";
-import { cn } from "../../../lib/cn";
 import { isAgentPlanPath } from "../../../lib/planTitle";
 import { isAbsolutePath } from "../../../lib/toolsMore";
 import { splitLines, type ReadTarget } from "../../../lib/toolView";
 import { useOptionalCode } from "../../../state/code";
-import { BodyFrame, INSET, TextAction, useOpenAt, type RawCall } from "./parts";
+import { BodyFrame, TextAction, ToolFailure, useOpenAt, type RawCall } from "./parts";
 
 /** At most this many lines of a read's content are drawn when shown (the editor has the rest). */
 const CONTENT_CAP = 400;
@@ -51,7 +50,7 @@ export function ReadBody({ target, content, failed, raw }: { target: ReadTarget;
     >
       {(failed || show) && (
         <>
-          {failed && <p className={cn(INSET, "text-err")}>{failed}</p>}
+          {failed && <ToolFailure>{failed}</ToolFailure>}
           {show && (
             <pre className="max-h-80 overflow-auto px-3 py-2 font-mono leading-5 whitespace-pre text-fg-2">
               {lines.slice(0, CONTENT_CAP).join("\n")}

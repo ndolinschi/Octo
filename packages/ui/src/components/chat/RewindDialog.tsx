@@ -7,6 +7,7 @@ import { useAppBridge } from "../../state/app";
 import { useProject } from "../../state/project";
 import { Button } from "../primitives/Button";
 import { Dialog } from "../primitives/Dialog";
+import { Notice } from "../primitives/Notice";
 import { Spinner } from "../primitives/Status";
 
 /** Rows of files listed before "and N more". */
@@ -99,9 +100,9 @@ export function RewindDialog(props: {
           </p>
         )}
         {phase.kind === "error" && (
-          <p role="alert" className="text-err">
+          <Notice tone="error" form="block">
             {phase.message}
-          </p>
+          </Notice>
         )}
         {report && (
           <>
@@ -122,8 +123,10 @@ export function RewindDialog(props: {
               </ul>
             )}
             {blocked && (
-              <div role="alert" data-rewind-conflicts className="flex flex-col gap-1.5">
-                <p className="text-err">Nothing was changed. These files block the restore:</p>
+              <div data-rewind-conflicts className="flex flex-col gap-2">
+                <Notice tone="error" form="line" role="none">
+                  Nothing was changed. These files block the restore:
+                </Notice>
                 <ul className="flex flex-col">
                   {report.conflicts.map((c) => (
                     <li key={`${c.folder}/${c.path}`} className="min-w-0">
@@ -134,7 +137,7 @@ export function RewindDialog(props: {
                     </li>
                   ))}
                 </ul>
-                <p className="text-fg-3">Save or undo those changes yourself, then restore again.</p>
+                <p className="text-sm text-fg-2">Save or undo those changes yourself, then restore again.</p>
               </div>
             )}
             {report.acp_session_reset && !blocked && <p className="text-fg-3">{ACP_RESET_NOTE}</p>}

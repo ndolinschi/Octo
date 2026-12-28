@@ -13,6 +13,7 @@ import { useSessionScope } from "../../../state/session";
 import { useOptionalWorkspaceActions } from "../../../state/workspace/WorkspaceProvider";
 import { requestChangesFocus } from "../../../lib/changesFocus";
 import { Button } from "../../primitives/Button";
+import { Notice } from "../../primitives/Notice";
 
 /*
  * retest3 G1 (toolpolish): the pieces every tool body shares. The row above a body is its header (the verb, the file or command,
@@ -91,6 +92,18 @@ export function TextAction(props: { onClick(): void; children: ReactNode; title?
     >
       {props.children}
     </Button>
+  );
+}
+
+/** One failed tool result inside a body frame: the shared error line (decision 90), on the frame inset. */
+export function ToolFailure(props: { children: ReactNode; bordered?: boolean; /** Announce as a live alert (default off for history). */ live?: boolean }) {
+  const live = props.live === true;
+  return (
+    <div className={cn(INSET, props.bordered && "border-t border-line")}>
+      <Notice tone="error" form="line" role={live ? "alert" : "none"}>
+        {props.children}
+      </Notice>
+    </div>
   );
 }
 
