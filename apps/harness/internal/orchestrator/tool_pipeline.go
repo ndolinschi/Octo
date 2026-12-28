@@ -171,6 +171,16 @@ func (inv *runtimeToolInvoker) Invoke(ctx context.Context, req middleware.ToolCa
 		return middleware.ToolCallOutcome{}, err
 	}
 	if before.aborted {
+		rt := inv.rt
+		if rt != nil && rt.o != nil {
+			rawIn := normalizeJSONInput(req.Input)
+			redactedIn := json.RawMessage(rt.safeRedactBytes(rawIn))
+			tid := int64(0)
+			if rt.turnID != 0 {
+				tid = rt.turnID
+			}
+			rt.o.emitToolBlockedNormalized(req.ProjectID, req.SessionID, tid, req.AgentID, req.ToolUseID, before.identity, req.Mode, redactedIn, before.abortReason, req.Source)
+		}
 		return middleware.ToolCallOutcome{
 			Output:      before.abortReason,
 			IsError:     true,

@@ -5,6 +5,7 @@
 
 import type { BridgeError } from "./client";
 import type { ModeSpec } from "./typesModes";
+import type { BlockedToolCall } from "./typesToolGuard";
 
 export type ExtensionSlotName = "sidebar.section" | "header.actions" | "chat.tool.result" | "chat.turn.footer" | "dock.panel" | "settings.plugin";
 
@@ -178,6 +179,9 @@ export type HarnessToolExecutedPayload = {
   [key: string]: unknown;
 };
 
+/** Payload of `harness.tool.blocked` on the extensions event stream. */
+export type HarnessToolBlockedPayload = BlockedToolCall;
+
 export type HarnessTurnCompletedPayload = {
   turnId?: number;
   agentId?: string;
@@ -200,6 +204,7 @@ export type PluginEventEnvelope =
   | PluginEventBase<"harness.turn.started", HarnessTurnStartedPayload>
   | PluginEventBase<"harness.stream.chunk", HarnessStreamChunkPayload>
   | PluginEventBase<"harness.tool.executed", HarnessToolExecutedPayload>
+  | PluginEventBase<"harness.tool.blocked", HarnessToolBlockedPayload>
   | PluginEventBase<"harness.turn.completed", HarnessTurnCompletedPayload>
   | PluginEventBase<`ext.${string}`, unknown>;
 
@@ -217,6 +222,7 @@ export const CORE_PLUGIN_EVENT_TYPES = [
   "harness.turn.started",
   "harness.stream.chunk",
   "harness.tool.executed",
+  "harness.tool.blocked",
   "harness.turn.completed",
 ] as const;
 
