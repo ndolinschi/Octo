@@ -186,7 +186,7 @@ impl CompositionSession {
         let topic_similarity_drop = input.topic_similarity_drop;
         let upcoming_tool_tokens = input.upcoming_tool_tokens;
         let ml = l1.signal.clone();
-        self.step_count += 1;
+        self.step_count = self.step_count.saturating_add(1);
         let turn_index = self.step_count;
         let prompt_prefix_tokens =
             short_session_prompt_prefix_tokens(self.sm.live_context_tokens, tel.tokens_in);
