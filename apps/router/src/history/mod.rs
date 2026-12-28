@@ -24,8 +24,9 @@ pub use call::{CallObserve, DecisionRow, FinishedCall};
 pub use call_kind::CallKind;
 pub use call_provider::CallProvider;
 pub use cost::{
-    blended_cost_micros, estimate_ratio, estimate_warn_due, resolve_cost, utc_date, utc_timestamp,
-    warn_estimate_ratio, CostSource, LivePrices, ModelPrice, PriceSource, PriceTable, ResolvedCost,
+    blended_cost_micros, cache_aware_session_cost_micros, estimate_ratio, estimate_warn_due,
+    resolve_cost, utc_date, utc_timestamp, warn_estimate_ratio, CacheAwareSessionCostInput,
+    CostSource, LivePrices, ModelPrice, PriceSource, PriceTable, ResolvedCost,
 };
 pub use delegations::{
     all_delegations, estimate_tokens, session_calls_cost, session_outcome, DelegationInsert,
