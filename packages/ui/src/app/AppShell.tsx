@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { cn } from "../lib/cn";
 const NOOP_LOST = () => undefined;
-import { loadPref, PREFS, sidebarViewCodec } from "../lib/storage";
+import { PREFS, sidebarViewCodec, usePref } from "../lib/storage";
 import { useEscape, useMediaQuery } from "../lib/hooks";
 import { palette as paletteGate } from "../lib/typeahead";
 import { visibleComposer } from "../lib/focus";
@@ -147,13 +147,8 @@ function Shell() {
   const botRoute = useBotRoute();
   const hasBots = useHasBotTabs(botRoute !== null);
   const botRouteKey = botRoute === null ? null : (botRoute.botId ?? "");
-  // Decision 96: what the sidebar lists (Settings → General); read again whenever the settings page opens or closes (the
-  // sidebar is hidden while it is open).
-  const inSettings = settings !== null;
-  const view = useMemo(() => {
-    void inSettings;
-    return loadPref(PREFS.sidebarView, sidebarViewCodec);
-  }, [inSettings]);
+  // Decision 96: what the sidebar lists (Settings → General).
+  const view = usePref(PREFS.sidebarView, sidebarViewCodec);
   const beforeSettings = useRef("#/");
   // The project open in the app, kept while Settings is on screen (its route has no project): Models opens its project tab on it.
   const [openProject, setOpenProject] = useState<string | null>(route.projectId);

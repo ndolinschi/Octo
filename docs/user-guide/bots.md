@@ -17,7 +17,7 @@ Bots delegate work to each other through structured **handoffs** (`title`, `brie
 
 1. Open **Settings → Bots** (`#/settings/bots`), or click the **+** button in the sidebar's **Bots** section.
 2. Turn **Bots** on (if disabled) and create your first Hub bot—Octo can bootstrap a default Hub or create any bot from a starter template (*Workspace Hub*, *PR & QA Maintainer*, *Release Watch*, *Computer Admin*).
-3. Configure each bot's **Name**, **Role** (`Hub` or `Spoke`), **Charter**, **Avatar**, **Model**, **Access mode** (`Ask first` / `Accept edits` / `Full`), **Unattended policy** (`Draft only` / `Ask first` / `Autopilot`), and **Linked projects**.
+3. Configure each bot's **Name**, **Role** (`Hub` or `Spoke`), **Charter**, **Avatar**, **Model**, **Access mode** (`Ask before edits` / `Accept edits` / `Bypass permissions`), **Unattended policy** (`Draft only` / `Ask before edits` / `Autopilot`), and **Linked projects**.
 4. In **Settings → Bots**, you can also manage reusable **Bot skills** (shared playbooks), toggle Hub-and-Spoke delegation, adjust concurrency and hourly routine rate limits, and inspect the **Shared Computer** workspace.
 
 ## Sidebar and Bots Workspace
@@ -51,8 +51,8 @@ Switch the inspector to **Library** to browse artifacts saved by the bot:
 
 ## Safety and guardrails
 
-- **Access mode:** A bot's Permissions (`Ask first` / `Accept edits` / `Allow all`) decide which of its actions wait for your approval.
-- **Unattended routine policy:** Scheduled, webhook, and event runs default to `draft_only`, which runs read-only: the bot can look things up, reply with a draft, and publish it to its Library, but cannot change files, run writing commands, or hand work to other bots. `Ask first` (supervised) runs make every write and command wait for your approval. `Autopilot` runs on the bot's own Permissions.
+- **Access mode:** A bot's Permissions (`Ask before edits` / `Accept edits` / `Bypass permissions`) decide which of its actions wait for your approval.
+- **Unattended routine policy:** Scheduled, webhook, and event runs default to `draft_only`, which runs read-only: the bot can look things up, reply with a draft, and publish it to its Library, but cannot change files, run writing commands, or hand work to other bots. `Ask before edits` (supervised) runs make every write and command wait for your approval. `Autopilot` runs on the bot's own Permissions.
 - **Ask and Plan modes:** In these read-only modes a bot cannot change its own settings, create routines or skills, or message or delegate to other bots.
 - **Bot-to-bot loops:** A chain of bots messaging each other stops after 3 hops, and each bot can send at most 30 messages to other bots an hour.
 - **Bots on / Max concurrent bots:** In Settings → Bots, turning **Bots on** off stops all bots and routines; **Max concurrent bots** limits how many bots work at once, and the rest wait in their queue. A disabled bot does not take messages.

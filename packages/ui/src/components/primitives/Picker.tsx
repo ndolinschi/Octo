@@ -25,6 +25,8 @@ export function Picker(props: {
   anchor: RefObject<HTMLElement | null>;
   label: string;
   placeholder: string;
+  /** The search field's accessible name where the placeholder is a shortened form of it. */
+  name?: string;
   sections(query: string): PickerSection[];
   onClose(): void;
   side?: "top" | "bottom";
@@ -131,7 +133,7 @@ export function Picker(props: {
           aria-expanded="true"
           aria-controls={`${baseId}-list`}
           aria-activedescendant={current ? optionId(current.id) : undefined}
-          aria-label={props.placeholder}
+          aria-label={props.name ?? props.placeholder}
           placeholder={props.placeholder}
           value={query}
           onChange={(e) => {

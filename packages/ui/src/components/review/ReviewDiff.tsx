@@ -3,6 +3,7 @@ import { memo, useEffect, useMemo, useReducer, useRef, useState, type ReactNode 
 import { createPortal } from "react-dom";
 import type { MonacoApi } from "../../lib/buffers";
 import { cn } from "../../lib/cn";
+import { colourRemovedLines } from "../../lib/diffColours";
 import { errorMessage } from "../../lib/format";
 import { useAutoLayout, useLatest } from "../../lib/hooks";
 import { monoFont } from "../../lib/monoFont";
@@ -142,9 +143,10 @@ export const ReviewDiff = memo(function ReviewDiff(props: {
   }, [mod, props.theme]);
 
   // Item 5 (polish pass F3): on a phone the gutters took 76 of 390px. No comment lane (the "+" is a hover affordance; a tap
-  // selects lines and the bar's actions comment), numbers two digits wide before they grow.
+  // selects lines and the bar's actions comment), numbers two digits wide before they grow. The lane is 4px wider there: inline
+  // mode draws the old and new numbers edge to edge, so styles.css moves the new ones 5px into it.
   useEffect(() => {
-    editor?.updateOptions({ glyphMargin: !phone, lineNumbersMinChars: phone ? 2 : 3 });
+    editor?.updateOptions({ glyphMargin: !phone, lineNumbersMinChars: phone ? 2 : 3, lineDecorationsWidth: phone ? 30 : 26 });
   }, [editor, phone]);
 
   useEffect(() => {
@@ -178,6 +180,7 @@ export const ReviewDiff = memo(function ReviewDiff(props: {
     editor.getOriginalEditor().setScrollLeft(0);
     old?.original.dispose();
     old?.modified.dispose();
+    colourRemovedLines(mod.monaco, editor, original);
     return () => window.clearTimeout(timer);
   }, [mod, editor, props.path, props.before, props.after, latest]);
 

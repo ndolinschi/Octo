@@ -43,5 +43,6 @@ test("a tab spins while its latest run runs, marks a failure, and is quiet other
 
 test("the status bar text", () => {
   assert.equal(runningText(0), null);
-  assert.equal(runningText(1), "1 running");
+  assert.equal(runningText(1), "1 process");
+  assert.equal(runningText(2), "2 processes");
 });

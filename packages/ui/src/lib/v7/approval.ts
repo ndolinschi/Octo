@@ -1,4 +1,4 @@
-import type { Approval, ApprovalAnswer, ApprovalDecision, ApprovalOption } from "@octo/agent-client";
+import type { AccessMode, Approval, ApprovalAnswer, ApprovalDecision, ApprovalOption } from "@octo/agent-client";
 
 /**
  * Approval cards (v7 §3, apps/harness/docs/v7.md §2): countdown to the unattended deny, keys, answers, the one-line
@@ -28,10 +28,23 @@ export function formatCountdown(ms: number): string {
 
 export type ApprovalAction = "allow" | "allow_for_turn" | "allow_all_for_turn" | "allow_always" | "deny";
 
-/** Card keys: `A` allows once, `D` denies, `Enter` on the card allows. Modified keys and typing in a field are not ours. */
-export function keyAction(key: string, mods: { ctrl: boolean; meta: boolean; alt: boolean }, inField: boolean): ApprovalAction | null {
+export type PlanNextMode = "default" | "accept_edits";
+
+export const PLAN_APPROVE_LABEL: Record<PlanNextMode, string> = { default: "Approve, ask before edits", accept_edits: "Approve, accept edits" };
+
+/** A plan card's two approvals, the filled one first: the project's own permission level, so it grants nothing new. */
+export function planNextModes(access: AccessMode | undefined): readonly [PlanNextMode, PlanNextMode] {
+  return access === "accept_edits" || access === "full" ? ["accept_edits", "default"] : ["default", "accept_edits"];
+}
+
+/**
+ * Card keys: `A` allows once, `D` denies, `Enter` on the card presses the filled button: allow, or deny while the note says
+ * something (`noted`, D17). Modified keys and typing in a field are not ours.
+ */
+export function keyAction(key: string, mods: { ctrl: boolean; meta: boolean; alt: boolean }, inField: boolean, noted = false): ApprovalAction | null {
   if (inField || mods.ctrl || mods.meta || mods.alt) return null;
-  if (key === "a" || key === "A" || key === "Enter") return "allow";
+  if (key === "Enter") return noted ? "deny" : "allow";
+  if (key === "a" || key === "A") return "allow";
   if (key === "d" || key === "D") return "deny";
   return null;
 }

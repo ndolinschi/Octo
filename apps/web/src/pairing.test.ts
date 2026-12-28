@@ -58,6 +58,9 @@ test("a default device name comes from the user agent", () => {
   assert.equal(deviceNameFromUA("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile/15E148"), "iPhone");
   assert.equal(deviceNameFromUA("Mozilla/5.0 (Linux; Android 15; Pixel 9) Mobile Safari"), "Android phone");
   assert.equal(deviceNameFromUA("curl/8"), "Browser");
+  const mac = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Safari/605.1.15";
+  assert.equal(deviceNameFromUA(mac, 5), "iPad");
+  assert.equal(deviceNameFromUA(mac, 0), "Mac browser");
 });
 
 test("only a device token is read back from storage", () => {

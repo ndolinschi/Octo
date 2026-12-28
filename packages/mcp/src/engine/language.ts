@@ -1,8 +1,5 @@
 const NON_EN_DIACRITICS = new Set("ăâîșțĂÂÎȘȚäöüßÄÖÜñáéíóúÁÉÍÓÚ¿¡çÇèêëàùûôœŒłńśźżŁŃŚŹŻ");
 
-/**
- * Ultra-fast Unicode script & diacritic detector (<0.1 ms); mirrors Python `detect_non_english`.
- */
 export function detectNonEnglish(text: string): { nonEnglish: boolean; hint: string } {
   let cyrillic = 0;
   let cjk = 0;

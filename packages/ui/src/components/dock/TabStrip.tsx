@@ -1,3 +1,4 @@
+import { reducedMotion } from "../../lib/motion";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { cn } from "../../lib/cn";
 import { MOD_LABEL as MOD } from "../../lib/keys";
@@ -244,7 +245,7 @@ export function TabStrip(props: {
     for (const t of props.tabs) {
       const settle = takeSettle(t);
       const wrapper = button(t)?.parentElement;
-      if (!settle || !wrapper || matchMedia("(prefers-reduced-motion: reduce)").matches) continue;
+      if (!settle || !wrapper || reducedMotion()) continue;
       const dx = settle.left - wrapper.getBoundingClientRect().left;
       if (Math.abs(dx) > 0.5) wrapper.animate([{ transform: `translateX(${dx}px)` }, { transform: "none" }], { duration: settle.ms, easing: EASE_OUT_QUINT });
     }

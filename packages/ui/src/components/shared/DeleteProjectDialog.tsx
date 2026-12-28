@@ -1,6 +1,6 @@
 import type { ProjectSummary } from "@octo/agent-client";
 import { useState } from "react";
-import { deleteProjectCleanly } from "../../lib/deleteProject";
+import { DELETE_PROJECT_NOTE, deleteProjectCleanly } from "../../lib/deleteProject";
 import { navigate } from "../../lib/route";
 import { failureText } from "../../lib/sessions/model";
 import { useActivity } from "../../state/activity";
@@ -41,7 +41,7 @@ export function DeleteProjectDialog(props: { project: ProjectSummary; activeProj
   return (
     <Dialog
       title={`Delete ${props.project.name}?`}
-      description="The project and its session history in Octo are deleted. Your files on disk stay untouched. This can't be undone."
+      description={DELETE_PROJECT_NOTE}
       onClose={() => {
         if (!busy) props.onClose();
       }}

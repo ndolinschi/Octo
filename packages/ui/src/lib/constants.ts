@@ -71,6 +71,8 @@ export const LOADING_SHOW_AFTER_MS = 200;
 /** The motion tokens of styles.css (`--motion-fast` / `--motion-base`) for the Web Animations API and exit timers. */
 export const MOTION_FAST_MS = 100;
 export const MOTION_BASE_MS = 150;
+/** A finger that rests this long on a tab drags it; one that moves sooner is scrolling the strip. */
+export const TOUCH_HOLD_MS = 250;
 /** `--ease-out-quint`: every enter. */
 export const EASE_OUT_QUINT = "cubic-bezier(0.2, 0, 0, 1)";
 export const LOADING_MIN_SHOWN_MS = 300;

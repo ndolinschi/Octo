@@ -1,3 +1,4 @@
+import { TOUCH_HOLD_MS } from "../../lib/constants";
 import type { TabId } from "../../state/workspace/layout";
 import type { WorkspaceValue } from "../../state/workspace/WorkspaceProvider";
 
@@ -43,6 +44,28 @@ export function pressTab(e: React.PointerEvent, ws: WorkspaceValue, tab: TabId, 
       window.removeEventListener("pointercancel", up, true);
     },
   );
+}
+
+/**
+ * Once a finger has rested on the tab, its moves drag the tab instead of panning the page (which would end the drag with
+ * `pointercancel`). A ref on the tab, not a listener added at press time: a browser decides whether a touch may be
+ * blocked when it starts.
+ */
+export function holdTouch(el: HTMLElement | null) {
+  if (!el) return;
+  let since = 0;
+  const start = (e: TouchEvent) => {
+    since = e.timeStamp;
+  };
+  const move = (e: TouchEvent) => {
+    if (e.cancelable && e.timeStamp - since >= TOUCH_HOLD_MS) e.preventDefault();
+  };
+  el.addEventListener("touchstart", start, { passive: true });
+  el.addEventListener("touchmove", move, { passive: false });
+  return () => {
+    el.removeEventListener("touchstart", start);
+    el.removeEventListener("touchmove", move);
+  };
 }
 
 /** Loads the pointer tracking ahead of the first press. */

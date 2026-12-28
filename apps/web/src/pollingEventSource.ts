@@ -10,6 +10,10 @@ import type { FetchFn } from "./pairing";
  *   dropped (the tunnel refuses tokens in addresses) and sent as a header instead.
  * - Opening a stream fires `open` (the client re-reads what it may have missed); every answered poll fires `heartbeat`
  *   (the client's stale-stream watchdog); each event is dispatched under its `type` with its JSON as `data`.
+ * - A terminal's and a language server's streams have no long poll. Only the local network listener serves them (their
+ *   routes are workspace-class), which carries Server-Sent Events, so they are read with `fetch` (`EventSource` cannot
+ *   send the header). That listener is HTTP/1.1, where a browser allows six connections to a host and each stream holds one, so
+ *   at most {@link MAX_HELD_STREAMS} are open at a time: the next one is refused (the constructor throws, saying why).
  * - `410 stream_gone`: a new stream (and `open` again). `401`: closed for good (`readyState` 2); the page's fetch guard
  *   has already sent the phone back to pairing. A network failure: retry after 1, 2, 4 … 15 s.
  */
@@ -29,6 +33,9 @@ export type PollingOptions = {
     onResume(cb: () => void): () => void;
   };
 };
+
+/** Leaves two of the browser's six connections: one for the long poll, one for every other request. */
+export const MAX_HELD_STREAMS = 4;
 
 const defaultSleep = (ms: number, signal?: AbortSignal): Promise<void> =>
   new Promise<void>((resolve) => {
@@ -72,12 +79,18 @@ export function pollUrlOf(url: string): string | null {
   return m?.[1] ? `${m[1]}/poll` : null;
 }
 
+/** A terminal's or language server's `…/{id}/events` of an EventSource URL, without its token; null for any other stream. */
+export function sseUrlOf(url: string): string | null {
+  return /^(.*\/v1\/projects\/[^/?#]+\/(?:terminals|lsp\/sessions)\/[^/?#]+\/events)(?:\?.*)?$/.exec(url)?.[1] ?? null;
+}
+
 type Listener = (ev: { data?: unknown }) => void;
 
 export function pollingEventSource(opts: PollingOptions): EventSourceCtor {
   const sleep = opts.sleep ?? defaultSleep;
   const wait = opts.wait ?? 20;
   const deadlineMs = opts.deadlineMs ?? (wait + 20) * 1000;
+  let held = 0;
   return class PollingEventSource implements EventSourceLike {
     readyState = 0;
     onopen: ((ev: unknown) => void) | null = null;
@@ -88,8 +101,21 @@ export function pollingEventSource(opts: PollingOptions): EventSourceCtor {
     private unlistenWake: (() => void) | null = null;
     private woke = false;
     private closed = false;
+    private holds = false;
 
     constructor(url: string) {
+      const sse = sseUrlOf(url);
+      if (sse) {
+        if (held >= MAX_HELD_STREAMS) {
+          throw new Error(
+            `Only ${String(MAX_HELD_STREAMS)} terminals and language servers can be open here at once. Close a terminal tab, then restart this one.`,
+          );
+        }
+        held++;
+        this.holds = true;
+        void this.stream(sse);
+        return;
+      }
       const poll = pollUrlOf(url);
       if (!poll) {
         this.readyState = 2;
@@ -107,6 +133,8 @@ export function pollingEventSource(opts: PollingOptions): EventSourceCtor {
     }
 
     close(): void {
+      if (this.holds) held--;
+      this.holds = false;
       this.closed = true;
       this.readyState = 2;
       this.cleanupWake();
@@ -178,6 +206,48 @@ export function pollingEventSource(opts: PollingOptions): EventSourceCtor {
       } finally {
         this.abort.signal.removeEventListener("abort", stop);
         if (this.stepAbort === backoff) this.stepAbort = null;
+      }
+    }
+
+    /** Server-Sent Events over `fetch`, reconnecting like `EventSource` does; a refusal (4xx but 409) closes for good. */
+    private async stream(url: string): Promise<void> {
+      let failures = 0;
+      while (!this.isClosed()) {
+        try {
+          const res = await opts.fetch(url, {
+            headers: { Authorization: `Bearer ${opts.token}` },
+            signal: this.abort.signal,
+          });
+          // 409: the harness has not yet noticed that the previous connection of this stream is gone.
+          if (res.status >= 400 && res.status < 500 && res.status !== 409) {
+            this.readyState = 2;
+            this.onerror?.({ type: "error", status: res.status });
+            return;
+          }
+          if (res.status !== 200 || !res.body) throw new Error(`stream answered ${String(res.status)}`);
+          this.readyState = 1;
+          failures = 0;
+          const reader = res.body.getReader();
+          const text = new TextDecoder();
+          let rest = "";
+          for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            const frames = (rest + text.decode(value, { stream: true })).split("\n\n");
+            rest = frames.pop() ?? "";
+            for (const frame of frames) {
+              const m = /^event: (.*)\ndata: (.*)$/.exec(frame); // the harness's frames; `: ping` comments do not match
+              if (m?.[1] && !this.isClosed()) this.emit(m[1], m[2] ?? "");
+            }
+          }
+        } catch {
+          // a network failure: reconnect below
+        }
+        if (this.isClosed()) return;
+        this.readyState = 0;
+        this.onerror?.({ type: "error" });
+        if (this.isClosed()) return;
+        await this.backoffSleep(Math.min(15_000, 1000 * 2 ** Math.min(failures++, 4)));
       }
     }
 

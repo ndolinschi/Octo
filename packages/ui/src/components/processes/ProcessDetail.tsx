@@ -37,6 +37,8 @@ const TONE_CLASS = {
 
 const FOLLOW_SLACK_PX = 24;
 
+const FACT = "relative pl-5 whitespace-nowrap before:absolute before:left-2 before:font-sans before:font-normal before:text-fg-3 before:content-['·']";
+
 /**
  * Detail view of a chosen command run or background worker: header with Open in Browser, Restart, Stop and Kill (`SIGTERM` / `SIGKILL`),
  * exact command line, working directory, PID/timing facts, and auto-following output / stderr tail.
@@ -90,13 +92,13 @@ export function ProcessDetail(props: {
       <DetailHeader
         title={name}
         meta={
-          <span className="inline-flex flex-wrap items-center gap-x-2">
-            <span className={cn("font-medium", TONE_CLASS[tone])}>{statusWords}</span>
-            <span>·</span>
-            <span>{processKindLabel(item)}</span>
+          // Each fact carries its "·" in the gap before it; the -ml-5 puts a line's first gap outside the clipped paragraph,
+          // so no line starts or ends with a dot.
+          <span className="-ml-5 flex flex-wrap items-center">
+            <span className={cn(FACT, "font-medium", TONE_CLASS[tone])}>{statusWords}</span>
+            <span className={FACT}>{processKindLabel(item)}</span>
             {worktree && (
-              <>
-                <span>·</span>
+              <span className={FACT}>
                 <span
                   data-process-worktree
                   title={`Worktree: ${worktree}`}
@@ -105,26 +107,19 @@ export function ProcessDetail(props: {
                   <Glyph icon={GitBranch} size={12} className="shrink-0 text-fg-3" />
                   <span className="truncate">{worktree}</span>
                 </span>
-              </>
+              </span>
             )}
             {pid !== undefined && (
-              <>
-                <span>·</span>
-                <span data-process-pid={pid} className="font-mono tabular-nums">
-                  PID {pid}
-                </span>
-              </>
+              <span data-process-pid={pid} className={cn(FACT, "font-mono tabular-nums")}>
+                PID {pid}
+              </span>
             )}
             {ticking && startedAt ? (
-              <>
-                <span>·</span>
+              <span className={FACT}>
                 <LiveDuration startedAt={startedAt} visible={visible} />
-              </>
+              </span>
             ) : item.kind === "command" && item.run.duration_ms > 0 ? (
-              <>
-                <span>·</span>
-                <span className="tabular-nums">{durationText(item.run.duration_ms)}</span>
-              </>
+              <span className={cn(FACT, "tabular-nums")}>{durationText(item.run.duration_ms)}</span>
             ) : null}
           </span>
         }

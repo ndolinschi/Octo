@@ -45,7 +45,7 @@ func (o *Orchestrator) SetSessionMode(ctx context.Context, pid, sid, modeID stri
 		return SessionView{}, SessionModesReport{}, sessionErr("mode_not_found", "", "unknown mode "+modeID)
 	}
 
-	if o.modeRequiresConfirmation(modeID) {
+	if o.ModeRequiresConfirmation(modeID) {
 		if isRemote {
 			return SessionView{}, SessionModesReport{}, sessionErr("bypass_remote_denied", "", "bypass mode cannot be enabled from a remote device")
 		}

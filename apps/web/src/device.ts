@@ -3,10 +3,10 @@ import type { Me } from "./pairing";
 
 /**
  * The web client's layout (direction 7): the phone layout on a narrow window, and on a touch screen that is short (a phone
- * held sideways is ~844x390, wider than the app's own phone query); the desktop layout otherwise, so a tablet (portrait
+ * held sideways is ~844x390 to 956x440, wider than the app's own phone query); the desktop layout otherwise, so a tablet (portrait
  * from 768px, landscape) and a desktop browser get the desktop one.
  */
-export const WEB_PHONE_QUERY = "(max-width: 414px), (pointer: coarse) and (max-height: 414px)";
+export const WEB_PHONE_QUERY = "(max-width: 440px), (pointer: coarse) and (max-height: 440px)";
 
 /** `HostCapabilities.remoteDevice` from `/pair/me`: what the harness lets this device do. */
 export function deviceOf(me: Pick<Me, "read_only" | "permissions">): NonNullable<HostCapabilities["remoteDevice"]> {
