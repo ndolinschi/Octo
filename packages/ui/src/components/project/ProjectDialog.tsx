@@ -585,14 +585,13 @@ export function ProjectDialog(props: { project?: Project; onClose(): void; onSub
             {folderFields}
             {modelFields}
             {/* Editing: a model that cannot run is said here, where the way to the models page is, not below the fold. */}
-            {editing &&
-              (issues.length > 0 ? (
-                notices
-              ) : (
-                <Button variant="quiet" iconEnd={ArrowRight} disabled={busy} className="-mt-3 -ml-3 w-fit" onClick={toModels}>
-                  {saveFirst ?? "Models and Code Mode in Settings"}
-                </Button>
-              ))}
+            {issues.length > 0 ? (
+              notices
+            ) : (
+              <Button variant="quiet" iconEnd={ArrowRight} disabled={busy} className="-mt-3 -ml-3 w-fit" onClick={toModels}>
+                {saveFirst ?? "Models and Code Mode in Settings"}
+              </Button>
+            )}
             {permissionField}
           </>
         ) : (
