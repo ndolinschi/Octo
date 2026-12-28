@@ -1,11 +1,13 @@
 import type { ProjectSession } from "@octo/agent-client";
+import { deviceMayWorkspace } from "../../lib/remoteDevice";
+import { useHost } from "../../state/host";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { CLOCK_MINUTE_MS } from "../../lib/constants";
 import { useHistoryLayer } from "../../lib/historyLayer";
 import { usePhone } from "../../lib/phone";
 import { useNow } from "../../lib/hooks";
 import { FILTERS, filterCounts, parentOf, toggleOpen, visibleNodes, type SessionFilter } from "../../lib/sessions/model";
-import { useApp } from "../../state/app";
+import { useAppBridge } from "../../state/app";
 import { toolTab } from "../../state/workspace/layout";
 import { useOptionalWorkspace } from "../../state/workspace/WorkspaceProvider";
 import { useProject } from "../../state/project";
@@ -32,7 +34,7 @@ const MoveToWorktreeDialog = lazy(() => import("../shared/MoveToWorktreeDialog")
  * transcript, handed in by the dock.
  */
 export function SessionsTab(props: { renderTranscript: TranscriptSlot; onOpenInTab?: ((id: string) => void) | undefined }) {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const { state, project, projectId, applySession } = useProject();
   const list = state.sessions.list;
   const actions = useSessionActions();
@@ -96,9 +98,11 @@ export function SessionsTab(props: { renderTranscript: TranscriptSlot; onOpenInT
   );
   const onToggle = useCallback((s: ProjectSession) => setOpen((cur) => toggleOpen(cur, s.id)), []);
   const { archive, clear } = actions;
+  const locked = !deviceMayWorkspace(useHost().remoteDevice);
   const rowMenu = useMemo(
     () => ({
       list,
+      locked,
       onResume: (s: ProjectSession) => (ws ? ws.showSession(s.id) : undefined),
       ...(bridge.moveSessionToWorktree ? { onMoveToWorktree: (s: ProjectSession) => setMoving(s) } : {}),
       onArchive: (s: ProjectSession, archived: boolean) => void archive(s.id, archived),
@@ -107,7 +111,7 @@ export function SessionsTab(props: { renderTranscript: TranscriptSlot; onOpenInT
         setDeleting(s);
       },
     }),
-    [list, ws, bridge.moveSessionToWorktree, archive, clear],
+    [list, locked, ws, bridge.moveSessionToWorktree, archive, clear],
   );
 
   if (!bridge.listSessions) {
@@ -166,6 +170,7 @@ export function SessionsTab(props: { renderTranscript: TranscriptSlot; onOpenInT
           <ListDetail
             label="Sessions"
             listLabel="Sessions"
+            shellBack
             listSemantics="own"
             detailClassName="px-pane"
             placeholder="Choose a session to read its conversation."

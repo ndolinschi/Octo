@@ -1,4 +1,6 @@
 import type { Agent, Message, ProjectSession } from "@octo/agent-client";
+import { deviceMayWorkspace } from "../../lib/remoteDevice";
+import { useHost } from "../../state/host";
 import { MessageSquareShare } from "lucide-react";
 import { lazy, Suspense, useState } from "react";
 import { formatTokens } from "../../lib/format";
@@ -7,7 +9,7 @@ import { EMPTY_FIRST_LINE, EMPTY_SESSION_LINE } from "../../lib/sessions/carry";
 import { canArchiveSession } from "../../lib/sessions/deleteSession";
 import { detailLine, earlierSession, hasNoRequests, isDefaultSession, isWorking, parentOf } from "../../lib/sessions/model";
 import { roleText } from "../../lib/orchestrator";
-import { useApp } from "../../state/app";
+import { useAppBridge } from "../../state/app";
 import { useModelNames } from "../../state/modelNames";
 import { useProject } from "../../state/project";
 import { useNav } from "../../state/nav";
@@ -47,7 +49,7 @@ export function SessionDetail(props: {
   onGone(): void;
 }) {
   const s = props.session;
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const actions = useSessionActions();
   const { name } = useModelNames();
   const { projectId, project, state, applySession } = useProject();
@@ -59,6 +61,7 @@ export function SessionDetail(props: {
   const [renaming, setRenaming] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [movingWorktree, setMovingWorktree] = useState(false);
+  const mayChange = deviceMayWorkspace(useHost().remoteDevice);
   const parent = parentOf(props.list, s);
   const agent: Agent | undefined = s.kind === "agent" && s.agent_id ? state.agents[s.agent_id] : undefined;
   const orchestratorName = project?.name ?? "Octo";
@@ -77,17 +80,17 @@ export function SessionDetail(props: {
         line={detailLine(s, props.now, name)}
         renaming={renaming}
         busy={actions.busy}
-        onStartRename={() => setRenaming(true)}
+        onStartRename={mayChange ? () => setRenaming(true) : undefined}
         onCancelRename={() => setRenaming(false)}
         onRename={(title) => {
           setRenaming(false);
           void actions.rename(s.id, title);
         }}
-        onMoveToWorktree={bridge.moveSessionToWorktree ? () => setMovingWorktree(true) : undefined}
+        onMoveToWorktree={mayChange && bridge.moveSessionToWorktree ? () => setMovingWorktree(true) : undefined}
         onOpen={s.kind === "main" && ws ? () => ws.showSession(s.id) : undefined}
-        canArchive={s.archived || canArchiveSession(s, props.list)}
+        canArchive={mayChange && (s.archived || canArchiveSession(s, props.list))}
         onArchive={(next) => void actions.archive(s.id, next)}
-        canDelete={Boolean(bridge.deleteSession)}
+        canDelete={mayChange && Boolean(bridge.deleteSession)}
         onDelete={() => {
           actions.clear();
           setConfirm(true);

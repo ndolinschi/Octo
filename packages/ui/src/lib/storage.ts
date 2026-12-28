@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type Dispatch, type SetStateAction } from "react";
 import { useLatest } from "./hooks";
 
 /**
@@ -80,6 +80,10 @@ export const PREFS = {
   tabSessionTint: key("tabSessionTint"),
   /** Session owning each open instance tab in one project (`file:*`, `terminal:*`, `browser:*`, `run:*`): JSON Record<TabId, sessionId>. */
   tabSessions: (projectId: string) => key(`tabSessions.${projectId}`),
+  /** Unsent composer drafts per project (`JSON Record<string, string>`), persisted so app switches on iPad never lose typed prompts. */
+  drafts: (projectId: string) => key(`drafts.${projectId}`),
+  /** Collapsed computer sections in the sidebar when connected to multiple computers: `{ [computerId]: boolean }`. */
+  sidebarComputersClosed: key("sidebarComputersClosed"),
 } as const;
 
 /** How a value is stored. `parse` never throws: missing, malformed or foreign text becomes a valid (default) value. */
@@ -120,6 +124,48 @@ export function numberCodec(min: number, max: number, fallback: number): Codec<n
   };
 }
 
+const prefWriteListeners = new Set<(fullKey: string, value: string) => void>();
+
+/** Subscribes to every `writePref` call so native hosts (iOS) can mirror `octo.*` state to disk. */
+export function onPrefWrite(listener: (fullKey: string, value: string) => void): () => void {
+  prefWriteListeners.add(listener);
+  return () => {
+    prefWriteListeners.delete(listener);
+  };
+}
+
+/** Seeds `octo.*` entries into `localStorage` from durable host storage before React mounts. */
+export function hydratePrefs(entries: Readonly<Record<string, string>>, opts?: { overwrite?: boolean }): void {
+  const overwrite = opts?.overwrite ?? false;
+  try {
+    const ls = window.localStorage;
+    for (const [k, v] of Object.entries(entries)) {
+      if (!k.startsWith(PREFIX) || typeof v !== "string") continue;
+      if (!overwrite && ls.getItem(k) !== null) continue;
+      ls.setItem(k, v);
+    }
+  } catch {
+    // Storage unavailable or full.
+  }
+}
+
+/** Reads every `octo.*` entry currently in `localStorage` for native snapshot export. */
+export function snapshotPrefs(): Record<string, string> {
+  const out: Record<string, string> = {};
+  try {
+    const ls = window.localStorage;
+    for (let i = 0; i < ls.length; i++) {
+      const k = ls.key(i);
+      if (!k?.startsWith(PREFIX)) continue;
+      const v = ls.getItem(k);
+      if (v !== null) out[k] = v;
+    }
+  } catch {
+    // Storage unavailable.
+  }
+  return out;
+}
+
 export function readPref(k: PrefKey): string | null {
   try {
     return window.localStorage.getItem(`${PREFIX}${k}`);
@@ -130,17 +176,26 @@ export function readPref(k: PrefKey): string | null {
 
 /** Writes `value`; `false` when storage is missing, blocked or full (the preference then stays in memory only). */
 export function writePref(k: PrefKey, value: string): boolean {
+  const fullKey = `${PREFIX}${k}`;
+  let stored = true;
   try {
-    window.localStorage.setItem(`${PREFIX}${k}`, value);
-    return true;
+    window.localStorage.setItem(fullKey, value);
   } catch {
-    return false;
+    stored = false;
   }
+  // After the write: a listener that reads the key back sees the new value.
+  for (const listener of prefWriteListeners) listener(fullKey, value);
+  return stored;
 }
 
 /** The stored value for `k`, validated. */
 export function loadPref<T>(k: PrefKey, codec: Codec<T>): T {
   return codec.parse(readPref(k));
+}
+
+/** The stored value for `k`, live: a later `writePref` shows without a remount. For codecs whose values are primitives. */
+export function usePref<T extends string | number | boolean>(k: PrefKey, codec: Codec<T>): T {
+  return useSyncExternalStore(onPrefWrite, () => loadPref(k, codec));
 }
 
 /**

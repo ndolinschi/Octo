@@ -4,7 +4,7 @@ import { errorMessage } from "../../lib/format";
 import { useLatest } from "../../lib/hooks";
 import { periodRange } from "../../lib/usage/model";
 import { SESSION_STARTED_AT, type UsageView } from "../../lib/usageView";
-import { useApp } from "../../state/app";
+import { useAppBridge } from "../../state/app";
 import { useProject } from "../../state/project";
 
 /** Limits are re-read this often while the tab is mounted (the harness keeps only the latest headers). */
@@ -20,7 +20,7 @@ export type UsageData = { days: UsageReport; models: UsageReport; breakdown: Usa
  * `active` (deferred via a dirty flag when hidden or on the Limits view).
  */
 export function useUsageReports(view: Pick<UsageView, "period" | "scope">, active = true): { load: Load<UsageData>; retry(): void } {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const { projectId, onEvent } = useProject();
   const [load, setLoad] = useState<Load<UsageData>>({ status: "loading" });
   const [tick, setTick] = useState(0);
@@ -81,7 +81,7 @@ export function useUsageReports(view: Pick<UsageView, "period" | "scope">, activ
  * 36) and the available ACP agents (for the plan-limits note).
  */
 export function useLimits(shown: boolean): { limits: Load<Limit[]>; agents: PluginAgent[]; agentsRead: boolean; retry(): void } {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const [limits, setLimits] = useState<Load<Limit[]>>({ status: "loading" });
   const [agents, setAgents] = useState<PluginAgent[]>([]);
   const [agentsRead, setAgentsRead] = useState(false);

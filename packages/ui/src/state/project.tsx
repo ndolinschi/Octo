@@ -18,13 +18,14 @@ import {
 import { rewoundLabel } from "../lib/compact";
 import { withDeadline } from "../lib/deadline";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { useApp } from "./app";
+import { useAppActions, useAppState } from "./app";
 import { useActivity } from "./activity";
 import { projectReducer } from "./projectReducer";
 import { transcriptSession } from "../lib/sessions/current";
 import { errorMessage } from "../lib/format";
 import { SUMMARY_DISAGREE_MS } from "../lib/constants";
 import { useLatest } from "../lib/hooks";
+import { streamLegacyBatching } from "../lib/streamPerf";
 import { createRequiredContext } from "../lib/context";
 import { keepLatest, projectSnapshots, type ProjectKept, type ProjectSnapshot } from "./projectCache";
 import { createStreamStore, StreamStoreProvider } from "./streamStore";
@@ -152,7 +153,8 @@ function listed(doc: NoteDocument): Note {
 }
 
 export function ProjectProvider({ projectId, children }: { projectId: string; children: ReactNode }) {
-  const { bridge, refreshProjects, refreshConfig, projects, probe } = useApp();
+  const { bridge, refreshProjects, refreshConfig, probe } = useAppActions();
+  const { projects } = useAppState();
   // A project read before starts from what was known then (decision 99): its conversation paints complete in the first frame,
   // and `syncAll` below reads everything again, as after a reopened stream (A11).
   const [kept] = useState(() => projectSnapshots(bridge).get(projectId));
@@ -330,8 +332,20 @@ export function ProjectProvider({ projectId, children }: { projectId: string; ch
       "side.tool",
     ]);
     // Coalesce high-frequency streaming deltas into one `streamStore` batch per animation frame without touching `projectReducer`.
-    const scheduleFrame = typeof requestAnimationFrame === "function" ? requestAnimationFrame : (fn: () => void) => window.setTimeout(fn, 16);
-    const cancelFrame = typeof cancelAnimationFrame === "function" ? cancelAnimationFrame : (id: number) => window.clearTimeout(id);
+    const legacyStream = streamLegacyBatching();
+    const scheduleFrame = legacyStream
+      ? (fn: () => void) => {
+          fn();
+          return 0;
+        }
+      : typeof requestAnimationFrame === "function"
+        ? requestAnimationFrame
+        : (fn: () => void) => window.setTimeout(fn, 16);
+    const cancelFrame = legacyStream
+      ? (_id: number) => undefined
+      : typeof cancelAnimationFrame === "function"
+        ? cancelAnimationFrame
+        : (id: number) => window.clearTimeout(id);
     let pending: BridgeEvent[] = [];
     let raf = 0;
     const flush = () => {

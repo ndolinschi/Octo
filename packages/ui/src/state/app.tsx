@@ -20,49 +20,99 @@ function causeOf(e: unknown): OfflineCause {
 }
 export type { Theme, ThemeMode, ThemePref };
 
-type AppValue = {
-  bridge: Bridge;
-  bridgeUrl: string;
-  shell: ShellKind;
-  demo: boolean;
-  health: Health;
-  /**
-   * Why `health` is "offline" when it is not "nothing answered": A15 `refused` (401: it restarted with a new token), P2-4
-   * `unreadable` (an answer that is not JSON) and `unanswered` (it took the connection and never answered). Null otherwise.
-   */
-  cause: OfflineCause;
-  /**
-   * P2-3: check health now. `back`: the event stream opened again, so the service is likely back. Without it (the stream
-   * failed) only while online, so a stream retrying while the service is down costs nothing.
-   */
-  probe(back?: boolean): void;
-  version: string | null;
-  /** The Octo router's version while the harness detects one. */
-  routerVersion: string | null;
-  projects: ProjectSummary[] | null;
-  config: BridgeConfig | null;
-  retry(): void;
-  refreshProjects(): Promise<void>;
-  refreshConfig(): Promise<void>;
-  /** The active theme (`dark`, `cursor`, `claude`, `codex`, `opencode`, or `light`). */
-  theme: Theme;
-  /** What the user chose; "system" follows the OS. */
-  themePref: ThemePref;
-  /** False when the host dictates the theme. */
-  canChooseTheme: boolean;
-  setThemePref(pref: ThemePref): void;
-  /** The start screens' backdrop in effect (decision 31): the choice, forced Off by reduced transparency or forced colours. */
-  backdrop: Backdrop;
-  backdropPref: Backdrop;
-  setBackdropPref(pref: Backdrop): void;
-};
-
 /** Decision 31: Vivid (the streak), Mono (the same band in one hue), Off. */
 export type Backdrop = "vivid" | "mono" | "off";
 export const BACKDROPS: readonly Backdrop[] = ["vivid", "mono", "off"];
 const backdropCodec = choiceCodec(BACKDROPS, "vivid");
 
-export const { Provider: AppContextProvider, useRequired: useApp } = createRequiredContext<AppValue>("useApp");
+/** Stable for the session: bridge, shell identity, and callbacks. Subscribers do not re-render on health/projects/theme ticks. */
+export type AppActions = {
+  bridge: Bridge;
+  bridgeUrl: string;
+  shell: ShellKind;
+  demo: boolean;
+  probe(back?: boolean): void;
+  retry(): void;
+  refreshProjects(): Promise<void>;
+  refreshConfig(): Promise<void>;
+  setThemePref(pref: ThemePref): void;
+  setBackdropPref(pref: Backdrop): void;
+  canChooseTheme: boolean;
+};
+
+/** Values that change with connectivity, project list polls, and theme/backdrop. */
+export type AppState = {
+  health: Health;
+  cause: OfflineCause;
+  version: string | null;
+  routerVersion: string | null;
+  projects: ProjectSummary[] | null;
+  config: BridgeConfig | null;
+  theme: Theme;
+  themePref: ThemePref;
+  backdrop: Backdrop;
+  backdropPref: Backdrop;
+};
+
+export type AppValue = AppActions & AppState;
+
+const { Provider: AppActionsProvider, useRequired: useAppActions } = createRequiredContext<AppActions>("useAppActions");
+const { Provider: AppStateProvider, useRequired: useAppState } = createRequiredContext<AppState>("useAppState");
+
+/** @deprecated Prefer `useAppActions` / `useAppState` so polls do not re-render bridge-only consumers. */
+export function useApp(): AppValue {
+  const actions = useAppActions();
+  const state = useAppState();
+  return useMemo(() => ({ ...actions, ...state }), [actions, state]);
+}
+
+/** The harness bridge and stable callbacks (no subscription to project list or health). */
+export function useAppBridge(): Bridge {
+  return useAppActions().bridge;
+}
+
+export { useAppActions, useAppState };
+
+/** Test and story fixtures: supply a full `AppValue` without running `AppProvider`'s effects. */
+export function AppContextProvider(props: { value: AppValue; children?: ReactNode }) {
+  const { value } = props;
+  const actions = useMemo<AppActions>(
+    () => ({
+      bridge: value.bridge,
+      bridgeUrl: value.bridgeUrl,
+      shell: value.shell,
+      demo: value.demo,
+      probe: value.probe,
+      retry: value.retry,
+      refreshProjects: value.refreshProjects,
+      refreshConfig: value.refreshConfig,
+      setThemePref: value.setThemePref,
+      setBackdropPref: value.setBackdropPref,
+      canChooseTheme: value.canChooseTheme,
+    }),
+    [value],
+  );
+  const state = useMemo<AppState>(
+    () => ({
+      health: value.health,
+      cause: value.cause,
+      version: value.version,
+      routerVersion: value.routerVersion,
+      projects: value.projects,
+      config: value.config,
+      theme: value.theme,
+      themePref: value.themePref,
+      backdrop: value.backdrop,
+      backdropPref: value.backdropPref,
+    }),
+    [value],
+  );
+  return (
+    <AppActionsProvider value={actions}>
+      <AppStateProvider value={state}>{props.children}</AppStateProvider>
+    </AppActionsProvider>
+  );
+}
 
 export function AppProvider(props: { bridge: Bridge; bridgeUrl: string; shell: ShellKind; demo: boolean; children: ReactNode }) {
   const { bridge } = props;
@@ -164,19 +214,21 @@ export function AppProvider(props: { bridge: Bridge; bridgeUrl: string; shell: S
     const check = async () => {
       window.clearTimeout(timer);
       checking = true;
+      // Every read has a deadline: one that is never answered must not hold the first load ("Connecting…") for good.
+      // Coming online (or cold-starting from offline cache), the project list and config are asked for alongside health.
+      const coldStart = healthRef.current !== "online";
+      const listP = coldStart ? withDeadline(bridge.listProjects()) : null;
+      const cfgP = coldStart ? withDeadline(bridge.getConfig()) : null;
+      listP?.catch(() => undefined);
+      cfgP?.catch(() => undefined);
       try {
-        // Every read has a deadline: one that is never answered must not hold the first load ("Connecting…") for good.
-        // Coming online, the project list and the config are asked for with the health check, not after it: the shell
-        // settles one round trip sooner. Their failure counts only when the service answered (else health's does).
-        const first = healthRef.current !== "online" ? withDeadline(Promise.all([bridge.listProjects(), bridge.getConfig()])) : null;
-        first?.catch(() => undefined);
         const h = await withDeadline(bridge.health());
         if (cancelled) return;
         setClockOffset(bridge.clockOffset?.() ?? 0);
         setVersion(h.commit ? `${h.version} (${h.commit})` : h.version);
         setRouterVersion(h.router_version ?? null);
-        if (first) {
-          const [list, cfg] = await first;
+        if (listP && cfgP) {
+          const [list, cfg] = await Promise.all([listP, cfgP]);
           if (cancelled) return;
           applyProjects(list);
           setConfig(cfg);
@@ -187,8 +239,15 @@ export function AppProvider(props: { bridge: Bridge; bridgeUrl: string; shell: S
         setHealth("online");
       } catch (e) {
         if (cancelled) return;
+        const why = causeOf(e);
+        if (why !== "refused" && listP && cfgP) {
+          const [listRes, cfgRes] = await Promise.allSettled([listP, cfgP]);
+          if (cancelled) return;
+          if (listRes.status === "fulfilled") applyProjects(listRes.value);
+          if (cfgRes.status === "fulfilled") setConfig(cfgRes.value);
+        }
         failures.current += 1;
-        setCause(causeOf(e));
+        setCause(why);
         healthRef.current = "offline";
         setHealth("offline");
       }
@@ -224,54 +283,60 @@ export function AppProvider(props: { bridge: Bridge; bridgeUrl: string; shell: S
     return () => window.clearInterval(id);
   }, [health, anyRunning, refreshProjects]);
 
-  const value = useMemo<AppValue>(
+  const computersKey = host.computers?.map((c) => `${c.id}:${c.status}`).join("|") ?? "";
+  const prevComputersKeyRef = useRef(computersKey);
+  useEffect(() => {
+    if (prevComputersKeyRef.current === computersKey) return;
+    prevComputersKeyRef.current = computersKey;
+    if (!computersKey) return;
+    let alive = true;
+    void Promise.resolve().then(() => {
+      if (!alive) return;
+      void refreshProjects();
+      void refreshConfig();
+      if (healthRef.current === "offline") setAttempt((n) => n + 1);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [computersKey, refreshProjects, refreshConfig]);
+
+  const actions = useMemo<AppActions>(
     () => ({
       bridge,
       bridgeUrl: props.bridgeUrl,
       shell: props.shell,
       demo: props.demo,
-      health,
-      cause,
       probe,
-      version,
-      routerVersion,
-      projects,
-      config,
       retry,
       refreshProjects,
       refreshConfig,
-      theme,
-      themePref,
       canChooseTheme: !host.theme,
       setThemePref,
-      backdrop,
-      backdropPref,
       setBackdropPref,
     }),
-    [
-      bridge,
-      props.bridgeUrl,
-      props.shell,
-      props.demo,
+    [bridge, props.bridgeUrl, props.shell, props.demo, probe, retry, refreshProjects, refreshConfig, host.theme, setThemePref, setBackdropPref],
+  );
+
+  const state = useMemo<AppState>(
+    () => ({
       health,
       cause,
       version,
       routerVersion,
       projects,
       config,
-      retry,
-      refreshProjects,
-      refreshConfig,
-      probe,
       theme,
       themePref,
-      setThemePref,
-      host.theme,
       backdrop,
       backdropPref,
-      setBackdropPref,
-    ],
+    }),
+    [health, cause, version, routerVersion, projects, config, theme, themePref, backdrop, backdropPref],
   );
 
-  return <AppContextProvider value={value}>{props.children}</AppContextProvider>;
+  return (
+    <AppActionsProvider value={actions}>
+      <AppStateProvider value={state}>{props.children}</AppStateProvider>
+    </AppActionsProvider>
+  );
 }

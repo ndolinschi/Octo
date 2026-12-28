@@ -4,7 +4,7 @@ import { cn } from "../../lib/cn";
 /**
  * The one section heading (decision 90; the audit found six styles).
  *
- * - `level="caption"` (default): `text-xs` in `fg-3` on a 28px line: the label over a list or a settings group.
+ * - `level="caption"` (default): `text-xs font-medium` in `fg-2` on a 28px line: the label over a list or a settings group.
  * - `level="title"`: `text-heading` (14px, semibold) in `fg`: the title of a dialog body, a detail pane, a card.
  * - `aside`: right-aligned node on the same line (a count, a quiet button).
  * - `inset`: 8px side padding so the text lines up with the labels of `ListRow`s below it.
@@ -38,7 +38,7 @@ export function SectionHeader(props: {
         "flex items-center gap-2",
         sidebar ? "h-ctl-xs pr-1 pl-2" : tight ? "h-5 [&>*:not(h2,h3,h4)]:-my-0.5" : "min-h-ctl-sm",
         !sidebar && props.inset && "px-2",
-        title ? "text-heading text-fg" : "text-xs text-fg-3",
+        title ? "text-heading text-fg" : "text-xs font-medium text-fg-2",
         props.className,
       )}
     >

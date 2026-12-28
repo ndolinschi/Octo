@@ -6,12 +6,13 @@ import (
 
 	"github.com/ndolinschi/Octo/apps/harness/internal/config"
 	"github.com/ndolinschi/Octo/apps/harness/internal/project"
+	"github.com/ndolinschi/Octo/apps/harness/internal/projectstore"
 )
 
 func TestSetDefaultTiersSwapsDefaultsUnderConcurrency(t *testing.T) {
 	m := config.BuiltinModels()
 	m.AutoCandidates = []string{"fast", "deep"}
-	svc := project.NewService(nil, nil, nil, project.Defaults{Models: m, MaxDepth: 3})
+	svc := project.NewService(nil, nil, nil, project.Defaults{Models: m, MaxDepth: 3, Access: projectstore.AccessFull})
 
 	before := svc.Defaults()
 	svc.SetDefaultTiers("acp:claude-code", "f", "b", "d")

@@ -1,6 +1,5 @@
-import { useCallback, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import type { Approval, ApprovalAnswer } from "@octo/agent-client";
-import { cn } from "../../lib/cn";
 import { errorMessage } from "../../lib/format";
 import { mayGrantBeyondOnce } from "../../lib/remoteDevice";
 import { APPROVAL_TIMEOUT_MS, answerFor, approvalDeadline, type Resolution } from "../../lib/v7/approval";
@@ -15,7 +14,8 @@ export function askingAgents(approvals: readonly Approval[]): string[] {
 }
 
 /**
- * "3 approvals" · "Researcher, Tester": several approvals waiting at once are one card with one "Allow all for this request".
+ * "3 approvals" · "Researcher, Tester": several approvals waiting at once are one card with "Allow all until this request ends"
+ * and "Deny all". Neither is filled (D13): the broadest grant is never the easy click.
  * The dim line says who asks (by label, never id); each row names its agent too when more than one asks.
  */
 export function ApprovalGroup(props: {
@@ -31,24 +31,11 @@ export function ApprovalGroup(props: {
   const { approvals, formatAgentLabel } = props;
   const labelOf = (a: Approval) => (formatAgentLabel ? formatAgentLabel(a.agent_label) : a.agent_label);
   const agents = formatAgentLabel ? [...new Set(approvals.map(labelOf))] : askingAgents(approvals);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<"allow_all_for_turn" | "deny" | null>(null);
   const inFlightRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
   // A paired phone answers each request once (the harness refuses allow_all_for_turn from a device).
   const allowAllOffered = mayGrantBeyondOnce(useHost().remoteDevice);
-  // Rows whose "Always allow" panel is open: while one is, its save is the one primary button and "Allow all" is secondary.
-  const [alwaysOpen, setAlwaysOpen] = useState<ReadonlySet<string>>(new Set());
-  const onAlwaysOpen = useCallback(
-    (id: string, open: boolean) =>
-      setAlwaysOpen((prev) => {
-        if (prev.has(id) === open) return prev;
-        const next = new Set(prev);
-        if (open) next.add(id);
-        else next.delete(id);
-        return next;
-      }),
-    [],
-  );
   // The group's countdown is the one that runs out first.
   const timeout = props.timeoutMs ?? APPROVAL_TIMEOUT_MS;
   let first: Approval | undefined;
@@ -62,14 +49,15 @@ export function ApprovalGroup(props: {
   }
   const left = useApprovalLeft(first?.created_at ?? null, props.timeoutMs, true);
 
-  const allowAll = async () => {
+  const answerAll = async (decision: "allow_all_for_turn" | "deny") => {
     if (inFlightRef.current) return;
     inFlightRef.current = true;
-    setBusy(true);
+    setBusy(decision);
     setError(null);
-    // Every request waiting here, and every further one of the same turn (any agent, any kind): what the label says.
-    const answer: ApprovalAnswer = answerFor("allow_all_for_turn");
-    const resolution: Resolution = { decision: "allow_all_for_turn", by: "you" };
+    // Allow all covers every request waiting here and every further one of the same turn (any agent, any kind): what
+    // the label says. Deny all denies only the ones shown.
+    const answer: ApprovalAnswer = answerFor(decision);
+    const resolution: Resolution = { decision, by: "you" };
     const failed: string[] = [];
     try {
       for (const a of approvals) {
@@ -83,7 +71,7 @@ export function ApprovalGroup(props: {
       if (failed.length) setError(`${failed.length} of ${approvals.length} did not go through: ${failed[0]}. Answer them one by one.`);
     } finally {
       inFlightRef.current = false;
-      setBusy(false);
+      setBusy(null);
     }
   };
 
@@ -93,24 +81,29 @@ export function ApprovalGroup(props: {
       title={`${approvals.length} approvals`}
       asks={agents.join(", ")}
       meta={left !== null ? <Countdown left={left} /> : undefined}
-      primary={
+      alternatives={
         allowAllOffered && (
           <Button
-            variant={alwaysOpen.size > 0 ? "secondary" : "primary"}
+            variant="secondary"
             size="sm"
-            loading={busy}
-            disabled={busy}
+            loading={busy === "allow_all_for_turn"}
+            disabled={busy !== null}
             title="Allows these and every further request until this request finishes, from any agent; the next request asks again."
             className="max-w-full min-w-0"
-            onClick={() => void allowAll()}
+            onClick={() => void answerAll("allow_all_for_turn")}
           >
-            <span className="min-w-0 truncate">Allow all for this request</span>
+            <span className="min-w-0 truncate">Allow all until this request ends</span>
           </Button>
         )
       }
+      destructive={
+        <Button variant="danger" size="sm" loading={busy === "deny"} disabled={busy !== null} onClick={() => void answerAll("deny")}>
+          Deny all
+        </Button>
+      }
       error={error}
     >
-      <div className={cn("-mx-card -mt-card flex flex-col divide-y divide-line", !allowAllOffered && !error && "-mb-card")}>
+      <div className="-mx-card -mt-card flex flex-col divide-y divide-line border-b border-line">
         {approvals.map((a) => (
           <ApprovalCard
             key={a.id}
@@ -124,7 +117,6 @@ export function ApprovalGroup(props: {
             {...(props.onSetAutoMemory ? { onSetAutoMemory: props.onSetAutoMemory } : {})}
             onResolve={props.onResolve}
             onResolved={props.onResolved}
-            onAlwaysOpen={onAlwaysOpen}
             {...(props.onOpenAgent ? { onOpenAgent: props.onOpenAgent } : {})}
           />
         ))}

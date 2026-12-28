@@ -1,0 +1,44 @@
+import * as z from "zod/v4";
+
+export const stepTelemetrySchema = z.object({
+  step_idx: z.number().int().nonnegative(),
+  tokens_in: z.number().int().nonnegative(),
+  tokens_out: z.number().int().nonnegative(),
+  files_touched_count: z.number().int().nonnegative().default(0),
+  services_touched_count: z.number().int().nonnegative().default(0),
+  consecutive_test_failures: z.number().int().nonnegative().default(0),
+  tool_calls_without_progress: z.number().int().nonnegative().default(0),
+  reasoning_tokens_by_rung: z
+    .record(
+      z.string(),
+      z.number().refine((n) => Number.isFinite(n) && Number.isInteger(n) && n >= 0, "reasoning_tokens_by_rung values must be non-negative integers"),
+    )
+    .default({}),
+});
+
+export const sessionStateSchema = z.object({
+  context_tokens: z.number().int().nonnegative(),
+  tool_output_tokens: z.number().int().nonnegative(),
+  maskable_tool_tokens: z.number().int().nonnegative(),
+  stale_turn_ratio: z.number().min(0).max(1),
+  topic_similarity_drop: z.number().min(0).max(1),
+  estimated_remaining_turns: z.number().int().positive().max(1000),
+  cache_hit_streak: z.number().int().nonnegative(),
+  upcoming_tool_tokens: z.number().int().nonnegative(),
+  avg_new_tokens_per_turn: z.number().int().positive().optional(),
+  avg_out_tokens_per_turn: z.number().int().positive().optional(),
+  turns_since_last_action: z.number().int().nonnegative().optional(),
+});
+
+export const mlSignalSchema = z.object({
+  tier: z.number().int().min(0).max(2),
+  effort: z.number().int().min(0).max(2),
+  exec_mode: z.number().int().min(0).max(2),
+  p_low: z.number().min(0).max(1),
+  p_mid: z.number().min(0).max(1),
+  p_high: z.number().min(0).max(1),
+});
+
+export const cascadeModeSchema = z.enum(["unified_strict", "eval_lift"]);
+
+export const remainingTurnsEstSchema = z.number().int().positive().max(1000);

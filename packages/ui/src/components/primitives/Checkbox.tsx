@@ -41,7 +41,7 @@ export const Checkbox = forwardRef<HTMLInputElement, CheckboxProps>(function Che
   const on = props.checked || mixed;
   const data = Object.fromEntries(Object.entries(props).filter(([key]) => key.startsWith("data-")));
   return (
-    <label className={cn("group touch-hit relative inline-flex min-w-0 items-start gap-2 text-sm text-fg", props.disabled && "opacity-50", props.className)}>
+    <label className={cn("group touch-hit relative inline-flex min-w-0 items-start gap-2 text-sm text-fg", props.disabled && "text-fg-3", props.className)}>
       <input
         {...data}
         ref={(el) => {

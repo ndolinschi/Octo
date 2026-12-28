@@ -18,6 +18,7 @@ import (
 	"github.com/ndolinschi/Octo/apps/harness/internal/mockllm"
 	"github.com/ndolinschi/Octo/apps/harness/internal/orchestrator"
 	"github.com/ndolinschi/Octo/apps/harness/internal/project"
+	"github.com/ndolinschi/Octo/apps/harness/internal/projectstore"
 	"github.com/ndolinschi/Octo/apps/harness/internal/tools"
 )
 
@@ -318,7 +319,7 @@ func TestDefaultModelsAndStoredProjectsUntouched(t *testing.T) {
 	// A project stored with the previous defaults (opus orchestrator), as an old data dir holds.
 	old := def
 	old.Orchestrator = "claude-opus-5-5"
-	oldSvc := project.NewService(r.store, r.hub, r.orch, project.Defaults{Models: old, MaxDepth: 3})
+	oldSvc := project.NewService(r.store, r.hub, r.orch, project.Defaults{Models: old, MaxDepth: 3, Access: projectstore.AccessFull})
 	legacy, err := oldSvc.Create(ctx, project.Input{Name: &name, Folders: folders})
 	if err != nil {
 		t.Fatal(err)

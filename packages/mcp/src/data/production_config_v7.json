@@ -1,0 +1,62 @@
+{
+  "version": "v7",
+  "slug": "bge-small-en-v1.5-v7",
+  "backbone": "BAAI/bge-small-en-v1.5",
+  "onnx_file": "octo_router_v7_int8.onnx",
+  "onnx_sha256": "08aa586872702b241075bcd8456be633685c6c3b9e0c01cf50a5158587d2d17b",
+  "onnx_bytes": 34274046,
+  "fp32_sha256": "ccc9afe737d39cad34b9872d4006d90c1241163a0709c348e208f0a65365b1a2",
+  "tokenizer_sha256": "d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66",
+  "max_length": 512,
+  "head_tokens": 160,
+  "tail_tokens": 352,
+  "temperatures": [
+    1.0054,
+    1.1702,
+    1.2633
+  ],
+  "tier_names": [
+    "low",
+    "mid",
+    "high"
+  ],
+  "effort_names": [
+    "low",
+    "medium",
+    "high"
+  ],
+  "exec_mode_names": [
+    "direct",
+    "subagent",
+    "swarm"
+  ],
+  "default_preset": "quality_q97",
+  "presets": {
+    "balanced_q95": {
+      "tau_low": 0.48,
+      "tau_mid": 0.29
+    },
+    "quality_q97": {
+      "tau_low": 0.77,
+      "tau_mid": 0.58
+    },
+    "strict_q98": {
+      "tau_low": 0.73,
+      "tau_mid": 0.65
+    }
+  },
+  "quantization": {
+    "method": "default",
+    "mean_prob_diff": 0.01094,
+    "max_prob_diff": 0.13849,
+    "effort_agreement": 0.9875,
+    "exec_mode_agreement": 1.0,
+    "bytes": 34274046
+  },
+  "cpu_latency": {
+    "p50_ms": 5.43,
+    "p95_ms": 86.57,
+    "p99_ms": 91.08
+  },
+  "verified_at_utc": "2026-12-20T12:10:15.446777+00:00"
+}

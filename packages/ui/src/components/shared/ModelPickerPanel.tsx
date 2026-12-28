@@ -12,7 +12,7 @@ import {
   useModelPicker,
   type PickerRow,
 } from "../../lib/providers";
-import { useApp } from "../../state/app";
+import { useAppBridge } from "../../state/app";
 import { useShell } from "../../state/shell";
 import { Button } from "../primitives/Button";
 import { Glyph } from "../primitives/Glyph";
@@ -43,7 +43,7 @@ type More = { kind: "more"; key: string; label: string };
  * type a name, Enter), and "Refresh models" in the header. One name per row; the raw id is the tooltip.
  */
 export function ModelPickerPanel(props: ModelPickerProps & { anchor: RefObject<HTMLButtonElement | null>; side: "top" | "bottom"; onClose(): void }) {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const { openConnect } = useShell();
   const current = parseAcp(props.value);
   const [query, setQuery] = useState(props.openRequest?.query ?? "");
@@ -324,7 +324,7 @@ export function ModelPickerPanel(props: ModelPickerProps & { anchor: RefObject<H
                   e.stopPropagation();
                   if (inside) removeModel(inside, r.value.slice(`acp:${inside}/`.length));
                 }}
-                className="pointer-events-none -mr-1 opacity-0 transition-opacity duration-fast group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100"
+                className="pointer-events-none -mr-1 opacity-0 transition-opacity duration-fast group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100 touch:pointer-events-auto touch:opacity-100"
               />
             ),
           }
@@ -353,7 +353,7 @@ export function ModelPickerPanel(props: ModelPickerProps & { anchor: RefObject<H
       gap={4}
       align={props.side === "bottom" ? "end" : "start"}
       onClose={props.onClose}
-      className="max-h-[min(640px,calc(100dvh-24px))]! w-[min(320px,calc(100vw-16px))]"
+      className="max-h-[min(640px,calc(var(--octo-vvh,100dvh)-24px))]! w-[min(320px,calc(100vw-16px))]"
     >
       <SearchField
         ref={input}

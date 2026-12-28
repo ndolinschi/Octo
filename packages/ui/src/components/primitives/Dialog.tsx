@@ -22,7 +22,7 @@ export type DialogProps = {
   title: string;
   description?: string;
   onClose(): void;
-  children: ReactNode;
+  children?: ReactNode;
   footer?: ReactNode;
   /** `xl`: 720px, a two-column reference whose rows must stay on one line (the shortcut list). */
   width?: "sm" | "md" | "lg" | "xl";
@@ -50,17 +50,18 @@ export function DialogFrame(
   const reading = props.reading === true;
 
   return (
-    <div className={cn("fixed inset-0 z-50 flex flex-col items-center justify-center p-3", SHEET_OUTER)} inert={state === "closed"}>
-      <div className="octo-scrim fixed inset-0 bg-scrim" data-state={state} onMouseDown={onClose} aria-hidden />
+    <div data-dialog-frame className={cn("fixed inset-0 z-50 flex flex-col items-center justify-center p-3", SHEET_OUTER)} inert={state === "closed"}>
+      <div className="octo-scrim fixed inset-0 bg-scrim" data-state={state} onClick={onClose} aria-hidden />
       <div
         ref={panel}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={props.description ? descId : undefined}
+        data-dialog-panel
         data-state={state}
         className={cn(
-          "octo-overlay @container/dialog relative flex max-h-[calc(100dvh-24px)] min-h-0 w-full max-w-[calc(100vw-24px)] shrink flex-col overscroll-contain rounded-xl border border-transparent bg-overlay shadow-pop",
+          "octo-overlay @container/dialog relative flex max-h-[calc(100dvh-24px)] min-h-0 w-full max-w-[calc(100vw-24px)] shrink flex-col overscroll-contain rounded-2xl border border-transparent bg-overlay shadow-pop",
           props.width === "sm"
             ? "sm:max-w-[400px]"
             : props.width === "lg"
@@ -100,7 +101,7 @@ export function DialogFrame(
         {props.footer && (
           <div
             className={cn(
-              "flex shrink-0 flex-wrap items-center justify-end gap-2 px-4 pt-3 pb-4 max-[420px]:flex-col-reverse max-[420px]:flex-nowrap max-[420px]:items-stretch sm:px-5 sm:pb-5",
+              "mt-auto flex shrink-0 flex-wrap items-center justify-end gap-2 px-4 pt-3 pb-4 max-[420px]:flex-col-reverse max-[420px]:flex-nowrap max-[420px]:items-stretch sm:px-5 sm:pb-5",
               edges.bottom && "shadow-[inset_0_1px_0_var(--octo-line)]",
             )}
           >
@@ -124,6 +125,19 @@ export function Dialog(props: DialogProps) {
   const edges = useScrollEdges(body);
   // Fade whichever end of the body has more to scroll (`fade-y` reads `data-fade`; non-scrolling dialogs stay unmasked).
   useScrollFade(body, "y");
+  // The keyboard shrinks the panel after the field has focus: bring the field back into the body (the root's variables are
+  // already updated, `useVisualViewport` listens first). Only then: a window resize or a pinch zoom also resizes the visual
+  // viewport, and must not move the body.
+  useEffect(() => {
+    const vv = window.visualViewport;
+    const reveal = () => {
+      if (!document.documentElement.hasAttribute("data-keyboard")) return;
+      const a = document.activeElement;
+      if (a instanceof HTMLElement && body.current?.contains(a)) a.scrollIntoView({ block: "center" });
+    };
+    vv?.addEventListener("resize", reveal);
+    return () => vv?.removeEventListener("resize", reveal);
+  }, []);
   const reading = props.reading === true;
   useEffect(() => {
     const el = panel.current;

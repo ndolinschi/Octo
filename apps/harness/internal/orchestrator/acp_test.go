@@ -65,7 +65,7 @@ func newACPRigOpts(t *testing.T, llm http.Handler, mut func(*orchestrator.Option
 		defer cancel()
 		_ = orch.Shutdown(ctx)
 	})
-	svc := project.NewService(store, hub, orch, project.Defaults{Models: config.DefaultModels(), MaxDepth: 3})
+	svc := project.NewService(store, hub, orch, project.Defaults{Models: config.DefaultModels(), MaxDepth: 3, Access: projectstore.AccessFull})
 	return &rig{store: store, hub: hub, orch: orch, svc: svc}
 }
 

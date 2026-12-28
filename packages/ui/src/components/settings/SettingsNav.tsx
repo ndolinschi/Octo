@@ -27,6 +27,7 @@ import { SearchField } from "../primitives/SearchField";
 import { cn } from "../../lib/cn";
 import { useSidebarWidth } from "../../lib/sidebarWidth";
 import { navGroups } from "./navGroups";
+import { useAppActions } from "../../state/app";
 import { useHost } from "../../state/host";
 import { ON_YOUR_COMPUTER, sectionLocked } from "../../lib/remoteDevice";
 import type { SectionId } from "./settingsIndex";
@@ -51,7 +52,7 @@ const GLYPHS: Record<SectionId, LucideIcon> = {
   about: Info,
 };
 
-/** Decision 59: the settings navigation in the sidebar's place — "Close settings", the search field, then the sections. */
+/** Decision 59: the settings navigation in the sidebar's place — "Close settings", the search field, then the sections. Not on the phone (a sideways one is wider than 760px): it has the list and section screens. */
 export function SettingsNav(props: {
   section: SectionId;
   searching: boolean;
@@ -65,11 +66,12 @@ export function SettingsNav(props: {
   const sections = useRef<HTMLDivElement>(null);
   useRowKeys(sections);
   const device = useHost().remoteDevice;
+  const ios = useAppActions().shell === "ios";
   // The sidebar's width (the person's drag of its edge): Settings' column stands where the sidebar did.
   const nav = useRef<HTMLElement>(null);
   useSidebarWidth(nav);
   return (
-    <nav ref={nav} aria-label="Settings" className="flex h-full w-sidebar shrink-0 flex-col bg-window pl-gutter max-settings:hidden">
+    <nav ref={nav} aria-label="Settings" className="flex h-full w-sidebar shrink-0 flex-col bg-window pl-gutter max-settings:hidden phone:hidden">
       {/* The sidebar's frame (8 gutter, 8 inset): "Close settings" on the sidebar's first row, every glyph on x=24, every label on x=48. */}
       <div className="flex min-h-0 flex-1 flex-col gap-2 p-pane">
         <ListRow
@@ -77,9 +79,10 @@ export function SettingsNav(props: {
           tone="quiet"
           title="Close settings"
           tip="Back to the app"
-          meta="Esc"
+          {...(ios ? {} : { meta: "Esc" })}
           leading={<Glyph icon={X} size={16} className="text-fg-2" />}
           onClick={props.onBack}
+          className="titlebar-back:hidden"
         />
         <SearchField label="Search settings" align="rows" value={props.query} onChange={props.onQuery} onKeyDown={props.onSearchKey} />
         <ScrollArea ref={sections} className="flex min-h-0 flex-1 flex-col">

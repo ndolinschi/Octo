@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>UIRequiresFullScreen</key>
+  <false/>
+  <key>UISupportedInterfaceOrientations</key>
+  <array>
+    <string>UIInterfaceOrientationPortrait</string>
+    <string>UIInterfaceOrientationLandscapeLeft</string>
+    <string>UIInterfaceOrientationLandscapeRight</string>
+  </array>
+  <key>UISupportedInterfaceOrientations~ipad</key>
+  <array>
+    <string>UIInterfaceOrientationPortrait</string>
+    <string>UIInterfaceOrientationPortraitUpsideDown</string>
+    <string>UIInterfaceOrientationLandscapeLeft</string>
+    <string>UIInterfaceOrientationLandscapeRight</string>
+  </array>
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>Octo discovers and connects to your Octo laptop harness on the local Wi-Fi network.</string>
+  <key>NSBonjourServices</key>
+  <array>
+    <string>_octo._tcp</string>
+  </array>
+  <key>NSCameraUsageDescription</key>
+  <string>Octo uses the camera to scan pairing QR codes shown on your laptop.</string>
+  <key>NSPhotoLibraryUsageDescription</key>
+  <string>Octo lets you attach images from your Photo Library to agent conversations.</string>
+  <key>NSAppTransportSecurity</key>
+  <dict>
+    <key>NSAllowsLocalNetworking</key>
+    <true/>
+  </dict>
+  <key>CFBundleURLTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleURLName</key>
+      <string>com.ndolinschi.octo.ios</string>
+      <key>CFBundleURLSchemes</key>
+      <array>
+        <string>octo</string>
+      </array>
+    </dict>
+  </array>
+</dict>
+</plist>

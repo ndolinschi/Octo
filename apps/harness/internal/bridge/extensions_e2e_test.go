@@ -355,6 +355,7 @@ func TestExtensionsFullStackE2EWithTurnAuditor(t *testing.T) {
 
 	svc := project.NewService(store, hub, orch, project.Defaults{
 		Models: config.DefaultModels(), MaxDepth: config.DefaultMaxDepth,
+		Access: projectstore.AccessFull,
 	}, project.WithEventBus(bus))
 
 	const apiToken = "octo-test-secret-token-12345"

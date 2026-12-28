@@ -2,11 +2,13 @@ import type { Plan } from "@octo/agent-client";
 import { Check } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CLOCK_MINUTE_MS } from "../../lib/constants";
+import { copyText } from "../../lib/hooksMore";
 import { errorCode, errorMessage, timeAgo } from "../../lib/format";
 import { useLatest, useNow } from "../../lib/hooks";
 import { planError } from "../../lib/modeLabels";
 import { planTitle } from "../../lib/planTitle";
-import { useApp } from "../../state/app";
+import type { PlanNextMode } from "../../lib/v7/approval";
+import { useAppBridge } from "../../state/app";
 import {
   dropPlansFromTurn,
   filterPlansBeforeTurn,
@@ -63,8 +65,8 @@ function initialScopeState(scope: string, cached: readonly Plan[] | undefined): 
  * lets the user read each plan in full, copy it, open it in its own tab, or approve and run a pending plan.
  */
 export function PlansPane() {
-  const { bridge } = useApp();
-  const { projectId, running, onEvent } = useProject();
+  const bridge = useAppBridge();
+  const { projectId, project, running, onEvent } = useProject();
   const scope = useSessionScope();
   const sessionId = scope?.sessionId ?? null;
   const ws = useOptionalWorkspace();
@@ -207,7 +209,7 @@ export function PlansPane() {
   );
 
   const handleApprove = useCallback(
-    (plan: Plan, nextMode: "accept_edits" | "default" = "accept_edits") => {
+    (plan: Plan, nextMode: PlanNextMode) => {
       const approvePlan = bridge.approvePlan;
       if (!approvePlan || busyIdRef.current !== null) return;
       const reqScope = scopeKey;
@@ -236,20 +238,15 @@ export function PlansPane() {
   );
 
   const handleCopy = useCallback((plan: Plan) => {
-    void navigator.clipboard
-      .writeText(plan.text)
-      .then(() => {
-        if (!mountedRef.current) return;
-        setCopiedId(plan.id);
-        if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
-        copyTimerRef.current = window.setTimeout(() => {
-          copyTimerRef.current = null;
-          setCopiedId((cur) => (cur === plan.id ? null : cur));
-        }, COPY_FEEDBACK_MS);
-      })
-      .catch(() => {
-        // Clipboard may be unavailable in restricted contexts; leave the Copy button ready to retry.
-      });
+    void copyText(plan.text).then((ok) => {
+      if (!ok || !mountedRef.current) return;
+      setCopiedId(plan.id);
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = window.setTimeout(() => {
+        copyTimerRef.current = null;
+        setCopiedId((cur) => (cur === plan.id ? null : cur));
+      }, COPY_FEEDBACK_MS);
+    });
   }, []);
 
   const handleOpenInTab = useCallback(
@@ -277,6 +274,7 @@ export function PlansPane() {
       copied={copiedId === active.id}
       running={running}
       problem={problem}
+      access={project?.access}
       onCopy={handleCopy}
       onOpenInTab={hasWorkspace ? handleOpenInTab : undefined}
       onFocusChat={hasWorkspace ? handleFocusChat : undefined}

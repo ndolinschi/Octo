@@ -2,7 +2,7 @@ import type { MemoryFile, MemorySession, MemorySessionDetail, Task } from "@octo
 import { useCallback, useEffect, useState } from "react";
 import { errorMessage } from "../../lib/format";
 import { isNotFound, type Load } from "../../lib/memory/load";
-import { useApp } from "../../state/app";
+import { useAppBridge } from "../../state/app";
 import { useProject } from "../../state/project";
 
 type Settled<T> = { key: string; load: Load<T> | { status: "none" } };
@@ -38,7 +38,7 @@ function useRead<T>(key: string, read: (() => Promise<T>) | null, tick: number, 
 
 /** Task records of a project, re-read when the harness reports a change (`task.updated`). */
 export function useTasks(projectId: string, enabled = true): { load: Load<Task[]>; reload(): void } {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const { onEvent } = useProject();
   const [tick, setTick] = useState(0);
   const reload = useCallback(() => setTick((t) => t + 1), []);
@@ -50,7 +50,7 @@ export function useTasks(projectId: string, enabled = true): { load: Load<Task[]
 
 /** Memory files (without content), re-read after `memory.updated`. */
 export function useMemoryFiles(projectId: string, enabled = true): { load: Load<MemoryFile[]>; reload(): void } {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const { onEvent } = useProject();
   const [tick, setTick] = useState(0);
   const reload = useCallback(() => setTick((t) => t + 1), []);
@@ -62,7 +62,7 @@ export function useMemoryFiles(projectId: string, enabled = true): { load: Load<
 
 /** One file with its content; `revision` moves on after a save so the content is read again. */
 export function useMemoryFile(projectId: string, path: string, revision: number): Load<MemoryFile> {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const get = bridge.getMemoryFile;
   const load = useRead(`file|${projectId}|${path}`, get ? () => get.call(bridge, projectId, path) : null, revision);
   return load.status === "none" ? { status: "loading" } : load;
@@ -70,7 +70,7 @@ export function useMemoryFile(projectId: string, path: string, revision: number)
 
 /** Sessions, newest first (the latest 50), re-read after `memory.updated` (an exchange recorded or forgotten, a session ended). */
 export function useSessions(projectId: string): { load: Load<MemorySession[]>; reload(): void; tick: number } {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const { onEvent } = useProject();
   const [tick, setTick] = useState(0);
   const reload = useCallback(() => setTick((t) => t + 1), []);
@@ -85,7 +85,7 @@ const SESSION_PAGE = 50;
 
 /** One session with its exchanges; `tick` moves on when the list was re-read, so a new exchange shows up. */
 export function useSession(projectId: string, sessionId: string, tick: number): Load<MemorySessionDetail> {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const get = bridge.getMemorySession;
   const load = useRead(`session|${projectId}|${sessionId}`, get ? () => get.call(bridge, projectId, sessionId) : null, tick, isNotFound);
   return load.status === "none" ? { status: "error", message: "This session no longer exists." } : load;

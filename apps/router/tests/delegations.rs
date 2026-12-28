@@ -451,34 +451,47 @@ async fn the_jev_classifier_still_decides_by_default() {
 }
 
 #[tokio::test]
-async fn the_learned_classifier_falls_back_to_the_heuristic_and_records_why() {
-    let classifier = spawn_classifier(EASY).await;
-    for (path, why) in [
-        ("", "no autoroute.delegation.model_path configured"),
-        ("/nonexistent/model.onnx", "model file not found"),
-        ("Cargo.toml", "this build has no model runtime"),
-    ] {
-        let mut config = config();
-        config.openrouter_decisions_url = format!("http://{}/v1/decisions", classifier.addr);
-        config.autoroute_delegation.classifier = "learned".into();
-        config.autoroute_delegation.model_path = path.into();
-        let state = boot_with(config, &temp_db("learned"), true).await;
-        let (_, value) = call(
-            &state,
-            "POST",
-            "/autoroute/v1/route",
-            &[AUTH],
-            &request("Rename foo to bar."),
-        )
-        .await;
-        assert_eq!(value["classifier"], "heuristic");
-        assert!(value["reason"].as_str().unwrap().contains(why), "{value}");
-        let row = stored(&state, value["request_id"].as_str().unwrap()).await;
-        assert_eq!(row.classifier_requested, "learned");
-        assert_eq!(row.classifier, "heuristic");
-        assert!(row.fallback_reason.unwrap().contains(why));
-    }
-    assert_eq!(*classifier.hits.lock().unwrap(), 0);
+async fn the_learned_classifier_routes_with_probabilities_by_default() {
+    let mut config = config();
+    config.autoroute_delegation.classifier = "learned".into();
+    config.autoroute_delegation.model_path = String::new();
+    let state = boot_with(config, &temp_db("learned-default"), true).await;
+    let (_, value) = call(
+        &state,
+        "POST",
+        "/autoroute/v1/route",
+        &[AUTH],
+        &request("Rename foo to bar."),
+    )
+    .await;
+    assert_eq!(value["classifier"], "learned");
+    assert!(value["ml_router"]["probabilities"].is_array());
+    let row = stored(&state, value["request_id"].as_str().unwrap()).await;
+    assert_eq!(row.classifier_requested, "learned");
+    assert_eq!(row.classifier, "learned");
+    assert_eq!(row.classifier_status, "used");
+    assert!(row.probabilities.is_some());
+}
+
+#[tokio::test]
+async fn the_learned_classifier_falls_back_when_model_path_is_missing() {
+    let mut config = config();
+    config.autoroute_delegation.classifier = "learned".into();
+    config.autoroute_delegation.model_path = "/nonexistent/model.onnx".into();
+    let state = boot_with(config, &temp_db("learned-fallback"), true).await;
+    let (_, value) = call(
+        &state,
+        "POST",
+        "/autoroute/v1/route",
+        &[AUTH],
+        &request("Rename foo to bar."),
+    )
+    .await;
+    assert_eq!(value["classifier"], "heuristic");
+    assert!(value["reason"]
+        .as_str()
+        .unwrap()
+        .contains("model path not found"));
 }
 
 #[test]

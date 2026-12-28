@@ -7,7 +7,7 @@ import { middleTruncate } from "../../lib/format";
 import { canRun, chipLabel, chipParts } from "../../lib/providers/providers";
 import { useProviders } from "../../lib/providers/useProviders";
 import { parseAcp } from "../../lib/models";
-import { useApp } from "../../state/app";
+import { useAppBridge } from "../../state/app";
 import { Chip } from "../primitives/Chip";
 import { Glyph } from "../primitives/Glyph";
 import { Presence } from "../primitives/Presence";
@@ -33,7 +33,7 @@ registerWarm("model", panelPart.fetch);
  * The list holds only what can run; providers that are not connected are one "Connect" row each.
  */
 export function ModelPicker(props: ModelPickerProps) {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const providers = useProviders(bridge);
   const [open, setOpen] = useState(false);
   const [served, setServed] = useState(props.openRequest?.n ?? 0);

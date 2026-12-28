@@ -1,18 +1,33 @@
 import type { WindowChrome } from "@octo/ui";
 import { useEffect, useState } from "react";
 import { isTauri } from "./bridgeChoice";
-import { chromeFor, describeChrome, dragElement, isDragTarget, macPreview, PREVIEW_MAC_UA, type ChromeDebug } from "./windowChrome";
+import {
+  chromeFor,
+  describeChrome,
+  dragElement,
+  isDragTarget,
+  linuxPreview,
+  macPreview,
+  PREVIEW_LINUX_UA,
+  PREVIEW_MAC_UA,
+  type ChromeDebug,
+} from "./windowChrome";
 
 /**
- * The window frame for `OctoApp`'s `chrome` prop. In a browser it is the default (nothing loaded). In the macOS app it also
- * maps the UI's `data-drag-region` areas to window dragging (press and drag; double-click zooms) and drops the traffic-light
- * inset in full screen. The Tauri window API is imported on demand.
+ * The window frame for `OctoApp`'s `chrome` prop. In a browser it is the default (nothing loaded). In the macOS and Linux
+ * apps it also maps the UI's `data-drag-region` areas to window dragging (press and drag; double-click zooms/maximizes) and
+ * drops the macOS traffic-light inset in full screen. The Tauri window API is imported on demand.
  */
 export function useWindowChrome(): WindowChrome {
   const tauri = isTauri(window);
   const [fullscreen, setFullscreen] = useState(false);
-  const preview = import.meta.env.DEV ? macPreview(window.location.search) : null;
-  const chrome = preview ? chromeFor(true, PREVIEW_MAC_UA, preview === "mac-fullscreen") : chromeFor(tauri, navigator.userAgent, fullscreen);
+  const previewMac = import.meta.env.DEV ? macPreview(window.location.search) : null;
+  const previewLinux = import.meta.env.DEV ? linuxPreview(window.location.search) : false;
+  const chrome = previewMac
+    ? chromeFor(true, PREVIEW_MAC_UA, previewMac === "mac-fullscreen")
+    : previewLinux
+      ? chromeFor(true, PREVIEW_LINUX_UA, false)
+      : chromeFor(tauri, navigator.userAgent, fullscreen);
   const overlay = chrome.overlay;
 
   useEffect(() => {

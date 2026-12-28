@@ -1,6 +1,6 @@
 import { useCallback } from "react";
 import { useActivity } from "../../state/activity";
-import { useApp } from "../../state/app";
+import { useAppBridge } from "../../state/app";
 import { useProject } from "../../state/project";
 import { requestSession } from "../../state/workspace/sessionsStart";
 import { useOptionalWorkspace } from "../../state/workspace/WorkspaceProvider";
@@ -28,7 +28,7 @@ export function useOpenSessions(): (projectId: string) => void {
  * `createSession` when called right after initial project setup, and updating `state.sessions` synchronously beforehand.
  */
 export function useOpenSessionTab(): (projectId: string) => Promise<void> {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const activity = useActivity();
   const ws = useOptionalWorkspace();
   const { state, applySession } = useProject();

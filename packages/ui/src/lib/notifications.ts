@@ -28,14 +28,14 @@ export type SessionSnapshot = Pick<GlobalSession, "id" | "project_id" | "project
 export function detectNotificationEvents(prev: ReadonlyMap<string, SessionSnapshot>, next: readonly SessionSnapshot[]): SessionNotification[] {
   const out: SessionNotification[] = [];
   for (const s of next) {
-    const before = prev.get(s.id);
+    const before = prev.get(`${s.project_id}:${s.id}`) ?? prev.get(s.id);
     if (!before) continue;
     const label = s.title.trim() || s.project_name;
     const wasNeeds = before.state === "waiting" || before.needs_you === true;
     const isNeeds = s.state === "waiting" || s.needs_you === true;
     if (!wasNeeds && isNeeds) {
       out.push({
-        id: `${s.id}:needs`,
+        id: `${s.project_id}:${s.id}:needs`,
         projectId: s.project_id,
         sessionId: s.id,
         kind: "needs",
@@ -46,7 +46,7 @@ export function detectNotificationEvents(prev: ReadonlyMap<string, SessionSnapsh
     }
     if (before.state !== "failed" && s.state === "failed") {
       out.push({
-        id: `${s.id}:failed`,
+        id: `${s.project_id}:${s.id}:failed`,
         projectId: s.project_id,
         sessionId: s.id,
         kind: "failed",
@@ -57,7 +57,7 @@ export function detectNotificationEvents(prev: ReadonlyMap<string, SessionSnapsh
     }
     if ((before.state === "working" || before.state === "waiting") && s.state === "idle" && !isNeeds) {
       out.push({
-        id: `${s.id}:finished`,
+        id: `${s.project_id}:${s.id}:finished`,
         projectId: s.project_id,
         sessionId: s.id,
         kind: "finished",

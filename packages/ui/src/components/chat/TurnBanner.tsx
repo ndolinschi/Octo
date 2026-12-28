@@ -1,3 +1,5 @@
+import { useHost } from "../../state/host";
+import { deviceMayWorkspace } from "../../lib/remoteDevice";
 import type { ErrorFields } from "@octo/agent-client";
 import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { cn } from "../../lib/cn";
@@ -6,7 +8,7 @@ import { loginSteps, withLoginSteps, type LoginSteps } from "../../lib/errors/lo
 import { isStructured, plainError } from "../../lib/errors/plain";
 import { isRestartInterruption } from "../../lib/turnEnding";
 import { useActivity } from "../../state/activity";
-import { useApp } from "../../state/app";
+import { useAppBridge } from "../../state/app";
 import { useProject } from "../../state/project";
 import { Notice } from "../primitives/Notice";
 import { ErrorNotice } from "../shared/ErrorNotice";
@@ -58,7 +60,7 @@ export function TurnBanner(props: {
   /** Earlier turn in the transcript (already superseded by a newer turn): keep the failure text without switching accounts. */
   historical?: boolean;
 }) {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const { projectId, project, send, running } = useProject();
   const [busy, setBusy] = useState(false);
   const [retryError, setRetryError] = useState<string | null>(null);
@@ -70,7 +72,8 @@ export function TurnBanner(props: {
   const fields = withLoginSteps(restarted ? { ...props.fields, action: "retry" as const } : props.fields, steps);
   const retryText = props.retryText;
   const compact = isCompactRetry(retryText, props.retryCommand);
-  const canRetry = (retryText !== null || compact) && !running;
+  const mayCompact = deviceMayWorkspace(useHost().remoteDevice);
+  const canRetry = (retryText !== null || compact) && !running && (mayCompact || !compact);
 
   const retry = async () => {
     if (compact && bridge.compactNow) {

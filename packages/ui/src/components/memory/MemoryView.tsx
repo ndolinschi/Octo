@@ -3,7 +3,7 @@ import { useQuietOpen } from "../../lib/quietFocus";
 import { useHistoryLayer } from "../../lib/historyLayer";
 import { usePhone } from "../../lib/phone";
 import type { HitTarget } from "../../lib/memory/search";
-import { useApp } from "../../state/app";
+import { useAppBridge } from "../../state/app";
 import { Panel } from "../primitives/Panel";
 import { SearchField } from "../primitives/SearchField";
 import { ViewTabs } from "../primitives/ViewTabs";
@@ -38,7 +38,7 @@ export function MemoryView(props: {
   onOpenNote?: ((noteId: string) => void) | undefined;
   initialView?: MemoryTab;
 }) {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const { projectId, onOpenMessage, onOpenFile, onOpenNote } = props;
   const [view, setView] = useState<MemoryTab>(props.initialView ?? "sessions");
   const [query, setQuery] = useState("");

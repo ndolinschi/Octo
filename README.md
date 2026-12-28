@@ -119,6 +119,7 @@ Data stays on your machine unless you call a model, agent, optional router upstr
 | [docs/user-guide/](./docs/user-guide/README.md) | Install, shortcuts, privacy, troubleshooting |
 | [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) | System overview and status |
 | [docs/SYSTEM.md](./docs/SYSTEM.md) | Runtime API and diagnostics |
+| [docs/models/](./docs/models/README.md) | ML models: how they work, training, evaluation |
 | [packages/ui/COMPONENTS.md](./packages/ui/COMPONENTS.md) | UI components and tokens |
 | [apps/harness/docs/](./apps/harness/docs/README.md) | Harness reference |
 | [apps/router/README.md](./apps/router/README.md) | Router guide |

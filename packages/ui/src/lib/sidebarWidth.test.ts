@@ -7,7 +7,7 @@ test("clampSidebar keeps the width within 200–480 and whole", () => {
   assert.equal(clampSidebar(100), SIDEBAR_MIN);
   assert.equal(clampSidebar(900), SIDEBAR_MAX);
   assert.equal(clampSidebar(300.6), 301);
-  assert.equal(clampSidebar(SIDEBAR_DEFAULT), 260);
+  assert.equal(clampSidebar(SIDEBAR_DEFAULT), 280);
   // What a stored text that is not a width reads as (nothing stored is Number(null) = 0).
   assert.equal(clampSidebar(Number.NaN), SIDEBAR_DEFAULT);
   assert.equal(clampSidebar(0), SIDEBAR_DEFAULT);

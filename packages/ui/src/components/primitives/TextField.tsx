@@ -3,7 +3,7 @@ import { cn } from "../../lib/cn";
 import { CONTROL, FIELD, FIELD_BASE, type ControlSize } from "../../lib/controls";
 
 /** Borderless editor look: no frame, no surface; the focus indicator is the caller's frame (composer, comment box). */
-const BARE = "bg-transparent text-sm text-fg placeholder:text-fg-3 focus:outline-none focus-visible:shadow-none touch:text-input-touch";
+const BARE = "bg-transparent text-sm text-fg placeholder:text-placeholder focus:outline-none focus-visible:shadow-none touch:text-input-touch";
 
 const TOUCH_H: Record<ControlSize, string> = {
   xs: "touch:h-ctl-xs",

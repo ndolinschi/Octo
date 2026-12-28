@@ -59,7 +59,7 @@ export const ProjectItem = memo(
       // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Shift+F10 / ContextMenu on the row's focusable link opens the project menu
       <li
         data-project-row
-        {...(hasMenu ? { "data-tree-row": "" } : {})}
+        {...(hasMenu ? { "data-tree-row": "", "data-touch-menu": "" } : {})}
         className="group/p relative"
         onContextMenu={hasMenu ? fireMenu : undefined}
         onKeyDown={

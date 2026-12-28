@@ -109,9 +109,9 @@ type ProviderSource interface {
 type Defaults struct {
 	Models   config.Models
 	MaxDepth int
-	// Access is the access mode of projects created without one: "supervised"
-	// or "full" (the zero value means full, so embedders and tests that never
-	// heard of approvals keep today's behaviour; `harness serve` sets it).
+	// Access is the access mode of projects created without one: "supervised",
+	// "accept_edits" or "full". The zero value means supervised: nothing runs
+	// without an approval because a caller forgot to say so.
 	Access string
 }
 

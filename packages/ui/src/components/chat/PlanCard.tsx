@@ -5,7 +5,8 @@ import { cn } from "../../lib/cn";
 import { errorCode, errorMessage } from "../../lib/format";
 import { planError } from "../../lib/modeLabels";
 import { planTitle } from "../../lib/planTitle";
-import { useApp } from "../../state/app";
+import { PLAN_APPROVE_LABEL, planNextModes, type PlanNextMode } from "../../lib/v7/approval";
+import { useAppBridge } from "../../state/app";
 import { dropPlansFromTurn, setPlanTabState, usePlanTab } from "../../state/planTabs";
 import { useProject } from "../../state/project";
 import { useSessionScope } from "../../state/session";
@@ -17,16 +18,16 @@ import { RequestCard } from "../shared/RequestCard";
 import { LazyMarkdown } from "./LazyMarkdown";
 
 /**
- * Parity B3: the card a plan turn ends with. A pending plan shows its text with "Approve and run" (starts an Agent turn
+ * Parity B3: the card a plan turn ends with. A pending plan shows its text with the two approvals (each starts a turn
  * with the plan pinned), "Open in tab" (opens the full plan beside the conversation), and "Revise in chat" (focuses the
  * composer in Plan mode); an approved plan folds to one line. It loads with the first plan (its own chunk).
  */
 function PlanCard(props: { plan: Plan; onPlan(plan: Plan): void; onRefresh(): Promise<void>; onKeepEditing(): void }) {
   const { plan } = props;
-  const { bridge } = useApp();
-  const { projectId, running } = useProject();
+  const bridge = useAppBridge();
+  const { projectId, project, running } = useProject();
   const ws = useOptionalWorkspace();
-  const [busyMode, setBusyMode] = useState<string | null>(null);
+  const [busyMode, setBusyMode] = useState<PlanNextMode | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const busy = busyMode !== null;
@@ -38,7 +39,7 @@ function PlanCard(props: { plan: Plan; onPlan(plan: Plan): void; onRefresh(): Pr
     ws?.openPlan(plan.id);
   };
 
-  const approve = async (nextMode: "accept_edits" | "default") => {
+  const approve = async (nextMode: PlanNextMode) => {
     if (!bridge.approvePlan || busy) return;
     setBusyMode(nextMode);
     setProblem(null);
@@ -83,6 +84,13 @@ function PlanCard(props: { plan: Plan; onPlan(plan: Plan): void; onRefresh(): Pr
     );
   }
 
+  const [first, second] = planNextModes(project?.access);
+  const approveButton = (mode: PlanNextMode, variant: "primary" | "secondary") => (
+    <Button variant={variant} size="sm" data-approve-plan={mode} disabled={busy || running} loading={busyMode === mode} onClick={() => void approve(mode)}>
+      {PLAN_APPROVE_LABEL[mode]}
+    </Button>
+  );
+
   return (
     <RequestCard
       data-plan="pending"
@@ -90,31 +98,10 @@ function PlanCard(props: { plan: Plan; onPlan(plan: Plan): void; onRefresh(): Pr
       title={shown.title}
       asks="Approve plan and choose mode to execute"
       className="-mx-3"
-      glyph="needs"
-      primary={
-        <Button
-          variant="primary"
-          size="sm"
-          data-approve-plan="accept_edits"
-          disabled={busy || running}
-          loading={busyMode === "accept_edits"}
-          onClick={() => void approve("accept_edits")}
-        >
-          Approve &amp; Accept edits
-        </Button>
-      }
+      primary={approveButton(first, "primary")}
       alternatives={
         <>
-          <Button
-            variant="secondary"
-            size="sm"
-            data-approve-plan="default"
-            disabled={busy || running}
-            loading={busyMode === "default"}
-            onClick={() => void approve("default")}
-          >
-            Approve &amp; Default
-          </Button>
+          {approveButton(second, "secondary")}
           {ws && (
             <Button variant="quiet" size="sm" disabled={busy} onClick={openInTab}>
               <Glyph icon={SquareArrowOutUpRight} size={14} />
@@ -138,11 +125,16 @@ function PlanCard(props: { plan: Plan; onPlan(plan: Plan): void; onRefresh(): Pr
 
 /** The newest plan, asked once for all the cards that look (one request per project/session within a second). */
 const latest = new Map<string, { at: number; plan: Promise<Plan | null> }>();
+const MAX_LATEST_PLAN = 64;
 const latestKey = (projectId: string, sessionId: string | null) => (sessionId ? `${projectId}:${sessionId}` : projectId);
 function latestPlan(bridge: Bridge, projectId: string, sessionId: string | null): Promise<Plan | null> {
   const key = latestKey(projectId, sessionId);
   const hit = latest.get(key);
   if (hit && Date.now() - hit.at < 1000) return hit.plan;
+  if (latest.size >= MAX_LATEST_PLAN && !latest.has(key)) {
+    const drop = latest.keys().next().value;
+    if (drop !== undefined) latest.delete(drop);
+  }
   // null: no plan turn yet. Any failure: plans still arrive as events, and a reload asks again.
   const fetch =
     sessionId && bridge.getSessionLatestPlan ? bridge.getSessionLatestPlan(projectId, sessionId) : (bridge.getLatestPlan?.(projectId) ?? Promise.resolve(null));
@@ -157,7 +149,7 @@ function latestPlan(bridge: Bridge, projectId: string, sessionId: string | null)
  * transcript only mounts it under the newest requests.
  */
 export function PlanForTurn(props: { turnId: number; onKeepEditing(): void }) {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const { projectId, onEvent } = useProject();
   const scope = useSessionScope();
   const sessionId = scope?.sessionId ?? null;

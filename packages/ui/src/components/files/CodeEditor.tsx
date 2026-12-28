@@ -1,3 +1,4 @@
+import { reducedMotion } from "../../lib/motion";
 import type * as Monaco from "monaco-editor";
 import { lazy, memo, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { FilePosition } from "../../lib/files";
@@ -135,7 +136,8 @@ export const CodeEditor = memo(function CodeEditor(props: {
     const monaco: MonacoApi = mod.monaco;
     buffers.attach(monaco);
     onMonaco.current(mod);
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const reduced = reducedMotion();
+    const touch = window.matchMedia("(pointer: coarse)").matches || document.documentElement.hasAttribute("data-ios");
     // Hover, suggest and peek widgets live in a layer on <body> above the app (fixed positions), so the
     // tree column, the breadcrumb row and the panel's clipping can never cut them or slide over them.
     const overflow = document.createElement("div");
@@ -164,7 +166,7 @@ export const CodeEditor = memo(function CodeEditor(props: {
       // The comment "+" has its own lane left of the line numbers, so it never covers code (any indent).
       glyphMargin: true,
       folding: true,
-      showFoldingControls: "mouseover",
+      showFoldingControls: touch ? "always" : "mouseover",
       renderLineHighlight: "line",
       renderLineHighlightOnlyWhenFocus: true,
       occurrencesHighlight: "singleFile",
@@ -182,10 +184,10 @@ export const CodeEditor = memo(function CodeEditor(props: {
         vertical: "auto",
         // Always shown when a line is wider than the editor (a cut line needs a visible way to it).
         horizontal: "visible",
-        verticalScrollbarSize: 8,
-        horizontalScrollbarSize: 8,
-        verticalSliderSize: 4,
-        horizontalSliderSize: 4,
+        verticalScrollbarSize: touch ? 12 : 8,
+        horizontalScrollbarSize: touch ? 12 : 8,
+        verticalSliderSize: touch ? 8 : 4,
+        horizontalSliderSize: touch ? 8 : 4,
         useShadows: false,
         alwaysConsumeMouseWheel: false,
       },

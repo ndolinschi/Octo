@@ -1,0 +1,26 @@
+[package]
+name = "octo-ios-core"
+version = "0.2.0"
+description = "Platform-independent native HTTP/SSE proxy, durable storage, SQLite snapshot cache, and Keychain store for @octo/ios"
+authors = ["ndolinschi"]
+edition = "2021"
+license = "MIT"
+
+[dependencies]
+base64 = "0.22"
+futures-util = "0.3"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream", "http2", "json"] }
+rusqlite = { version = "0.32", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "net", "io-util"] }
+url = "2"
+uuid = { version = "1", features = ["v4"] }
+
+[target.'cfg(any(target_os = "ios", target_os = "macos"))'.dependencies]
+security-framework = "3"
+
+[dev-dependencies]
+axum = "0.8"
+tempfile = "3"

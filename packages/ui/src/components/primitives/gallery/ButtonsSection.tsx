@@ -8,7 +8,7 @@ import { InlineButton } from "../InlineButton";
 import { Spinner } from "../Status";
 import { Section, Variants } from "./parts";
 
-const VARIANTS = ["primary", "secondary", "quiet", "danger", "float", "link"] as const;
+const VARIANTS = ["primary", "secondary", "quiet", "warn", "danger", "float", "link"] as const;
 
 export function ButtonsSection() {
   const [pressed, setPressed] = useState(true);

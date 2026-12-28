@@ -1,5 +1,4 @@
 import { SETTING_IDS, type Provider } from "@octo/agent-client";
-import { ChevronRight } from "lucide-react";
 import { Fragment, memo, useCallback, useId, useMemo, useState } from "react";
 import {
   EXPERIMENTAL_TIP,
@@ -11,7 +10,7 @@ import {
   stateTone,
   useProviders,
 } from "../../lib/providers";
-import { useApp } from "../../state/app";
+import { useAppBridge } from "../../state/app";
 import { Button } from "../primitives/Button";
 import { Notice } from "../primitives/Notice";
 import { LeadingTile } from "../primitives/LeadingTile";
@@ -30,7 +29,7 @@ const EMPTY_PROVIDERS: readonly Provider[] = [];
  * full-width grouped surfaces (`Connected`, `Needs attention`, `Not set up`, `Router`), each provider row expandable inline.
  */
 export function ProvidersSection() {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const providers = useProviders(bridge);
   const harness = useHarnessSettings();
   const list = providers.status === "loading" ? null : providers.list;
@@ -114,18 +113,7 @@ export function ProvidersSection() {
                 description={g.foldedNames}
                 className={TOGGLE_ROW}
                 actionRow
-                control={
-                  <Button
-                    variant="quiet"
-                    size="sm"
-                    icon={ChevronRight}
-                    aria-expanded={false}
-                    onClick={() => setExpanded(true)}
-                    className="max-settings:-ml-2 settings:-mr-2"
-                  >
-                    Show
-                  </Button>
-                }
+                control={<RowToggle open={false} label="more providers" onToggle={() => setExpanded(true)} />}
               />
             ) : (
               g.providers.map((provider) => (

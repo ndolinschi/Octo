@@ -1,0 +1,67 @@
+{
+  "version": "v8",
+  "slug": "multilingual-e5-small-v8",
+  "backbone": "intfloat/multilingual-e5-small",
+  "text_prefix": "query: ",
+  "pad_token_id": 1,
+  "onnx_file": "octo_router_v8_int8.onnx",
+  "onnx_sha256": "b05a38bac137804102561b192389111d3c459a9cdf4cf04852f9db513b178866",
+  "onnx_bytes": 118568418,
+  "fp32_sha256": "60b2384fa4a7f7f105ef16804aebe9444892d22e7a936b0ed08d96158e8e9b24",
+  "tokenizer_sha256": "6040ba36e3e2f7b2fa6ae076b69d024a08666bea4c345105a32e542900fcc7e7",
+  "ood_calibration_file": "ood_calibration.json",
+  "max_length": 512,
+  "head_tokens": 160,
+  "tail_tokens": 352,
+  "temperatures": [
+    1.1882,
+    1.2812,
+    1.3243
+  ],
+  "temp_effort": 1.7667,
+  "tier_names": [
+    "low",
+    "mid",
+    "high"
+  ],
+  "effort_names": [
+    "low",
+    "medium",
+    "high"
+  ],
+  "exec_mode_names": [
+    "direct",
+    "subagent",
+    "swarm"
+  ],
+  "default_preset": "quality_q97",
+  "presets": {
+    "balanced_q95": {
+      "tau_low": 0.48,
+      "tau_mid": 0.56
+    },
+    "quality_q97": {
+      "tau_low": 0.65,
+      "tau_mid": 0.68
+    },
+    "strict_q98": {
+      "tau_low": 0.7,
+      "tau_mid": 0.76
+    }
+  },
+  "quantization": {
+    "method": "default",
+    "mean_prob_diff": 0.01964,
+    "max_prob_diff": 0.15822,
+    "effort_agreement": 0.9688,
+    "exec_mode_agreement": 0.9875,
+    "embedding_cos_sim": 0.98454,
+    "bytes": 118568418
+  },
+  "cpu_latency": {
+    "p50_ms": 6.46,
+    "p95_ms": 89.43,
+    "p99_ms": 95.15
+  },
+  "verified_at_utc": "2026-12-20T14:02:09.966684+00:00"
+}

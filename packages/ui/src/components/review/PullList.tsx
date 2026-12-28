@@ -66,6 +66,7 @@ export function PullList(props: { api: ReviewApi; folders: Folders; onOpen(revie
 
 /** Whether the folder's list last had the repository menu: the skeleton keeps room for it, so the tabs below never move. */
 const seenMenu = new Map<string, boolean>();
+const MAX_SEEN_MENU = 128;
 
 /** A refusal that names the folder's repositories: the message and one button per repository (rule 7 of the forks decision). */
 type Refusal = { text: string; code: string; choices: { key: string; label: string; detail: string }[]; id: string; input: OpenReviewInput; view: View };
@@ -142,7 +143,13 @@ function Picker(props: {
     }
   };
   const menu = ready ? repoMenu(ready) : null;
-  if (menu) seenMenu.set(folder, menu.show);
+  if (menu) {
+    if (seenMenu.size >= MAX_SEEN_MENU && !seenMenu.has(folder)) {
+      const drop = seenMenu.keys().next().value;
+      if (drop !== undefined) seenMenu.delete(drop);
+    }
+    seenMenu.set(folder, menu.show);
+  }
 
   const available = ready?.available === true;
   const rows = useMemo(() => (ready?.available ? ready.prs : []), [ready]);

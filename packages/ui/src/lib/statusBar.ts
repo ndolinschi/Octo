@@ -12,28 +12,19 @@ export function changedText(n: number): string {
   return `${n} changed ${n === 1 ? "file" : "files"}`;
 }
 
-/** Projects with an agent at work: "1 project working" / "3 projects working" (the unit said: the count is of projects); null when none (the item is not shown). */
-export function workingText(projectsRunning: number): string | null {
-  return projectsRunning > 0 ? `${projectsRunning} ${projectsRunning === 1 ? "project" : "projects"} working` : null;
+/** What is at work, its unit said: "5 sessions working", "1 project working"; null when none (the item is not shown). */
+export function workingText(n: number, unit: "session" | "project"): string | null {
+  return n > 0 ? `${n} ${unit}${n === 1 ? "" : "s"} working` : null;
 }
 
-/** UX-03: a project whose agent waits for the person (an approval, a form) counts as waiting, not working: waiting wins. */
-export function projectCounts(projects: readonly { status: string; needs_you?: boolean; attention?: string }[] | null | undefined): {
-  working: number;
-  waiting: number;
-} {
-  let working = 0;
-  let waiting = 0;
-  for (const p of projects ?? []) {
-    if (p.needs_you === true || p.attention === "needs_you") waiting++;
-    else if (p.status === "running") working++;
-  }
-  return { working, waiting };
+/** UX-03: a project whose agent waits for the person (an approval, a form) is not counted as working: waiting wins. */
+export function workingCount(projects: readonly { status: string; needs_you?: boolean; attention?: string }[] | null | undefined): number {
+  return (projects ?? []).filter((p) => p.status === "running" && p.needs_you !== true && p.attention !== "needs_you").length;
 }
 
-/** UX-03: "1 project needs you" / "2 projects need you"; null when none. */
-export function waitingText(projectsWaiting: number): string | null {
-  return projectsWaiting > 0 ? `${projectsWaiting} ${projectsWaiting === 1 ? "project needs" : "projects need"} you` : null;
+/** UX-03: "1 needs you" / "5 need you", the number of Home's "Needs you" tile; null when none. */
+export function waitingText(waiting: number): string | null {
+  return waiting > 0 ? `${waiting} ${waiting === 1 ? "needs" : "need"} you` : null;
 }
 
 /** UX-03: the window title says when the open project waits for the person, ahead of its name. */

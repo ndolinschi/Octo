@@ -1,4 +1,4 @@
-import { House, Plus, Search, Settings, type LucideIcon } from "lucide-react";
+import { House, Laptop, Plus, Search, Settings, StickyNote, type LucideIcon } from "lucide-react";
 import { navigate } from "../../lib/route";
 import { Glyph } from "../primitives/Glyph";
 import { lazy, Suspense, useRef, type ReactNode } from "react";
@@ -24,6 +24,7 @@ function NavRow(props: {
   label: string;
   onClick(): void;
   disabled?: boolean;
+  meta?: string;
   shortcut?: { hint: string; keys: string };
   current?: boolean;
   warm?: string;
@@ -33,7 +34,7 @@ function NavRow(props: {
       size="md"
       leading={<Glyph icon={props.icon} size={16} className="text-fg-2" />}
       title={props.label}
-      meta={props.shortcut?.hint}
+      meta={props.meta ?? props.shortcut?.hint}
       selected={props.current === true}
       disabled={props.disabled === true}
       onClick={props.onClick}
@@ -62,11 +63,13 @@ export function Sidebar(props: {
   /** Optional Bots section passed in from AppShell so `shell` never imports `components/bots`. */
   bots?: ReactNode;
 }) {
-  const { projects, health } = useApp();
+  const { projects, health, shell } = useApp();
+  const ios = shell === "ios";
   const canCreate = health === "online";
   const phone = usePhone();
   // Remote access: a device never creates a project (local only, and it needs the computer's folder dialog).
-  const device = useHost().remoteDevice !== undefined;
+  const host = useHost();
+  const device = host.remoteDevice !== undefined;
   const nav = useRef<HTMLElement>(null);
 
   return (
@@ -75,7 +78,7 @@ export function Sidebar(props: {
       aria-label="Projects"
       className="relative flex h-full w-sidebar shrink-0 flex-col bg-window pl-gutter [--row-surface:var(--octo-window)] phone:min-h-0 phone:w-full phone:flex-1 phone:bg-transparent phone:pl-0"
     >
-      {!phone && (
+      {!phone && !ios && (
         <Suspense fallback={null}>
           <SidebarEdge nav={nav} />
         </Suspense>
@@ -97,7 +100,7 @@ export function Sidebar(props: {
             label="Search"
             warm="palette"
             onClick={props.onSearch}
-            {...(phone ? {} : { shortcut: { hint: `${MOD}K`, keys: "Control+K Meta+K" } })}
+            {...(phone || ios ? {} : { shortcut: { hint: `${MOD}K`, keys: "Control+K Meta+K" } })}
           />
           {!device && <NavRow icon={Plus} label="New project" warm="project-dialog" onClick={props.onNewProject} disabled={!canCreate} />}
         </div>
@@ -117,6 +120,27 @@ export function Sidebar(props: {
         </div>
 
         <div className="relative mt-2 shrink-0 border-t border-line pt-2">
+          {phone && host.openLocalDrawer && (
+            <NavRow
+              icon={StickyNote}
+              label="On this device"
+              onClick={() => {
+                props.onPick();
+                host.openLocalDrawer?.();
+              }}
+            />
+          )}
+          {(phone || ios) && host.openHostSwitcher && (
+            <NavRow
+              icon={Laptop}
+              label={host.computers ? "Computers" : "Laptops"}
+              {...(host.computers && host.computers.length > 0 ? { meta: String(host.computers.length) } : {})}
+              onClick={() => {
+                props.onPick();
+                host.openHostSwitcher?.();
+              }}
+            />
+          )}
           <NavRow icon={Settings} label="Settings" warm="settings" onClick={props.onSettings} />
         </div>
       </div>

@@ -1,7 +1,7 @@
 package usererr
 
 // Remote access (apps/harness/docs/remote-access.md): what the computer and a paired
-// phone are told. Codes are stable; the web client keys its "pair again" screen on the device_* ones.
+// device are told. Codes are stable; the web client keys its "pair again" screen on the device_* ones.
 
 // CloudflaredMissing: remote access needs the cloudflared program and it is not on PATH (or the configured path).
 // install is the install line for this OS.
@@ -22,6 +22,14 @@ func TunnelFailed(details string) *Error {
 	}
 }
 
+// LANFailed: the LAN listener failed to bind or start; details is the OS listen error.
+func LANFailed(details string) *Error {
+	return &Error{
+		Code: "lan_failed", Message: "Local network access could not be started.",
+		Hint: "Check your firewall or local port setting, then try again.", Action: ActionRetry, Details: clip(details),
+	}
+}
+
 // Remote is every other remote-access refusal, by its code. An unknown code is a plain refusal.
 func Remote(code string) *Error {
 	e := &Error{Code: code}
@@ -31,17 +39,17 @@ func Remote(code string) *Error {
 	case "remote_off":
 		e.Message, e.Hint = "Remote access is off.", "Turn it on first."
 	case "remote_forbidden":
-		e.Message, e.Hint = "A paired phone cannot do this.", "Do it on the computer."
+		e.Message, e.Hint = "A paired device cannot do this.", "Do it on the computer."
 	case "remote_decision_forbidden":
-		e.Message, e.Hint = "A paired phone can only allow or deny one request at a time.", "Save a rule or allow more on the computer."
+		e.Message, e.Hint = "A paired device can only allow or deny one request at a time.", "Save a rule or allow more on the computer."
 	case "remote_read_only":
-		e.Message, e.Hint = "This phone can only read.", "Allow more for it in Remote access on the computer."
+		e.Message, e.Hint = "This device can only read.", "Allow more for it in Remote access on the computer."
 	case "device_not_paired":
-		e.Message, e.Hint = "This phone is not paired, or it was disconnected on the computer.", "Pair it again with a new code from the computer."
+		e.Message, e.Hint = "This device is not paired, or it was disconnected on the computer.", "Pair it again with a new code from the computer."
 	case "device_pending":
-		e.Message, e.Hint = "This phone is waiting to be allowed on the computer.", "Allow it in Remote access on the computer."
+		e.Message, e.Hint = "This device is waiting to be allowed on the computer.", "Allow it in Remote access on the computer."
 	case "device_expired":
-		e.Message, e.Hint = "This phone was not used for too long and was disconnected.", "Pair it again with a new code from the computer."
+		e.Message, e.Hint = "This device was not used for too long and was disconnected.", "Pair it again with a new code from the computer."
 	case "pairing_code_invalid":
 		e.Message, e.Hint = "That pairing code is not right.", "Check the code on the computer and type it again."
 	case "pairing_code_expired":

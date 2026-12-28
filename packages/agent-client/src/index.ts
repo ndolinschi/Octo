@@ -7,7 +7,7 @@ export * from "./state";
 export * from "./messageBridge";
 export * from "./sessionBridge";
 export * from "./fileBytesReader";
-export type { RemoteAccessApi, RemoteDevice, RemoteProblem, RemoteState, RemoteStatus } from "./remoteAccess";
+export type { RemoteAccessApi, RemoteDevice, RemoteLanStatus, RemoteProblem, RemoteState, RemoteStatus } from "./remoteAccess";
 export * from "./readDeadline";
 export * from "./bots";
 export * from "./typesExtensions";

@@ -1,0 +1,100 @@
+{
+  "version": "v9a",
+  "slug": "modernbert-base-v9a",
+  "backbone": "answerdotai/ModernBERT-base",
+  "text_prefix": "",
+  "pad_token_id": 50283,
+  "max_len": 1024,
+  "head_len": 256,
+  "tail_len": 768,
+  "train_seconds": 2266.7,
+  "temperatures": [
+    0.9111,
+    1.0845,
+    1.2053
+  ],
+  "temp_effort": 1.3603,
+  "tier_names": [
+    "low",
+    "mid",
+    "high"
+  ],
+  "effort_names": [
+    "low",
+    "medium",
+    "high"
+  ],
+  "exec_mode_names": [
+    "direct",
+    "subagent",
+    "swarm"
+  ],
+  "presets_val_tuned": {
+    "quality_q97": {
+      "tau_low": 0.61,
+      "tau_mid": 0.61,
+      "val_quality_retention": 0.9705,
+      "val_cost_savings": 0.2468
+    },
+    "balanced_q95": {
+      "tau_low": 0.61,
+      "tau_mid": 0.42,
+      "val_quality_retention": 0.9503,
+      "val_cost_savings": 0.3748
+    },
+    "economy_q92": {
+      "tau_low": 0.3,
+      "tau_mid": 0.3,
+      "val_quality_retention": 0.9284,
+      "val_cost_savings": 0.4744
+    }
+  },
+  "metrics_test_id": {
+    "auroc": {
+      "low": 0.8205,
+      "mid": 0.809,
+      "high": 0.7967
+    },
+    "auroc_mean": 0.8087,
+    "area_gain_pp": 0.324,
+    "eff_acc": 0.6357,
+    "eff_f1": 0.6348
+  },
+  "metrics_test_ood": {
+    "auroc": {
+      "low": 0.463,
+      "mid": 0.4934,
+      "high": 0.5044
+    },
+    "auroc_mean": 0.4869,
+    "area_gain_pp": 0.282,
+    "eff_acc": 0.3417,
+    "eff_f1": 0.3092
+  },
+  "gpu_preview": {
+    "test_id_q97": {
+      "quality_retention": 0.967,
+      "cost_savings": 0.2666,
+      "tier_dist": [
+        359,
+        78,
+        724
+      ]
+    },
+    "test_ood_q97": {
+      "quality_retention": 0.9405,
+      "cost_savings": 0.5742,
+      "tier_dist": [
+        248,
+        223,
+        249
+      ]
+    },
+    "cursor_e_to_l": 0.8581,
+    "cursor_h_to_h": 0.8824,
+    "cursor_ood_fpr_emb": 0.0,
+    "orch_60_acc": 0.95,
+    "orch_60_macro_f1": 0.9497
+  },
+  "onnx_fp32_bytes": 601419822
+}

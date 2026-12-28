@@ -26,7 +26,7 @@ export function SidebarEdge({ nav }: { nav: RefObject<HTMLElement | null> }) {
       onDragEnd={() => props.commit(to.current)}
       onKey={(dx) => props.commit(props.width + dx)}
       onReset={() => props.commit(SIDEBAR_DEFAULT)}
-      className="group/divider absolute inset-y-0 -right-1 z-10 w-2 cursor-col-resize outline-none focus-visible:shadow-none max-drawer:hidden"
+      className="group/divider absolute inset-y-0 -right-1 z-10 w-2 cursor-col-resize outline-none before:absolute before:-inset-x-1 before:inset-y-0 before:content-[''] focus-visible:shadow-none max-drawer:hidden touch:before:-inset-x-3"
     >
       <span
         aria-hidden

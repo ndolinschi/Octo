@@ -4,7 +4,7 @@ import { cacheLine, contextHeadline, contextKey } from "../../lib/contextView";
 import { cn } from "../../lib/cn";
 import { errorMessage, formatTokens } from "../../lib/format";
 import { foldItems, windowReportView, type OpenTarget, type ReportItem, type WindowReportView } from "../../lib/windowReport";
-import { useApp } from "../../state/app";
+import { useAppBridge } from "../../state/app";
 import { useProject } from "../../state/project";
 import { Button } from "../primitives/Button";
 import { Dialog } from "../primitives/Dialog";
@@ -39,7 +39,7 @@ export function WindowReport(props: WindowReportProps) {
 }
 
 function WindowReportBody(props: WindowReportProps) {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const { projectId } = useProject();
   const [load, setLoad] = useState<Load>({ status: "loading" });
   const [all, setAll] = useState<ReadonlySet<string>>(new Set());

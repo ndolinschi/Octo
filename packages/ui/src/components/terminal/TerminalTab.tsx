@@ -1,10 +1,10 @@
 import "@xterm/xterm/css/xterm.css";
 import type { ProjectSession } from "@octo/agent-client";
 import { Eraser, GitBranch, Plus, RotateCw } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
-import { mayChangeProject, ON_YOUR_COMPUTER } from "../../lib/remoteDevice";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { deviceMayWorkspace, mayChangeProject, ON_YOUR_COMPUTER } from "../../lib/remoteDevice";
 import { sessionWorkspaceLabel } from "../../lib/sessions/current";
-import { useApp } from "../../state/app";
+import { useAppBridge } from "../../state/app";
 import { useOptionalCode } from "../../state/code";
 import { useHost } from "../../state/host";
 import { useProject } from "../../state/project";
@@ -25,6 +25,24 @@ import { useTerminalSurface } from "./useTerminalSurface";
 
 const STATUS_WORD: Record<TerminalStatus, string> = { connecting: "Connecting", running: "Running", exited: "Exited", error: "Not running" };
 
+/** The touch bar's keys: label, what it types, and a spoken name for the arrows. */
+const TOUCH_KEYS: readonly (readonly [string, string, string?])[] = [
+  ["Esc", "\x1b"],
+  ["Tab", "\t"],
+  ["^C", "\x03"],
+  ["^D", "\x04"],
+  ["^L", "\x0c"],
+  ["↑", "\x1b[A", "Up arrow"],
+  ["↓", "\x1b[B", "Down arrow"],
+  ["←", "\x1b[D", "Left arrow"],
+  ["→", "\x1b[C", "Right arrow"],
+  ["|", "|"],
+  ["/", "/"],
+  ["~", "~"],
+];
+/** A tap on the touch bar must not take the focus (and the keyboard) away from the terminal. */
+const keepFocus = (e: { preventDefault(): void }) => e.preventDefault();
+
 function workspaceLabel(sessions: readonly ProjectSession[], workspaceId: string | undefined): string | null {
   if (!workspaceId || workspaceId === "shared") return null;
   const match = sessions.find((s) => s.workspace?.id === workspaceId);
@@ -32,12 +50,13 @@ function workspaceLabel(sessions: readonly ProjectSession[], workspaceId: string
 }
 
 export default function TerminalTab(props: { tab: TabId; terminalId: string }) {
-  const { bridge } = useApp();
-  const { remoteDevice } = useHost();
+  const bridge = useAppBridge();
+  const host = useHost();
+  const { remoteDevice } = host;
   const { project, projectId, state: projectState, synced } = useProject();
   const code = useOptionalCode();
   const ws = useOptionalWorkspace();
-  const canRunLocal = mayChangeProject(remoteDevice);
+  const canRunLocal = deviceMayWorkspace(remoteDevice);
 
   const folders = useMemo(() => (code && code.folders.length > 0 ? code.folders : (project?.folders ?? [])), [code, project?.folders]);
   const defaultFolder = folders[0]?.label ?? "";
@@ -60,8 +79,54 @@ export default function TerminalTab(props: { tab: TabId; terminalId: string }) {
   const snap = useSyncExternalStore(entry.subscribe, entry.snapshot);
 
   const hostRef = useRef<HTMLDivElement>(null);
+  const [ctrlArmed, setCtrlArmed] = useState(false);
+  const ctrlRef = useRef(false);
+  const clearCtrl = useCallback(() => {
+    ctrlRef.current = false;
+    setCtrlArmed(false);
+  }, []);
+  const toggleCtrl = useCallback(() => {
+    setCtrlArmed((prev) => {
+      const next = !prev;
+      ctrlRef.current = next;
+      return next;
+    });
+    host.haptic?.("selection");
+  }, [host]);
   const ready = canRunLocal && !!bridge.openTerminal && folders.length > 0 && !waitingPinned;
-  const surface = useTerminalSurface({ hostRef, entry, bridge, enabled: ready, defaultFolder });
+  const surface = useTerminalSurface({
+    hostRef,
+    entry,
+    bridge,
+    enabled: ready,
+    defaultFolder,
+    ctrlRef,
+    onCtrlConsume: clearCtrl,
+  });
+  const sendKey = useCallback(
+    (seq: string) => {
+      if (ctrlRef.current) clearCtrl();
+      entry.write(seq);
+      host.haptic?.("selection");
+      surface.focus();
+    },
+    [clearCtrl, entry, host, surface],
+  );
+  const pasteClipboard = useCallback(() => {
+    const clip = typeof navigator !== "undefined" ? (navigator as Navigator & { clipboard?: Clipboard }).clipboard : undefined;
+    if (!clip) return;
+    void clip
+      .readText()
+      .then((text) => {
+        if (text) {
+          if (ctrlRef.current) clearCtrl();
+          entry.write(text);
+          host.haptic?.("selection");
+          surface.focus();
+        }
+      })
+      .catch(() => {});
+  }, [clearCtrl, entry, host, surface]);
   const visible = ws ? ws.isVisible(props.tab) : true;
 
   // Run commands queued from Markdown shell code blocks once this visible terminal's shell is running.
@@ -254,7 +319,7 @@ export default function TerminalTab(props: { tab: TabId; terminalId: string }) {
           <PanelEmpty
             title="No project folder"
             actions={
-              ws ? (
+              ws && mayChangeProject(remoteDevice) ? (
                 <Button variant="secondary" size="sm" onClick={ws.openSettings}>
                   Project settings
                 </Button>
@@ -264,8 +329,32 @@ export default function TerminalTab(props: { tab: TabId; terminalId: string }) {
             Add a folder to this project to open an interactive shell in it.
           </PanelEmpty>
         ) : (
-          <div data-terminal-screen onClick={() => surface.focus()} className="h-full min-h-0 overflow-hidden p-2">
-            <div ref={hostRef} data-audit-ignore className="h-full w-full" />
+          <div className="flex h-full min-h-0 flex-col">
+            <div data-terminal-screen onClick={() => surface.focus()} className="min-h-0 flex-1 overflow-hidden p-2">
+              <div ref={hostRef} data-audit-ignore className="h-full w-full" />
+            </div>
+            <div
+              data-terminal-touchbar
+              role="toolbar"
+              aria-label="Terminal keys"
+              className="hidden shrink-0 items-center gap-1 overflow-x-auto border-t border-line bg-panel px-2 py-1.5 touch:flex"
+            >
+              {TOUCH_KEYS.map(([label, seq, name]) => (
+                <Fragment key={label}>
+                  <Button size="xs" variant="secondary" aria-label={name} onPointerDown={keepFocus} onClick={() => sendKey(seq)}>
+                    {label}
+                  </Button>
+                  {label === "Tab" && (
+                    <Button size="xs" variant={ctrlArmed ? "primary" : "secondary"} aria-pressed={ctrlArmed} onPointerDown={keepFocus} onClick={toggleCtrl}>
+                      Ctrl
+                    </Button>
+                  )}
+                </Fragment>
+              ))}
+              <Button size="xs" variant="secondary" onPointerDown={keepFocus} onClick={pasteClipboard}>
+                Paste
+              </Button>
+            </div>
           </div>
         )}
       </Panel>

@@ -83,5 +83,26 @@ nominal_output_tokens = 500
 #   "learned"   a trained model; declared, not built: falls back to the heuristic and records why
 [autoroute.delegation]
 classifier = "jev"
-# Model file of the learned classifier. No model runtime is built in yet: a path only changes the recorded reason.
+# Model file or directory of the learned classifier (optional; empty uses the built-in calibrated fallback).
 model_path = ""
+
+# 3-layer ML composition stack (L1 routing, L3 context policy, L2 escalation ladder).
+[autoroute.ml_composition]
+# Optional ONNX model directories (defaults to embedded v7/v8 production configs + calibrated fallback).
+v7_model_dir = ""
+v8_model_dir = ""
+active_en_router = "v7"
+cascade_mode = "unified_strict"
+preset = "quality_q97"
+sidecar_url = ""
+classifier_weights_path = ""
+enable_layer2 = true
+enable_layer3 = true
+cliff_tokens = 200000
+compact_summary_tokens = 6000
+load_v8 = true
+
+[autoroute.ml_composition.ood_gate]
+enabled = false
+max_prob_spread = 1.0
+min_confidence = 0.05

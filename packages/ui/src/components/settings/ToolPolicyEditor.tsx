@@ -51,7 +51,7 @@ export function ToolPolicyEditor({ rules, setRules }: { rules: readonly PolicyRu
     <fieldset className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <legend className="text-sm text-fg-2">
-          Tool policy <span className="text-xs text-fg-3">more specific paths override broad rules; tie-break deny &gt; ask &gt; allow</span>
+          Tool policy <span className="text-xs text-fg-3">The most specific path wins; on a tie, deny wins, then ask.</span>
         </legend>
         <Button variant="quiet" size="sm" icon={Plus} onClick={() => addRule()}>
           Add rule

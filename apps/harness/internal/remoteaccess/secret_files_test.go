@@ -1,6 +1,10 @@
 package remoteaccess
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/ndolinschi/Octo/apps/harness/internal/bridge"
+)
 
 // S-7: a paired device, read-only or not, cannot read .env files, keys or credential files through the tunnel.
 func TestDeviceCannotReadSecretFiles(t *testing.T) {
@@ -31,7 +35,7 @@ func TestDeviceCannotReadSecretFiles(t *testing.T) {
 			}
 		}
 	}
-	if !secretFile(`dir\.env`) || secretFile("src/.environment") {
-		t.Fatal("secretFile: backslash or near-miss names")
+	if !bridge.SecretFile(`dir\.env`) || bridge.SecretFile("src/.environment") {
+		t.Fatal("SecretFile: backslash or near-miss names")
 	}
 }

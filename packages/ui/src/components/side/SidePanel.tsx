@@ -8,7 +8,7 @@ import { PANEL_COLUMN } from "../../lib/panelColumn";
 import { useBatched, useLatest } from "../../lib/hooks";
 import { useStickToBottom } from "../../lib/useStickToBottom";
 import { settingsHref } from "../../lib/route";
-import { useApp } from "../../state/app";
+import { useAppBridge } from "../../state/app";
 import { useProject } from "../../state/project";
 import { useSidePending, useStreamStore } from "../../state/streamStore";
 import { toolTab } from "../../state/workspace/layout";
@@ -75,7 +75,7 @@ export function SidePanel() {
 }
 
 function SidePanelBody() {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const { projectId, project, state, askSide, loadSide, clearSide, update } = useProject();
   const streamStore = useStreamStore();
   const ws = useOptionalWorkspace();
@@ -280,7 +280,7 @@ function SidePanelBody() {
           {/* Centred reading measure matching Chat and Bots chat, while the header bar spans the full pane width. */}
           <div className={cn("relative mx-auto mt-auto shrink-0 px-pane pb-pane", PANEL_COLUMN)}>
             <form
-              className="octo-composer flex w-full flex-col bg-raised"
+              className="octo-composer flex w-full flex-col"
               onSubmit={(e) => {
                 e.preventDefault();
                 void ask(text);

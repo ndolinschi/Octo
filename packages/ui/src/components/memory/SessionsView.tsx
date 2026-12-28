@@ -6,7 +6,7 @@ import { useListStops } from "../../lib/listStops";
 import { formatDay } from "../../lib/memory/dates";
 import { endedNote, exchangeCount, newestFirst, sessionRow, toggleExpanded } from "../../lib/memory/sessions";
 import { liveOrchestratorState } from "../../lib/orchestrator";
-import { useApp } from "../../state/app";
+import { useAppBridge } from "../../state/app";
 import { useProject } from "../../state/project";
 import { useOptionalWorkspace } from "../../state/workspace/WorkspaceProvider";
 import { requestSession } from "../../state/workspace/sessionsStart";
@@ -57,6 +57,7 @@ export function SessionsView(props: {
     <ListDetail
       label="Sessions"
       listLabel="Sessions"
+      shellBack
       placeholder="Choose a session to read its requests and answers."
       loading={sessions.load.status === "loading"}
       selected={picked}
@@ -111,7 +112,7 @@ function SessionDetail(props: {
   focusExchange: string | null;
   onOpenMessage?: ((turnId: number) => void) | undefined;
 }) {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const ws = useOptionalWorkspace();
   const load = useSession(props.projectId, props.id, props.tick);
   const [open, setOpen] = useState<string | null>(props.focusExchange);

@@ -3,7 +3,7 @@ import { useState } from "react";
 import { cn } from "../../../lib/cn";
 import { errorMessage } from "../../../lib/format";
 import { OPENCODE_API_PROVIDER, isReady, plainReason, providerStateText, reasonLine, recheckAgent, stateText, stateTone } from "../../../lib/providers";
-import { useApp } from "../../../state/app";
+import { useAppBridge } from "../../../state/app";
 import { Button } from "../../primitives/Button";
 import { Notice } from "../../primitives/Notice";
 import { ProviderMark } from "../../primitives/ProviderMark";
@@ -39,7 +39,7 @@ export function describe(p: Provider): string {
  * form's own save for the API and the router. No buttons in the list and no second button row.
  */
 export function ConnectDetail({ provider: p, framed = true }: { provider: Provider; framed?: boolean }) {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const [state, setState] = useState<{ kind: "idle" | "running" | "done" } | { kind: "failed"; message: string }>({ kind: "idle" });
   const check = () => {
     setState({ kind: "running" });

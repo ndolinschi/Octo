@@ -12,7 +12,7 @@ import {
   takesAccounts,
 } from "../../lib/providers";
 import { cn } from "../../lib/cn";
-import { useApp } from "../../state/app";
+import { useAppBridge } from "../../state/app";
 import { Button } from "../primitives/Button";
 import { CommandLine } from "../primitives/CommandLine";
 import { Rich } from "../shared/providers/ConnectSteps";
@@ -31,7 +31,7 @@ import { RouterFacts, SectionTitle } from "./ProviderParts";
  * OpenCode gateway controls, Models, Accounts, Preferred model & Tiers, and Billing. Aligned under the parent SettingsRow's title column on desktop.
  */
 export function ProviderDetail({ provider: p, onRouter, onSelect }: { provider: Provider; onRouter?: () => void; onSelect?: (id: string) => void }) {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   // A2: the API provider's one action is its key form's "Save key"; a second filled "Connect" beside it did nothing visible.
   // The router's "Connect" opens the Router group below, where its switch and upstream key are.
   // A server that does not answer (Ollama, a local base URL) or OpenCode API in error state can recheck immediately.

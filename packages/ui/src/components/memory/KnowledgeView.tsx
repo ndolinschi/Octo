@@ -5,7 +5,7 @@ import { useListStops } from "../../lib/listStops";
 import { useNow } from "../../lib/hooks";
 import type { Load } from "../../lib/memory/load";
 import { filterCounts, rememberedItems, TASK_FILTERS } from "../../lib/memory/tasks";
-import { useApp } from "../../state/app";
+import { useAppBridge } from "../../state/app";
 import { FilterTabs } from "../primitives/FilterTabs";
 import { PanelEmpty, PanelFilters } from "../primitives/Panel";
 import { ScrollArea } from "../primitives/ScrollArea";
@@ -31,7 +31,7 @@ export function KnowledgeView(props: {
   onOpenMessage?: ((id: number) => void) | undefined;
   onOpenFile?: ((path: string) => void) | undefined;
 }) {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const now = useNow(false, CLOCK_MINUTE_MS);
   const tasks = props.load.status === "ok" ? props.load.value : null;
   const items = useMemo(() => (tasks ? rememberedItems(tasks) : []), [tasks]);

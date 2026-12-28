@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"github.com/ndolinschi/Octo/apps/harness/internal/activity"
 	"log/slog"
+	"maps"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/ndolinschi/Octo/apps/harness/internal/acp"
@@ -56,12 +58,34 @@ func (o *Orchestrator) ResolveApproval(pid, id string, r approval.Resolution) er
 }
 
 // publishAttention announces how many things wait for the user in a project
-// (approvals and open forms), so a client can show "needs you".
+// (approvals and open forms; a plan to approve sets needs_you too), so a client can show "needs you".
 // The event also lists, per main session that has anything waiting, its counts (sessions).
 func (o *Orchestrator) publishAttention(pid string) {
+	o.hub.Publish(pid, events.ProjectAttention, o.attentionFields(pid))
+}
+
+func (o *Orchestrator) attentionFields(pid string) map[string]any {
 	a, in := o.approvals.Count(pid), o.inputs.Count(pid)
-	o.hub.Publish(pid, events.ProjectAttention, map[string]any{"needs_you": a+in > 0, "approvals": a, "inputs": in,
-		"sessions": o.SessionsAttention(pid)})
+	sessions := o.SessionsAttention(pid)
+	needs := a+in > 0
+	for _, s := range sessions {
+		needs = needs || s.NeedsYou
+	}
+	return map[string]any{"needs_you": needs, "approvals": a, "inputs": in, "sessions": sessions}
+}
+
+// liveSessions is ActiveSession for one project's sessions.
+func (o *Orchestrator) liveSessions(pid string) func(sid string) bool {
+	return func(sid string) bool { return o.ActiveSession(pid, sid) }
+}
+
+// planWaiting is projectstore.PlanWaiting; empty when it cannot be read.
+func (o *Orchestrator) planWaiting(ctx context.Context, db *projectstore.DB, active func(sid string) bool) map[string]bool {
+	waiting, err := db.PlanWaiting(ctx, active)
+	if err != nil {
+		slog.Warn("pending plans: read failed", "project", db.ID(), "err", err)
+	}
+	return waiting
 }
 
 // Attention returns the counts publishAttention announces.
@@ -94,7 +118,7 @@ type SessionNeed struct {
 	Failed    bool   `json:"failed"`
 }
 
-// SessionsAttention lists the main sessions that need the person (approvals, forms) or whose last turn failed.
+// SessionsAttention lists the main sessions that need the person (approvals, forms, a plan) or whose last turn failed.
 func (o *Orchestrator) SessionsAttention(pid string) []SessionNeed {
 	by := map[string]*SessionNeed{}
 	var order []string
@@ -123,6 +147,9 @@ func (o *Orchestrator) SessionsAttention(pid string) []SessionNeed {
 	ctx, cancel := dbCtx(context.Background())
 	defer cancel()
 	if db, err := o.store.Get(ctx, pid); err == nil {
+		for _, sid := range slices.Sorted(maps.Keys(o.planWaiting(ctx, db, o.liveSessions(pid)))) {
+			get(sid).NeedsYou = true
+		}
 		if roots, err := db.Roots(ctx); err == nil {
 			for _, r := range roots {
 				if r.SessionID != "" && rootFailed(r) && !o.ActiveSession(pid, r.SessionID) {

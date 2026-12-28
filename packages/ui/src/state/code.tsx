@@ -6,7 +6,7 @@ import { collectLocateFolders, locateInProject, resolveWorkspaceFolders } from "
 import { EditorIntel, type IntelClient } from "../lsp/hub";
 import type { TabId } from "./workspace/layout";
 import type { LspManagerOptions } from "../lsp/manager";
-import { useApp } from "./app";
+import { useAppBridge } from "./app";
 import { useOptionalNav } from "./nav";
 import { useProject } from "./project";
 import { hasKeptFilesFor, keptWorkspaceKey, resetKeptFiles } from "./projectCache";
@@ -209,7 +209,7 @@ type Callbacks = {
  * workspace's business; it is told through the callbacks.
  */
 export function CodeProvider({ children, workspaceId: rawWorkspaceId, ...callbacks }: Callbacks & { children: ReactNode }) {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const { projectId, project, onEvent, kept } = useProject();
   const workspaceId = normWs(rawWorkspaceId);
   const baseFolders = project?.folders;

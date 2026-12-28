@@ -3,7 +3,7 @@ import type { ReviewCommandsKit } from "../../lib/commands/kit";
 import { useHistoryLayer } from "../../lib/historyLayer";
 import { usePhone } from "../../lib/phone";
 import { reviewApi } from "../../lib/review/api";
-import { useApp } from "../../state/app";
+import { useApp, useAppBridge } from "../../state/app";
 import { useProject } from "../../state/project";
 import { toolTab } from "../../state/workspace/layout";
 import { isString, slot } from "../../state/workspace/tabMemory";
@@ -26,7 +26,7 @@ type Loaders = { loadMonaco(): Promise<ReviewMonaco>; loadCommands(): Promise<Re
  * and features do not import each other.
  */
 export function ReviewTab(props: Loaders) {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const { projectId } = useProject();
   const api = useMemo(() => reviewApi(bridge, projectId), [bridge, projectId]);
   if (!api) {

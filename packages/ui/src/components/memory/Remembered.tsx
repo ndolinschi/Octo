@@ -4,7 +4,7 @@ import type { RememberKind } from "@octo/agent-client";
 import { formatDay } from "../../lib/memory/dates";
 import { fold, GROUP_FOLD, itemDescription, keeperName, needsFullFact, rememberedGroups, sourceText, type RememberedItem } from "../../lib/memory/tasks";
 import { errorMessage } from "../../lib/format";
-import { useApp } from "../../state/app";
+import { useAppBridge } from "../../state/app";
 import { useProject } from "../../state/project";
 import { useBlockFloating } from "../../state/workspace/useFloatingHere";
 import { cn } from "../../lib/cn";
@@ -50,7 +50,7 @@ const KINDS: readonly { id: RememberKind; label: string }[] = [
 /** Writing an item yourself (`/remember`): one line, a kind, Enter to keep it. */
 export function AddFact(props: { onDone(): void; onKept(): void }) {
   useBlockFloating();
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const { projectId } = useProject();
   const [text, setText] = useState("");
   const [kind, setKind] = useState<RememberKind>("fact");
@@ -204,7 +204,7 @@ function RememberedRow(props: {
 }) {
   const { item, now } = props;
   const { fact } = item;
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const { projectId, state } = useProject();
   const { box, onKeyDown } = useCollapseOnEscape(props.open, props.onClose);
   const [earlier, setEarlier] = useState(props.earlierFirst);

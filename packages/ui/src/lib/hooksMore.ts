@@ -4,6 +4,49 @@ import { moveInList } from "./focus";
 
 /* Hooks only lazily loaded views use (lists, loading states, copy feedback): kept out of `hooks.ts`, which the entry chunk carries whole. */
 
+/** The clipboard API, which a page on plain http does not have (the DOM types say it always does). */
+export const pageClipboard = () => (navigator as { clipboard?: Clipboard }).clipboard;
+
+/**
+ * Copies `text` with the clipboard API, or with the old `copy` command where the page has none (the web client over plain
+ * http). Says so when neither works, and resolves to whether it did.
+ */
+export async function copyText(text: string): Promise<boolean> {
+  try {
+    const clipboard = pageClipboard();
+    if (clipboard) {
+      await clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // Refused: try the command.
+  }
+  if (copyBySelection(text)) return true;
+  window.alert("Couldn't copy to the clipboard. Select the text and copy it by hand.");
+  return false;
+}
+
+function copyBySelection(text: string): boolean {
+  const before = document.activeElement;
+  const area = document.createElement("textarea");
+  area.value = text;
+  area.readOnly = true; // no software keyboard
+  area.style.cssText = "position:fixed;opacity:0";
+  // Inside the open dialog, if any: its focus trap would take the selection away.
+  (before?.closest('[role="dialog"]') ?? document.body).append(area);
+  area.focus({ preventScroll: true });
+  area.setSelectionRange(0, text.length);
+  try {
+    // Deprecated in the DOM types, and the only way on an http page.
+    return (document as { execCommand(command: string): boolean }).execCommand("copy");
+  } catch {
+    return false;
+  } finally {
+    area.remove();
+    (before as HTMLElement | null)?.focus({ preventScroll: true });
+  }
+}
+
 export function useCopy(timeoutMs = COPY_FEEDBACK_MS): [boolean, (text: string) => void] {
   const [copied, setCopied] = useState(false);
   const timer = useRef<number | null>(null);
@@ -20,18 +63,15 @@ export function useCopy(timeoutMs = COPY_FEEDBACK_MS): [boolean, (text: string) 
   }, []);
   const copy = useCallback(
     (text: string) => {
-      void navigator.clipboard?.writeText(text).then(
-        () => {
-          if (!mounted.current) return;
-          setCopied(true);
-          if (timer.current !== null) window.clearTimeout(timer.current);
-          timer.current = window.setTimeout(() => {
-            timer.current = null;
-            setCopied(false);
-          }, timeoutMs);
-        },
-        () => undefined,
-      );
+      void copyText(text).then((ok) => {
+        if (!ok || !mounted.current) return;
+        setCopied(true);
+        if (timer.current !== null) window.clearTimeout(timer.current);
+        timer.current = window.setTimeout(() => {
+          timer.current = null;
+          setCopied(false);
+        }, timeoutMs);
+      });
     },
     [timeoutMs],
   );

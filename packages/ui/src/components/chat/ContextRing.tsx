@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react"
 import { cn } from "../../lib/cn";
 import { contextRingView, contextView, type ContextView } from "../../lib/contextView";
 import { MOD_LABEL } from "../../lib/keys";
-import { useApp } from "../../state/app";
+import { useAppBridge } from "../../state/app";
 import { useProject } from "../../state/project";
 import { Button } from "../primitives/Button";
 import { Presence } from "../primitives/Presence";
@@ -16,8 +16,8 @@ const C = 2 * Math.PI * R;
 
 /**
  * The context indicator (decisions 62, 65): a gauge of how full the context window is — a track ring and a 2px arc from twelve
- * o'clock (a filled pie read as a theme icon at 16px) — with the percentage beside it once it
- * passes 50% (warn colour from 80%), and a real button: click, Enter or Ctrl/Cmd+Shift+U open the popover — the headline, one
+ * o'clock (a filled pie read as a theme icon at 16px) — with the percentage always beside it
+ * (a bare ring read as the "working" spinner; warn colour from 80%), and a real button: click, Enter or Ctrl/Cmd+Shift+U open the popover — the headline, one
  * stacked bar and a list by category, cached vs. uncached input of the last request, "Compact now" (when the bridge can),
  * and "Open context details". An agent that manages its own context says so. Not rendered while a number is unknown.
  *
@@ -35,7 +35,7 @@ export function ContextRing(props: { used: number | null | undefined; size: numb
     setOpen(false);
     setDetails(true);
   }, []);
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const { projectId, onEvent } = useProject();
   const [fetched, setFetched] = useState<{ projectId: string; view: ContextView } | null>(null);
   const mounted = useRef(true);
@@ -91,7 +91,6 @@ export function ContextRing(props: { used: number | null | undefined; size: numb
         title={`Context (${MOD_LABEL}⇧U)`}
         data-context-ring
         onClick={() => setOpen((o) => !o)}
-        className={ring.showPercent ? undefined : "w-7 justify-center rounded-full px-0"}
       >
         <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden data-gauge className="-rotate-90">
           <circle cx="8" cy="8" r={R} fill="none" stroke="currentColor" strokeWidth="2" className="text-line-strong" />
@@ -106,7 +105,7 @@ export function ContextRing(props: { used: number | null | undefined; size: numb
             className={cn(ring.warn ? "text-warn" : "text-fg-2")}
           />
         </svg>
-        {ring.showPercent && <span className={cn("text-xs tabular-nums", ring.warn ? "text-warn" : "text-fg-3")}>{ring.percent}%</span>}
+        <span className={cn("text-xs tabular-nums", ring.warn ? "text-warn" : "text-fg-3")}>{ring.percent}%</span>
       </Button>
       <Presence show={open} exitMs={0}>
         {open && (

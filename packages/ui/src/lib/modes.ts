@@ -86,13 +86,13 @@ export function resolveAvailableModes(
 }
 
 /** True when switching into this mode must go through an explicit confirmation dialog (never default / never Shift+Tab). */
-export function requiresModeConfirmation(mode: SessionModeInfo | undefined, modeId: string): boolean {
+export function requiresModeConfirmation(mode: Pick<SessionModeInfo, "requires_confirmation" | "base_mode"> | undefined, modeId: string): boolean {
   const canonical = canonicalSessionMode(modeId);
   return mode?.requires_confirmation === true || canonical === "bypass" || mode?.base_mode === "bypass";
 }
 
 /**
- * Cycles safe non-bypass modes on Shift+Tab: built-in non-bypass modes (Ask -> Accept edits -> Plan -> Ask),
+ * Cycles safe non-bypass modes on Shift+Tab: built-in non-bypass modes (Ask before edits -> Accept edits -> Plan),
  * falling back across safe available modes without ever cycling silently into Bypass.
  */
 export function nextSafeSessionMode(current: string, modes: readonly SessionModeInfo[]): string {
@@ -121,7 +121,7 @@ export function sessionModeNote(modeId: string, option?: SessionModeInfo): strin
   if (canonical === "autopilot") return "Autopilot: a tool-less judge answers questions and continues until done.";
   if (option?.group === "mod") {
     const suffix = option.description ? ` — ${option.description}` : "";
-    return `Mod active: ${option.label}${suffix}`;
+    return `Custom mode: ${option.label}${suffix}`;
   }
   if (option?.group === "native" && option.description) {
     return `${option.label}: ${option.description}`;

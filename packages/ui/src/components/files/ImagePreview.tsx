@@ -4,7 +4,7 @@ import { cn } from "../../lib/cn";
 import { errorCode, errorMessage, structuredError } from "../../lib/format";
 import { useDelayedLoading } from "../../lib/hooksMore";
 import { fileSizeLabel, imageDataUrl, pixelSizeLabel } from "../../lib/imagePreview";
-import { useApp } from "../../state/app";
+import { useAppBridge } from "../../state/app";
 import { Button } from "../primitives/Button";
 import { CommandLine } from "../primitives/CommandLine";
 import { EmptyState } from "../primitives/EmptyState";
@@ -37,7 +37,7 @@ export function ImagePreview(props: {
   fallback: ReactNode;
   actions: ReactNode;
 }) {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const canRead = fileBytesReader(bridge) !== undefined;
   // The caller keys this by file, so a new file starts from "loading" without an effect resetting it.
   const { projectId, folder, path, workspaceId, svgText } = props;

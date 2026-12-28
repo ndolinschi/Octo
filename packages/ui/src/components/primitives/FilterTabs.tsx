@@ -77,7 +77,7 @@ export function FilterTabs<T extends string>(props: {
             )}
           >
             {o.label}
-            {o.count !== undefined && <span className="text-fg-3 tabular-nums">{o.count}</span>}
+            {o.count !== undefined && <span className={cn("tabular-nums", on ? "text-fg-2" : "text-fg-3")}>{o.count}</span>}
           </button>
         );
       })}

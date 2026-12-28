@@ -6,8 +6,10 @@ import { cn } from "../../lib/cn";
 import { useLatest, useMediaQuery } from "../../lib/hooks";
 import { useHistoryLayer } from "../../lib/historyLayer";
 import { usePhone } from "../../lib/phone";
+import { deviceMayWorkspace } from "../../lib/remoteDevice";
 import { DIFF_SPLIT_MIN, diffLayout, earlierRequestLabel, filesChanged, neighbours, rowKey, splitPath } from "../../lib/v7/changes";
 import { numberCodec, PREFS, usePersistentState } from "../../lib/storage";
+import { useHost } from "../../state/host";
 import { keepAllFiles, keptChangesSnapshot, subscribeKeptChanges, toggleFileKept } from "../../state/keptChanges";
 import { useOptionalProject } from "../../state/project";
 import { Button } from "../primitives/Button";
@@ -74,6 +76,8 @@ export function ChangesView(props: ChangesViewProps) {
   const width = useWidth(box);
   const wideWindow = useMediaQuery(`(min-width: ${DIFF_SPLIT_MIN}px)`);
   const projectId = useOptionalProject()?.projectId ?? "default";
+  // Revert is a workspace route (rules.go); Keep is only a mark stored on this device, so it stays.
+  const canRevert = deviceMayWorkspace(useHost().remoteDevice);
   const kept = useSyncExternalStore(subscribeKeptChanges, () => keptChangesSnapshot(projectId));
   const c = useChanges(props.api, props.refreshKey ?? 0, props.focusTurn ?? null, props.focusFile ?? null);
   const [ignoreWhitespace, setIgnoreWhitespace] = useState(false);
@@ -201,7 +205,12 @@ export function ChangesView(props: ChangesViewProps) {
       </Empty>
     );
   else if (!c.turns.turns.length)
-    body = <Empty title="No changes yet" text="Files the agents write, create or delete show here, one list per request, ready to review or revert." />;
+    body = (
+      <Empty
+        title="No changes yet"
+        text={`Files the agents write, create or delete show here, one list per request, ready to review${canRevert ? " or revert" : ""}.`}
+      />
+    );
 
   const list =
     c.turns.status === "ready" &&
@@ -215,7 +224,7 @@ export function ChangesView(props: ChangesViewProps) {
         kept={kept}
         reverting={turnBusy === t.turn_id}
         onSelect={selectTurnFile}
-        onRevertTurn={revertTurnAction}
+        {...(canRevert ? { onRevertTurn: revertTurnAction } : {})}
       />
     ));
 
@@ -275,7 +284,7 @@ export function ChangesView(props: ChangesViewProps) {
       onPrev={near.prev ? selectPrev : null}
       onNext={near.next ? selectNext : null}
       onToggleWhitespace={toggleWhitespace}
-      onRevert={revertCurrent}
+      {...(canRevert ? { onRevert: revertCurrent } : {})}
       onRetry={c.retryDiff}
       {...(props.onOpenFile ? { onOpenFile: openCurrentFile } : {})}
       {...(props.onAddComment ? { onAddComment: addCurrentComment } : {})}

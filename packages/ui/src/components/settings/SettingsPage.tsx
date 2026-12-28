@@ -18,27 +18,32 @@ import { ScrollArea } from "../primitives/ScrollArea";
 import { SearchField } from "../primitives/SearchField";
 import { SectionHeader } from "../primitives/SectionHeader";
 import { Select } from "../primitives/Select";
-import { SkeletonList } from "../primitives/Skeleton";
-import { CommandsSection } from "./CommandsSection";
-import { AppearanceSection, GeneralSection } from "./GeneralSection";
+import { ChunkErrorBoundary } from "../shared/ChunkErrorBoundary";
+import { scrollToSettingsRow } from "../../lib/scrollToSettingsRow";
 import { HarnessSettingsProvider } from "./harnessSettings";
-import { ModelsSection } from "./ModelsSection";
 import { SettingsActionsProvider, TitleAsideSlot, type SettingsActions } from "./pageContext";
-import { PrivacySection } from "./PrivacySection";
-import { RemoteAccessSection } from "./RemoteAccessSection";
-import { EditorSection, MemorySection, UsageSection } from "./ProjectSections";
-import { ProvidersSection } from "./ProvidersSection";
 import { SettingsGroup, SettingsRow } from "./parts";
 import { ProjectScopeProvider } from "./scope";
 import { SettingsNav } from "./SettingsNav";
 import { markFromList } from "./sectionBack";
 import { searchSettings, SECTIONS, sectionLabel, sectionOf, type IndexedRow, type SectionId } from "./settingsIndex";
 import { UI_VERSION } from "../../lib/version";
+import { SECTION_FALLBACK } from "./sectionFallback";
 
 const IntegrationsView = lazy(() => import("./IntegrationsView").then((m) => ({ default: m.IntegrationsView })));
 const PluginsSection = lazy(() => import("./PluginsSection").then((m) => ({ default: m.PluginsSection })));
 const ModesSection = lazy(() => import("./ModesSection").then((m) => ({ default: m.ModesSection })));
 const BotsSection = lazy(() => import("./BotsSection").then((m) => ({ default: m.BotsSection })));
+const GeneralSection = lazy(() => import("./GeneralSection").then((m) => ({ default: m.GeneralSection })));
+const AppearanceSection = lazy(() => import("./GeneralSection").then((m) => ({ default: m.AppearanceSection })));
+const ProvidersSection = lazy(() => import("./ProvidersSection").then((m) => ({ default: m.ProvidersSection })));
+const ModelsSection = lazy(() => import("./ModelsSection").then((m) => ({ default: m.ModelsSection })));
+const CommandsSection = lazy(() => import("./CommandsSection").then((m) => ({ default: m.CommandsSection })));
+const PrivacySection = lazy(() => import("./PrivacySection").then((m) => ({ default: m.PrivacySection })));
+const RemoteAccessSection = lazy(() => import("./RemoteAccessSection").then((m) => ({ default: m.RemoteAccessSection })));
+const EditorSection = lazy(() => import("./ProjectSections").then((m) => ({ default: m.EditorSection })));
+const UsageSection = lazy(() => import("./UsageSection").then((m) => ({ default: m.UsageSection })));
+const MemorySection = lazy(() => import("./ProjectSections").then((m) => ({ default: m.MemorySection })));
 
 /** `projectId` is the project that was open when Settings was opened (null from Home): the per-project sections start on it. */
 const CONTENT: Record<SectionId, (projectId: string | null) => ReactNode> = {
@@ -46,27 +51,11 @@ const CONTENT: Record<SectionId, (projectId: string | null) => ReactNode> = {
   appearance: () => <AppearanceSection />,
   providers: () => <ProvidersSection />,
   models: (projectId) => <ModelsSection projectId={projectId} />,
-  modes: () => (
-    <Suspense fallback={<SkeletonList count={4} size="lg" />}>
-      <ModesSection />
-    </Suspense>
-  ),
-  bots: () => (
-    <Suspense fallback={<SkeletonList count={4} size="lg" />}>
-      <BotsSection />
-    </Suspense>
-  ),
+  modes: () => <ModesSection />,
+  bots: () => <BotsSection />,
   editor: (projectId) => <EditorSection projectId={projectId} />,
-  integrations: () => (
-    <Suspense fallback={<SkeletonList count={4} size="lg" />}>
-      <IntegrationsView />
-    </Suspense>
-  ),
-  plugins: () => (
-    <Suspense fallback={<SkeletonList count={3} size="lg" />}>
-      <PluginsSection />
-    </Suspense>
-  ),
+  integrations: () => <IntegrationsView />,
+  plugins: () => <PluginsSection />,
   usage: (projectId) => <UsageSection projectId={projectId} />,
   memory: (projectId) => <MemorySection projectId={projectId} />,
   commands: (projectId) => <CommandsSection projectId={projectId} />,
@@ -128,15 +117,9 @@ export function SettingsPage(props: {
     scroller.current?.scrollTo({ top: 0 });
   }, [section]);
   useEffect(() => {
-    if (!target) return;
-    const id = window.setTimeout(() => {
-      // U7 (polish 2026-12): a row whose group is hidden for the current choice lands on the row that shows it.
-      const row = document.getElementById(`row-${target.id}`) ?? (target.fallback ? document.getElementById(`row-${target.fallback}`) : null);
-      row?.scrollIntoView({ block: "center" });
-      row?.querySelector<HTMLElement>("button, input, a[href]")?.focus({ preventScroll: true });
-      setTarget(null);
-    }, 120);
-    return () => window.clearTimeout(id);
+    if (!target || !scroller.current || target.section !== section) return;
+    const row = target;
+    return scrollToSettingsRow(scroller.current, row, () => setTarget(null));
   }, [target, section]);
 
   const open = (r: IndexedRow) => {
@@ -201,10 +184,10 @@ export function SettingsPage(props: {
                 {/* S4: under the floor the page's Back and the section menu are one header line, the search under it. */}
                 <div className={cn("flex flex-col gap-2 settings:hidden", phone && "hidden")}>
                   <div className="flex h-ctl-lg items-center gap-2">
-                    <Button variant="quiet" icon={ArrowLeft} onClick={onBack} title="Back to the app" className="-ml-2 shrink-0">
+                    <Button variant="quiet" icon={ArrowLeft} onClick={onBack} title="Back to the app" className="-ml-2 shrink-0 titlebar-back:hidden">
                       Back
                     </Button>
-                    <div className="ml-auto w-48 min-w-0">
+                    <div className="ml-auto w-48 min-w-0 titlebar-back:flex-1">
                       <Select
                         label="Section"
                         value={section}
@@ -260,7 +243,11 @@ export function SettingsPage(props: {
                       // Reached by a link or a search result: the harness would refuse every change here.
                       <Notice tone="info">{`${sectionLabel(section)} can't be changed from this device. ${ON_YOUR_COMPUTER}.`}</Notice>
                     ) : (
-                      <TitleAsideSlot.Provider value={titleAside}>{CONTENT[section](props.projectId ?? null)}</TitleAsideSlot.Provider>
+                      <TitleAsideSlot.Provider value={titleAside}>
+                        <ChunkErrorBoundary key={section}>
+                          <Suspense fallback={SECTION_FALLBACK}>{CONTENT[section](props.projectId ?? null)}</Suspense>
+                        </ChunkErrorBoundary>
+                      </TitleAsideSlot.Provider>
                     )}
                   </div>
                 )}
@@ -357,7 +344,16 @@ function Results({
                 {results
                   .filter((r) => r.section === s.id)
                   .map((r) => (
-                    <ListRow key={r.id} size="lg" inset="md" title={r.title} description={r.description} onClick={() => onOpen(r)} />
+                    <ListRow
+                      key={r.id}
+                      size="lg"
+                      inset="md"
+                      title={r.title}
+                      description={r.description}
+                      onClick={() => onOpen(r)}
+                      // A result is as tall as the settings row it leads to (min-height, not padding: the whole row is the button).
+                      className="min-h-settings-row"
+                    />
                   ))}
               </ListFrame>
             </section>

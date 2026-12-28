@@ -1,15 +1,18 @@
 import { sessionBridge } from "@octo/agent-client";
+import { Laptop } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { budgetState } from "../../lib/modelsMore";
 import { modelName } from "../../lib/models";
 import { settingsHref } from "../../lib/route";
+import { findComputerForProject } from "../../lib/sessions/computers";
 import { topModelLines } from "../../lib/usage/modelLines";
 import { changedFileCount, changedText } from "../../lib/statusBar";
 import { runningRuns, runningText } from "../../lib/projectRuns";
 import { useRunsMetaSelector } from "../../state/projectRuns";
 import { StateGlyph } from "../primitives/StateGlyph";
-import { useApp } from "../../state/app";
+import { useAppBridge } from "../../state/app";
+import { useHost } from "../../state/host";
 import { useProject, useProjectEnv, useProjectMetaSelector } from "../../state/project";
 import { useStatusSlots } from "../../state/statusSlots";
 import { bindTurnChangesEvents, loadTurnChanges, subscribeTurnChanges, turnChangesEntry } from "../../state/turnChanges";
@@ -53,13 +56,28 @@ function useChangedFiles(): number {
 
 function Start() {
   const { project } = useProject();
+  const host = useHost();
   const ws = useOptionalWorkspaceActions();
   const changed = useChangedFiles();
+  const computer = useMemo(
+    () => (project ? findComputerForProject(host.computers, host.computerOfProject, project.id) : null),
+    [host.computers, host.computerOfProject, project],
+  );
   if (!project || project.id === "__bots__") return null;
   const { folders } = project;
   const first = folders[0];
   return (
     <>
+      {host.computers && host.computers.length > 1 && computer && (
+        <StatusButton
+          className="max-w-36 min-w-0 shrink"
+          title={`Connected to ${computer.name}. Manage computers.`}
+          {...(host.openHostSwitcher ? { onClick: host.openHostSwitcher } : {})}
+        >
+          <Glyph icon={Laptop} size={14} />
+          <MiddleText text={computer.name} />
+        </StatusButton>
+      )}
       {first && (!ws || ws.toolEnabled("files")) && (
         // One folder: its name, cut in the middle so its end stays. Several: how many ("2 folders"); a first name and "+1"
         // read as that folder alone, and the project's own name is the heading, the chip and the tab already. The tooltip
@@ -104,7 +122,7 @@ function End() {
 
 function Budget({ budget, spent }: { budget: NonNullable<ReturnType<typeof budgetState>>; spent: number | null }) {
   const ws = useOptionalWorkspaceActions();
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const { projectId } = useProjectEnv();
   // Decision 86 d: the tooltip adds the project's top models by tokens, read on the first hover or focus (and again once the spend changed).
   const [usage, setUsage] = useState<{ projectId: string; lines: string[] } | null>(null);

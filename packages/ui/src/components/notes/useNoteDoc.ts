@@ -1,7 +1,7 @@
 import type { Note, NoteDocument } from "@octo/agent-client";
 import { useCallback, useEffect, useState } from "react";
 import { errorMessage } from "../../lib/format";
-import { useApp } from "../../state/app";
+import { useAppBridge } from "../../state/app";
 import { useProject } from "../../state/project";
 
 export type DocLoad = { status: "loading" } | { status: "ok"; doc: NoteDocument } | { status: "error"; message: string };
@@ -13,7 +13,7 @@ type Settled = { key: string; load: DocLoad };
  * screen meanwhile. State is set from the promise only.
  */
 export function useNoteDoc(note: Note | null): DocLoad & { retry(): void } {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const { projectId } = useProject();
   const id = note?.id ?? "";
   const [attempt, setAttempt] = useState(0);

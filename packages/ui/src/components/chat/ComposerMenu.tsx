@@ -1,3 +1,5 @@
+import { useHost } from "../../state/host";
+import { mayChangeProject } from "../../lib/remoteDevice";
 import type { Bridge, PluginAgent } from "@octo/agent-client";
 import { AtSign, CircleAlert, FileDiff, MessageSquare, Paperclip, type LucideIcon } from "lucide-react";
 import { GLYPH } from "../primitives/glyphs";
@@ -19,7 +21,7 @@ import {
 import { createPortal } from "react-dom";
 import { splitKey } from "../../lib/files";
 import type { KeyedProblem } from "../../lsp/hub";
-import { useApp } from "../../state/app";
+import { useAppBridge } from "../../state/app";
 import { useOptionalCode } from "../../state/code";
 import { useOptionalProject } from "../../state/project";
 import { loadTurnChanges, turnChangesEntry } from "../../state/turnChanges";
@@ -105,10 +107,11 @@ export const ComposerMenu = forwardRef<
     sendTo?: readonly { id: string; label: string; icon: LucideIcon; run(): void }[];
   }
 >(function ComposerMenu(props, handle) {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const code = useOptionalCode();
   const proj = useOptionalProject();
   const ws = useOptionalWorkspace();
+  const mayChange = mayChangeProject(useHost().remoteDevice);
   const state = usePresence();
   const [ownQuery, setOwnQuery] = useState("");
   const query = (props.query ?? ownQuery).trim().toLowerCase();
@@ -323,7 +326,7 @@ export const ComposerMenu = forwardRef<
     }
     if (ws) {
       const actions: (readonly [string, string, LucideIcon, () => void])[] = [
-        ["settings", "Project settings", GLYPH.settings, ws.openSettings],
+        ...(mayChange ? ([["settings", "Project settings", GLYPH.settings, ws.openSettings]] as const) : []),
         ...(ws.toolEnabled("agents") ? ([["agents", "Show agents", GLYPH.agents, () => ws.openTool("agents")]] as const) : []),
         ...(ws.toolEnabled("notes") ? ([["notes", "Show notes", GLYPH.notes, () => ws.openTool("notes")]] as const) : []),
         ...(ws.toolEnabled("files") ? ([["files", "Show files", GLYPH.files, () => ws.openTool("files")]] as const) : []),
@@ -332,7 +335,7 @@ export const ComposerMenu = forwardRef<
       for (const [id, label, icon, run] of actions) out.push({ id: `action:${id}`, group: "Project", label, hint: "Run", icon, match: label, pick: { run } });
     }
     return query ? out.filter((e) => e.group === "Files" || e.match.toLowerCase().includes(query)) : out;
-  }, [normalizedFiles, turnChanges, problems, agents, props.pendingComments, props.onOpenComments, props.onPickImage, props.sendTo, ws, query]);
+  }, [normalizedFiles, turnChanges, problems, agents, props.pendingComments, props.onOpenComments, props.onPickImage, props.sendTo, ws, mayChange, query]);
 
   // Entries are keyed by id; the selection survives the list changing under it while its row is still there.
   const current = entries.find((e) => e.id === selected) ?? entries[0] ?? null;
@@ -350,7 +353,7 @@ export const ComposerMenu = forwardRef<
     if (r && b) {
       const width = Math.min(b.width, window.innerWidth - 16);
       const gap = props.anchor.current === props.box.current ? GAP : CHIP_GAP;
-      const left = Math.max(8, Math.min(r.left, window.innerWidth - width - 8));
+      const left = Math.max(8, Math.min(b.left, window.innerWidth - width - 8));
       const below = r.top < 140 && window.innerHeight - r.bottom > r.top;
       const maxHeight = Math.max(120, below ? window.innerHeight - r.bottom - 14 : r.top - 14);
       setPos(below ? { left, top: r.bottom + gap, width, maxHeight } : { left, bottom: window.innerHeight - r.top + gap, width, maxHeight });

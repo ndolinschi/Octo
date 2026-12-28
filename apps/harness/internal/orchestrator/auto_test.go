@@ -436,7 +436,7 @@ func (s staticAgents) Agents() []plugins.Agent { return s }
 // against agents.
 func (r *rig) svcWithAgents(t *testing.T, agents ...plugins.Agent) *project.Service {
 	t.Helper()
-	return project.NewService(r.store, r.hub, r.orch, project.Defaults{Models: config.DefaultModels(), MaxDepth: 3},
+	return project.NewService(r.store, r.hub, r.orch, project.Defaults{Models: config.DefaultModels(), MaxDepth: 3, Access: projectstore.AccessFull},
 		project.WithACPAgents(staticAgents(agents)))
 }
 

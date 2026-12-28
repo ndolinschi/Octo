@@ -177,8 +177,9 @@ const STATE_WORD: Record<ProjectSessionState, string> = {
 export const stateWord = (state: ProjectSessionState): string => STATE_WORD[state];
 
 /** The state in words for a session: "No requests yet" for an empty one (it is idle, not working), else the state's word. */
-export const sessionStateWord = (s: Pick<ProjectSession, "kind" | "state" | "exchanges">): string =>
-  hasNoRequests(s) ? "No requests yet" : stateWord(s.state);
+export const sessionStateWord = (s: Pick<ProjectSession, "kind" | "state" | "exchanges" | "needs_you">): string =>
+  // An idle session that needs the person (a plan to approve) reads as waiting for them.
+  hasNoRequests(s) ? "No requests yet" : stateWord(s.state === "idle" && s.needs_you ? "waiting" : s.state);
 
 const exchangesOf = (s: ProjectSession): string => (s.exchanges > 0 ? exchangeCount(s.exchanges) : isWorking(s) ? "First request running" : "No requests yet");
 

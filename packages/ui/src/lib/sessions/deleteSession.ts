@@ -55,6 +55,7 @@ export async function deleteSessionCleanly(
 
   let replacementId: string | null = null;
   let createdSession: ProjectSession | null = null;
+  const defaultMoved = () => replacementId !== null;
 
   const promoteReplacement = async () => {
     all = await loadAll();
@@ -78,18 +79,28 @@ export async function deleteSessionCleanly(
     await promoteReplacement();
   }
 
-  try {
-    await del.call(bridge, projectId, target.id);
-  } catch (err) {
-    if (err instanceof BridgeError && err.code === "current_session" && target.kind === "main") {
-      await promoteReplacement();
+  const remove = async () => {
+    try {
       await del.call(bridge, projectId, target.id);
-    } else if (err instanceof BridgeError && err.code === "session_running") {
-      await stopActive(await loadAll());
-      await del.call(bridge, projectId, target.id);
-    } else {
-      throw err;
+    } catch (err) {
+      if (err instanceof BridgeError && err.code === "current_session" && target.kind === "main") {
+        await promoteReplacement();
+        await del.call(bridge, projectId, target.id);
+      } else if (err instanceof BridgeError && err.code === "session_running") {
+        await stopActive(await loadAll());
+        await del.call(bridge, projectId, target.id);
+      } else {
+        throw err;
+      }
     }
+  };
+
+  try {
+    await remove();
+  } catch (err) {
+    // The session stays (a paired device's 403, for one), so it stays the default too.
+    if (defaultMoved()) await bridge.setDefaultSession(projectId, target.id).catch(() => undefined);
+    throw err;
   }
 
   return { replacementId, createdSession };
@@ -142,6 +153,7 @@ export async function archiveSessionCleanly(
   };
 
   let replacementId: string | null = null;
+  const defaultMoved = () => replacementId !== null;
 
   const promoteReplacement = async (): Promise<boolean> => {
     const all = await loadAll();
@@ -156,18 +168,36 @@ export async function archiveSessionCleanly(
     await promoteReplacement();
   }
 
-  let session: ProjectSession;
-  try {
-    session = await patch.call(bridge, projectId, target.id, { archived: true });
-  } catch (err) {
-    if (err instanceof BridgeError && err.code === "current_session" && target.kind === "main") {
-      const promoted = await promoteReplacement();
-      if (!promoted) throw err;
-      session = await patch.call(bridge, projectId, target.id, { archived: true });
-    } else {
+  const archive = async (): Promise<ProjectSession> => {
+    try {
+      return await patch.call(bridge, projectId, target.id, { archived: true });
+    } catch (err) {
+      if (err instanceof BridgeError && err.code === "current_session" && target.kind === "main" && (await promoteReplacement())) {
+        return patch.call(bridge, projectId, target.id, { archived: true });
+      }
       throw err;
     }
+  };
+
+  let session: ProjectSession;
+  try {
+    session = await archive();
+  } catch (err) {
+    // As in the delete above: a refused archive gives the default back.
+    if (defaultMoved()) await bridge.setDefaultSession(projectId, target.id).catch(() => undefined);
+    throw err;
   }
 
   return { session, replacementId };
+}
+
+/** Whether "Undo" goes back to the archived session: only if it was on screen and the person is still where the archive put them. */
+export function reopensOnUndo(wasOpen: boolean, replacementId: string | null, currentSession: string | null): boolean {
+  return wasOpen && replacementId !== null && currentSession === replacementId;
+}
+
+/** The "Undo" of an archive: unarchives, then gives back the default the archive passed on to another session. */
+export async function unarchiveSession(bridge: Bridge, projectId: string, sessionId: string, wasDefault: boolean): Promise<void> {
+  await bridge.patchSession?.(projectId, sessionId, { archived: false });
+  if (wasDefault) await bridge.setDefaultSession(projectId, sessionId);
 }

@@ -3,7 +3,7 @@ import { useLatest } from "../../../lib/hooks";
 import { isAgentPlanPath } from "../../../lib/planTitle";
 import { resolveToolFile, type ProjectFile } from "../../../lib/toolsMore";
 import { firstChangedLine, placeRows, turnIdAt, type EditView } from "../../../lib/toolView";
-import { useApp } from "../../../state/app";
+import { useAppBridge } from "../../../state/app";
 import { useOptionalCode } from "../../../state/code";
 import { useProject } from "../../../state/project";
 import { DiffPreview, diffMore } from "./DiffPreview";
@@ -76,7 +76,7 @@ export function EditBody({ views, start, failed, raw }: { views: readonly EditVi
 
 /** Where each snippet edit sits in its file now: the file is read once (on open), each snippet's first changed line looked up. */
 function useSnippetLines(views: readonly EditView[], file: ProjectFile | null): readonly (number | null)[] {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const { projectId } = useProject();
   const workspaceId = useOptionalCode()?.workspaceId;
   const [found, setFound] = useState<{ key: string; lines: (number | null)[] } | null>(null);

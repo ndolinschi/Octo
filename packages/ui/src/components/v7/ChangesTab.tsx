@@ -1,7 +1,7 @@
 import { sessionRoot, type TurnChanges } from "@octo/agent-client";
 import { useCallback, useMemo, useState } from "react";
 import { earlierRequestLabel } from "../../lib/v7/changes";
-import { useApp } from "../../state/app";
+import { useApp, useAppBridge } from "../../state/app";
 import { useProject } from "../../state/project";
 import { useSessionScope } from "../../state/session";
 import { PanelEmpty } from "../primitives/Panel";
@@ -23,7 +23,7 @@ export type ChangesTabProps = Pick<
  * `listChanges` / `getChange` / `revertChange` and reloads on `change.recorded`. Says so when the harness predates them.
  */
 export function ChangesTab(props: ChangesTabProps) {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const scope = useSessionScope();
   if (!bridge.listChanges || !bridge.getChange || !bridge.revertChange) {
     return (

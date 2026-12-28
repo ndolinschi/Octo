@@ -115,14 +115,18 @@ import { gzipSync } from "node:zlib";
  * workers + −210 kB `monaco`), and pre-gzipped `apps/web/dist/assets/*.{js,css}`.
  * Desktop: initial JS ~113.2 kB gzip (budget 125.5 kB), total dist 13.06 MB (was 25.13 MB; ceiling 14.0 MB).
  * Web: initial JS ~72.8 kB gzip (budget 80.0 kB), total dist 4.11 MB (was 24.86 MB; ceiling 4.6 MB).
+ * iOS (@octo/ios): lazy-loads `WorkspaceShell` so initial JS only carries the Host Picker & Pairing flow (budget 80.0 kB),
+ * while total dist carries the full Monaco/xterm/Mermaid workspace (budget 14.0 MB).
  */
 const BUDGETS = {
   desktop: { initialKb: 125.5, totalMb: 14.0 },
   web: { initialKb: 80.0, totalMb: 4.6 },
+  ios: { initialKb: 80.0, totalMb: 14.0 },
 };
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const webDistDefault = path.join(root, "apps/web/dist");
+const iosDistDefault = path.join(root, "apps/ios/dist");
 const desktopDistDefault = path.join(root, "apps/desktop/dist");
 
 function totalDistBytes(dir) {
@@ -146,6 +150,8 @@ function gzipSizeOf(dist, relFile) {
 function detectTarget(dist, files) {
   if (path.resolve(dist) === webDistDefault) return "web";
   if (/[\\/]web[\\/]dist$/.test(dist)) return "web";
+  if (path.resolve(dist) === iosDistDefault) return "ios";
+  if (/[\\/]ios[\\/]dist$/.test(dist)) return "ios";
   for (const file of files) {
     if (!existsSync(path.join(dist, file)) && existsSync(path.join(dist, `${file}.gz`))) return "web";
   }
@@ -195,7 +201,13 @@ function checkDist(dist) {
 }
 
 const explicit = process.argv[2];
-const dirs = explicit ? [path.resolve(explicit)] : [desktopDistDefault, ...(existsSync(path.join(webDistDefault, "index.html")) ? [webDistDefault] : [])];
+const dirs = explicit
+  ? [path.resolve(explicit)]
+  : [
+      desktopDistDefault,
+      ...(existsSync(path.join(webDistDefault, "index.html")) ? [webDistDefault] : []),
+      ...(existsSync(path.join(iosDistDefault, "index.html")) ? [iosDistDefault] : []),
+    ];
 let ok = true;
 for (const dir of dirs) {
   if (!checkDist(dir)) ok = false;

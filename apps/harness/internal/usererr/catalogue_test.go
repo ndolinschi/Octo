@@ -105,6 +105,7 @@ func samples() map[string]*Error {
 		"GitMissing":           GitMissing("git: not found"),
 		"CloudflaredMissing":   CloudflaredMissing("brew install cloudflared"),
 		"TunnelFailed":         TunnelFailed("failed to dial to edge"),
+		"LANFailed":            LANFailed("listen tcp :8795: bind: address already in use"),
 		"Remote":               Remote("an_unknown_remote_code"),
 		"RepoMismatch":         RepoMismatch("github.com/a/b is not one of x"),
 		"InvalidRepo":          InvalidRepo("none of them"),

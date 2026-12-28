@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type SyntheticEvent } from "react";
 import { errorMessage, structuredError } from "../../lib/format";
 import { ancestors, fileKey, fileName, normalizePath, parentPath } from "../../lib/files";
-import { useApp } from "../../state/app";
+import { useAppBridge } from "../../state/app";
 import { useCode } from "../../state/code";
 import { nearestListedAncestor } from "../../state/dirCache";
 import { useProject } from "../../state/project";
@@ -75,7 +75,7 @@ export default function FileTreeActionsDialog(props: {
   onClose(): void;
 }) {
   const { action, onOpenFile, onClose } = props;
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const { projectId } = useProject();
   const code = useCode();
   const ws = useOptionalWorkspace();

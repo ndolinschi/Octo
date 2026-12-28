@@ -2,7 +2,7 @@ import type { Agent } from "@octo/agent-client";
 import { useEffect, useState } from "react";
 import { servedModel } from "../../lib/models";
 import { turnLine } from "../../lib/usage/turnLine";
-import { useApp } from "../../state/app";
+import { useAppBridge } from "../../state/app";
 import { useAcpNames } from "../../state/models";
 import { useProject } from "../../state/project";
 
@@ -12,7 +12,7 @@ import { useProject } from "../../state/project";
  * when a turn ends and once on mount; a harness without the report, or a failed read, leaves the line out.
  */
 export function useTurnLine(agent: Pick<Agent, "model" | "served_model"> | undefined, active: boolean, running: boolean): string | null {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const { projectId } = useProject();
   const acp = useAcpNames();
   const [usage, setUsage] = useState<{ input: number; output: number } | null>(null);

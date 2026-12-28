@@ -25,6 +25,8 @@ export function Picker(props: {
   anchor: RefObject<HTMLElement | null>;
   label: string;
   placeholder: string;
+  /** The search field's accessible name where the placeholder is a shortened form of it. */
+  name?: string;
   sections(query: string): PickerSection[];
   onClose(): void;
   side?: "top" | "bottom";
@@ -131,7 +133,7 @@ export function Picker(props: {
           aria-expanded="true"
           aria-controls={`${baseId}-list`}
           aria-activedescendant={current ? optionId(current.id) : undefined}
-          aria-label={props.placeholder}
+          aria-label={props.name ?? props.placeholder}
           placeholder={props.placeholder}
           value={query}
           onChange={(e) => {
@@ -140,7 +142,7 @@ export function Picker(props: {
             props.onQuery?.(e.target.value);
           }}
           onKeyDown={onKeyDown}
-          className="h-full min-w-0 flex-1 bg-transparent text-sm text-fg placeholder:text-fg-3 focus:outline-none focus-visible:shadow-none touch:text-input-touch"
+          className="h-full min-w-0 flex-1 bg-transparent text-sm text-fg placeholder:text-placeholder focus:outline-none focus-visible:shadow-none touch:text-input-touch"
         />
       </div>
       <PopupList

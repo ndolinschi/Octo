@@ -113,7 +113,7 @@ func TestACPCompactionSuccessAndFailure(t *testing.T) {
 		orchSvc := orchestrator.New(store, hub, notes, orchestrator.Options{
 			Client: anthropicclient.New("k", "http://127.0.0.1:1", ""), MaxTurns: 10, Agents: []plugins.Agent{ag},
 		})
-		svc := project.NewService(store, hub, orchSvc, project.Defaults{Models: config.DefaultModels(), MaxDepth: 3})
+		svc := project.NewService(store, hub, orchSvc, project.Defaults{Models: config.DefaultModels(), MaxDepth: 3, Access: projectstore.AccessFull})
 		r := &rig{store: store, hub: hub, orch: orchSvc, svc: svc}
 		pid := r.supervisedProject(t, t.TempDir(), "acp:fake")
 
@@ -159,7 +159,7 @@ func TestACPCompactionSuccessAndFailure(t *testing.T) {
 			defer cancel2()
 			_ = orchSvc2.Shutdown(c)
 		})
-		svc2 := project.NewService(store2, hub2, orchSvc2, project.Defaults{Models: config.DefaultModels(), MaxDepth: 3})
+		svc2 := project.NewService(store2, hub2, orchSvc2, project.Defaults{Models: config.DefaultModels(), MaxDepth: 3, Access: projectstore.AccessFull})
 		r2 := &rig{store: store2, hub: hub2, orch: orchSvc2, svc: svc2}
 
 		got2 := collectCompact(t, r2, pid)

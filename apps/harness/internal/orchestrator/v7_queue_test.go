@@ -101,7 +101,7 @@ func TestQueueSurvivesARestartPaused(t *testing.T) {
 	}
 	defer store.Close()
 	hub := events.NewHub()
-	svc := project.NewService(store, hub, nil, project.Defaults{Models: config.DefaultModels(), MaxDepth: 3})
+	svc := project.NewService(store, hub, nil, project.Defaults{Models: config.DefaultModels(), MaxDepth: 3, Access: projectstore.AccessFull})
 	if err := svc.Recover(ctx); err != nil {
 		t.Fatal(err)
 	}

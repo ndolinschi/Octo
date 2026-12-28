@@ -16,6 +16,7 @@ export type MenuItem =
       /** Dim text after the label (a role, a remote). */ detail?: string;
       /** A second, dim line under the label: what the row does (the row grows to 40px). */ sub?: string;
       disabled?: boolean;
+      /** A destructive action: red label. */ danger?: boolean;
       /** A choice in a set (menuitemradio). */ checked?: boolean;
       title?: string;
       run(): void;
@@ -231,7 +232,7 @@ export function Menu(props: {
               // Radius 8 = menu radius (12) − its padding (4).
               "group/item flex items-center gap-2 rounded-md px-2 outline-none focus-visible:shadow-none touch:h-ctl-lg",
               item.sub ? "min-h-ctl-lg py-1" : "h-ctl-sm",
-              item.disabled ? "text-fg-3" : "text-fg focus:bg-active",
+              item.disabled ? "text-fg-3" : item.danger ? "text-err focus:bg-active" : "text-fg focus:bg-active",
             )}
           >
             {hasLeading && (

@@ -1,5 +1,5 @@
-import { Play, Plus, Settings, SlidersHorizontal } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Laptop, Play, Plus, Settings, SlidersHorizontal, StickyNote, WifiOff } from "lucide-react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { menuOrder } from "../../../lib/commands/config";
 import { runningRuns } from "../../../lib/projectRuns";
 import { navigate, settingsHref } from "../../../lib/route";
@@ -21,8 +21,9 @@ import { ListRow } from "../../primitives/ListRow";
 import { Notice } from "../../primitives/Notice";
 import { Sheet } from "../../primitives/Sheet";
 import { Spinner } from "../../primitives/Status";
+import { ChunkErrorBoundary } from "../../shared/ChunkErrorBoundary";
 import { StateGlyph } from "../../primitives/StateGlyph";
-import { ProjectStatus } from "../../status/ProjectStatus";
+const ProjectStatus = lazy(() => import("../../status/ProjectStatus").then((m) => ({ default: m.ProjectStatus })));
 import { RemoteIndicator } from "../../status/RemoteIndicator";
 import { BOT_SECTION_TABS } from "../../shared/botSectionMeta";
 import { tabInfo, TOOL_TABS } from "../tabInfo";
@@ -62,7 +63,8 @@ export default function PhoneMoreSheet(props: { active: TabId; tabs: TabId[]; se
   const { bridge, projects } = useApp();
   const activity = useActivity();
   // Remote access: on a paired device the commands and project settings are the computer's; sends need the permission.
-  const device = useHost().remoteDevice;
+  const host = useHost();
+  const device = host.remoteDevice;
   const commandsApi = useCommandsApi();
   const api = !isBotsHost && mayChangeProject(device) ? commandsApi : null;
   const store = useRunsStore();
@@ -127,7 +129,7 @@ export default function PhoneMoreSheet(props: { active: TabId; tabs: TabId[]; se
   const ref = parseTab(props.active);
   const purpose = ref?.kind === "tool" ? TOOL_PURPOSE[ref.tool] : null;
   const others = (projects ?? []).filter((p) => p.status === "running" && p.id !== projectId).length;
-  const working = workingText(others);
+  const working = workingText(others, "project");
   return (
     <Sheet label="More" onClose={props.onClose}>
       <div data-phone-more className="flex flex-col pb-2">
@@ -242,10 +244,45 @@ export default function PhoneMoreSheet(props: { active: TabId; tabs: TabId[]; se
               <div ref={setEnd} className="contents" />
               {working && <ListRow size="lg" leading={<StateGlyph state="working" size={14} box={16} />} title={working} onClick={() => navigate(null)} />}
               <RemoteIndicator />
+              {host.offlineSnapshot && (
+                <ListRow
+                  size="lg"
+                  leading={<Glyph icon={WifiOff} size={16} />}
+                  title={`Offline snapshot · ${host.offlineSnapshot.hostName}`}
+                  description={`Cached ${new Date(host.offlineSnapshot.cachedAt).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`}
+                  {...(host.openHostSwitcher ? { onClick: then(() => host.openHostSwitcher?.()) } : {})}
+                />
+              )}
             </div>
-            <ProjectStatus />
+            <ChunkErrorBoundary fallback={null}>
+              <Suspense fallback={null}>
+                <ProjectStatus />
+              </Suspense>
+            </ChunkErrorBoundary>
           </Group>
         </StatusSlotsContext.Provider>
+        {(host.openLocalDrawer ?? host.openHostSwitcher) && (
+          <Group title="Device">
+            {host.openLocalDrawer && (
+              <ListRow
+                size="lg"
+                leading={<Glyph icon={StickyNote} size={16} />}
+                title="On this device"
+                description="Scratchpad, queued prompts, offline cache"
+                onClick={then(() => host.openLocalDrawer?.())}
+              />
+            )}
+            {host.openHostSwitcher && (
+              <ListRow
+                size="lg"
+                leading={<Glyph icon={Laptop} size={16} />}
+                title="Switch laptop"
+                description={host.offlineSnapshot ? `Offline: ${host.offlineSnapshot.hostName}` : "Pair or switch connected laptop"}
+                onClick={then(() => host.openHostSwitcher?.())}
+              />
+            )}
+          </Group>
+        )}
         <Group title="Settings">
           {!isBotsHost &&
             (mayChangeProject(device) ? (

@@ -43,7 +43,7 @@ export function Notice(props: {
   const role = props.tone === "error" ? "alert" : "status";
   if (props.form === "block") {
     return (
-      <div role={role} className={cn("octo-in-card flex min-w-0 items-start gap-2 rounded-md bg-raised p-card text-sm shadow-card", props.className)}>
+      <div role={role} className={cn("octo-in-card flex min-w-0 items-start gap-2 rounded-xl bg-card p-card text-sm shadow-card", props.className)}>
         <Glyph icon={tone.icon} size={16} className={cn("mt-0.5 shrink-0", tone.glyph)} />
         <div className="flex min-w-0 flex-1 flex-col gap-2">
           {(props.title || props.children) && (
@@ -53,7 +53,7 @@ export function Notice(props: {
             </div>
           )}
           {props.command && <CommandLine command={props.command} />}
-          {props.actions && <div className="flex min-w-0 flex-wrap items-center gap-2">{props.actions}</div>}
+          {props.actions && <div className="flex min-w-0 flex-wrap items-center gap-2 empty:hidden">{props.actions}</div>}
         </div>
       </div>
     );

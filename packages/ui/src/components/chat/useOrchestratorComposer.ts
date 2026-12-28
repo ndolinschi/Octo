@@ -5,13 +5,13 @@ import { modeToSend } from "../../lib/modes";
 import { promptText } from "../../lib/transcript";
 import { modelsPatchForSessionChoice, servedModel } from "../../lib/models";
 import { canMoveToWorktree, isDefaultSession, sessionWorkspaceLabel } from "../../lib/sessions/current";
-import { useApp } from "../../state/app";
+import { useAppActions, useAppState } from "../../state/app";
 import { updateBotFromTab, useBotTabBySession } from "../../state/botTabs";
 import { useOptionalComments } from "../../state/comments";
 import { useProject } from "../../state/project";
 import { useOptionalWorkspace } from "../../state/workspace/WorkspaceProvider";
 import type { ComposerProps } from "./Composer";
-import { appendToDraft, applyCrossProjectDraft, draftOf } from "./composerDraft";
+import { appendToDraft, applyCrossProjectDraft, draftOf, loadPersistedDraft, persistProjectDraft } from "./composerDraft";
 import { registerChatInsert, registerChatSubmit } from "../../state/chatInsert";
 import { useLatest } from "../../lib/hooks";
 import type { QueuedMessage } from "./ComposerPills";
@@ -19,7 +19,7 @@ import { slot, type TabMemory } from "../../state/workspace/tabMemory";
 import type { TabId } from "../../state/workspace/layout";
 import { useSessionScope } from "../../state/session";
 import { useHost } from "../../state/host";
-import { deviceMay } from "../../lib/remoteDevice";
+import { deviceMay, deviceMayWorkspace } from "../../lib/remoteDevice";
 import { getStagedDesignNotes, setStagedDesignNotes, useStagedDesignNotesCount } from "../../state/designNotes";
 import { useSessionModes } from "./useSessionModes";
 
@@ -83,8 +83,10 @@ function useQueue(memory: TabMemory | undefined, tab: TabId) {
  * (optimistic, rolled back on failure), the router's tier policy, unified session modes and the context meter.
  */
 export function useOrchestratorComposer(tab: TabId): Omit<ComposerProps, "comments"> & { commentCount: number; designNoteCount: number } {
-  const { health, config, bridge } = useApp();
-  const device = useHost().remoteDevice;
+  const { bridge } = useAppActions();
+  const { health, config } = useAppState();
+  const host = useHost();
+  const device = host.remoteDevice;
   const { projectId, project, state, running, send, cancel, live, update, loadFailures, applySession } = useProject();
   const isBotsHost = projectId === "__bots__";
   const ws = useOptionalWorkspace();
@@ -109,7 +111,36 @@ export function useOrchestratorComposer(tab: TabId): Omit<ComposerProps, "commen
   const current = pending ?? (botEntry?.model || project?.models.orchestrator) ?? null;
   const queue = useQueue(memory, key);
   const draft = useMemo(() => (memory ? draftOf(memory, key) : undefined), [memory, key]);
-  useEffect(() => applyCrossProjectDraft(draft, projectId, activeSessionId), [draft, projectId, activeSessionId]);
+  useEffect(() => {
+    if (!draft) return;
+    applyCrossProjectDraft(draft, projectId, activeSessionId);
+    if (!draft.value) {
+      const saved = loadPersistedDraft(projectId, key);
+      if (saved) {
+        const seed = draft.join(() => undefined);
+        seed.save(saved);
+        seed.leave();
+      }
+    }
+    let timer = 0;
+    let dirty = false;
+    const member = draft.join((text) => {
+      window.clearTimeout(timer);
+      dirty = text !== "";
+      // An emptied draft (sent, or a command that took it: `/new`) is forgotten at once: a reload before the debounce
+      // would bring it back.
+      if (!dirty) return persistProjectDraft(projectId, key, text);
+      timer = window.setTimeout(() => {
+        dirty = false;
+        persistProjectDraft(projectId, key, text);
+      }, 400);
+    });
+    return () => {
+      window.clearTimeout(timer);
+      member.leave();
+      if (dirty) persistProjectDraft(projectId, key, draft.value);
+    };
+  }, [draft, projectId, activeSessionId, key]);
   // G4: "Add to chat" (editor, file tree) appends a file mention to this draft and brings the composer up.
   const focusChat = ws?.focusChat;
   const embeddedBot = isBotsHost && tab.startsWith("bot:");
@@ -146,7 +177,13 @@ export function useOrchestratorComposer(tab: TabId): Omit<ComposerProps, "commen
       const attachments = [...(extra?.attachments ?? []), ...(preparedDesign?.attachments ?? [])];
       const mode = sessionBacked ? null : modeToSend(override, project?.mode);
       const opts = { ...(mode ? { mode } : {}), ...(attachments.length ? { attachments } : {}) };
-      await send(body, Object.keys(opts).length ? opts : undefined);
+      try {
+        await send(body, Object.keys(opts).length ? opts : undefined);
+        host.haptic?.("success");
+      } catch (err) {
+        host.haptic?.("error");
+        throw err;
+      }
       prepared?.commit();
       if (preparedDesign) {
         setStagedDesignNotes(
@@ -156,7 +193,7 @@ export function useOrchestratorComposer(tab: TabId): Omit<ComposerProps, "commen
       }
       if (!sessionBacked) setOverride(null);
     },
-    [comments, bridge.uploadAttachment, projectId, send, override, setOverride, project?.mode, sessionBacked],
+    [comments, bridge.uploadAttachment, host, projectId, send, override, setOverride, project?.mode, sessionBacked],
   );
   // The next queued message goes out once per completed turn (not after a failure or a stop); a send that fails puts it
   // back, where its pill shows it is still waiting.
@@ -202,7 +239,7 @@ export function useOrchestratorComposer(tab: TabId): Omit<ComposerProps, "commen
       isDefault: isDef,
       branch: sessionWorkspaceLabel(activeSession),
       ...(ws.toolEnabled("sessions") ? { onShowAll: () => ws.openTool("sessions") } : {}),
-      ...(bridge.moveSessionToWorktree && canMoveToWorktree(activeSession)
+      ...(deviceMayWorkspace(device) && bridge.moveSessionToWorktree && canMoveToWorktree(activeSession)
         ? {
             worktree: {
               projectId,
@@ -212,7 +249,7 @@ export function useOrchestratorComposer(tab: TabId): Omit<ComposerProps, "commen
           }
         : {}),
     };
-  }, [activeSession, ws, bridge, projectId, isBotsHost, applySession]);
+  }, [activeSession, ws, bridge, device, projectId, isBotsHost, applySession]);
   // One object while nothing it holds changes: the composer is memoised, and the conversation re-renders on every scroll past a
   // turn (the pinned prompt, the rail) and every project event, which re-rendered the whole composer with it.
   return useMemo(
@@ -224,7 +261,7 @@ export function useOrchestratorComposer(tab: TabId): Omit<ComposerProps, "commen
         ? device?.readOnly
           ? "Read-only"
           : "Sending is off"
-        : health === "offline"
+        : health === "offline" || host.offlineSnapshot != null
           ? // B3: the banner says what is wrong and what to do; the field only says why it is off.
             "Offline"
           : loadFailed
@@ -323,6 +360,7 @@ export function useOrchestratorComposer(tab: TabId): Omit<ComposerProps, "commen
       device,
       draft,
       health,
+      host.offlineSnapshot,
       isBotsHost,
       live,
       loadFailed,

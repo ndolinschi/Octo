@@ -1,0 +1,12 @@
+{
+  "version": "v8",
+  "onnx_file": "octo_router_v8_int8.onnx",
+  "max_length": 512,
+  "head_tokens": 160,
+  "temperatures": [1.05, 1.18, 1.28],
+  "default_preset": "quality_q97",
+  "presets": {
+    "balanced_q95": { "tau_low": 0.45, "tau_mid": 0.32 },
+    "quality_q97": { "tau_low": 0.72, "tau_mid": 0.55 }
+  }
+}

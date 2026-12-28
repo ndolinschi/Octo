@@ -4,6 +4,7 @@ import { answerFor, keyAction, optionAnswer, type ApprovalAction, type Resolutio
 import { describeRule, ruleError } from "../../lib/v7/rules";
 import { errorMessage } from "../../lib/format";
 import { FOCUSED_ONCE, quietFocus } from "../../lib/quietFocus";
+import { useHost } from "../../state/host";
 
 /** Which control is waiting for the bridge (its button shows the pressed state; the others are disabled). */
 export type Busy = ApprovalAction | `option:${string}` | null;
@@ -28,6 +29,7 @@ export function useApprovalCard(props: {
   onResolved(resolution: Resolution): void;
 }) {
   const { approval, card, onResolve, onResolved } = props;
+  const host = useHost();
   const [busy, setBusy] = useState<Busy>(null);
   const [error, setError] = useState<string | null>(null);
   const [noteOpen, setNoteOpen] = useState(false);
@@ -44,17 +46,21 @@ export function useApprovalCard(props: {
       setError(null);
       try {
         await onResolve(approval.id, answer);
+        host.haptic?.("success");
         onResolved(resolution);
       } catch (e) {
         // 404: someone else (another window, the timer, a cancel) answered first; the card closes as resolved elsewhere.
         if (codeOf(e) === "not_found") onResolved({ decision: "deny", by: "elsewhere" });
-        else setError(ruleError(codeOf(e)) ?? `Your answer did not reach Octo's local service: ${errorMessage(e)}. Try again.`);
+        else {
+          host.haptic?.("error");
+          setError(ruleError(codeOf(e)) ?? `Your answer did not reach Octo's local service: ${errorMessage(e)}. Try again.`);
+        }
       } finally {
         inFlight.current = false;
         setBusy(null);
       }
     },
-    [approval.id, onResolve, onResolved],
+    [approval.id, host, onResolve, onResolved],
   );
 
   const act = useCallback(
@@ -83,17 +89,19 @@ export function useApprovalCard(props: {
 
   const onKeyDown = useCallback(
     (e: KeyboardEvent) => {
-      // Enter on a button inside the card presses that button; on the card itself it allows.
+      // Enter on a button inside the card presses that button; on the card itself, the filled one.
       if (e.key === "Enter" && e.target !== card.current) return;
-      const action = keyAction(e.key, { ctrl: e.ctrlKey, meta: e.metaKey, alt: e.altKey }, isField(e.target));
+      // A note fills the deny button, unless the "Always allow" panel is open: that one keeps the filled button.
+      const denies = note.trim() !== "" && !alwaysOpen;
+      const action = keyAction(e.key, { ctrl: e.ctrlKey, meta: e.metaKey, alt: e.altKey }, isField(e.target), denies);
       if (!action) return;
       e.preventDefault();
-      // With ACP options, A / Enter take the agent's first allow option (the harness would pick the same one).
+      // With ACP options, an allow or deny key takes the agent's first such option (the harness would pick the same one).
       const first = approval.detail.options?.find((o) => (action === "deny" ? o.kind.startsWith("reject") : o.kind.startsWith("allow")));
       if (first) choose(first);
       else act(action);
     },
-    [act, approval.detail.options, card, choose],
+    [act, alwaysOpen, approval.detail.options, card, choose, note],
   );
 
   // Focus on arrival only (the first render's choice), and never out of a field the user is typing in.

@@ -22,6 +22,16 @@ export function stateLine(s: RemoteStatus): string {
   }
 }
 
+/** The local Wi-Fi (LAN) switch row's explanation line. */
+export function lanStateLine(s: RemoteStatus): string {
+  const lan = s.lan;
+  if (!lan || lan.state === "off") return "Off. Devices on the same Wi-Fi can connect directly without Cloudflare.";
+  if (lan.state === "starting") return "Opening local Wi-Fi listener…";
+  if (lan.state === "error") return lan.error?.message ?? "Local Wi-Fi listener stopped.";
+  const mdns = lan.mdns ? "Discoverable via Bonjour on the same network." : "Direct local address only (Bonjour off).";
+  return `On (${lan.urls.length === 1 ? "1 address" : `${String(lan.urls.length)} addresses`}). ${mdns}`;
+}
+
 function hours(h: number): string {
   return h === 1 ? "an hour" : `${String(Math.round(h * 10) / 10)} hours`;
 }

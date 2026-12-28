@@ -69,7 +69,7 @@ func TestModesAndModsHTTPAndZipInstallRoundTrip(t *testing.T) {
 		_ = orch.Shutdown(ctx)
 	}()
 
-	svc := project.NewService(store, hub, orch, project.Defaults{Models: config.DefaultModels(), MaxDepth: 3})
+	svc := project.NewService(store, hub, orch, project.Defaults{Models: config.DefaultModels(), MaxDepth: 3, Access: projectstore.AccessFull})
 	files := project.NewFiles(store, hub)
 	h := bridge.New(svc, notes, files,
 		bridge.WithLoopbackBind(true),

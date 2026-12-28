@@ -11,7 +11,7 @@ harness side: [`apps/harness/docs/remote-access.md`](../harness/docs/remote-acce
 - `src/pollingEventSource.ts` (tested): project events by long poll (`GET …/events/poll`), because Cloudflare's quick
   tunnels do not carry Server-Sent Events. It is the `EventSourceLike` the agent-client accepts, so nothing else changes.
 - `src/guardedFetch.ts`: a `401 device_not_paired` / `device_expired` sends the page back to pairing with
-  "This phone was disconnected on your computer. Pair it again with a new code."
+  "This device was disconnected on your computer. Pair it again with a new code."
 - `public/`: `manifest.webmanifest` (standalone, theme colours, icons from the desktop app), `theme.js` (the first-paint
   theme; the harness's CSP allows no inline script). No service worker in v1.
 

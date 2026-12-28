@@ -185,6 +185,16 @@ pub struct Alternative {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct MlRouterMetadata {
+    pub tier: String,
+    pub effort: String,
+    pub execution_mode: String,
+    pub probabilities: [f64; 3],
+    pub model_used: String,
+    pub lang_hint: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct RouteResponse {
     pub choice: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -197,4 +207,6 @@ pub struct RouteResponse {
     /// The classifier that decided the band (`jev`, `heuristic`; `learned` once a model runs).
     pub classifier: &'static str,
     pub attempt: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ml_router: Option<MlRouterMetadata>,
 }

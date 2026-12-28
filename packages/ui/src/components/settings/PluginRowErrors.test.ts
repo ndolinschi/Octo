@@ -46,6 +46,6 @@ test("PluginRow renders validationErrors and frontend activation errors as Error
   assert.doesNotMatch(html, />Active</);
   assert.match(html, /Permission validation failed/);
   assert.match(html, /events:subscribe/);
-  assert.match(html, /1 mod/);
+  assert.match(html, /1 mode/);
   assert.match(html, /1 tool/);
 });

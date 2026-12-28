@@ -22,14 +22,14 @@ type Summary struct {
 	AgentCount  int    `json:"agent_count"`
 	CreatedAt   string `json:"created_at"`
 	UpdatedAt   string `json:"updated_at"`
-	// NeedsYou is true while an approval or a form waits for the user;
+	// NeedsYou is true while an approval, a form or a plan to approve waits for the user;
 	// PendingApprovals and PendingInputs count them. (Status stays idle or
 	// running: a turn that waits for the user is still running.)
 	NeedsYou         bool `json:"needs_you"`
 	PendingApprovals int  `json:"pending_approvals"`
 	PendingInputs    int  `json:"pending_inputs"`
 	// Attention is what the project asks of the user: "needs_you" while an
-	// approval or a form waits, "failed" when the last turn failed (the error is
+	// approval, a form or a plan waits, "failed" when the last turn failed (the error is
 	// on the orchestrator's agent row) and nothing waits, else "none".
 	Attention string `json:"attention"`
 	// Sessions counts the project's main sessions (not archived) by live state (schema 15).
@@ -134,7 +134,8 @@ func (s *Service) load(ctx context.Context, db *projectstore.DB) (Project, error
 		}
 	}
 	p.PendingApprovals, p.PendingInputs = s.turns.Attention(info.ID)
-	p.NeedsYou = p.PendingApprovals+p.PendingInputs > 0
+	plans := s.planWaiting(ctx, db)
+	p.NeedsYou = p.PendingApprovals+p.PendingInputs > 0 || len(plans) > 0
 	if ok, known, _, err := s.turns.ImagesAccepted(ctx, info.ID, false); err == nil && known {
 		p.AcceptsImages = &ok
 	}
@@ -177,7 +178,7 @@ func (s *Service) load(ctx context.Context, db *projectstore.DB) (Project, error
 	if p.Status == "idle" && active {
 		p.Status = "running"
 	}
-	p.Sessions = s.summarizeSessionsWithState(ctx, db, active, p.PendingApprovals, p.PendingInputs)
+	p.Sessions = s.summarizeSessionsWithState(ctx, db, active, p.PendingApprovals, p.PendingInputs, plans)
 	switch {
 	case p.NeedsYou:
 		p.Attention = "needs_you"
@@ -220,6 +221,8 @@ func (s *Service) loadSummary(ctx context.Context, db *projectstore.DB) (Summary
 		PendingInputs:    inputs,
 		NeedsYou:         approvals+inputs > 0,
 	}
+	plans := s.planWaiting(ctx, db)
+	sum.NeedsYou = sum.NeedsYou || len(plans) > 0
 	if u := projectstore.MissingFolder(folders); u != nil {
 		sum.Error = u.Info()
 	}
@@ -235,12 +238,13 @@ func (s *Service) loadSummary(ctx context.Context, db *projectstore.DB) (Summary
 	}
 	if withSessions && !activeAfter {
 		sum.Sessions = SessionsSummary{
-			Total:  snap.SessionsTotal,
-			Queued: snap.SessionsQueued,
-			Failed: snap.SessionsFailed,
+			NeedsYou: len(plans),
+			Total:    snap.SessionsTotal,
+			Queued:   snap.SessionsQueued,
+			Failed:   snap.SessionsFailed,
 		}
 	} else {
-		sum.Sessions = s.summarizeSessionsWithState(ctx, db, activeAfter, approvals, inputs)
+		sum.Sessions = s.summarizeSessionsWithState(ctx, db, activeAfter, approvals, inputs, plans)
 	}
 	switch {
 	case sum.NeedsYou:

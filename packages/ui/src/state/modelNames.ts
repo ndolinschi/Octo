@@ -2,7 +2,7 @@ import type { Agent } from "@octo/agent-client";
 import { useCallback, useMemo } from "react";
 import { modelName, servedModel, servedText } from "../lib/models";
 import { useProviders, withProviderLabels } from "../lib/providers";
-import { useApp } from "./app";
+import { useAppBridge } from "./app";
 import { useAcpNames } from "./models";
 
 /* Only lazily loaded views name models this way (agent header, delegations, details, sessions, usage): out of `models.ts`,
@@ -13,7 +13,7 @@ import { useAcpNames } from "./models";
  * answered an agent — short (the served name alone) and long ("deepseek-v4.1-flash · asked for Sonnet 5.5").
  */
 export function useModelNames() {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const configured = useAcpNames();
   const providers = useProviders(bridge);
   // The provider list names the accounts of an agent ("Claude Code · Work"); the config only knows the agents.

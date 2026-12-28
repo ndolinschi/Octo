@@ -7,7 +7,7 @@ import { fileName, parentPath } from "../../lib/files";
 import { formatRelative, formatTokens, middleTruncate } from "../../lib/format";
 import { useNow } from "../../lib/hooks";
 import { useDelayedLoading, useRowKeys } from "../../lib/hooksMore";
-import { useApp } from "../../state/app";
+import { useApp, useAppBridge } from "../../state/app";
 import { useCode } from "../../state/code";
 import { useProject } from "../../state/project";
 import { useSessionScope } from "../../state/session";
@@ -55,7 +55,7 @@ const TIERS = [
 const roleOf = (a: Agent) => (a.parent_id === null ? "Session" : roleText(a.role));
 
 function useSessionWorkspaces(): Workspace[] | undefined {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const { projectId, onEvent } = useProject();
   const scope = useSessionScope();
   const needsList = scope?.session?.workspace?.kind === "worktree" && Boolean(bridge.listWorkspaces);
@@ -196,7 +196,7 @@ function Folders(props: { folders: readonly SessionFolderItem[]; workspaceTag: s
 
 /** The session's context (decision 38): `GET …/context`, read when the tab opens, on session switch, and after each turn. */
 function useContextBreakdown(): { status: "loading" | "error" | "ok"; value: ContextBreakdown | ContextOverview | null; retry(): void } {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const { projectId, project, state, onEvent } = useProject();
   const scope = useSessionScope();
   const sid = scope?.sessionId ?? "";
@@ -379,7 +379,7 @@ type PluginsLoad = { servers: LanguageServerInfo[]; agents: PluginAgent[] } | nu
  * index, loaded here) and the available ACP agents.
  */
 function PluginsInUse() {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const { projectId } = useProject();
   const code = useCode();
   const { indexFiles, fileIndex, loadedFiles } = code;

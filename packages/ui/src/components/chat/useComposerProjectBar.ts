@@ -1,3 +1,5 @@
+import { useHost } from "../../state/host";
+import { deviceMayWorkspace } from "../../lib/remoteDevice";
 import type { Project, ProjectSession, ProjectSummary } from "@octo/agent-client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { branchLabel } from "../../lib/branches";
@@ -6,7 +8,7 @@ import { errorMessage } from "../../lib/format";
 import { navigate } from "../../lib/route";
 import { canMoveToWorktree, isDefaultSession, sessionWorkspaceLabel } from "../../lib/sessions/current";
 import { useActivity } from "../../state/activity";
-import { useApp } from "../../state/app";
+import { useAppBridge } from "../../state/app";
 import { useProject } from "../../state/project";
 import { useSessionScope } from "../../state/session";
 import { sessionTab } from "../../state/workspace/layout";
@@ -22,7 +24,7 @@ export function useComposerProjectBar(props: {
   draft: ComposerDraft | undefined;
   onOverlay?: ((open: boolean) => void) | undefined;
 }) {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const activity = useActivity();
   const { state, applySession } = useProject();
   const scope = useSessionScope();
@@ -49,7 +51,8 @@ export function useComposerProjectBar(props: {
   const wsLabel = activeSession ? sessionWorkspaceLabel(activeSession) : null;
   const workspaceMode: WorkspaceMode = wsLabel !== null ? "worktree" : "regular";
   const hasFolders = props.project.folders.length > 0;
-  const canMove = Boolean(bridge.moveSessionToWorktree && activeSession && canMoveToWorktree(activeSession) && hasFolders);
+  const mayMove = deviceMayWorkspace(useHost().remoteDevice);
+  const canMove = Boolean(mayMove && bridge.moveSessionToWorktree && activeSession && canMoveToWorktree(activeSession) && hasFolders);
   const canToggleWorkspace = hasFolders && (wsLabel !== null || canMove || Boolean(bridge.createSession));
   // Decision 98: the chip shows the branch the session's checkout is on, read from disk (first repository of the project).
   const workspaceId = activeSession?.workspace?.id ?? "shared";

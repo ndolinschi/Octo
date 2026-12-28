@@ -2,7 +2,7 @@ import type { Provider } from "@octo/agent-client";
 import { useState } from "react";
 import { errorMessage } from "../../lib/format";
 import { ROUTER_PROVIDER, USE_ANYWAY_NOTE, canUseAnyway, isReady, recheckAgent, stateText, useProviders } from "../../lib/providers";
-import { useApp } from "../../state/app";
+import { useAppBridge } from "../../state/app";
 import { Button } from "../primitives/Button";
 import { Dialog } from "../primitives/Dialog";
 import { Notice } from "../primitives/Notice";
@@ -15,7 +15,7 @@ import { AgentSteps, KeySteps, OllamaSteps, ROUTER_UPSTREAM } from "../shared/pr
  * with a copy button) and "Check again". The API: a write-only key form. The router: its switch and upstream key.
  */
 export function ConnectSheet({ target, onClose, onUseAnyway }: { target: string; onClose(): void; onUseAnyway?: (() => void) | null }) {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const providers = useProviders(bridge);
   const list = providers.status === "loading" ? null : providers.list;
   const id = target === ROUTER_UPSTREAM ? ROUTER_PROVIDER : target;

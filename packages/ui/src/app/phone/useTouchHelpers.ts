@@ -33,17 +33,31 @@ export function useTouchHelpers(): string | null {
       window.clearTimeout(timer);
       setTip(null);
       if (e.pointerType !== "touch" || !(t instanceof Element)) return;
+      const menuTarget = t.closest<HTMLElement>("[data-touch-menu]");
       const el = t.closest<HTMLElement>("[title], [data-tip]");
       const text = el?.dataset.tip ?? el?.getAttribute("title") ?? null;
-      if (!text) return;
+      if (!menuTarget && !text) return;
       start = { x: e.clientX, y: e.clientY };
       timer = window.setTimeout(() => {
         start = null;
         if (document.querySelector('[role="menu"]')) return;
         shownAt = Date.now();
-        setTip(text);
-        window.clearTimeout(hide);
-        hide = window.setTimeout(() => setTip(null), TIP_SHOWN_MS);
+        if (menuTarget) {
+          menuTarget.dispatchEvent(
+            new MouseEvent("contextmenu", {
+              bubbles: true,
+              cancelable: true,
+              clientX: e.clientX,
+              clientY: e.clientY,
+            }),
+          );
+          return;
+        }
+        if (text) {
+          setTip(text);
+          window.clearTimeout(hide);
+          hide = window.setTimeout(() => setTip(null), TIP_SHOWN_MS);
+        }
       }, LONG_PRESS_MS);
     };
     const move = (e: PointerEvent) => {
@@ -73,7 +87,7 @@ export function useTouchHelpers(): string | null {
       swallow = 0;
     };
     const menu = (e: Event) => {
-      if (shownAt > 0) e.preventDefault();
+      if (e.isTrusted && shownAt > 0) e.preventDefault();
     };
     document.addEventListener("pointerdown", down, true);
     document.addEventListener("pointermove", move, true);

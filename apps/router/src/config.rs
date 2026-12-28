@@ -86,6 +86,7 @@ pub struct Config {
     pub autoroute_never_pay_more_for_less: bool,
     pub autoroute_route: crate::auto::RoutePolicy,
     pub autoroute_delegation: crate::auto::DelegationSettings,
+    pub autoroute_ml_composition: crate::auto::MlCompositionSettings,
     /// `prices.toml` rows: `source = "manual"` rows are overrides, the rest are fallback values.
     pub prices: crate::history::PriceTable,
     /// `[prices]` scalar keys: catalogue refresh settings.
@@ -473,6 +474,8 @@ struct AutorouteSection {
     route: crate::auto::RoutePolicy,
     #[serde(default)]
     delegation: crate::auto::DelegationSettings,
+    #[serde(default)]
+    ml_composition: crate::auto::MlCompositionSettings,
 }
 
 impl Default for AutorouteSection {
@@ -506,6 +509,7 @@ impl Default for AutorouteSection {
             never_pay_more_for_less: default_autoroute_never_pay_more_for_less(),
             route: crate::auto::RoutePolicy::default(),
             delegation: crate::auto::DelegationSettings::default(),
+            ml_composition: crate::auto::MlCompositionSettings::default(),
         }
     }
 }
@@ -794,6 +798,9 @@ fn validate_route_paths(file: &ConfigFile) -> Result<(), ConfigError> {
         "/autoroute/v1/chat/completions",
         "/autoroute/v1/route",
         "/autoroute/v1/route/{request_id}/outcome",
+        "/autoroute/v1/compose/step",
+        "/autoroute/v1/compose/context",
+        "/autoroute/v1/compose/sessions/{id}",
         "/autoroute/status",
         "/autoroute/v1/calls/{request_id}",
     ];
@@ -943,6 +950,7 @@ fn config_from_file(file: ConfigFile) -> Result<Config, ConfigError> {
         autoroute_never_pay_more_for_less: file.autoroute.never_pay_more_for_less,
         autoroute_route: file.autoroute.route,
         autoroute_delegation: file.autoroute.delegation,
+        autoroute_ml_composition: file.autoroute.ml_composition,
         prices,
         price_refresh,
     })

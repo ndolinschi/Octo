@@ -75,9 +75,9 @@ export function PairingPanel({
   const left = useCountdown(pairing.expires_at);
   return (
     <div data-remote-pairing className="flex gap-4 px-settings-inset py-3 max-sm:flex-col max-sm:items-center">
-      <QrImage text={pairing.link} size={168} />
+      <QrImage text={pairing.uri ?? pairing.link} size={168} />
       <div className="flex min-w-0 flex-1 flex-col gap-2 max-sm:items-center max-sm:text-center">
-        <p className="text-sm text-fg-2">Scan with the phone's camera, or open the address there and type the code.</p>
+        <p className="text-sm text-fg-2">Scan with the Octo iPad/iPhone app or your phone's camera, or open the address there and type the code.</p>
         <p className="font-mono text-title tracking-widest text-fg tabular-nums" aria-label={`Pairing code ${pairing.code.split("").join(" ")}`}>
           {pairing.code}
         </p>
@@ -118,21 +118,25 @@ export function PendingRow({ device, now, busy, onAllow, onDeny }: { device: Rem
   );
 }
 
-/** A paired device: when it was seen, read-only, remove. */
+/** A paired device: when it was seen, read-only, optional LAN full-workspace, remove. */
 export function DeviceRow({
   device,
   now,
   busy,
   onReadOnly,
+  onFullWorkspace,
   onRevoke,
 }: {
   device: RemoteDevice;
   now: number;
   busy: boolean;
   onReadOnly(v: boolean): void;
+  onFullWorkspace?(v: boolean): void;
   onRevoke(): void;
 }) {
-  const roId = `${useId()}-${device.id}`;
+  const baseId = useId();
+  const roId = `${baseId}-${device.id}`;
+  const fwId = `${baseId}-${device.id}-fw`;
   return (
     <SettingsRow
       // S1 (polish 2026-12): the online dot follows the name on its line (the explanation says "connected now" in words), so
@@ -152,6 +156,20 @@ export function DeviceRow({
             </label>
             <Switch id={roId} checked={device.read_only} onChange={onReadOnly} label={`${device.name} can only read`} disabled={busy} />
           </span>
+          {onFullWorkspace && (
+            <span className="flex items-center gap-2 text-xs text-fg-2">
+              <label htmlFor={fwId}>
+                <span className="sr-only">{device.name} </span>Full workspace (LAN)
+              </label>
+              <Switch
+                id={fwId}
+                checked={Boolean(device.full_workspace)}
+                onChange={onFullWorkspace}
+                label={`Full workspace on local Wi-Fi for ${device.name}`}
+                disabled={busy || device.read_only}
+              />
+            </span>
+          )}
           {/* Red is kept for "Remove all and turn off": one device's removal is an ordinary button (it can pair again). */}
           <Button size="sm" onClick={onRevoke} disabled={busy}>
             Remove

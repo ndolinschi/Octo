@@ -5,7 +5,7 @@ import { withDeadline } from "../lib/deadline";
 import { useLatest } from "../lib/hooks";
 import { transcriptSession } from "../lib/sessions/current";
 import { loadPref, PREFS } from "../lib/storage";
-import { useApp } from "./app";
+import { useAppBridge } from "./app";
 import {
   hasKeptFilesFor,
   keepLatest,
@@ -36,7 +36,7 @@ type Target = { projectId: string | null; agentId: string | null; sessionId: str
  * background without blocking the project switch.
  */
 export default function ProjectPreload(props: { target: Target; onLate(): void; onShow(): void }) {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const [ready, setReady] = useState(false);
   const [lateAt, setLateAt] = useState<number | null>(null);
   const calls = useLatest(props);

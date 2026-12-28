@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { cn } from "../../lib/cn";
 
-export type FieldRowField = { id: string; label: string; control: ReactNode; hint?: ReactNode };
+export type FieldRowField = { id: string; label: string; control: ReactNode; hint?: ReactNode; optional?: boolean };
 
 const COLS = { 1: "@md:grid-cols-1", 2: "@md:grid-cols-2", 3: "@md:grid-cols-3", 4: "@md:grid-cols-4" } as const;
 
@@ -20,8 +20,9 @@ export function FieldRow(props: { fields: readonly FieldRowField[]; hint?: React
     <div data-field-row className={cn("grid grid-cols-1 gap-x-3 gap-y-3", COLS[cols], props.className)}>
       {props.fields.map((f) => (
         <div key={f.id} className={cn(span, "grid min-w-0 grid-rows-subgrid gap-y-1.5")}>
-          <label htmlFor={f.id} className="self-end text-sm leading-5 text-fg-2">
+          <label htmlFor={f.id} className="flex items-baseline gap-1.5 self-end text-sm leading-5 text-fg-2">
             {f.label}
+            {f.optional && <span className="text-xs text-fg-3">optional</span>}
           </label>
           <div data-field-control className="flex min-w-0 items-center">
             {f.control}

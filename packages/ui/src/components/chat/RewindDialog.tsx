@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { errorCode, errorMessage } from "../../lib/format";
 import { rewoundLabel } from "../../lib/compact";
 import { ACP_RESET_NOTE, conflictReason, cutSummary, filesSummary, rewindError } from "../../lib/rewind";
-import { useApp } from "../../state/app";
+import { useAppBridge } from "../../state/app";
 import { useProject } from "../../state/project";
 import { Button } from "../primitives/Button";
 import { Dialog } from "../primitives/Dialog";
@@ -27,7 +27,7 @@ export function RewindDialog(props: {
   onClose(): void;
   onDone(report: RewindReport): void;
 }) {
-  const { bridge } = useApp();
+  const bridge = useAppBridge();
   const { projectId, applyRewind } = useProject();
   const [phase, setPhase] = useState<Phase>({ kind: "loading" });
   const [busy, setBusy] = useState(false);

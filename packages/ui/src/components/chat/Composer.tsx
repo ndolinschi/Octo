@@ -114,7 +114,7 @@ export type ComposerProps = {
   tier: { value: TierPolicy; choose(policy: TierPolicy): Promise<void> } | null;
   /** Null when the harness has no modes. */
   mode?: ComposerMode | null;
-  /** v7 permissions mode (Ask first / Accept edits / Allow all); null when unified into session modes or not connected. */
+  /** v7 permissions mode (Ask before edits / Accept edits / Bypass permissions); null when unified into session modes or not connected. */
   access?: { value: AccessMode; choose(next: AccessMode): Promise<void> } | null;
   /** True when Code Mode (`run_code` sandboxed TypeScript tool) is enabled for this project. */
   codeMode?: boolean;
@@ -256,7 +256,7 @@ const ComposerInput = memo(
             aria-activedescendant={props.activeDescendant}
             aria-keyshortcuts="Enter Shift+Enter Control+Enter Escape"
             className={cn(
-              "octo-composer-input relative block w-full resize-none overscroll-contain bg-transparent px-3 wrap-anywhere placeholder:text-fg-3 focus:outline-none focus-visible:shadow-none disabled:cursor-not-allowed",
+              "octo-composer-input relative block w-full resize-none overscroll-contain bg-transparent px-3 wrap-anywhere placeholder:text-placeholder focus:outline-none focus-visible:shadow-none disabled:cursor-not-allowed disabled:text-fg-3",
               highlightActive ? "text-transparent caret-fg" : "text-fg",
             )}
           />
@@ -444,8 +444,9 @@ const ComposerView = forwardRef<ComposerHandle, ComposerProps>(function Composer
     }
   };
   const submit = async () => {
-    if (!canSend || submittingRef.current) return;
     const text = inputRef.current?.getText() ?? "";
+    // `hasContent` follows the field one render later: Enter right after a paste must read the field itself, or it is lost.
+    if (disabled || sending || pics.busy || !(hasContent || text.trim()) || submittingRef.current) return;
     submittingRef.current = true;
     try {
       // An Octo command typed out in full runs here; an agent's is sent as typed (B11).
@@ -777,7 +778,7 @@ const ComposerView = forwardRef<ComposerHandle, ComposerProps>(function Composer
         </p>
       )}
       {pics.note && (
-        <Notice>
+        <Notice role="status">
           <span className="text-fg-2">{pics.note}</span>
           <Button size="sm" variant="ghost" className="ml-auto" onClick={pics.dismissNote}>
             Dismiss
@@ -847,6 +848,7 @@ const ComposerView = forwardRef<ComposerHandle, ComposerProps>(function Composer
               box={box}
               commands={slashCommands}
               query={slash.query}
+              mode={props.mode}
               listId={slashListId}
               onActive={setSlashActive}
               onChoose={chooseSlash}
@@ -871,7 +873,7 @@ const ComposerView = forwardRef<ComposerHandle, ComposerProps>(function Composer
             }
           }}
           {...attach.dropProps}
-          className={cn("octo-composer @container/composer relative isolate flex flex-col bg-raised", disabled && "opacity-80")}
+          className={cn("octo-composer @container/composer relative isolate flex flex-col", disabled && "opacity-80")}
         >
           {slots?.queue?.({ onCount: noCount })}
           {(pics.images.length > 0 || attach.files.length > 0 || props.queue.items.length > 0 || pendingComments > 0) && (
@@ -1017,9 +1019,9 @@ const ComposerView = forwardRef<ComposerHandle, ComposerProps>(function Composer
 /** Memoised: the conversation around it re-renders as the reader scrolls past turns and on every project event. */
 export const Composer = memo(ComposerView);
 
-function Notice({ children }: { children: ReactNode }) {
+function Notice({ children, role = "alert" }: { children: ReactNode; role?: "alert" | "status" }) {
   return (
-    <div role="alert" className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 px-3 text-sm text-fg-2">
+    <div role={role} className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 px-3 text-sm text-fg-2">
       {children}
     </div>
   );
