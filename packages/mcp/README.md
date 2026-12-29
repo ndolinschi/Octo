@@ -54,8 +54,8 @@ ONNX Runtime uses **single-threaded sequential** execution by default (`intraOpN
 | Variable | Purpose |
 | --- | --- |
 | `OCTO_ROUTER_URL` | When set, proxy compose/route calls to the Octo router HTTP API (`/autoroute/v1/compose/*`, `/autoroute/v1/route`), with in-process fallback on 404/5xx |
-| `OCTO_ML_MODELS_DIR` | Directory with int8 ONNX + `production_config.json` (per-version subdirs `v7/`, `v8/`, or a flat v7 layout) |
-| `OCTO_ML_TOKENIZER_PATH` | Path to Hugging Face `tokenizer.json` (bge-small-en-v1.5 for v7); required for ONNX inference |
+| `OCTO_ML_MODELS_DIR` | Handoff directory: int8 ONNX + `config_patch.json` (merged over bundled v7 defaults) or `production_config.json`; flat or `v7/` layout |
+| `OCTO_ML_TOKENIZER_PATH` | Path to Hugging Face `tokenizer.json` (optional if `<models-dir>/tokenizer/tokenizer.json` exists) |
 | `OCTO_ML_REQUIRE_ONNX` | When `1`, English routes fail if v7 ONNX cannot load; **non-English prompts error** (v8 not in MCP) |
 | `OCTO_ML_ORT_THREADS` | Optional ORT thread override (default single-threaded for deterministic parity) |
 | `OCTO_ML_PARITY_JSONL` | Path to `val_parity_200.jsonl` for the gated parity integration test |

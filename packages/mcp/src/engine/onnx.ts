@@ -5,7 +5,9 @@ import { resolve } from "node:path";
 import { Tokenizer } from "tokenizers";
 
 import type { NormalizedRouterConfig } from "./config.js";
-import { resolveOnnxModelPath } from "./config.js";
+import { resolveOnnxModelPath, resolveVersionModelDir } from "./config.js";
+
+export { resolveDefaultTokenizerPath, resolveTokenizerPath, resolveVersionModelDir } from "./config.js";
 
 const SHA256_HEX_RE = /^[a-f0-9]{64}$/;
 
@@ -56,24 +58,6 @@ export function encodeForRouter(tokenizer: Tokenizer, text: string, cfg: Normali
   const enc = tokenizer.encode(text, { addSpecialTokens: true });
   const ids = Array.from(enc.ids);
   return truncateTokenIds(ids, cfg);
-}
-
-export function resolveVersionModelDir(modelsDir: string, version: string): string {
-  const versioned = resolve(modelsDir, version);
-  if (existsSync(versioned) && existsSync(resolve(versioned, "production_config.json"))) {
-    return versioned;
-  }
-  if (existsSync(resolve(versioned, "router_config.json"))) {
-    return versioned;
-  }
-  const flatConfig = resolve(modelsDir, "production_config.json");
-  if (existsSync(flatConfig)) {
-    const raw = JSON.parse(readFileSync(flatConfig, "utf8")) as { version?: string };
-    if (!raw.version || raw.version === version) {
-      return modelsDir;
-    }
-  }
-  return versioned;
 }
 
 type OrtModule = typeof import("onnxruntime-node");

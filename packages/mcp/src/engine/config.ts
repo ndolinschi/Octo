@@ -17,6 +17,7 @@ export interface NormalizedRouterConfig {
   padTokenId: number;
   onnxFile: string;
   onnxSha256?: string | undefined;
+  onnxBytes?: number | undefined;
   tokenizerSha256?: string | undefined;
   defaultPreset: string;
   presets: Record<string, { tau_low: number; tau_mid: number }>;
@@ -118,6 +119,7 @@ export function normalizeRouterConfig(raw: RawConfig): NormalizedRouterConfig {
     padTokenId: num(raw.pad_token_id, 0),
     onnxFile,
     onnxSha256,
+    onnxBytes: typeof raw.onnx_bytes === "number" && raw.onnx_bytes > 0 ? raw.onnx_bytes : undefined,
     tokenizerSha256,
     defaultPreset: str(raw.default_preset, "quality_q97"),
     presets: parsePresets(raw),
@@ -151,13 +153,101 @@ export function loadBundledConfig(which: "v7" | "v8" | "v9a"): NormalizedRouterC
   return cfg;
 }
 
+function isPlainObject(v: unknown): v is Record<string, unknown> {
+  return Boolean(v) && typeof v === "object" && !Array.isArray(v);
+}
+
+export function deepMergeConfig(base: RawConfig, patch: RawConfig): RawConfig {
+  const out: RawConfig = { ...base };
+  for (const [key, patchVal] of Object.entries(patch)) {
+    const baseVal = out[key];
+    if (isPlainObject(baseVal) && isPlainObject(patchVal)) {
+      out[key] = deepMergeConfig(baseVal, patchVal);
+    } else {
+      out[key] = patchVal;
+    }
+  }
+  return out;
+}
+
 function mergeConfigPatch(modelDir: string, raw: RawConfig): RawConfig {
   const patchPath = join(modelDir, "config_patch.json");
   if (!existsSync(patchPath)) {
     return raw;
   }
   const patch = readJsonFile(patchPath);
-  return { ...raw, ...patch };
+  return deepMergeConfig(raw, patch);
+}
+
+function bundledRawConfig(which: "v7" | "v8" | "v9a"): RawConfig {
+  const file = which === "v7" ? "production_config_v7.json" : which === "v8" ? "production_config_v8.json" : "router_config_v9a.json";
+  return readJsonFile(join(pkgDir, "..", "data", file));
+}
+
+function bundledBaseForPatch(patch: RawConfig): RawConfig {
+  const versionRaw = str(patch.version, "v7");
+  if (versionRaw === "v8") {
+    return bundledRawConfig("v8");
+  }
+  if (versionRaw === "v9a" || versionRaw === "v9b") {
+    return bundledRawConfig("v9a");
+  }
+  return bundledRawConfig("v7");
+}
+
+export function modelDirHasConfig(modelDir: string): boolean {
+  return (
+    existsSync(join(modelDir, "production_config.json")) || existsSync(join(modelDir, "router_config.json")) || existsSync(join(modelDir, "config_patch.json"))
+  );
+}
+
+export function configAppliesToVersion(requested: string, cfg: NormalizedRouterConfig): boolean {
+  const r = requested.toLowerCase();
+  if (r === cfg.version) {
+    return true;
+  }
+  if ((r === "v9a" || r === "v9b") && (cfg.version === "v9a" || cfg.version === "v9b")) {
+    return true;
+  }
+  return false;
+}
+
+export function resolveVersionModelDir(modelsDir: string, version: string): string {
+  const root = resolve(modelsDir);
+  if (modelDirHasConfig(root)) {
+    const cfg = loadConfigFromDir(root);
+    if (cfg && configAppliesToVersion(version, cfg)) {
+      return root;
+    }
+  }
+  const versioned = resolve(root, version);
+  if (modelDirHasConfig(versioned)) {
+    const cfg = loadConfigFromDir(versioned);
+    if (cfg && configAppliesToVersion(version, cfg)) {
+      return versioned;
+    }
+  }
+  return versioned;
+}
+
+/** Default tokenizer layout for ML handoff dirs (unless OCTO_ML_TOKENIZER_PATH is set). */
+export function resolveDefaultTokenizerPath(modelDir: string): string | undefined {
+  const base = resolve(modelDir);
+  for (const rel of ["tokenizer/tokenizer.json", "tokenizer.json"]) {
+    const candidate = join(base, rel);
+    if (existsSync(candidate)) {
+      return candidate;
+    }
+  }
+  return undefined;
+}
+
+export function resolveTokenizerPath(modelDir: string, explicitEnv?: string): string | undefined {
+  const trimmed = explicitEnv?.trim();
+  if (trimmed) {
+    return trimmed;
+  }
+  return resolveDefaultTokenizerPath(resolveVersionModelDir(modelDir, "v7"));
 }
 
 export function loadConfigFromDir(modelDir: string): NormalizedRouterConfig | null {
@@ -166,11 +256,20 @@ export function loadConfigFromDir(modelDir: string): NormalizedRouterConfig | nu
     return cached;
   }
   let result: NormalizedRouterConfig | null = null;
+  const dir = resolve(modelDir);
   for (const name of ["production_config.json", "router_config.json"]) {
-    const path = join(modelDir, name);
+    const path = join(dir, name);
     if (existsSync(path)) {
-      result = normalizeRouterConfig(mergeConfigPatch(modelDir, readJsonFile(path)));
+      result = normalizeRouterConfig(mergeConfigPatch(dir, readJsonFile(path)));
       break;
+    }
+  }
+  if (!result) {
+    const patchPath = join(dir, "config_patch.json");
+    if (existsSync(patchPath)) {
+      const patch = readJsonFile(patchPath);
+      const merged = deepMergeConfig(bundledBaseForPatch(patch), patch);
+      result = normalizeRouterConfig(merged);
     }
   }
   dirConfigCache.set(modelDir, result);
@@ -204,6 +303,12 @@ export function resolveOnnxModelPath(modelDir: string, cfg: NormalizedRouterConf
     const b = Buffer.from(cfg.onnxSha256, "utf8");
     if (a.length !== b.length || !timingSafeEqual(a, b)) {
       throw new Error("ONNX SHA-256 mismatch");
+    }
+    if (cfg.onnxBytes !== undefined && cfg.onnxBytes > 0) {
+      const bytes = readFileSync(realOnnx).length;
+      if (bytes !== cfg.onnxBytes) {
+        throw new Error(`ONNX byte size mismatch: expected ${cfg.onnxBytes}, got ${bytes}`);
+      }
     }
   }
   return realOnnx;

@@ -60,7 +60,12 @@ describe("path traversal and SHA-256", () => {
     const safeName = "model.onnx";
     const body = Buffer.from("fake-onnx");
     writeFileSync(join(dir, safeName), body);
-    const good = { ...cfg, onnxFile: safeName, onnxSha256: createHash("sha256").update(body).digest("hex") };
+    const good = {
+      ...cfg,
+      onnxFile: safeName,
+      onnxSha256: createHash("sha256").update(body).digest("hex"),
+      onnxBytes: body.length,
+    };
     assert.equal(resolveOnnxModelPath(dir, good).endsWith(safeName), true);
     const bad = { ...good, onnxSha256: "0".repeat(64) };
     assert.throws(() => resolveOnnxModelPath(dir, bad));

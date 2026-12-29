@@ -1,9 +1,17 @@
 import { performance } from "node:perf_hooks";
 import { createHash } from "node:crypto";
 
-import { loadBundledConfig, loadConfigFromDir, presetThresholds, type NormalizedRouterConfig, type RouterSchemaVersion } from "./config.js";
+import {
+  loadBundledConfig,
+  loadConfigFromDir,
+  presetThresholds,
+  resolveTokenizerPath,
+  resolveVersionModelDir,
+  type NormalizedRouterConfig,
+  type RouterSchemaVersion,
+} from "./config.js";
 import { detectNonEnglish } from "./language.js";
-import { createOnnxRunner, resolveVersionModelDir } from "./onnx.js";
+import { createOnnxRunner } from "./onnx.js";
 import { buildProviderStrategy, serializeAgentPayload } from "./provider.js";
 import type { CascadeMode, Layer1FallbackReason, Layer1RouteResult, MLRouterSignal, RouteProbabilities } from "./types.js";
 import { EFFORTS, EXEC_MODES, TIERS } from "./types.js";
@@ -161,10 +169,10 @@ export class Layer1Router {
     if (!this.modelsDir) {
       return;
     }
-    const tokenizerPath = process.env.OCTO_ML_TOKENIZER_PATH?.trim();
+    const tokenizerPath = resolveTokenizerPath(this.modelsDir, process.env.OCTO_ML_TOKENIZER_PATH);
     if (!tokenizerPath) {
       this.tokenizerConfigured = false;
-      const err = new Error("OCTO_ML_TOKENIZER_PATH is required when OCTO_ML_MODELS_DIR is set");
+      const err = new Error("Tokenizer not found: set OCTO_ML_TOKENIZER_PATH or place tokenizer/tokenizer.json under OCTO_ML_MODELS_DIR");
       if (this.requireOnnx) {
         this.onnxLoadError = err;
         throw err;
