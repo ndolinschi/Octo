@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { copyFileSync, mkdtempSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 
 import { clearConfigCachesForTests, loadConfigFromDir, resolveOnnxModelPath } from "../src/engine/config.js";
-import { deterministicFallbackLogits, Layer1Router } from "../src/engine/layer1.js";
+import { clearLoggedFallbackReasonsForTests, deterministicFallbackLogits, Layer1Router } from "../src/engine/layer1.js";
+import { createOnnxRunner } from "../src/engine/onnx.js";
 import { createBackend } from "../src/backend.js";
 
 const FIXTURE_DIR = join(import.meta.dirname, "fixtures", "synthetic");
@@ -37,24 +38,39 @@ describe("ONNX inference", () => {
     }
   });
 
-  it("reports fallback when ONNX SHA-256 mismatches", async () => {
+  it("ONNX inference is bit-identical across 20 repeated runs (synthetic)", async () => {
+    const cfg = loadConfigFromDir(FIXTURE_DIR)!;
+    const runner = await createOnnxRunner(FIXTURE_DIR, "v7", cfg, join(FIXTURE_DIR, "tokenizer.json"));
+    const text = "hello octo route";
+    const baseline = JSON.stringify(await runner.infer(text));
+    for (let i = 0; i < 19; i += 1) {
+      assert.equal(JSON.stringify(await runner.infer(text)), baseline);
+    }
+    await runner.release();
+  });
+
+  it("uses explicit fallback with sha_mismatch when production_config has wrong onnx_sha256", async () => {
     const dir = mkdtempSync(join(tmpdir(), "octo-bad-sha-"));
     copyFileSync(join(FIXTURE_DIR, "synthetic_router_int8.onnx"), join(dir, "synthetic_router_int8.onnx"));
+    copyFileSync(join(FIXTURE_DIR, "tokenizer.json"), join(dir, "tokenizer.json"));
     copyFileSync(join(FIXTURE_DIR, "production_config.json"), join(dir, "production_config.json"));
+    const raw = JSON.parse(readFileSync(join(dir, "production_config.json"), "utf8")) as Record<string, unknown>;
+    raw.onnx_sha256 = "0".repeat(64);
+    writeFileSync(join(dir, "production_config.json"), JSON.stringify(raw, null, 2));
     const prevDir = process.env.OCTO_ML_MODELS_DIR;
     const prevTok = process.env.OCTO_ML_TOKENIZER_PATH;
     process.env.OCTO_ML_MODELS_DIR = dir;
-    process.env.OCTO_ML_TOKENIZER_PATH = join(FIXTURE_DIR, "tokenizer.json");
+    process.env.OCTO_ML_TOKENIZER_PATH = join(dir, "tokenizer.json");
     clearConfigCachesForTests();
+    clearLoggedFallbackReasonsForTests();
     try {
-      const cfg = loadConfigFromDir(dir)!;
-      writeFileSync(join(dir, "production_config.json"), JSON.stringify({ ...JSON.parse(JSON.stringify(cfg)), onnx_sha256: "0".repeat(64) }, null, 2));
-      clearConfigCachesForTests();
       const router = new Layer1Router(dir);
       await router.ready();
       assert.equal(router.onnxV7, null);
+      assert.match(router.onnxLoadFailure?.message ?? "", /SHA-256 mismatch/i);
       const r = await router.routeAsync("test prompt", { model_version: "v7" });
       assert.equal(r.model_used, "fallback");
+      assert.equal(r.fallback_reason, "sha_mismatch");
     } finally {
       process.env.OCTO_ML_MODELS_DIR = prevDir;
       process.env.OCTO_ML_TOKENIZER_PATH = prevTok;
@@ -65,10 +81,34 @@ describe("ONNX inference", () => {
   it("rejects missing ONNX file at resolve time", () => {
     const dir = mkdtempSync(join(tmpdir(), "octo-no-onnx-"));
     const cfg = loadConfigFromDir(FIXTURE_DIR)!;
-    assert.throws(() => resolveOnnxModelPath(dir, cfg));
+    assert.throws(() => resolveOnnxModelPath(dir, cfg), /not found/i);
   });
 
-  it("MCP routeRequest never labels bad SHA output as onnx", async () => {
+  it("uses tokenizer_missing fallback when OCTO_ML_TOKENIZER_PATH is unset", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "octo-no-tok-"));
+    copyFileSync(join(FIXTURE_DIR, "synthetic_router_int8.onnx"), join(dir, "synthetic_router_int8.onnx"));
+    copyFileSync(join(FIXTURE_DIR, "production_config.json"), join(dir, "production_config.json"));
+    const prevDir = process.env.OCTO_ML_MODELS_DIR;
+    const prevTok = process.env.OCTO_ML_TOKENIZER_PATH;
+    process.env.OCTO_ML_MODELS_DIR = dir;
+    delete process.env.OCTO_ML_TOKENIZER_PATH;
+    clearConfigCachesForTests();
+    try {
+      const router = new Layer1Router(dir);
+      await router.ready();
+      const r = await router.routeAsync("english only", { model_version: "v7" });
+      assert.equal(r.model_used, "fallback");
+      assert.equal(r.fallback_reason, "tokenizer_missing");
+    } finally {
+      process.env.OCTO_ML_MODELS_DIR = prevDir;
+      if (prevTok !== undefined) {
+        process.env.OCTO_ML_TOKENIZER_PATH = prevTok;
+      }
+      clearConfigCachesForTests();
+    }
+  });
+
+  it("MCP routeRequest falls back when ONNX bytes are invalid but hash matches", async () => {
     const dir = mkdtempSync(join(tmpdir(), "octo-mcp-bad-"));
     const body = Buffer.from("tiny");
     const onnxName = "bad.onnx";
@@ -94,6 +134,30 @@ describe("ONNX inference", () => {
     } finally {
       process.env.OCTO_ML_MODELS_DIR = prevDir;
       process.env.OCTO_ML_TOKENIZER_PATH = prevTok;
+      clearConfigCachesForTests();
+    }
+  });
+
+  it("throws on non-English prompts when OCTO_ML_REQUIRE_ONNX=1 and v8 is not loaded", async () => {
+    const prevDir = process.env.OCTO_ML_MODELS_DIR;
+    const prevTok = process.env.OCTO_ML_TOKENIZER_PATH;
+    const prevReq = process.env.OCTO_ML_REQUIRE_ONNX;
+    process.env.OCTO_ML_MODELS_DIR = FIXTURE_DIR;
+    process.env.OCTO_ML_TOKENIZER_PATH = join(FIXTURE_DIR, "tokenizer.json");
+    process.env.OCTO_ML_REQUIRE_ONNX = "1";
+    clearConfigCachesForTests();
+    try {
+      const router = new Layer1Router(FIXTURE_DIR);
+      await router.ready();
+      await assert.rejects(() => router.routeAsync("Привет мир", { model_version: "v7" }), /Non-English/);
+    } finally {
+      process.env.OCTO_ML_MODELS_DIR = prevDir;
+      process.env.OCTO_ML_TOKENIZER_PATH = prevTok;
+      if (prevReq === undefined) {
+        delete process.env.OCTO_ML_REQUIRE_ONNX;
+      } else {
+        process.env.OCTO_ML_REQUIRE_ONNX = prevReq;
+      }
       clearConfigCachesForTests();
     }
   });

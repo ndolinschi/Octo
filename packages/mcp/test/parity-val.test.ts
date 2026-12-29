@@ -3,13 +3,15 @@ import { createReadStream, existsSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { describe, it } from "node:test";
 
-import { clearConfigCachesForTests, loadBundledConfig, presetThresholds } from "../src/engine/config.js";
+import { clearConfigCachesForTests, loadConfigFromDir, presetThresholds } from "../src/engine/config.js";
 import { blendProbs, cascadeEvalLift } from "../src/engine/layer1.js";
-import { createOnnxRunner } from "../src/engine/onnx.js";
+import { createOnnxRunner, resolveVersionModelDir } from "../src/engine/onnx.js";
+import { TIERS } from "../src/engine/types.js";
 
 const PARITY_PATH = process.env.OCTO_ML_PARITY_JSONL;
 const MODELS_DIR = process.env.OCTO_ML_MODELS_DIR;
 const TOKENIZER_PATH = process.env.OCTO_ML_TOKENIZER_PATH;
+const EXPECTED_ROWS = Number.parseInt(process.env.OCTO_ML_PARITY_EXPECTED_ROWS ?? "200", 10);
 
 function pickField<T>(row: Record<string, unknown>, keys: string[]): T {
   for (const k of keys) {
@@ -31,6 +33,24 @@ function asNumArray(v: unknown, label: string): number[] {
     }
     return n;
   });
+}
+
+function parseTierIndex(v: unknown): number {
+  if (typeof v === "string") {
+    const idx = TIERS.indexOf(v as (typeof TIERS)[number]);
+    if (idx >= 0) {
+      return idx;
+    }
+    const n = Number(v);
+    if (Number.isFinite(n)) {
+      return n;
+    }
+    throw new Error(`invalid tier label: ${v}`);
+  }
+  if (typeof v === "number" && Number.isFinite(v)) {
+    return v;
+  }
+  throw new Error("tier field must be a number or low|mid|high");
 }
 
 async function readJsonl(path: string): Promise<Record<string, unknown>[]> {
@@ -62,15 +82,18 @@ describe("val_parity_200.jsonl ONNX parity", () => {
       return;
     }
     if (!existsSync(PARITY_PATH)) {
-      t.skip(`parity file not found: ${PARITY_PATH}`);
-      return;
+      throw new Error(`OCTO_ML_PARITY_JSONL is set but file not found: ${PARITY_PATH}`);
     }
 
     clearConfigCachesForTests();
-    const cfg = loadBundledConfig("v7");
+    const modelDir = resolveVersionModelDir(MODELS_DIR, "v7");
+    const cfgFromDisk = loadConfigFromDir(modelDir);
+    assert.ok(cfgFromDisk, `no production_config in ${modelDir}`);
+    const cfg = cfgFromDisk;
     const { tau_low: tauLow, tau_mid: tauMid } = presetThresholds(cfg, "quality_q97");
     const runner = await createOnnxRunner(MODELS_DIR, "v7", cfg, TOKENIZER_PATH);
     const rows = await readJsonl(PARITY_PATH);
+    assert.equal(rows.length, EXPECTED_ROWS, `expected ${EXPECTED_ROWS} parity rows`);
 
     let tierMismatches = 0;
     for (const row of rows) {
@@ -79,7 +102,7 @@ describe("val_parity_200.jsonl ONNX parity", () => {
       const refDp = asNumArray(pickField(row, ["dp", "delta_p", "logits_dp"]), "dp");
       const refEl = asNumArray(pickField(row, ["el", "effort_logits", "logits_el"]), "el");
       const refEml = asNumArray(pickField(row, ["eml", "exec_mode_logits", "execution_mode_logits", "logits_eml"]), "eml");
-      const refTier = Number(pickField(row, ["tier", "tier_idx", "tier_q97", "tier_index"]));
+      const refTier = parseTierIndex(pickField(row, ["tier", "tier_idx", "tier_q97", "tier_index"]));
 
       const out = await runner.infer(text);
       assert.ok(maxAbsDiff(out.tl, refTl) <= 1e-3, `tl diff on: ${text.slice(0, 40)}`);

@@ -43,9 +43,14 @@ def main() -> None:
     head = int(cfg.get("head_tokens", cfg.get("head_len", 160)))
     tail = int(cfg.get("tail_tokens", cfg.get("tail_len", max_len - head)))
 
-    tok = Tokenizer.from_file(args.tokenizer)
+    raw_tok = Tokenizer.from_file(args.tokenizer)
+    tok = raw_tok.compile() if hasattr(raw_tok, "compile") else raw_tok
     onnx_path = Path(args.model_dir) / cfg["onnx_file"]
-    sess = ort.InferenceSession(str(onnx_path), providers=["CPUExecutionProvider"])
+    sess_opts = ort.SessionOptions()
+    sess_opts.intra_op_num_threads = 1
+    sess_opts.inter_op_num_threads = 1
+    sess_opts.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
+    sess = ort.InferenceSession(str(onnx_path), sess_options=sess_opts, providers=["CPUExecutionProvider"])
     input_names = set(i.name for i in sess.get_inputs())
 
     def tier_at_q97(tl, dp, temps, effort_idx, tau_low, tau_mid):

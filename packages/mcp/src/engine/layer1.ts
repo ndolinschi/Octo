@@ -5,8 +5,38 @@ import { loadBundledConfig, loadConfigFromDir, presetThresholds, type Normalized
 import { detectNonEnglish } from "./language.js";
 import { createOnnxRunner, resolveVersionModelDir } from "./onnx.js";
 import { buildProviderStrategy, serializeAgentPayload } from "./provider.js";
-import type { CascadeMode, Layer1RouteResult, MLRouterSignal, RouteProbabilities } from "./types.js";
+import type { CascadeMode, Layer1FallbackReason, Layer1RouteResult, MLRouterSignal, RouteProbabilities } from "./types.js";
 import { EFFORTS, EXEC_MODES, TIERS } from "./types.js";
+
+const loggedFallbackReasons = new Set<Layer1FallbackReason>();
+
+function logFallbackReasonOnce(reason: Layer1FallbackReason): void {
+  if (loggedFallbackReasons.has(reason)) {
+    return;
+  }
+  loggedFallbackReasons.add(reason);
+  process.stderr.write(`octo-mcp L1 fallback: ${reason}\n`);
+}
+
+function classifyOnnxLoadError(err: Error | null): Layer1FallbackReason {
+  if (!err) {
+    return "onnx_load_failed";
+  }
+  const msg = err.message.toLowerCase();
+  if (msg.includes("sha-256 mismatch")) {
+    return "sha_mismatch";
+  }
+  if (msg.includes("tokenizer") && msg.includes("not found")) {
+    return "tokenizer_missing";
+  }
+  if (msg.includes("tokenizer sha-256")) {
+    return "sha_mismatch";
+  }
+  if (msg.includes("not found")) {
+    return "model_missing";
+  }
+  return "onnx_load_failed";
+}
 
 function sigmoid(x: number): number {
   const c = Math.max(-30, Math.min(30, x));
@@ -99,12 +129,14 @@ export class Layer1Router {
   private readonly requireOnnx: boolean;
   private onnxInit: Promise<void> | null = null;
   private onnxLoadError: Error | null = null;
+  private v7OnnxLoadError: Error | null = null;
+  private tokenizerConfigured = false;
 
   constructor(modelsDir?: string, options: Layer1RouterOptions = {}) {
     const envDir = process.env.OCTO_ML_MODELS_DIR?.trim();
     const resolvedDir = modelsDir ?? envDir;
     this.modelsDir = resolvedDir;
-    this.requireOnnx = options.requireOnnx ?? false;
+    this.requireOnnx = options.requireOnnx ?? process.env.OCTO_ML_REQUIRE_ONNX === "1";
     this.v7 = resolvedDir ? (loadConfigFromDir(resolveVersionModelDir(resolvedDir, "v7")) ?? loadBundledConfig("v7")) : loadBundledConfig("v7");
     this.v8 = resolvedDir ? (loadConfigFromDir(resolveVersionModelDir(resolvedDir, "v8")) ?? loadBundledConfig("v8")) : loadBundledConfig("v8");
     this.v9a = resolvedDir ? (loadConfigFromDir(`${resolvedDir}/v9a`) ?? loadBundledConfig("v9a")) : loadBundledConfig("v9a");
@@ -128,6 +160,7 @@ export class Layer1Router {
     }
     const tokenizerPath = process.env.OCTO_ML_TOKENIZER_PATH?.trim();
     if (!tokenizerPath) {
+      this.tokenizerConfigured = false;
       const err = new Error("OCTO_ML_TOKENIZER_PATH is required when OCTO_ML_MODELS_DIR is set");
       if (this.requireOnnx) {
         this.onnxLoadError = err;
@@ -135,9 +168,17 @@ export class Layer1Router {
       }
       return;
     }
+    this.tokenizerConfigured = true;
     try {
-      this.onnxV7 = await tryLoadOnnx(this.modelsDir, "v7", this.v7, tokenizerPath);
-      this.onnxV8 = await tryLoadOnnx(this.modelsDir, "v8", this.v8, tokenizerPath);
+      const v7 = await tryLoadOnnx(this.modelsDir, "v7", this.v7, tokenizerPath, this.requireOnnx);
+      this.onnxV7 = v7.bundle;
+      this.v7OnnxLoadError = v7.error;
+      if (v7.error) {
+        this.onnxLoadError = v7.error;
+      }
+      const v8 = await tryLoadOnnx(this.modelsDir, "v8", this.v8, tokenizerPath, false);
+      this.onnxV8 = v8.bundle;
+      void v8.error;
     } catch (e) {
       this.onnxLoadError = e instanceof Error ? e : new Error(String(e));
       if (this.requireOnnx) {
@@ -197,6 +238,17 @@ export class Layer1Router {
     const el = fb.el;
     const eml = fb.eml;
     const modelUsed = "fallback";
+    if (nonEnglish && this.requireOnnx) {
+      throw new Error("Non-English prompts require v8 ONNX; multilingual v8 is not loaded in MCP");
+    }
+    const fallbackReason: Layer1FallbackReason = nonEnglish
+      ? "non_english_no_v8"
+      : !this.modelsDir
+        ? "no_models_dir"
+        : !this.tokenizerConfigured
+          ? "tokenizer_missing"
+          : "heuristic_default";
+    logFallbackReasonOnce(fallbackReason);
     void schemaLabel;
 
     const probsArr = blendProbs(tl, dp, cfg.temperatures);
@@ -242,6 +294,7 @@ export class Layer1Router {
       recommended_provider_strategy: buildProviderStrategy(tier, reasoning_effort, execution_mode),
       signal,
       model_used: modelUsed,
+      fallback_reason: fallbackReason,
       l1_ms: l1Ms,
     };
   }
@@ -270,44 +323,48 @@ export class Layer1Router {
     let el: number[];
     let eml: number[];
     let modelUsed: string;
+    let fallbackReason: Layer1FallbackReason | undefined;
 
     const onnx = nonEnglish && this.onnxV8 ? this.onnxV8 : !nonEnglish && this.onnxV7 ? this.onnxV7 : null;
     const prefixed = cfg.textPrefix + text;
 
-    if (onnx) {
+    if (nonEnglish && !this.onnxV8) {
+      if (this.requireOnnx) {
+        throw new Error("Non-English prompts require v8 ONNX; multilingual v8 is not loaded in MCP");
+      }
+      const fb = deterministicFallbackLogits(text);
+      tl = fb.tl;
+      dp = fb.dp;
+      el = fb.el;
+      eml = fb.eml;
+      modelUsed = "fallback";
+      fallbackReason = "non_english_no_v8";
+      logFallbackReasonOnce(fallbackReason);
+    } else if (onnx) {
       const out = await onnx.infer(prefixed);
       tl = out.tl;
       dp = out.dp;
       el = out.el;
       eml = out.eml;
       modelUsed = onnx.modelTag;
-    } else if (this.modelsDir && process.env.OCTO_ML_TOKENIZER_PATH?.trim()) {
-      if (this.requireOnnx) {
-        throw this.onnxLoadError ?? new Error("ONNX session failed to load");
-      }
-      const fb = deterministicFallbackLogits(text);
-      tl = fb.tl;
-      dp = fb.dp;
-      el = fb.el;
-      eml = fb.eml;
-      modelUsed = "fallback";
-    } else if (this.modelsDir) {
-      if (this.requireOnnx) {
-        throw new Error("OCTO_ML_TOKENIZER_PATH is required when OCTO_ML_MODELS_DIR is set");
-      }
-      const fb = deterministicFallbackLogits(text);
-      tl = fb.tl;
-      dp = fb.dp;
-      el = fb.el;
-      eml = fb.eml;
-      modelUsed = "fallback";
     } else {
+      if (this.requireOnnx) {
+        throw this.v7OnnxLoadError ?? this.onnxLoadError ?? new Error("ONNX model is required but not loaded");
+      }
       const fb = deterministicFallbackLogits(text);
       tl = fb.tl;
       dp = fb.dp;
       el = fb.el;
       eml = fb.eml;
       modelUsed = "fallback";
+      if (!this.modelsDir) {
+        fallbackReason = "no_models_dir";
+      } else if (!this.tokenizerConfigured) {
+        fallbackReason = "tokenizer_missing";
+      } else {
+        fallbackReason = classifyOnnxLoadError(this.v7OnnxLoadError);
+      }
+      logFallbackReasonOnce(fallbackReason);
     }
     void schemaLabel;
 
@@ -354,6 +411,7 @@ export class Layer1Router {
       recommended_provider_strategy: buildProviderStrategy(tier, reasoning_effort, execution_mode),
       signal,
       model_used: modelUsed,
+      ...(fallbackReason !== undefined ? { fallback_reason: fallbackReason } : {}),
       l1_ms: l1Ms,
     };
   }
@@ -363,13 +421,25 @@ function round4(n: number): number {
   return Math.round(n * 10_000) / 10_000;
 }
 
-async function tryLoadOnnx(modelsDir: string, version: string, cfg: NormalizedRouterConfig, tokenizerPath: string): Promise<OnnxBundle | null> {
+async function tryLoadOnnx(
+  modelsDir: string,
+  version: string,
+  cfg: NormalizedRouterConfig,
+  tokenizerPath: string,
+  strict: boolean,
+): Promise<{ bundle: OnnxBundle | null; error: Error | null }> {
   try {
-    return await createOnnxRunner(modelsDir, version, cfg, tokenizerPath);
+    const bundle = await createOnnxRunner(modelsDir, version, cfg, tokenizerPath);
+    return { bundle, error: null };
   } catch (e) {
-    if (process.env.OCTO_ML_REQUIRE_ONNX === "1") {
-      throw e;
+    const error = e instanceof Error ? e : new Error(String(e));
+    if (strict) {
+      throw error;
     }
-    return null;
+    return { bundle: null, error };
   }
+}
+
+export function clearLoggedFallbackReasonsForTests(): void {
+  loggedFallbackReasons.clear();
 }

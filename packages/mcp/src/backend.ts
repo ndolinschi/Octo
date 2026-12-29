@@ -112,6 +112,7 @@ export class StandaloneBackend implements OctoBackend {
       preset: r.preset,
       recommended_provider_strategy: r.recommended_provider_strategy,
       model_used: r.model_used,
+      ...(r.fallback_reason !== undefined ? { fallback_reason: r.fallback_reason } : {}),
       backend: "standalone",
     };
   }

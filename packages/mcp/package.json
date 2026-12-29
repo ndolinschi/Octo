@@ -12,6 +12,7 @@
   },
   "scripts": {
     "build": "tsc && rm -rf dist/data && cp -r src/data dist/data",
+    "start": "node dist/cli.js",
     "lint": "tsc --noEmit && eslint src",
     "pretest": "pnpm run build",
     "test": "node --import tsx --test test/**/*.test.ts",

@@ -73,6 +73,30 @@ export function resolveVersionModelDir(modelsDir: string, version: string): stri
 }
 
 type OrtModule = typeof import("onnxruntime-node");
+type OrtSessionOptions = NonNullable<Parameters<OrtModule["InferenceSession"]["create"]>[1]>;
+
+/** Default ORT options are single-threaded for deterministic parity with Python reference runs. */
+export function inferenceSessionOptions(): OrtSessionOptions {
+  const override = process.env.OCTO_ML_ORT_THREADS?.trim();
+  if (override) {
+    const threads = Number.parseInt(override, 10);
+    if (!Number.isFinite(threads) || threads < 1) {
+      throw new Error("OCTO_ML_ORT_THREADS must be a positive integer when set");
+    }
+    return {
+      executionProviders: ["cpu"],
+      intraOpNumThreads: threads,
+      interOpNumThreads: threads,
+      executionMode: "parallel",
+    };
+  }
+  return {
+    executionProviders: ["cpu"],
+    intraOpNumThreads: 1,
+    interOpNumThreads: 1,
+    executionMode: "sequential",
+  };
+}
 
 function toInt64Tensor(ort: OrtModule, ids: number[]): InstanceType<OrtModule["Tensor"]> {
   const data = BigInt64Array.from(ids, (id) => BigInt(id));
@@ -103,7 +127,7 @@ export async function createOnnxRunner(
   const modelDir = resolveVersionModelDir(modelsDir, version);
   const onnxPath = resolveOnnxModelPath(modelDir, cfg);
   const tokenizer = loadTokenizer(tokenizerPath, cfg);
-  const session = await ort.InferenceSession.create(onnxPath, { executionProviders: ["cpu"] });
+  const session = await ort.InferenceSession.create(onnxPath, inferenceSessionOptions());
 
   const wantsTokenType = session.inputNames.includes("token_type_ids");
   const inputNames = new Set(session.inputNames);

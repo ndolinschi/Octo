@@ -13,10 +13,14 @@ pnpm --filter @octo/mcp run build
 
 ## CLI
 
+From the monorepo root, after `pnpm install` and `pnpm --filter @octo/mcp build`:
+
 ```bash
-pnpm --filter @octo/mcp exec octo-mcp -- --transport stdio
-pnpm --filter @octo/mcp exec octo-mcp -- --transport sse --host 127.0.0.1 --port 8792
+node packages/mcp/dist/cli.js --transport stdio
+node packages/mcp/dist/cli.js --transport sse --host 127.0.0.1 --port 8792
 ```
+
+Equivalent via package script: `pnpm --filter @octo/mcp start -- --transport stdio`
 
 | Flag | Default | Description |
 | --- | --- | --- |
@@ -32,16 +36,18 @@ Download verified assets into a directory (see [scripts/download-router-assets.m
 **stdio (Cursor / Claude Desktop):**
 
 ```bash
-OCTO_ML_MODELS_DIR=/path/to/v7 OCTO_ML_TOKENIZER_PATH=/path/to/v7/tokenizer.json pnpm --filter @octo/mcp exec octo-mcp -- --transport stdio
+OCTO_ML_MODELS_DIR=/path/to/v7 OCTO_ML_TOKENIZER_PATH=/path/to/v7/tokenizer.json node packages/mcp/dist/cli.js --transport stdio
 ```
 
 **HTTP / SSE:**
 
 ```bash
-OCTO_ML_MODELS_DIR=/path/to/v7 OCTO_ML_TOKENIZER_PATH=/path/to/v7/tokenizer.json pnpm --filter @octo/mcp exec octo-mcp -- --transport sse --host 127.0.0.1 --port 8792
+OCTO_ML_MODELS_DIR=/path/to/v7 OCTO_ML_TOKENIZER_PATH=/path/to/v7/tokenizer.json node packages/mcp/dist/cli.js --transport sse --host 127.0.0.1 --port 8792
 ```
 
-`octo_route_request` responses include `model_used`: `onnx:v7` when int8 ONNX inference ran, or `fallback` for the explicit heuristic path (never labeled as ONNX).
+`octo_route_request` responses include `model_used`: `onnx:v7` when int8 ONNX inference ran, or `fallback` for the explicit heuristic path (never labeled as ONNX). Fallback responses also include `fallback_reason` (`tokenizer_missing`, `sha_mismatch`, `non_english_no_v8`, etc.). **v8 multilingual ONNX is not wired in MCP** — non-English prompts use fallback unless you add a separate integration; with `OCTO_ML_REQUIRE_ONNX=1` they return an error instead of fallback.
+
+ONNX Runtime uses **single-threaded sequential** execution by default (`intraOpNumThreads` / `interOpNumThreads` = 1) so logits match the Python parity harness. Override only with `OCTO_ML_ORT_THREADS` (parity is not guaranteed when set).
 
 ## Environment
 
@@ -50,8 +56,10 @@ OCTO_ML_MODELS_DIR=/path/to/v7 OCTO_ML_TOKENIZER_PATH=/path/to/v7/tokenizer.json
 | `OCTO_ROUTER_URL` | When set, proxy compose/route calls to the Octo router HTTP API (`/autoroute/v1/compose/*`, `/autoroute/v1/route`), with in-process fallback on 404/5xx |
 | `OCTO_ML_MODELS_DIR` | Directory with int8 ONNX + `production_config.json` (per-version subdirs `v7/`, `v8/`, or a flat v7 layout) |
 | `OCTO_ML_TOKENIZER_PATH` | Path to Hugging Face `tokenizer.json` (bge-small-en-v1.5 for v7); required for ONNX inference |
-| `OCTO_ML_REQUIRE_ONNX` | When `1`, startup or routing fails if ONNX cannot load (no silent heuristic) |
+| `OCTO_ML_REQUIRE_ONNX` | When `1`, English routes fail if v7 ONNX cannot load; **non-English prompts error** (v8 not in MCP) |
+| `OCTO_ML_ORT_THREADS` | Optional ORT thread override (default single-threaded for deterministic parity) |
 | `OCTO_ML_PARITY_JSONL` | Path to `val_parity_200.jsonl` for the gated parity integration test |
+| `OCTO_ML_PARITY_EXPECTED_ROWS` | Parity row count (default `200`) |
 
 ## MCP tools
 
@@ -73,7 +81,7 @@ OCTO_ML_MODELS_DIR=/path/to/v7 OCTO_ML_TOKENIZER_PATH=/path/to/v7/tokenizer.json
 ## Model assets
 
 - **Download:** `node packages/mcp/scripts/download-router-assets.mjs --out ./models/v7` with `OCTO_ML_ONNX_URL` / `OCTO_ML_TOKENIZER_URL` or local `OCTO_ML_ONNX_SRC` / `OCTO_ML_TOKENIZER_SRC`. SHA-256 checks use `production_config_v7.json` merged with optional `config_patch.json` from Octo ML Bot.
-- **Parity reference dump (Python):** `packages/mcp/scripts/dump-val-parity-reference.py` writes `val_parity_200.jsonl` for the TypeScript parity test.
+- **Parity reference dump (Python):** `pip install -r packages/mcp/scripts/requirements-parity.txt` then `packages/mcp/scripts/dump-val-parity-reference.py` (supports `tokenizers` 0.23.x and 1.x) writes `val_parity_200.jsonl` for the TypeScript parity test.
 
 Bundled `production_config_v7.json` lists expected `onnx_sha256`, `tokenizer_sha256`, and `temperatures` for v7. Parity max-abs-diff numbers are recorded when ML Bot publishes `val_parity_200.jsonl`.
 
