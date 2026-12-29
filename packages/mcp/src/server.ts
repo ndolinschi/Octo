@@ -20,7 +20,7 @@ import {
   readSessionIdleMs,
 } from "./http-security.js";
 import { cascadeModeSchema, mlSignalSchema, remainingTurnsEstSchema, sessionStateSchema, shortSessionFieldsSchema, stepTelemetrySchema } from "./schemas.js";
-import { getSharedBackend } from "./shared-backend.js";
+import { getSharedBackend, warmupSharedMlBackend } from "./shared-backend.js";
 
 const MCP_VERSION = "0.2.0";
 
@@ -266,6 +266,7 @@ export function createOctoMcpServer(backend?: OctoBackend): McpServer {
 }
 
 export async function runStdioServer(routerUrl?: string): Promise<void> {
+  await warmupSharedMlBackend();
   const server = createOctoMcpServer(getSharedBackend(routerUrl));
   const transport = new StdioServerTransport();
   await server.connect(transport);
@@ -430,6 +431,7 @@ export function createMcpHttpApp(options: McpHttpServerOptions): {
 }
 
 export async function runSseServer(host: string, port: number, routerUrl?: string): Promise<void> {
+  await warmupSharedMlBackend();
   const opts: McpHttpServerOptions = { host, port };
   if (routerUrl !== undefined) {
     opts.routerUrl = routerUrl;

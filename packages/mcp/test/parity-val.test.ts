@@ -1,0 +1,103 @@
+import assert from "node:assert/strict";
+import { createReadStream, existsSync } from "node:fs";
+import { createInterface } from "node:readline";
+import { describe, it } from "node:test";
+
+import { clearConfigCachesForTests, loadBundledConfig, presetThresholds } from "../src/engine/config.js";
+import { blendProbs, cascadeEvalLift } from "../src/engine/layer1.js";
+import { createOnnxRunner } from "../src/engine/onnx.js";
+
+const PARITY_PATH = process.env.OCTO_ML_PARITY_JSONL;
+const MODELS_DIR = process.env.OCTO_ML_MODELS_DIR;
+const TOKENIZER_PATH = process.env.OCTO_ML_TOKENIZER_PATH;
+
+function pickField<T>(row: Record<string, unknown>, keys: string[]): T {
+  for (const k of keys) {
+    if (row[k] !== undefined && row[k] !== null) {
+      return row[k] as T;
+    }
+  }
+  throw new Error(`parity row missing one of: ${keys.join(", ")}`);
+}
+
+function asNumArray(v: unknown, label: string): number[] {
+  if (!Array.isArray(v)) {
+    throw new Error(`${label} must be an array`);
+  }
+  return v.map((x, i) => {
+    const n = Number(x);
+    if (!Number.isFinite(n)) {
+      throw new Error(`${label}[${i}] is not finite`);
+    }
+    return n;
+  });
+}
+
+async function readJsonl(path: string): Promise<Record<string, unknown>[]> {
+  const rows: Record<string, unknown>[] = [];
+  const rl = createInterface({ input: createReadStream(path, "utf8"), crlfDelay: Infinity });
+  for await (const line of rl) {
+    const trimmed = line.trim();
+    if (!trimmed) {
+      continue;
+    }
+    rows.push(JSON.parse(trimmed) as Record<string, unknown>);
+  }
+  return rows;
+}
+
+function maxAbsDiff(a: number[], b: number[]): number {
+  assert.equal(a.length, b.length);
+  let m = 0;
+  for (let i = 0; i < a.length; i += 1) {
+    m = Math.max(m, Math.abs(a[i]! - b[i]!));
+  }
+  return m;
+}
+
+describe("val_parity_200.jsonl ONNX parity", () => {
+  it("matches Python reference logits and tiers (env-gated)", async (t) => {
+    if (!PARITY_PATH || !MODELS_DIR || !TOKENIZER_PATH) {
+      t.skip("Set OCTO_ML_PARITY_JSONL, OCTO_ML_MODELS_DIR, and OCTO_ML_TOKENIZER_PATH to run parity");
+      return;
+    }
+    if (!existsSync(PARITY_PATH)) {
+      t.skip(`parity file not found: ${PARITY_PATH}`);
+      return;
+    }
+
+    clearConfigCachesForTests();
+    const cfg = loadBundledConfig("v7");
+    const { tau_low: tauLow, tau_mid: tauMid } = presetThresholds(cfg, "quality_q97");
+    const runner = await createOnnxRunner(MODELS_DIR, "v7", cfg, TOKENIZER_PATH);
+    const rows = await readJsonl(PARITY_PATH);
+
+    let tierMismatches = 0;
+    for (const row of rows) {
+      const text = pickField<string>(row, ["text", "prompt", "input", "request_text"]);
+      const refTl = asNumArray(pickField(row, ["tl", "tier_logits", "logits_tl"]), "tl");
+      const refDp = asNumArray(pickField(row, ["dp", "delta_p", "logits_dp"]), "dp");
+      const refEl = asNumArray(pickField(row, ["el", "effort_logits", "logits_el"]), "el");
+      const refEml = asNumArray(pickField(row, ["eml", "exec_mode_logits", "execution_mode_logits", "logits_eml"]), "eml");
+      const refTier = Number(pickField(row, ["tier", "tier_idx", "tier_q97", "tier_index"]));
+
+      const out = await runner.infer(text);
+      assert.ok(maxAbsDiff(out.tl, refTl) <= 1e-3, `tl diff on: ${text.slice(0, 40)}`);
+      assert.ok(maxAbsDiff(out.dp, refDp) <= 1e-3, `dp diff`);
+      assert.ok(maxAbsDiff(out.el, refEl) <= 1e-3, `el diff`);
+      assert.ok(maxAbsDiff(out.eml, refEml) <= 1e-3, `eml diff`);
+
+      const probs = blendProbs(out.tl, out.dp, cfg.temperatures);
+      const refProbs = blendProbs(refTl, refDp, cfg.temperatures);
+      assert.ok(maxAbsDiff(probs, refProbs) <= 1e-3, "probability diff");
+
+      const effortIdx = out.el.indexOf(Math.max(...out.el));
+      const tierIdx = cascadeEvalLift(probs, effortIdx, tauLow, tauMid, "v7");
+      if (tierIdx !== refTier) {
+        tierMismatches += 1;
+      }
+    }
+    assert.equal(tierMismatches, 0, "tier agreement at quality_q97 must be 100%");
+    await runner.release();
+  });
+});

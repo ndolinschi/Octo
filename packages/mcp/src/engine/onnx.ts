@@ -1,0 +1,165 @@
+import { createHash, timingSafeEqual } from "node:crypto";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { resolve } from "node:path";
+
+import { Tokenizer } from "tokenizers";
+
+import type { NormalizedRouterConfig } from "./config.js";
+import { resolveOnnxModelPath } from "./config.js";
+
+const SHA256_HEX_RE = /^[a-f0-9]{64}$/;
+
+export interface RouterLogits {
+  tl: number[];
+  dp: number[];
+  el: number[];
+  eml: number[];
+}
+
+export function truncateTokenIds(ids: number[], cfg: NormalizedRouterConfig): number[] {
+  const { maxLen, headLen, tailLen } = cfg;
+  if (ids.length <= maxLen) {
+    return ids;
+  }
+  return [...ids.slice(0, headLen), ...ids.slice(-tailLen)];
+}
+
+export function verifyTokenizerFile(tokenizerPath: string, expectedSha256?: string): string {
+  const real = realpathSync(resolve(tokenizerPath));
+  if (!existsSync(real)) {
+    throw new Error(`Tokenizer file not found: ${tokenizerPath}`);
+  }
+  if (expectedSha256) {
+    if (!SHA256_HEX_RE.test(expectedSha256)) {
+      throw new Error("tokenizer_sha256 must be a 64-character hex SHA-256 digest");
+    }
+    const digest = createHash("sha256").update(readFileSync(real)).digest("hex");
+    const a = Buffer.from(digest, "utf8");
+    const b = Buffer.from(expectedSha256.toLowerCase(), "utf8");
+    if (a.length !== b.length || !timingSafeEqual(a, b)) {
+      throw new Error("Tokenizer SHA-256 mismatch");
+    }
+  }
+  return real;
+}
+
+export function loadTokenizer(tokenizerPath: string, cfg: NormalizedRouterConfig): Tokenizer {
+  const real = verifyTokenizerFile(tokenizerPath, cfg.tokenizerSha256);
+  return Tokenizer.fromFile(real);
+}
+
+export function encodeForRouter(tokenizer: Tokenizer, text: string, cfg: NormalizedRouterConfig): number[] {
+  const enc = tokenizer.encode(text, { addSpecialTokens: true });
+  const ids = Array.from(enc.ids);
+  return truncateTokenIds(ids, cfg);
+}
+
+export function resolveVersionModelDir(modelsDir: string, version: string): string {
+  const versioned = resolve(modelsDir, version);
+  if (existsSync(versioned) && existsSync(resolve(versioned, "production_config.json"))) {
+    return versioned;
+  }
+  if (existsSync(resolve(versioned, "router_config.json"))) {
+    return versioned;
+  }
+  const flatConfig = resolve(modelsDir, "production_config.json");
+  if (existsSync(flatConfig)) {
+    const raw = JSON.parse(readFileSync(flatConfig, "utf8")) as { version?: string };
+    if (!raw.version || raw.version === version) {
+      return modelsDir;
+    }
+  }
+  return versioned;
+}
+
+type OrtModule = typeof import("onnxruntime-node");
+
+function toInt64Tensor(ort: OrtModule, ids: number[]): InstanceType<OrtModule["Tensor"]> {
+  const data = BigInt64Array.from(ids, (id) => BigInt(id));
+  return new ort.Tensor("int64", data, [1, ids.length]);
+}
+
+function readOutputVector(tensor: { data: ArrayLike<number> | ArrayLike<bigint> }, size: number): number[] {
+  const raw = tensor.data;
+  const out: number[] = [];
+  for (let i = 0; i < size; i += 1) {
+    const v = raw[i]!;
+    out.push(typeof v === "bigint" ? Number(v) : v);
+  }
+  return out;
+}
+
+export async function createOnnxRunner(
+  modelsDir: string,
+  version: string,
+  cfg: NormalizedRouterConfig,
+  tokenizerPath: string,
+): Promise<{
+  infer: (text: string) => Promise<RouterLogits>;
+  release: () => Promise<void>;
+  modelTag: string;
+}> {
+  const ort = await import("onnxruntime-node");
+  const modelDir = resolveVersionModelDir(modelsDir, version);
+  const onnxPath = resolveOnnxModelPath(modelDir, cfg);
+  const tokenizer = loadTokenizer(tokenizerPath, cfg);
+  const session = await ort.InferenceSession.create(onnxPath, { executionProviders: ["cpu"] });
+
+  const wantsTokenType = session.inputNames.includes("token_type_ids");
+  const inputNames = new Set(session.inputNames);
+
+  async function infer(text: string): Promise<RouterLogits> {
+    const ids = encodeForRouter(tokenizer, text, cfg);
+    const feeds: Record<string, InstanceType<OrtModule["Tensor"]>> = {};
+    if (inputNames.has("input_ids")) {
+      feeds.input_ids = toInt64Tensor(ort, ids);
+    } else {
+      throw new Error("ONNX session missing input_ids");
+    }
+    if (inputNames.has("attention_mask")) {
+      feeds.attention_mask = toInt64Tensor(
+        ort,
+        ids.map(() => 1),
+      );
+    }
+    if (wantsTokenType && inputNames.has("token_type_ids")) {
+      feeds.token_type_ids = toInt64Tensor(
+        ort,
+        ids.map(() => 0),
+      );
+    }
+
+    const outputs = await session.run(feeds);
+    const ordered = session.outputNames.map((name) => outputs[name]!);
+
+    if (ordered.length < 3) {
+      throw new Error(`ONNX model expected at least 3 outputs, got ${ordered.length}`);
+    }
+
+    const pick = (canonical: string, index: number, size: number): number[] => {
+      const named = outputs[canonical] as { data: ArrayLike<number> | ArrayLike<bigint> } | undefined;
+      if (named) {
+        return readOutputVector(named, size);
+      }
+      if (ordered[index]) {
+        return readOutputVector(ordered[index] as { data: ArrayLike<number> | ArrayLike<bigint> }, size);
+      }
+      throw new Error(`ONNX output missing: ${canonical} (index ${index})`);
+    };
+
+    const tl = pick("tl", 0, 3);
+    const dp = pick("dp", 1, 2);
+    const el = pick("el", 2, 3);
+    const eml = ordered.length >= 4 || outputs.eml ? pick("eml", 3, 3) : [0, 0, 0];
+
+    return { tl, dp, el, eml };
+  }
+
+  return {
+    infer,
+    modelTag: `onnx:${version}`,
+    async release() {
+      await session.release();
+    },
+  };
+}

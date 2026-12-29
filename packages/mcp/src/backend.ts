@@ -93,7 +93,8 @@ export class StandaloneBackend implements OctoBackend {
   readonly ladders = new BoundedMap<string, EscalationLadderStateMachine>(MAX_LADDERS);
 
   async routeRequest(args: RouteRequestArgs): Promise<Record<string, unknown>> {
-    const r = this.engine.layer1.route(args.prompt, {
+    await this.engine.layer1.ready();
+    const r = await this.engine.layer1.routeAsync(args.prompt, {
       ...(args.messages !== undefined ? { messages: args.messages } : {}),
       ...(args.tools !== undefined ? { tools: args.tools } : {}),
       ...(args.preset !== undefined ? { preset: args.preset } : {}),
@@ -110,6 +111,7 @@ export class StandaloneBackend implements OctoBackend {
       model_version: r.model_version,
       preset: r.preset,
       recommended_provider_strategy: r.recommended_provider_strategy,
+      model_used: r.model_used,
       backend: "standalone",
     };
   }
@@ -186,7 +188,8 @@ export class StandaloneBackend implements OctoBackend {
     if (args.expected_turns_hint !== undefined) {
       stepOpts.expected_turns_hint = args.expected_turns_hint;
     }
-    const decision = session.step(args.prompt, args.telemetry, stepOpts);
+    await this.engine.layer1.ready();
+    const decision = await session.step(args.prompt, args.telemetry, stepOpts);
     return {
       session_id: sessionId,
       decision,

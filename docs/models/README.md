@@ -20,16 +20,17 @@ Newer is not better here. Router v9a to v11, context manager v3 and tool selecto
 
 ## Integration status
 
-**The trained weights do not run in this repository yet.** The code on `main` (checked at commit `2404e0b9`) contains the decision logic around the models, not the models themselves.
+| Component                                                        | Status on branch `feat/router-real-mcp`                                                                                                                                                                                                  |
+| ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Router v7 in [`@octo/mcp`](../../packages/mcp/README.md)         | **Real ONNX inference** when `OCTO_ML_MODELS_DIR` and `OCTO_ML_TOKENIZER_PATH` point at verified v7 int8 weights and `tokenizer.json` (SHA-256 checked against `production_config_v7.json` / `config_patch.json`). Responses use `model_used: onnx:v7` or explicit `model_used: fallback` — not unlabeled heuristics |
+| Router v8 in `@octo/mcp`                                         | Same ONNX pipeline when a `v8/` model directory is present; parity fixture for v8 not published yet                                                                                                                                      |
+| Router v7 and v8 in [`apps/router`](../../apps/router/README.md) | Unchanged on this branch (Rust router still separate)                                                                                                                                                                                    |
+| Context manager v1 to v3                                         | Not integrated. Layer 3 uses an earlier hybrid rule policy with a small embedded classifier                                                                                                                                              |
+| Tool selector, hallucination guard                               | Not integrated                                                                                                                                                                                                                           |
 
-| Component                                                        | What `main` contains                                                                                                                                                                                                                      |
-| ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Router v7 and v8 in [`apps/router`](../../apps/router/README.md) | Thresholds, temperatures, language detection and the tier rule. Without a sidecar, logits come from a deterministic heuristic fallback. The `ml-onnx` feature also calls that fallback. A configured `sidecar_url` can supply real logits |
-| Router v7 and v8 in [`@octo/mcp`](../../packages/mcp/README.md)  | The same logic in TypeScript. The ONNX path opens a session but still returns fallback logits                                                                                                                                             |
-| Context manager v1 to v3                                         | Not integrated. Layer 3 uses an earlier hybrid rule policy with a small embedded classifier                                                                                                                                               |
-| Tool selector, hallucination guard                               | Not integrated                                                                                                                                                                                                                            |
+**Pending from Octo ML Bot:** publish int8 ONNX + `tokenizer.json` via download URLs or local paths; `config_patch.json` if bundled hashes change; `val_parity_200.jsonl` (200 val rows with reference logits and `tier_q97`); confirmed parity metrics (max abs diff ≤ 1e-3 on logits and derived probabilities, 100% tier agreement). Weights are not stored in git — use `packages/mcp/scripts/download-router-assets.mjs`.
 
-The benchmark results in these pages therefore describe the offline models. They do not describe what a user of the current build gets. The weights and datasets are not published in this repository.
+Offline benchmark numbers in these docs still describe lab evaluation, not automatic guarantees until parity CI runs with published fixtures.
 
 ## Pages
 

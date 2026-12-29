@@ -220,10 +220,10 @@ describe("short session rule v1", () => {
 });
 
 describe("unified composition engine", () => {
-  it("runs L1→L3→L2 and tracks telemetry", () => {
+  it("runs L1→L3→L2 and tracks telemetry", async () => {
     const engine = new OctoCompositionEngine();
     const session = engine.newSession("test-session", 10_000);
-    const decision = session.step("grep stack trace and fix flaky test", {
+    const decision = await session.step("grep stack trace and fix flaky test", {
       step_idx: 0,
       tokens_in: 2000,
       tokens_out: 500,

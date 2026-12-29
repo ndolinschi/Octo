@@ -17,6 +17,7 @@ export interface NormalizedRouterConfig {
   padTokenId: number;
   onnxFile: string;
   onnxSha256?: string | undefined;
+  tokenizerSha256?: string | undefined;
   defaultPreset: string;
   presets: Record<string, { tau_low: number; tau_mid: number }>;
   cascadeDefault: "unified_strict" | "eval_lift";
@@ -98,6 +99,15 @@ export function normalizeRouterConfig(raw: RawConfig): NormalizedRouterConfig {
     onnxSha256 = digest;
   }
 
+  let tokenizerSha256: string | undefined;
+  if (typeof raw.tokenizer_sha256 === "string") {
+    const digest = raw.tokenizer_sha256.toLowerCase();
+    if (!SHA256_HEX_RE.test(digest)) {
+      throw new Error("tokenizer_sha256 must be a 64-character hex SHA-256 digest");
+    }
+    tokenizerSha256 = digest;
+  }
+
   return {
     version,
     maxLen,
@@ -108,6 +118,7 @@ export function normalizeRouterConfig(raw: RawConfig): NormalizedRouterConfig {
     padTokenId: num(raw.pad_token_id, 0),
     onnxFile,
     onnxSha256,
+    tokenizerSha256,
     defaultPreset: str(raw.default_preset, "quality_q97"),
     presets: parsePresets(raw),
     cascadeDefault,
@@ -140,6 +151,15 @@ export function loadBundledConfig(which: "v7" | "v8" | "v9a"): NormalizedRouterC
   return cfg;
 }
 
+function mergeConfigPatch(modelDir: string, raw: RawConfig): RawConfig {
+  const patchPath = join(modelDir, "config_patch.json");
+  if (!existsSync(patchPath)) {
+    return raw;
+  }
+  const patch = readJsonFile(patchPath);
+  return { ...raw, ...patch };
+}
+
 export function loadConfigFromDir(modelDir: string): NormalizedRouterConfig | null {
   const cached = dirConfigCache.get(modelDir);
   if (cached !== undefined) {
@@ -149,7 +169,7 @@ export function loadConfigFromDir(modelDir: string): NormalizedRouterConfig | nu
   for (const name of ["production_config.json", "router_config.json"]) {
     const path = join(modelDir, name);
     if (existsSync(path)) {
-      result = normalizeRouterConfig(readJsonFile(path));
+      result = normalizeRouterConfig(mergeConfigPatch(modelDir, readJsonFile(path)));
       break;
     }
   }

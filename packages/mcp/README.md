@@ -25,12 +25,33 @@ pnpm --filter @octo/mcp exec octo-mcp -- --transport sse --host 127.0.0.1 --port
 | `--port` | `8792` | Bind port for SSE/HTTP |
 | `--router-url` | (none) | Octo router base URL (see below) |
 
+### Run with real router v7 ONNX (Layer 1)
+
+Download verified assets into a directory (see [scripts/download-router-assets.mjs](./scripts/download-router-assets.mjs)), then start the server:
+
+**stdio (Cursor / Claude Desktop):**
+
+```bash
+OCTO_ML_MODELS_DIR=/path/to/v7 OCTO_ML_TOKENIZER_PATH=/path/to/v7/tokenizer.json pnpm --filter @octo/mcp exec octo-mcp -- --transport stdio
+```
+
+**HTTP / SSE:**
+
+```bash
+OCTO_ML_MODELS_DIR=/path/to/v7 OCTO_ML_TOKENIZER_PATH=/path/to/v7/tokenizer.json pnpm --filter @octo/mcp exec octo-mcp -- --transport sse --host 127.0.0.1 --port 8792
+```
+
+`octo_route_request` responses include `model_used`: `onnx:v7` when int8 ONNX inference ran, or `fallback` for the explicit heuristic path (never labeled as ONNX).
+
 ## Environment
 
 | Variable | Purpose |
 | --- | --- |
 | `OCTO_ROUTER_URL` | When set, proxy compose/route calls to the Octo router HTTP API (`/autoroute/v1/compose/*`, `/autoroute/v1/route`), with in-process fallback on 404/5xx |
-| `OCTO_ML_MODELS_DIR` | Optional directory with `v7/`, `v8/`, `v9a/` model folders for `onnxruntime-node` inference (optional; deterministic fallback runs without models) |
+| `OCTO_ML_MODELS_DIR` | Directory with int8 ONNX + `production_config.json` (per-version subdirs `v7/`, `v8/`, or a flat v7 layout) |
+| `OCTO_ML_TOKENIZER_PATH` | Path to Hugging Face `tokenizer.json` (bge-small-en-v1.5 for v7); required for ONNX inference |
+| `OCTO_ML_REQUIRE_ONNX` | When `1`, startup or routing fails if ONNX cannot load (no silent heuristic) |
+| `OCTO_ML_PARITY_JSONL` | Path to `val_parity_200.jsonl` for the gated parity integration test |
 
 ## MCP tools
 
@@ -49,6 +70,13 @@ pnpm --filter @octo/mcp exec octo-mcp -- --transport sse --host 127.0.0.1 --port
 | `octo://config/presets` | v7/v8/v9a preset thresholds and pricing profile names |
 | `octo://sessions/{sessionId}` | Live JSON telemetry snapshot for a session |
 
+## Model assets
+
+- **Download:** `node packages/mcp/scripts/download-router-assets.mjs --out ./models/v7` with `OCTO_ML_ONNX_URL` / `OCTO_ML_TOKENIZER_URL` or local `OCTO_ML_ONNX_SRC` / `OCTO_ML_TOKENIZER_SRC`. SHA-256 checks use `production_config_v7.json` merged with optional `config_patch.json` from Octo ML Bot.
+- **Parity reference dump (Python):** `packages/mcp/scripts/dump-val-parity-reference.py` writes `val_parity_200.jsonl` for the TypeScript parity test.
+
+Bundled `production_config_v7.json` lists expected `onnx_sha256`, `tokenizer_sha256`, and `temperatures` for v7. Parity max-abs-diff numbers are recorded when ML Bot publishes `val_parity_200.jsonl`.
+
 ## Cursor / Claude Desktop config (stdio)
 
 ```json
@@ -64,7 +92,9 @@ pnpm --filter @octo/mcp exec octo-mcp -- --transport sse --host 127.0.0.1 --port
         "stdio"
       ],
       "env": {
-        "OCTO_ROUTER_URL": "http://127.0.0.1:8790"
+        "OCTO_ROUTER_URL": "http://127.0.0.1:8790",
+        "OCTO_ML_MODELS_DIR": "/path/to/v7",
+        "OCTO_ML_TOKENIZER_PATH": "/path/to/v7/tokenizer.json"
       }
     }
   }
@@ -81,4 +111,4 @@ pnpm --filter @octo/mcp test
 pnpm --filter @octo/mcp lint
 ```
 
-Tests cover config normalization, language detection, escalation ladder, context cliff guard, KV economics, and full MCP `tools/list`, `tools/call`, and `resources/read` over `InMemoryTransport`.
+Tests cover config normalization, language detection, escalation ladder, context cliff guard, KV economics, synthetic ONNX inference, env-gated val parity, and full MCP `tools/list`, `tools/call`, and `resources/read` over `InMemoryTransport`.
