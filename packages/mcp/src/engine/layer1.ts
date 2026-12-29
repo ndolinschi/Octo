@@ -26,7 +26,10 @@ function classifyOnnxLoadError(err: Error | null): Layer1FallbackReason {
   if (msg.includes("sha-256 mismatch")) {
     return "sha_mismatch";
   }
-  if (msg.includes("tokenizer") && msg.includes("not found")) {
+  if (msg.includes("tokenizer file not found") || (msg.includes("tokenizer") && msg.includes("not found"))) {
+    return "tokenizer_missing";
+  }
+  if (msg.includes("enoent")) {
     return "tokenizer_missing";
   }
   if (msg.includes("tokenizer sha-256")) {

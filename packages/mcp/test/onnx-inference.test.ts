@@ -7,7 +7,7 @@ import { describe, it } from "node:test";
 
 import { clearConfigCachesForTests, loadConfigFromDir, resolveOnnxModelPath } from "../src/engine/config.js";
 import { clearLoggedFallbackReasonsForTests, deterministicFallbackLogits, Layer1Router } from "../src/engine/layer1.js";
-import { createOnnxRunner } from "../src/engine/onnx.js";
+import { clearTokenizerEncodeLocksForTests, createOnnxRunner } from "../src/engine/onnx.js";
 import { createBackend } from "../src/backend.js";
 
 const FIXTURE_DIR = join(import.meta.dirname, "fixtures", "synthetic");
@@ -49,6 +49,34 @@ describe("ONNX inference", () => {
     await runner.release();
   });
 
+  it("concurrent dual-session stress: 200 inputs × 5 interleaved repeats are bit-identical", async () => {
+    const cfg = loadConfigFromDir(FIXTURE_DIR)!;
+    clearTokenizerEncodeLocksForTests();
+    const tok = join(FIXTURE_DIR, "tokenizer.json");
+    const [runnerA, runnerB] = await Promise.all([createOnnxRunner(FIXTURE_DIR, "v7", cfg, tok), createOnnxRunner(FIXTURE_DIR, "v7", cfg, tok)]);
+    const inputs = Array.from({ length: 200 }, (_, i) => `stress input ${i} octo route token ${i % 11}`);
+    const baselines = new Map<string, string>();
+    for (const text of inputs) {
+      baselines.set(text, JSON.stringify(await runnerA.infer(text)));
+    }
+    const tasks: Promise<void>[] = [];
+    for (let rep = 0; rep < 5; rep += 1) {
+      for (let i = 0; i < inputs.length; i += 1) {
+        const text = inputs[i]!;
+        const runner = (i + rep) % 2 === 0 ? runnerA : runnerB;
+        tasks.push(
+          (async () => {
+            const out = JSON.stringify(await runner.infer(text));
+            assert.equal(out, baselines.get(text), `mismatch rep=${rep} i=${i}`);
+          })(),
+        );
+      }
+    }
+    await Promise.all(tasks);
+    await runnerA.release();
+    await runnerB.release();
+  });
+
   it("uses explicit fallback with sha_mismatch when production_config has wrong onnx_sha256", async () => {
     const dir = mkdtempSync(join(tmpdir(), "octo-bad-sha-"));
     copyFileSync(join(FIXTURE_DIR, "synthetic_router_int8.onnx"), join(dir, "synthetic_router_int8.onnx"));
@@ -84,7 +112,31 @@ describe("ONNX inference", () => {
     assert.throws(() => resolveOnnxModelPath(dir, cfg), /not found/i);
   });
 
-  it("uses tokenizer_missing fallback when OCTO_ML_TOKENIZER_PATH is unset", async () => {
+  it("uses tokenizer_missing fallback when OCTO_ML_TOKENIZER_PATH points to a missing file", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "octo-missing-tok-file-"));
+    copyFileSync(join(FIXTURE_DIR, "synthetic_router_int8.onnx"), join(dir, "synthetic_router_int8.onnx"));
+    copyFileSync(join(FIXTURE_DIR, "production_config.json"), join(dir, "production_config.json"));
+    const prevDir = process.env.OCTO_ML_MODELS_DIR;
+    const prevTok = process.env.OCTO_ML_TOKENIZER_PATH;
+    process.env.OCTO_ML_MODELS_DIR = dir;
+    process.env.OCTO_ML_TOKENIZER_PATH = join(dir, "tokenizer-does-not-exist.json");
+    clearConfigCachesForTests();
+    clearLoggedFallbackReasonsForTests();
+    try {
+      const router = new Layer1Router(dir);
+      await router.ready();
+      assert.equal(router.onnxV7, null);
+      const r = await router.routeAsync("english only", { model_version: "v7" });
+      assert.equal(r.model_used, "fallback");
+      assert.equal(r.fallback_reason, "tokenizer_missing");
+    } finally {
+      process.env.OCTO_ML_MODELS_DIR = prevDir;
+      process.env.OCTO_ML_TOKENIZER_PATH = prevTok;
+      clearConfigCachesForTests();
+    }
+  });
+
+  it("uses tokenizer_missing fallback when OCTO_ML_TOKENIZER_PATH env is unset", async () => {
     const dir = mkdtempSync(join(tmpdir(), "octo-no-tok-"));
     copyFileSync(join(FIXTURE_DIR, "synthetic_router_int8.onnx"), join(dir, "synthetic_router_int8.onnx"));
     copyFileSync(join(FIXTURE_DIR, "production_config.json"), join(dir, "production_config.json"));

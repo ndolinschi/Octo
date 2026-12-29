@@ -60,6 +60,7 @@ ONNX Runtime uses **single-threaded sequential** execution by default (`intraOpN
 | `OCTO_ML_ORT_THREADS` | Optional ORT thread override (default single-threaded for deterministic parity) |
 | `OCTO_ML_PARITY_JSONL` | Path to `val_parity_200.jsonl` for the gated parity integration test |
 | `OCTO_ML_PARITY_EXPECTED_ROWS` | Parity row count (default `200`) |
+| `OCTO_ML_PARITY_REPEATS` | Per-row sequential + concurrent inference repeats in parity test (default `3`) |
 
 ## MCP tools
 

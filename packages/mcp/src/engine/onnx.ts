@@ -9,6 +9,9 @@ import { resolveOnnxModelPath } from "./config.js";
 
 const SHA256_HEX_RE = /^[a-f0-9]{64}$/;
 
+/** Serialize work per tokenizer path (native encode may not tolerate overlap across sessions). */
+const tokenizerEncodeLocks = new Map<string, AsyncMutex>();
+
 export interface RouterLogits {
   tl: number[];
   dp: number[];
@@ -25,10 +28,11 @@ export function truncateTokenIds(ids: number[], cfg: NormalizedRouterConfig): nu
 }
 
 export function verifyTokenizerFile(tokenizerPath: string, expectedSha256?: string): string {
-  const real = realpathSync(resolve(tokenizerPath));
-  if (!existsSync(real)) {
+  const resolved = resolve(tokenizerPath);
+  if (!existsSync(resolved)) {
     throw new Error(`Tokenizer file not found: ${tokenizerPath}`);
   }
+  const real = realpathSync(resolved);
   if (expectedSha256) {
     if (!SHA256_HEX_RE.test(expectedSha256)) {
       throw new Error("tokenizer_sha256 must be a 64-character hex SHA-256 digest");
@@ -75,8 +79,37 @@ export function resolveVersionModelDir(modelsDir: string, version: string): stri
 type OrtModule = typeof import("onnxruntime-node");
 type OrtSessionOptions = NonNullable<Parameters<OrtModule["InferenceSession"]["create"]>[1]>;
 
+type AsyncMutex = <T>(fn: () => Promise<T>) => Promise<T>;
+
+function createAsyncMutex(): AsyncMutex {
+  let tail: Promise<void> = Promise.resolve();
+  return async <T>(fn: () => Promise<T>): Promise<T> => {
+    const run = tail.then(fn, fn);
+    tail = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  };
+}
+
+function tokenizerEncodeLock(tokenizerRealPath: string): AsyncMutex {
+  let lock = tokenizerEncodeLocks.get(tokenizerRealPath);
+  if (!lock) {
+    lock = createAsyncMutex();
+    tokenizerEncodeLocks.set(tokenizerRealPath, lock);
+  }
+  return lock;
+}
+
 /** Default ORT options are single-threaded for deterministic parity with Python reference runs. */
 export function inferenceSessionOptions(): OrtSessionOptions {
+  const base: OrtSessionOptions = {
+    executionProviders: ["cpu"],
+    graphOptimizationLevel: "all",
+    enableCpuMemArena: false,
+    enableMemPattern: false,
+  };
   const override = process.env.OCTO_ML_ORT_THREADS?.trim();
   if (override) {
     const threads = Number.parseInt(override, 10);
@@ -84,23 +117,26 @@ export function inferenceSessionOptions(): OrtSessionOptions {
       throw new Error("OCTO_ML_ORT_THREADS must be a positive integer when set");
     }
     return {
-      executionProviders: ["cpu"],
+      ...base,
       intraOpNumThreads: threads,
       interOpNumThreads: threads,
       executionMode: "parallel",
     };
   }
   return {
-    executionProviders: ["cpu"],
+    ...base,
     intraOpNumThreads: 1,
     interOpNumThreads: 1,
     executionMode: "sequential",
   };
 }
 
-function toInt64Tensor(ort: OrtModule, ids: number[]): InstanceType<OrtModule["Tensor"]> {
-  const data = BigInt64Array.from(ids, (id) => BigInt(id));
-  return new ort.Tensor("int64", data, [1, ids.length]);
+function int64Tensor(ort: OrtModule, values: readonly number[]): InstanceType<OrtModule["Tensor"]> {
+  const data = new BigInt64Array(values.length);
+  for (let i = 0; i < values.length; i += 1) {
+    data[i] = BigInt(values[i]!);
+  }
+  return new ort.Tensor("int64", data, [1, values.length]);
 }
 
 function readOutputVector(tensor: { data: ArrayLike<number> | ArrayLike<bigint> }, size: number): number[] {
@@ -126,31 +162,32 @@ export async function createOnnxRunner(
   const ort = await import("onnxruntime-node");
   const modelDir = resolveVersionModelDir(modelsDir, version);
   const onnxPath = resolveOnnxModelPath(modelDir, cfg);
-  const tokenizer = loadTokenizer(tokenizerPath, cfg);
+  const tokenizerRealPath = verifyTokenizerFile(tokenizerPath, cfg.tokenizerSha256);
+  const tokenizer = Tokenizer.fromFile(tokenizerRealPath);
   const session = await ort.InferenceSession.create(onnxPath, inferenceSessionOptions());
+  const sessionMutex = createAsyncMutex();
+  const encodeMutex = tokenizerEncodeLock(tokenizerRealPath);
 
   const wantsTokenType = session.inputNames.includes("token_type_ids");
   const inputNames = new Set(session.inputNames);
 
-  async function infer(text: string): Promise<RouterLogits> {
-    const ids = encodeForRouter(tokenizer, text, cfg);
+  async function inferOnce(text: string): Promise<RouterLogits> {
+    const ids = await encodeMutex(() => Promise.resolve(encodeForRouter(tokenizer, text, cfg)));
+
     const feeds: Record<string, InstanceType<OrtModule["Tensor"]>> = {};
-    if (inputNames.has("input_ids")) {
-      feeds.input_ids = toInt64Tensor(ort, ids);
-    } else {
+    if (!inputNames.has("input_ids")) {
       throw new Error("ONNX session missing input_ids");
     }
+    feeds.input_ids = int64Tensor(ort, ids);
     if (inputNames.has("attention_mask")) {
-      feeds.attention_mask = toInt64Tensor(
-        ort,
-        ids.map(() => 1),
-      );
+      const mask = new Array<number>(ids.length);
+      mask.fill(1);
+      feeds.attention_mask = int64Tensor(ort, mask);
     }
     if (wantsTokenType && inputNames.has("token_type_ids")) {
-      feeds.token_type_ids = toInt64Tensor(
-        ort,
-        ids.map(() => 0),
-      );
+      const zeros = new Array<number>(ids.length);
+      zeros.fill(0);
+      feeds.token_type_ids = int64Tensor(ort, zeros);
     }
 
     const outputs = await session.run(feeds);
@@ -179,11 +216,21 @@ export async function createOnnxRunner(
     return { tl, dp, el, eml };
   }
 
+  async function infer(text: string): Promise<RouterLogits> {
+    return sessionMutex(() => inferOnce(text));
+  }
+
   return {
     infer,
     modelTag: `onnx:${version}`,
     async release() {
-      await session.release();
+      await sessionMutex(async () => {
+        await session.release();
+      });
     },
   };
+}
+
+export function clearTokenizerEncodeLocksForTests(): void {
+  tokenizerEncodeLocks.clear();
 }
