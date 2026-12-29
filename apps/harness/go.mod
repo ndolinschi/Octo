@@ -5,7 +5,7 @@ go 1.26.0
 toolchain go1.26.12
 
 require (
-	github.com/anthropics/anthropic-sdk-go/v2 v2.25.0
+	github.com/anthropics/anthropic-sdk-go/v2 v2.27.0
 	github.com/evanw/esbuild v0.28.2
 	golang.org/x/sync v0.25.0
 	golang.org/x/sys v0.51.0
