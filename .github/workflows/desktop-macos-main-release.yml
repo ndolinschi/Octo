@@ -94,18 +94,19 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
-      - name: Detect signing and updater (main pushes only)
+      - name: Detect signing and updater
         id: signing
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
         run: |
-          if [[ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" && -n "${{ vars.TAURI_UPDATER_PUBKEY }}" ]]; then
+          if [[ "${{ github.event_name }}" == "push" && "${{ github.ref }}" == "refs/heads/main" \
+            && -n "${TAURI_SIGNING_PRIVATE_KEY:-}" && -n "${{ vars.TAURI_UPDATER_PUBKEY }}" ]]; then
             echo "updater=true" >> "$GITHUB_OUTPUT"
           else
             echo "updater=false" >> "$GITHUB_OUTPUT"
           fi
-          if [[ -n "${{ secrets.APPLE_SIGNING_IDENTITY }}" ]]; then
+          if [[ "${{ github.event_name }}" == "push" && "${{ github.ref }}" == "refs/heads/main" \
+            && -n "${{ secrets.APPLE_SIGNING_IDENTITY }}" ]]; then
             echo "apple_signing=true" >> "$GITHUB_OUTPUT"
           else
             echo "apple_signing=false" >> "$GITHUB_OUTPUT"
@@ -142,7 +143,7 @@ jobs:
 
       # Do not set APPLE_CERTIFICATE to "" on PRs: Tauri treats an empty value as "import PKCS#12" and fails.
       - name: Build macOS bundles (dmg + app, Apple ID)
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.APPLE_SIGNING_IDENTITY != ''
+        if: steps.signing.outputs.apple_signing == 'true'
         env:
           VERSION: ${{ steps.meta.outputs.version }}
           VITE_APP_VERSION: ${{ steps.meta.outputs.version }}
@@ -161,7 +162,7 @@ jobs:
             --config "$(cat tauri-release-config.json)"
 
       - name: Build macOS bundles (dmg + app, ad-hoc)
-        if: github.event_name != 'push' || github.ref != 'refs/heads/main' || secrets.APPLE_SIGNING_IDENTITY == ''
+        if: steps.signing.outputs.apple_signing != 'true'
         env:
           VERSION: ${{ steps.meta.outputs.version }}
           VITE_APP_VERSION: ${{ steps.meta.outputs.version }}
