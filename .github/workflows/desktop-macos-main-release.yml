@@ -100,9 +100,11 @@ jobs:
         run: |
           SHORT_SHA="$(printf '%s' "$GITHUB_SHA" | cut -c1-7)"
           eval "$(node scripts/ci/desktop-release-version.mjs --from-repo --run "$GITHUB_RUN_NUMBER")"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          echo "short_sha=$SHORT_SHA" >> "$GITHUB_OUTPUT"
+          {
+            echo "version=$version"
+            echo "tag=$tag"
+            echo "short_sha=$SHORT_SHA"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Detect signing and updater
         id: signing
