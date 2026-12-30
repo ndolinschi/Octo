@@ -5,9 +5,8 @@ import { Notice } from "../primitives/Notice";
 /** Desktop startup banner when a signed update is available (install is never automatic). */
 export function UpdatePromptBanner() {
   const appUpdate = useHost().appUpdate;
-  if (!appUpdate || appUpdate.state.phase !== "available") return null;
+  if (appUpdate?.state.phase !== "available") return null;
   const { state, install, dismiss } = appUpdate;
-  if (state.phase !== "available") return null;
   return (
     <div className="pointer-events-none fixed inset-x-0 top-10 z-50 flex justify-center px-4">
       <div className="pointer-events-auto w-full max-w-xl">
