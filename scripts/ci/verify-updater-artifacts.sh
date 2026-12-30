@@ -20,11 +20,16 @@ if [[ -z "${PUBKEY_FILE:-}" || ! -f "$PUBKEY_FILE" ]]; then
   exit 1
 fi
 
+ROOT="$(pwd)"
+TAR_ABS="$ROOT/$TAR"
+SIG_ABS="$ROOT/$SIG"
+PUBKEY_ABS="$(cd "$(dirname "$PUBKEY_FILE")" && pwd)/$(basename "$PUBKEY_FILE")"
+
 echo "Verifying Tauri updater signature for $TAR_NAME"
 (
   cd apps/desktop/src-tauri
   cargo run --quiet --bin verify-updater-sig --release -- \
-    "$OLDPWD/$TAR" "$OLDPWD/$SIG" "$OLDPWD/$PUBKEY_FILE"
+    "$TAR_ABS" "$SIG_ABS" "$PUBKEY_ABS"
 )
 
 node -e "
