@@ -35,6 +35,6 @@ export SKIP_DMG=true
 export APPLE_SIGNING_IDENTITY=skip-adhoc
 bash scripts/ci/stage-macos-release.sh
 
-export PUBKEY
+export PUBKEY_FILE="${KEY_PATH}.pub"
 bash scripts/ci/verify-updater-artifacts.sh
 echo "Updater signing dry-run succeeded"
