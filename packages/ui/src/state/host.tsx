@@ -1,5 +1,5 @@
 import { createContext, useContext } from "react";
-import type { HostAppUpdate } from "../lib/appUpdate";
+import type { HostAppUpdate } from "./appUpdate";
 import type { RemoteDevice } from "../lib/remoteDevice";
 
 export type ConnectedComputer = {
