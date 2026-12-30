@@ -399,6 +399,13 @@ export const SETTINGS_INDEX: readonly IndexedRow[] = [
     keywords: "phone mobile tunnel cloudflare cloudflared remote pair qr devices",
   },
   { section: "remote", id: "remote-add", title: "Add a device", description: "A QR code and a code that work once", keywords: "add device pairing qr code" },
+  {
+    section: "about",
+    id: "app-update",
+    title: "Check for updates",
+    description: "Install a newer Octo build from GitHub",
+    keywords: "update upgrade release download",
+  },
   { section: "about", id: "version", title: "Version", description: "Octo's local service and the app", keywords: "about build" },
   {
     section: "about",

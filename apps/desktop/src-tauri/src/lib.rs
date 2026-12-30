@@ -118,6 +118,11 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
+            #[cfg(desktop)]
+            {
+                app.handle().plugin(tauri_plugin_updater::Builder::new().build())?;
+                app.handle().plugin(tauri_plugin_process::init())?;
+            }
             let data_dir = app.path().app_data_dir()?.join("harness");
             let log_dir = app.path().app_log_dir()?;
             let override_url = std::env::var("OCTO_BRIDGE_URL").ok();

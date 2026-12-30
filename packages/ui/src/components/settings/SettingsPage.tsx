@@ -28,6 +28,7 @@ import { SettingsNav } from "./SettingsNav";
 import { markFromList } from "./sectionBack";
 import { searchSettings, SECTIONS, sectionLabel, sectionOf, type IndexedRow, type SectionId } from "./settingsIndex";
 import { UI_VERSION } from "../../lib/version";
+import { AppUpdateSection } from "./AppUpdateSection";
 import { SECTION_FALLBACK } from "./sectionFallback";
 
 const IntegrationsView = lazy(() => import("./IntegrationsView").then((m) => ({ default: m.IntegrationsView })));
@@ -269,6 +270,7 @@ function AboutPage() {
   const phone = usePhone();
   return (
     <>
+      <AppUpdateSection />
       <SettingsGroup label="Versions">
         <SettingsRow
           rowId="version"

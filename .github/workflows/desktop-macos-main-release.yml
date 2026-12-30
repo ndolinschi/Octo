@@ -1,0 +1,254 @@
+name: desktop-macos-main-release
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/desktop-macos-main-release.yml
+      - apps/desktop/**
+      - packages/ui/**
+      - scripts/build-sidecar.sh
+      - scripts/ci/**
+      - apps/harness/**
+      - apps/router/**
+      - apps/web/**
+      - Cargo.toml
+      - Cargo.lock
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-macos-main-release-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || 'main' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  actionlint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install actionlint
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/rhysd/actionlint/main/scripts/download-actionlint.bash | bash
+          sudo mv actionlint /usr/local/bin/
+      - run: actionlint -color
+
+  version-scheme:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - run: node --test scripts/ci/desktop-release-version.test.mjs scripts/ci/tauri-release-config.test.mjs
+
+  build-macos:
+    needs: [actionlint, version-scheme]
+    runs-on: macos-14
+    timeout-minutes: 50
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
+      updater: ${{ steps.meta.outputs.updater }}
+      apple_signing: ${{ steps.meta.outputs.apple_signing }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 10.33.4
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: pnpm
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: apps/harness/go.mod
+          cache-dependency-path: apps/harness/go.sum
+
+      - uses: dtolnay/rust-toolchain@46ce8032f0e3e2d70554c4eb1961fc1ca5fde79f # 1.94.0 (branch)
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: |
+            .
+            apps/desktop/src-tauri
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Compute release version and tag
+        id: meta
+        env:
+          GITHUB_RUN_NUMBER: ${{ github.run_number }}
+          GITHUB_SHA: ${{ github.sha }}
+        run: |
+          SHORT_SHA="$(printf '%s' "$GITHUB_SHA" | cut -c1-7)"
+          eval "$(node scripts/ci/desktop-release-version.mjs --from-repo --run "$GITHUB_RUN_NUMBER" --sha "$SHORT_SHA")"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if [[ -n "${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}" && -n "${{ vars.TAURI_UPDATER_PUBKEY }}" ]]; then
+            echo "updater=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "updater=false" >> "$GITHUB_OUTPUT"
+          fi
+          if [[ -n "${{ secrets.APPLE_SIGNING_IDENTITY }}" ]]; then
+            echo "apple_signing=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "apple_signing=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build sidecars and web client
+        run: |
+          env -u OCTO_NO_ROUTER -u OCTO_NO_WEB bash scripts/build-sidecar.sh
+          TRIPLE="$(rustc -vV | sed -n 's/^host: //p')"
+          test -x "apps/desktop/src-tauri/binaries/harness-${TRIPLE}"
+          test -x "apps/desktop/src-tauri/binaries/octo-${TRIPLE}"
+          if [[ ! -f apps/web/dist/index.html ]]; then
+            pnpm --filter @octo/web build
+          fi
+          test -f apps/web/dist/index.html
+
+      - name: Build Tauri config overlay
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+          TAURI_UPDATER_PUBKEY: ${{ vars.TAURI_UPDATER_PUBKEY }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          node scripts/ci/tauri-release-config.mjs --version "$VERSION" > tauri-release-config.json
+          cat tauri-release-config.json
+
+      - name: Build macOS bundles (dmg + app)
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+          VITE_APP_VERSION: ${{ steps.meta.outputs.version }}
+          VITE_TAURI_UPDATER: ${{ steps.meta.outputs.updater == 'true' && '1' || '0' }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          pnpm --filter @octo/desktop tauri build \
+            --bundles dmg,app \
+            --config "$(cat tauri-release-config.json)"
+
+      - name: Stage macOS release artifacts
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+          UPDATER: ${{ steps.meta.outputs.updater }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          REPO: ${{ github.repository }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+        run: |
+          APP_PATH="$(find apps/desktop/src-tauri/target/release/bundle/macos -maxdepth 1 -name '*.app' -print -quit)"
+          test -d "$APP_PATH"
+          if [[ -z "${APPLE_SIGNING_IDENTITY:-}" ]]; then
+            codesign --force --deep -s - "$APP_PATH"
+            codesign --verify --deep --strict "$APP_PATH"
+          fi
+          mkdir -p release-artifacts
+          DMG_PATH="$(find apps/desktop/src-tauri/target/release/bundle/dmg -maxdepth 1 -name '*.dmg' -print -quit)"
+          test -f "$DMG_PATH"
+          DMG_NAME="Octo-${VERSION}-macos-aarch64.dmg"
+          cp -f "$DMG_PATH" "release-artifacts/$DMG_NAME"
+          sha256sum "release-artifacts/$DMG_NAME" > "release-artifacts/${DMG_NAME}.sha256"
+          if [[ "$UPDATER" == "true" ]]; then
+            TAR_PATH="$(find apps/desktop/src-tauri/target/release/bundle/macos -maxdepth 1 -name '*.app.tar.gz' -print -quit)"
+            SIG_PATH="${TAR_PATH}.sig"
+            test -f "$TAR_PATH" && test -f "$SIG_PATH"
+            TAR_NAME="Octo-${VERSION}-macos-aarch64.app.tar.gz"
+            cp -f "$TAR_PATH" "release-artifacts/$TAR_NAME"
+            cp -f "$SIG_PATH" "release-artifacts/${TAR_NAME}.sig"
+            ASSET_URL="https://github.com/${REPO}/releases/download/${TAG}/${TAR_NAME}"
+            node scripts/ci/write-latest-json.mjs \
+              --version "$VERSION" \
+              --sig "release-artifacts/${TAR_NAME}.sig" \
+              --url "$ASSET_URL" \
+              --out release-artifacts/latest.json
+          fi
+          ls -lh release-artifacts
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: octo-macos-main-${{ github.run_id }}
+          path: release-artifacts/*
+          if-no-files-found: error
+
+  publish-release:
+    needs: build-macos
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: octo-macos-main-${{ github.run_id }}
+          path: release-assets
+
+      - name: Create GitHub Release (draft, upload, publish)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.build-macos.outputs.version }}
+          TAG: ${{ needs.build-macos.outputs.tag }}
+          UPDATER: ${{ needs.build-macos.outputs.updater }}
+          APPLE_SIGNING: ${{ needs.build-macos.outputs.apple_signing }}
+          SHORT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          cd release-assets
+          DMG="Octo-${VERSION}-macos-aarch64.dmg"
+          test -f "$DMG"
+          test -f "${DMG}.sha256"
+          ASSETS=("$DMG" "${DMG}.sha256")
+          if [[ -f latest.json ]]; then
+            ASSETS+=(latest.json)
+            TAR="Octo-${VERSION}-macos-aarch64.app.tar.gz"
+            test -f "$TAR" && test -f "${TAR}.sig"
+            ASSETS+=("$TAR" "${TAR}.sig")
+          fi
+          if [[ "$APPLE_SIGNING" == "true" ]]; then
+            SIGN_NOTE="signed with the repository Apple Developer ID (notarization when Apple secrets are set)"
+          else
+            SIGN_NOTE="ad-hoc signed only (no Apple Developer ID / notarization)"
+          fi
+          if [[ "$UPDATER" == "true" ]]; then
+            UPDATER_NOTE=$'- In-app updates: \`latest.json\` is attached; stable URL: \`https://github.com/'"$GITHUB_REPOSITORY"'/releases/latest/download/latest.json\`.\n'
+          else
+            UPDATER_NOTE=$'- In-app updates: **not configured** (set \`TAURI_SIGNING_PRIVATE_KEY\`, \`TAURI_SIGNING_PRIVATE_KEY_PASSWORD\`, and repo variable \`TAURI_UPDATER_PUBKEY\`). Download the .dmg from this release until then.\n'
+          fi
+          BODY_FILE="$(mktemp)"
+          {
+            echo "macOS **Apple Silicon (aarch64)** desktop build from \`main\` @ \`${SHORT_SHA:0:7}\`."
+            echo
+            echo "- **Signing:** ${SIGN_NOTE}."
+            echo "- **Install:** open \`${DMG}\` and drag Octo to Applications. If Gatekeeper blocks the first launch, right-click → Open or run \`xattr -dr com.apple.quarantine /Applications/Octo.app\`."
+            printf '%b' "$UPDATER_NOTE"
+            echo "- **Checksum:** verify with \`sha256sum -c ${DMG}.sha256\`."
+            echo
+            gh api "repos/$GITHUB_REPOSITORY/compare/main~1...main" --jq '.commits[] | "- \(.commit.message | split("\n")[0])"' 2>/dev/null || true
+          } >"$BODY_FILE"
+          gh release create "$TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --draft \
+            --title "Octo ${VERSION} (main ${SHORT_SHA:0:7})" \
+            --notes-file "$BODY_FILE"
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" "${ASSETS[@]}"
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest=true

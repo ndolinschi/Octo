@@ -1,4 +1,5 @@
 import { createContext, useContext } from "react";
+import type { HostAppUpdate } from "../lib/appUpdate";
 import type { RemoteDevice } from "../lib/remoteDevice";
 
 export type ConnectedComputer = {
@@ -54,6 +55,8 @@ export type HostCapabilities = {
   reconnectComputer?(computerId: string): void;
   /** Disconnects a single computer from the parallel workspace. */
   disconnectComputer?(computerId: string): void;
+  /** Desktop auto-update (Tauri updater); omitted on web, demo, and unsigned builds. */
+  appUpdate?: HostAppUpdate;
 };
 
 const HostContext = createContext<HostCapabilities>({});
