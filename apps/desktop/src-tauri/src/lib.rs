@@ -120,12 +120,9 @@ pub fn run() {
         .setup(|app| {
             #[cfg(desktop)]
             {
-                let updater_pubkey = app
-                    .config()
-                    .plugins
-                    .0
-                    .as_object()
-                    .and_then(|m| m.get("updater"))
+                let plugins = &app.config().plugins.0;
+                let updater_pubkey = plugins
+                    .get("updater")
                     .and_then(|u| u.get("pubkey"))
                     .and_then(|p| p.as_str())
                     .unwrap_or("");
