@@ -82,6 +82,7 @@ fn sample_call_row() -> CallRow {
             fallback_reason: None,
             attempt: None,
         }),
+        classifier: None,
     }
 }
 

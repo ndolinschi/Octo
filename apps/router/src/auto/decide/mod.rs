@@ -657,6 +657,7 @@ pub async fn decide_with(mut req: DecideRequest<'_>, hints: &Hints) -> Turn {
             trimmed_from_tokens: None,
             spent_micros: spent,
             limits: limits.clone(),
+            classifier: None,
         };
         clamp_plan(&mut plan, &req.auto.tiers);
         return route::run(RouteCtx {
@@ -819,6 +820,7 @@ pub async fn decide_with(mut req: DecideRequest<'_>, hints: &Hints) -> Turn {
                 trimmed_from_tokens: None,
                 spent_micros: spent,
                 limits: route_limits,
+                classifier: None,
             },
         });
     }
@@ -904,6 +906,7 @@ pub async fn decide_with(mut req: DecideRequest<'_>, hints: &Hints) -> Turn {
     }
 
     let mut classifier_failed = false;
+    let mut step_classifier: Option<super::calls::ClassifierRecord> = None;
     let hint_start = match hints.tier {
         Some(band) if subagent_unset => {
             let mut complexity = band_complexity(band);
@@ -911,6 +914,7 @@ pub async fn decide_with(mut req: DecideRequest<'_>, hints: &Hints) -> Turn {
             let mut reason = "hint";
             if hints.is_sub() && !question.trim().is_empty() {
                 if let Some(pick) = classify::fresh(&classify_ctx, preferred.as_deref()).await {
+                    step_classifier = Some(pick.classifier);
                     tools = pick.tools;
                     if catalog::band_rank(catalog::complexity_band(pick.complexity))
                         < catalog::band_rank(band)
@@ -981,6 +985,7 @@ pub async fn decide_with(mut req: DecideRequest<'_>, hints: &Hints) -> Turn {
         }
     };
 
+    let picked_classifier = picked.as_ref().map(|pick| pick.classifier.clone());
     let (classified, tools, classify_reason) = if let Some((complexity, tools, reason)) = hint_start
     {
         (complexity, tools, Some(reason))
@@ -1018,6 +1023,16 @@ pub async fn decide_with(mut req: DecideRequest<'_>, hints: &Hints) -> Turn {
             ),
         }
     };
+
+    if step_classifier.is_none() {
+        step_classifier = picked_classifier.or_else(|| {
+            classifier_failed.then(|| super::calls::ClassifierRecord {
+                source: "fallback".to_string(),
+                model: "fallback".to_string(),
+                fallback_reason: Some(CLASSIFIER_FAILURE_REASON.to_string()),
+            })
+        });
+    }
 
     let mut sticky = apply_sticky(StickyPlan {
         tiers: &req.auto.tiers,
@@ -1066,6 +1081,7 @@ pub async fn decide_with(mut req: DecideRequest<'_>, hints: &Hints) -> Turn {
             trimmed_from_tokens: None,
             spent_micros: spent,
             limits,
+            classifier: step_classifier,
         },
     })
 }
@@ -1155,6 +1171,7 @@ fn low_no_sticky(plan: LowNoSticky<'_>) -> Turn {
             trimmed_from_tokens,
             spent_micros: plan.spent_micros,
             limits: plan.limits,
+            classifier: None,
         },
     })
 }
@@ -1199,6 +1216,7 @@ fn session_plan_budget(plan: SessionPlanBudget<'_>) -> RoutePlan {
         trimmed_from_tokens: None,
         spent_micros: plan.spent,
         limits: plan.limits.clone(),
+        classifier: None,
     };
     clamp_plan(&mut ceiled, plan.tiers);
     ceiled

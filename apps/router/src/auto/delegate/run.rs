@@ -146,6 +146,7 @@ pub async fn route(
         price_source: None,
         upstream_id: None,
         spent_after_usd: spent_after.map(crate::auto::micros_usd),
+        classifier: None,
         route: Some(RouteRecord {
             choice: chosen.id().to_string(),
             band: verdict.band.as_str(),

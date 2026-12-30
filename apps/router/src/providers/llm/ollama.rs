@@ -371,6 +371,7 @@ fn record_ollama_call(
             upstream_id: None,
             spent_after_usd: spent_after.map(crate::auto::micros_usd),
             route: None,
+            classifier: None,
         };
         auto.record_call_persisted(
             &obs.history,

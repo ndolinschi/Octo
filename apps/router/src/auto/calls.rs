@@ -6,6 +6,17 @@ use serde::Serialize;
 
 const CALL_STORE_CAP: usize = 4096;
 
+/// Who classified this autoroute step (messages/chat main chain).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ClassifierRecord {
+    /// `jev`, `local_model`, or `fallback`.
+    pub source: String,
+    /// Upstream model id (`typesafe/jev-1.13`, `onnx:v7`, …) or `fallback`.
+    pub model: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fallback_reason: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct CallRow {
     pub model: String,
@@ -36,6 +47,8 @@ pub struct CallRow {
     pub spent_after_usd: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub route: Option<RouteRecord>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub classifier: Option<ClassifierRecord>,
 }
 
 pub fn micros_usd(micros: u64) -> f64 {

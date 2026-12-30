@@ -331,6 +331,7 @@ impl Capture {
                     upstream_id: generation_id_for_row,
                     spent_after_usd: spent_after.map(crate::auto::micros_usd),
                     route: None,
+                    classifier: self.observe.classifier.clone(),
                 };
                 let key = self.observe.budget_key.clone().or_else(|| {
                     self.observe
@@ -773,6 +774,7 @@ mod tests {
             on_response: None,
             request_id: None,
             budget_key: Some("proj-long".to_string()),
+            classifier: None,
         };
         let capture = Capture::from_request(observe, &parts, &req_bytes, RequestHints::default());
 

@@ -160,7 +160,6 @@
 2. **Оговорка по кэшу учителя `v10c` (попытки 5–6):** на `llmrouterbench` доля `v9b` (Qwen3-0.6B) составляет лишь ~2.0%, остальные 98% — температурно-калиброванный ансамбль v7+v8.
 3. **Разметка `exec_mode`:** на `test_id` и `test_ood` истинные метки `exec_mode` отсутствуют; качество головы `exec_mode` измерено на `orchestration_eval_60`.
 4. **Доступ к весам в Google Drive:** файлы весов лежат в приватном Google Drive владельца проекта (не публичные, ID в репозитории не публикуются). Скрипт `packages/mcp/scripts/fetch_router_weights.sh` по умолчанию проверяет SHA-256 локальной директории (`OCTO_ML_MODELS_DIR`), а скачивание с Drive поддерживает через `--from-drive` при наличии `GDRIVE_ACCESS_TOKEN` и ID файлов в переменных `OCTO_ROUTER_DRIVE_ID_*`.
-5. **Интеграция в `apps/router`:** ONNX-инференс и parity с MCP переносятся в ветке `feat/router-stage2` (см. `docs/models/README.md`); отчёт описывает эпоху MCP-only.
 
 ---
 

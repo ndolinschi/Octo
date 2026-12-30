@@ -2,7 +2,7 @@ use axum::body::Bytes;
 
 use super::routing::RouteMeta;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Forward {
     pub body: Bytes,
     pub served_model: Option<String>,
@@ -67,7 +67,7 @@ impl ModelAction for Compact {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Turn {
     Forward(Forward),
     Compact(Compact),

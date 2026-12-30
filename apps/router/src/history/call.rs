@@ -28,6 +28,7 @@ pub struct CallObserve {
     pub on_response: Option<ResponseHook>,
     pub request_id: Option<String>,
     pub budget_key: Option<String>,
+    pub classifier: Option<crate::auto::ClassifierRecord>,
 }
 
 pub struct DecisionRow {

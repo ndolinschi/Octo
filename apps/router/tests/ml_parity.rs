@@ -18,6 +18,16 @@ fn env_path(name: &str) -> Option<String> {
     env::var(name).ok().filter(|s| !s.trim().is_empty())
 }
 
+fn is_parity_meta_row(row: &serde_json::Value) -> bool {
+    row.get("_parity_meta")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false)
+        || row
+            .get("__parity_meta__")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false)
+}
+
 fn max_abs(a: &[f64], b: &[f64]) -> f64 {
     a.iter()
         .zip(b.iter())
@@ -34,6 +44,7 @@ struct ParitySummary {
     max_abs_el: f64,
     max_abs_eml: f64,
     max_abs_prob: f64,
+    logit_tolerance_failures: u64,
     failures: u64,
     repeats_per_row: u64,
 }
@@ -61,6 +72,10 @@ async fn val_parity_reference_onnx() {
         );
     }
 
+    let expected_rows: usize = env::var("OCTO_ML_PARITY_EXPECTED_ROWS")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(200);
     let repeats: u64 = env::var("OCTO_ML_PARITY_REPEATS")
         .ok()
         .and_then(|s| s.parse().ok())
@@ -82,7 +97,7 @@ async fn val_parity_reference_onnx() {
             continue;
         }
         let row: serde_json::Value = serde_json::from_str(trimmed).expect("json line");
-        if row.get("_parity_meta").and_then(serde_json::Value::as_bool) == Some(true) {
+        if is_parity_meta_row(&row) {
             continue;
         }
         summary.rows += 1;
@@ -106,18 +121,12 @@ async fn val_parity_reference_onnx() {
                 meta.model_used,
                 meta.fallback_reason
             );
-            summary.max_abs_tl = summary
-                .max_abs_tl
-                .max(max_abs(&out.tier_logits, &f64_slice(&ref_tl)));
+            summary.max_abs_tl = summary.max_abs_tl.max(max_abs(&out.tier_logits, &ref_tl));
             summary.max_abs_dp = summary
                 .max_abs_dp
                 .max(max_abs(&out.delta_probs, &f64_slice2(&ref_dp)));
-            summary.max_abs_el = summary
-                .max_abs_el
-                .max(max_abs(&out.effort_logits, &f64_slice(&ref_el)));
-            summary.max_abs_eml = summary
-                .max_abs_eml
-                .max(max_abs(&out.exec_logits, &f64_slice(&ref_eml)));
+            summary.max_abs_el = summary.max_abs_el.max(max_abs(&out.effort_logits, &ref_el));
+            summary.max_abs_eml = summary.max_abs_eml.max(max_abs(&out.exec_logits, &ref_eml));
             let probs = blend_probs(&out.tier_logits, &out.delta_probs, &cfg.temperatures);
             let ref_probs = blend_probs(&f64_arr3(&ref_tl), &f64_arr2(&ref_dp), &cfg.temperatures);
             summary.max_abs_prob = summary.max_abs_prob.max(max_abs(&probs, &ref_probs));
@@ -133,21 +142,29 @@ async fn val_parity_reference_onnx() {
                 || summary.max_abs_eml > TOL
                 || summary.max_abs_prob > TOL
             {
-                summary.failures += 1;
+                summary.logit_tolerance_failures += 1;
             }
         }
     }
 
-    let out_path = env::var("OCTO_ML_PARITY_SUMMARY_OUT")
-        .unwrap_or_else(|_| "/opt/cursor/artifacts/stage2/parity_summary.json".to_string());
-    if let Some(parent) = PathBuf::from(&out_path).parent() {
-        let _ = std::fs::create_dir_all(parent);
+    assert_eq!(
+        summary.rows,
+        expected_rows,
+        "expected {expected_rows} data rows in {}",
+        parity_path.display()
+    );
+
+    if let Some(out_path) = env_path("OCTO_ML_PARITY_SUMMARY_OUT") {
+        let out_path = PathBuf::from(out_path);
+        if let Some(parent) = out_path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        std::fs::write(
+            &out_path,
+            serde_json::to_string_pretty(&summary).expect("json"),
+        )
+        .expect("write parity summary");
     }
-    std::fs::write(
-        &out_path,
-        serde_json::to_string_pretty(&summary).expect("json"),
-    )
-    .expect("write parity summary");
 
     assert_eq!(
         summary.tier_mismatches, 0,
@@ -175,10 +192,6 @@ fn parse_tier_index(value: &serde_json::Value) -> u8 {
         return n as u8;
     }
     panic!("tier field must be a number or low|mid|high");
-}
-
-fn f64_slice(v: &[f64]) -> Vec<f64> {
-    v.to_vec()
 }
 
 fn f64_slice2(v: &[f64]) -> Vec<f64> {

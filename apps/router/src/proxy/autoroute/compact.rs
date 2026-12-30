@@ -230,6 +230,7 @@ fn record(plan: RecordPlan<'_>) -> Recorded {
         upstream_id: generation_id.clone(),
         spent_after_usd: spent_after.map(crate::auto::micros_usd),
         route: None,
+        classifier: None,
     };
     plan.state.auto.record_call_persisted(
         &plan.state.history,

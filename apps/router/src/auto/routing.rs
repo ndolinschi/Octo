@@ -16,13 +16,14 @@ pub fn rerouting_from_tiers(tier_before: &str, tier_after: &str) -> i64 {
     i64::from(tier_before != tier_after)
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct RouteMeta {
     pub tier_before: String,
     pub tier_after: String,
     pub trigger: String,
     pub stripped: Option<String>,
     pub decided_tier: Option<String>,
+    pub classifier: Option<super::calls::ClassifierRecord>,
 }
 
 impl RouteMeta {
@@ -33,6 +34,7 @@ impl RouteMeta {
             trigger: "housekeeping".to_string(),
             stripped: None,
             decided_tier: None,
+            classifier: None,
         }
     }
 
@@ -43,7 +45,13 @@ impl RouteMeta {
             trigger: normalize_trigger(reason),
             stripped: None,
             decided_tier: None,
+            classifier: None,
         }
+    }
+
+    pub fn with_classifier(mut self, classifier: Option<super::calls::ClassifierRecord>) -> Self {
+        self.classifier = classifier;
+        self
     }
 
     /// Records the tier the router decided when the price rule served a cheaper tier above it.

@@ -6,6 +6,7 @@ use serde_json::Value;
 use crate::history::{DecisionRow, History};
 
 use super::super::body;
+use super::super::calls::ClassifierRecord;
 use super::super::catalog::Tiers;
 use super::super::jev;
 use super::super::ml_composition;
@@ -41,6 +42,7 @@ pub(super) struct ClassifiedPick {
     pub complexity: jev::Complexity,
     pub model: String,
     pub tools: Vec<String>,
+    pub classifier: ClassifierRecord,
 }
 
 pub(super) async fn fresh(
@@ -128,6 +130,11 @@ pub(super) async fn turn(plan: ClassifyTurn<'_>) -> Option<ClassifiedPick> {
         complexity,
         model,
         tools,
+        classifier: ClassifierRecord {
+            source: "jev".to_string(),
+            model: "typesafe/jev-1.13".to_string(),
+            fallback_reason: None,
+        },
     })
 }
 
@@ -227,11 +234,27 @@ async fn ml_classify(
         1 => jev::Complexity::Mid,
         _ => jev::Complexity::High,
     };
-    let model = plan.ctx.tiers.pick(complexity, plan.preferred);
+    let served_model = plan.ctx.tiers.pick(complexity, plan.preferred);
+    let (source, decision_model, fallback_reason) = if l1.model_used.starts_with("onnx:") {
+        ("local_model", l1.model_used.clone(), None)
+    } else {
+        (
+            "fallback",
+            "fallback".to_string(),
+            l1.fallback_reason
+                .clone()
+                .or(Some("local_model_unavailable".to_string())),
+        )
+    };
+    let classifier = ClassifierRecord {
+        source: source.to_string(),
+        model: decision_model.clone(),
+        fallback_reason: fallback_reason.clone(),
+    };
     plan.ctx.history.record_decision(DecisionRow {
         session_id: plan.ctx.session_id.clone(),
         purpose: plan.purpose.to_string(),
-        model: l1.model_used.clone(),
+        model: decision_model,
         status: 200,
         latency_ms: 0,
         user_text: body::cap_decision_text(&classifier_text),
@@ -245,10 +268,9 @@ async fn ml_classify(
             jev::Complexity::Mid => "mid",
             jev::Complexity::High => "high",
         }),
-        choice_rule: l1
-            .fallback_reason
+        choice_rule: fallback_reason
             .clone()
-            .unwrap_or_else(|| "ml_router".to_string()),
+            .unwrap_or_else(|| "local_model".to_string()),
         missing_tools: None,
         request_payload: String::new(),
         response_payload: String::new(),
@@ -266,8 +288,9 @@ async fn ml_classify(
     });
     Some(ClassifiedPick {
         complexity,
-        model,
+        model: served_model,
         tools,
+        classifier,
     })
 }
 
