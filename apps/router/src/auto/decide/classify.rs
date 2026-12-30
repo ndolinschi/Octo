@@ -134,6 +134,7 @@ pub(super) async fn turn(plan: ClassifyTurn<'_>) -> Option<ClassifiedPick> {
             source: "jev".to_string(),
             model: "typesafe/jev-1.13".to_string(),
             fallback_reason: None,
+            applied: false,
         },
     })
 }
@@ -250,6 +251,7 @@ async fn ml_classify(
         source: source.to_string(),
         model: decision_model.clone(),
         fallback_reason: fallback_reason.clone(),
+        applied: false,
     };
     plan.ctx.history.record_decision(DecisionRow {
         session_id: plan.ctx.session_id.clone(),

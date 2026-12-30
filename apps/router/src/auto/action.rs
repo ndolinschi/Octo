@@ -67,6 +67,7 @@ impl ModelAction for Compact {
     }
 }
 
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq)]
 pub enum Turn {
     Forward(Forward),

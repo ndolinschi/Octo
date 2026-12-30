@@ -51,9 +51,42 @@ fn clone_load_error(err: &OnnxLoadError) -> OnnxLoadError {
     }
 }
 
+fn ort_dylib_search_paths() -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let file_name = format!(
+        "{}onnxruntime{}",
+        std::env::consts::DLL_PREFIX,
+        std::env::consts::DLL_SUFFIX
+    );
+    if let Ok(exe) = env::current_exe() {
+        if let Some(parent) = exe.parent() {
+            out.push(parent.join(&file_name));
+        }
+    }
+    for candidate in [
+        "/usr/lib/x86_64-linux-gnu/libonnxruntime.so",
+        "/usr/lib/libonnxruntime.so",
+    ] {
+        out.push(PathBuf::from(candidate));
+    }
+    out
+}
+
+fn discover_ort_dylib() -> Option<PathBuf> {
+    if env::var("OCTO_ML_SKIP_ORT_DISCOVER")
+        .ok()
+        .is_some_and(|v| v.trim() == "1")
+    {
+        return None;
+    }
+    ort_dylib_search_paths()
+        .into_iter()
+        .find(|path| path.is_file())
+}
+
 fn try_create_ort_environment() -> Result<Arc<Environment>, OnnxLoadError> {
     // Load the dylib before any other `ort` API call: `GlobalThreadPoolOptions` triggers `ort::api()`,
-    // which would panic on a bad `ORT_DYLIB_PATH` instead of returning an error.
+    // which would panic on a bad/missing dylib instead of returning an error.
     let builder = match env::var("ORT_DYLIB_PATH") {
         Ok(raw) if !raw.trim().is_empty() => {
             let path = Path::new(raw.trim());
@@ -62,7 +95,10 @@ fn try_create_ort_environment() -> Result<Arc<Environment>, OnnxLoadError> {
             }
             ort::init_from(path).map_err(OnnxLoadError::OrtDylibLoadFailed)?
         }
-        _ => ort::init(),
+        _ => {
+            let path = discover_ort_dylib().ok_or(OnnxLoadError::OrtDylibMissing)?;
+            ort::init_from(&path).map_err(OnnxLoadError::OrtDylibLoadFailed)?
+        }
     };
     let pool = GlobalThreadPoolOptions::default()
         .with_intra_threads(1)

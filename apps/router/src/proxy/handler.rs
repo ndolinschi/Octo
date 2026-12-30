@@ -47,6 +47,7 @@ async fn forward_chat(
         request_id: None,
         budget_key: None,
         classifier: None,
+        decided_by: None,
     });
     if forward {
         state
@@ -119,6 +120,7 @@ async fn forward_messages(
         request_id: None,
         budget_key: None,
         classifier: None,
+        decided_by: None,
     });
     match provider {
         MessagesProvider::Claude => {
@@ -197,6 +199,7 @@ pub async fn decisions(
                 request_id: None,
                 budget_key: None,
                 classifier: None,
+                decided_by: None,
             }),
         )
         .await

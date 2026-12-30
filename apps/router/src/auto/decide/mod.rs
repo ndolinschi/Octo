@@ -33,6 +33,26 @@ use sticky::{apply as apply_sticky, cap_for_budget_with, StickyOutcome, StickyPl
 const SESSION_TTL: Duration = Duration::from_secs(60 * 60);
 const CATALOG_TTL: Duration = Duration::from_secs(10 * 60);
 const CLASSIFIER_FAILURE_REASON: &str = "classifier_failure";
+
+fn classifier_output_applied(reason: Option<&str>) -> bool {
+    matches!(reason, Some("classify" | "reclassify" | "tool_update"))
+}
+
+fn finalize_step_classifier(
+    mut classifier: Option<super::calls::ClassifierRecord>,
+    reason: &Option<String>,
+    step: super::ml_composition::StepClassifier,
+) -> (Option<super::calls::ClassifierRecord>, Option<String>) {
+    if let Some(row) = classifier.as_mut() {
+        row.applied = classifier_output_applied(reason.as_deref());
+    }
+    let decided_by = if step == super::ml_composition::StepClassifier::LocalModel {
+        Some(super::routing::normalize_trigger(reason.as_deref()))
+    } else {
+        None
+    };
+    (classifier, decided_by)
+}
 const COMPACT_NOT_APPLIED_REASON: &str = "compact_not_applied";
 
 #[derive(Clone)]
@@ -658,6 +678,7 @@ pub async fn decide_with(mut req: DecideRequest<'_>, hints: &Hints) -> Turn {
             spent_micros: spent,
             limits: limits.clone(),
             classifier: None,
+            decided_by: None,
         };
         clamp_plan(&mut plan, &req.auto.tiers);
         return route::run(RouteCtx {
@@ -821,6 +842,7 @@ pub async fn decide_with(mut req: DecideRequest<'_>, hints: &Hints) -> Turn {
                 spent_micros: spent,
                 limits: route_limits,
                 classifier: None,
+                decided_by: None,
             },
         });
     }
@@ -1030,6 +1052,7 @@ pub async fn decide_with(mut req: DecideRequest<'_>, hints: &Hints) -> Turn {
                 source: "fallback".to_string(),
                 model: "fallback".to_string(),
                 fallback_reason: Some(CLASSIFIER_FAILURE_REASON.to_string()),
+                applied: false,
             })
         });
     }
@@ -1058,6 +1081,8 @@ pub async fn decide_with(mut req: DecideRequest<'_>, hints: &Hints) -> Turn {
         .reason
         .or(classify_reason)
         .or_else(|| compact_event.map(str::to_string));
+    let (step_classifier, decided_by) =
+        finalize_step_classifier(step_classifier, &reason, req.step_classifier);
     route::run(RouteCtx {
         auto: req.auto,
         body: req.body,
@@ -1082,6 +1107,7 @@ pub async fn decide_with(mut req: DecideRequest<'_>, hints: &Hints) -> Turn {
             spent_micros: spent,
             limits,
             classifier: step_classifier,
+            decided_by,
         },
     })
 }
@@ -1172,6 +1198,7 @@ fn low_no_sticky(plan: LowNoSticky<'_>) -> Turn {
             spent_micros: plan.spent_micros,
             limits: plan.limits,
             classifier: None,
+            decided_by: None,
         },
     })
 }
@@ -1217,6 +1244,7 @@ fn session_plan_budget(plan: SessionPlanBudget<'_>) -> RoutePlan {
         spent_micros: plan.spent,
         limits: plan.limits.clone(),
         classifier: None,
+        decided_by: None,
     };
     clamp_plan(&mut ceiled, plan.tiers);
     ceiled

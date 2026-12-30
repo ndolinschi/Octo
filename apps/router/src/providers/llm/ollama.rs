@@ -372,6 +372,7 @@ fn record_ollama_call(
             spent_after_usd: spent_after.map(crate::auto::micros_usd),
             route: None,
             classifier: None,
+            decided_by: None,
         };
         auto.record_call_persisted(
             &obs.history,

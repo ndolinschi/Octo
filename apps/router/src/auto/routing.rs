@@ -24,6 +24,7 @@ pub struct RouteMeta {
     pub stripped: Option<String>,
     pub decided_tier: Option<String>,
     pub classifier: Option<super::calls::ClassifierRecord>,
+    pub decided_by: Option<String>,
 }
 
 impl RouteMeta {
@@ -35,6 +36,7 @@ impl RouteMeta {
             stripped: None,
             decided_tier: None,
             classifier: None,
+            decided_by: None,
         }
     }
 
@@ -46,11 +48,17 @@ impl RouteMeta {
             stripped: None,
             decided_tier: None,
             classifier: None,
+            decided_by: None,
         }
     }
 
     pub fn with_classifier(mut self, classifier: Option<super::calls::ClassifierRecord>) -> Self {
         self.classifier = classifier;
+        self
+    }
+
+    pub fn with_decided_by(mut self, decided_by: Option<String>) -> Self {
+        self.decided_by = decided_by;
         self
     }
 

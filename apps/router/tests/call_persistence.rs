@@ -421,6 +421,7 @@ fn row(model: &str, cost_usd: f64) -> CallRow {
             attempt: None,
         }),
         classifier: None,
+        decided_by: None,
     }
 }
 

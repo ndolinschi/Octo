@@ -83,6 +83,7 @@ fn sample_call_row() -> CallRow {
             attempt: None,
         }),
         classifier: None,
+        decided_by: None,
     }
 }
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # C5: harness -> router main chain (step_classifier=local_model) -> mock upstream; // pragma: allowlist secret
-# assert call history records local_model (not compose-only curl).
+# Assert a call whose tier was decided by local ONNX (trigger classify, classifier.applied).
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
 TMP=$(mktemp -d)
@@ -67,6 +67,7 @@ wait_http "http://127.0.0.1:$HP/health" "$WAIT"
 mkdir -p "$TMP/ws"
 PROJ=$(curl_h -fsS -X POST "http://127.0.0.1:$HP/v1/projects" -H 'content-type: application/json' \
   -d "{\"name\":\"ml-e2e\",\"max_depth\":1,\"folders\":[{\"path\":\"$TMP/ws\"}]}" | jget 'd["id"]')
+# [auto] spawns a sub-agent; ONNX classifies the task and can beat the orchestrator tier hint (trigger classify).
 curl_h -fsS -X POST "http://127.0.0.1:$HP/v1/projects/$PROJ/messages" -H 'content-type: application/json' \
   -d '{"text":"[auto] Fix unit tests in src/main.rs"}' >/dev/null
 end=$((SECONDS + WAIT * 2))
@@ -80,26 +81,44 @@ done
 
 python3 - "$TMP/history.sqlite" <<'PY'
 import json, sqlite3, sys
+
 db = sys.argv[1]
 conn = sqlite3.connect(db)
 rows = conn.execute(
-    "SELECT request_id, record FROM autoroute_calls ORDER BY seq DESC LIMIT 50"
+    "SELECT request_id, record FROM autoroute_calls ORDER BY seq ASC"
 ).fetchall()
+
+print("call_records_summary:")
+for rid, raw in rows:
+    rec = json.loads(raw)
+    clf = rec.get("classifier") or {}
+    print(
+        f"  {rid}: tier={rec.get('tier')} trigger={rec.get('trigger')} "
+        f"decided_by={rec.get('decided_by')} classifier="
+        f"{clf.get('source')} applied={clf.get('applied')} model={clf.get('model')}"
+    )
+
 hit = None
 for rid, raw in rows:
     rec = json.loads(raw)
     clf = rec.get("classifier") or {}
-    if clf.get("source") == "local_model":
-        hit = (rid, rec, clf)
-        break
+    if clf.get("source") != "local_model":
+        continue
+    if rec.get("trigger") != "classify":
+        continue
+    if clf.get("applied") is not True:
+        continue
+    hit = (rid, rec, clf)
+    break
+
 if not hit:
-  print("no local_model call in autoroute_calls; last records:", file=sys.stderr)
-  for rid, raw in rows[:5]:
-    print(rid, raw[:200], file=sys.stderr)
-  sys.exit(1)
+    print("no local_model classify+applied call in autoroute_calls", file=sys.stderr)
+    sys.exit(1)
+
 rid, rec, clf = hit
 assert clf.get("model", "").startswith("onnx:"), rec
 assert not clf.get("fallback_reason"), rec
+assert rec.get("decided_by") == "classify", rec
 print("request_id:", rid)
 print("call_record_classifier:", json.dumps(clf, ensure_ascii=False))
 print("call_row:", json.dumps(rec, ensure_ascii=False))

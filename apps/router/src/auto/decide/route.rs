@@ -87,6 +87,7 @@ pub(super) struct RoutePlan {
     pub spent_micros: u64,
     pub limits: super::Limits,
     pub classifier: Option<super::super::calls::ClassifierRecord>,
+    pub decided_by: Option<String>,
 }
 
 pub(super) struct RouteCtx<'a> {
@@ -385,7 +386,8 @@ pub(super) fn run(mut ctx: RouteCtx<'_>) -> Turn {
     let meta = RouteMeta::from_plan(tier_before, tier_after, plan.reason.as_deref())
         .with_stripped(&stripped)
         .with_decided_tier(served.decided_tier)
-        .with_classifier(plan.classifier.clone());
+        .with_classifier(plan.classifier.clone())
+        .with_decided_by(plan.decided_by.clone());
     encode_forward(&ctx.body, meta, plan.trimmed_from_tokens)
 }
 
@@ -427,7 +429,8 @@ fn finish_overflow(ctx: OverflowCtx<'_>) -> Turn {
         let meta = RouteMeta::from_plan(tier_before, tier_after, plan.reason.as_deref())
             .with_stripped(&ctx.stripped)
             .with_decided_tier(served.decided_tier)
-            .with_classifier(plan.classifier.clone());
+            .with_classifier(plan.classifier.clone())
+            .with_decided_by(plan.decided_by.clone());
         return encode_forward(&ctx.outgoing, meta, plan.trimmed_from_tokens);
     }
     if plan.persist {

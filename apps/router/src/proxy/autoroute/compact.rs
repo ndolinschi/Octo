@@ -231,6 +231,7 @@ fn record(plan: RecordPlan<'_>) -> Recorded {
         spent_after_usd: spent_after.map(crate::auto::micros_usd),
         route: None,
         classifier: None,
+        decided_by: None,
     };
     plan.state.auto.record_call_persisted(
         &plan.state.history,

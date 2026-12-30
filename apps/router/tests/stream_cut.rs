@@ -38,6 +38,7 @@ fn observe(history: &History, kind: CallKind) -> CallObserve {
         request_id: None,
         budget_key: None,
         classifier: None,
+        decided_by: None,
     }
 }
 
