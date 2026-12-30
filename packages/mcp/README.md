@@ -105,7 +105,20 @@ Set `OCTO_ML_ORT_X64QUANTPRECISION=0` to disable the extra session entry; **logi
 
 ## Model assets
 
-- **Download:** `node packages/mcp/scripts/download-router-assets.mjs --out ./models/v7` with `OCTO_ML_ONNX_URL` / `OCTO_ML_TOKENIZER_URL` or local `OCTO_ML_ONNX_SRC` / `OCTO_ML_TOKENIZER_SRC`. SHA-256 checks use `production_config_v7.json` merged with optional `config_patch.json` from Octo ML Bot.
+### Getting the weights
+
+Weights (ONNX int8, tokenizer, optional `config_patch.json`) are **not** in git. After you have a local copy of the **attempt_03** handoff tree:
+
+```bash
+packages/mcp/scripts/fetch_router_weights.sh /path/to/handoff
+# or: OCTO_ML_MODELS_DIR=/path/to/handoff packages/mcp/scripts/fetch_router_weights.sh
+```
+
+Default mode **verifies** SHA-256 of `octo_router_v7_int8.onnx`, `tokenizer/tokenizer.json`, and optional `tokenizer_config.json` against bundled `production_config_v7.json` (or hashes in `config_patch.json` when present). Use `--from-drive` to download into the same layout when maintainer-provided `OCTO_ROUTER_DRIVE_ID_*` env vars and `GDRIVE_ACCESS_TOKEN` (or shared Drive access via `gdown`) are set; Drive file IDs are not published in the repo.
+
+**`download-router-assets.mjs`** is for CI or public HTTP/local path installs: pass `OCTO_ML_ONNX_URL` / `OCTO_ML_TOKENIZER_URL` or `OCTO_ML_ONNX_SRC` / `OCTO_ML_TOKENIZER_SRC`, write `production_config.json` into `--out`, and verify against `production_config_v7.json`. Use the shell script when you already have the private handoff directory or Drive credentials; use the Node script when you have direct URLs or file copies.
+
+- **Download (HTTP/local):** `node packages/mcp/scripts/download-router-assets.mjs --out ./models/v7` with the env vars above.
 - **Parity reference dump (Python):** `pip install -r packages/mcp/scripts/requirements-parity.txt` then `packages/mcp/scripts/dump-val-parity-reference.py` (supports `tokenizers` 0.23.x and 1.x) writes `val_parity_200.jsonl` for the TypeScript parity test.
 
 Bundled `production_config_v7.json` pins **attempt_03** production values (`onnx_sha256` `ee1b7cfc…fcd1cf`, 34 217 214 bytes, calibrated `temperatures` / `presets`). Optional handoff `config_patch.json` still deep-merges on top. Parity reference rows ship as `val_parity_200.jsonl` beside the weights (not in git).
