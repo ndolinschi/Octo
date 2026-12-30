@@ -85,6 +85,53 @@ Set `OCTO_ML_ORT_X64QUANTPRECISION=0` to disable the extra session entry; **logi
 | `OCTO_ML_PARITY_JSONL` | Path to `val_parity_200.jsonl` for the gated parity integration test |
 | `OCTO_ML_PARITY_EXPECTED_ROWS` | Parity row count (default `200`) |
 | `OCTO_ML_PARITY_REPEATS` | Per-row sequential + concurrent inference repeats in parity test (default `3`) |
+| `OCTO_MCP_EVAL_MODES` | Set to `1` to allow **evaluation-only** `octo_compose_step` options (`l1_override`, `l2_mode`, `cache_switch_policy`, `cache_ttl_steps`). Disabled by default so production deployments cannot be fed synthetic L1 signals. When `OCTO_ROUTER_URL` is set, these options are **rejected** (not proxied). |
+
+## Stage D evaluation modes (`octo_compose_step`)
+
+Requires `OCTO_MCP_EVAL_MODES=1` when any eval-only field is present. Use a **fresh `session_id` per configuration**; pass `enable_layer2` / `enable_layer3` on the **first** step of each session (they are fixed at session creation).
+
+### Eval-only parameters
+
+| Parameter | Schema | Default | Purpose |
+| --- | --- | --- | --- |
+| `l1_override` | `{ tier: 0\|1\|2, effort?: 0\|1\|2, exec_mode?: 0\|1\|2, p_low?, p_mid?, p_high? }` | (omit) | Replace ONNX/heuristic L1 with a fixed signal. Response `l1_model_used` is `"override"` (never `onnx`). |
+| `l2_mode` | `"ladder"` \| `"passthrough"` \| `"ladder_no_model"` | `"ladder"` | `passthrough`: final tier/rung follow L1 with no ladder or circuit-breaker escalation. `ladder_no_model`: ladder uses `tier=0`, `effort=0`, `p_mid=1.0` so only difficulty telemetry raises the rung (`enable_layer2=false` is unchanged and still feeds model `p_mid`). |
+| `cache_switch_policy` | `"lose_on_switch"` \| `"keep_previous_within_ttl"` | `"lose_on_switch"` | Cache invalidation when the main tier changes. |
+| `cache_ttl_steps` | positive integer | `50` | For `keep_previous_within_ttl`: max **step index gap** between two steps on the same main tier while the prior tier’s KV prefix remains billable. TTL is measured in **simulated steps** (not wall-clock); each benchmark step advances `telemetry.step_idx` by 1. |
+
+### Response fields (always present)
+
+| Field | Description |
+| --- | --- |
+| `l1_probabilities` | `{ low, mid, high }` from the L1 signal (model or override). |
+| `main_step_cost_usd` | Main model call (0 when `use_subagent`). |
+| `l2_compaction_cost_usd` | L2 handoff summarization cost. |
+| `subagent_step_cost_usd` | Subagent path cost (`main_step_cost_usd` is 0). |
+| `l3_compaction_cost_usd` | L3 compaction cost (unchanged). |
+| `cache_source_tier` | Main tier index whose KV prefix was charged when `keep_previous_within_ttl` applies; `null` when fully cold. |
+
+`main_step_cost_usd + l2_compaction_cost_usd + subagent_step_cost_usd + l3_compaction_cost_usd === step_cost_usd`.
+
+### Eight stage D configurations (× two cache assumptions)
+
+Use one new `session_id` per row. Add `cache_switch_policy` per column below.
+
+| # | Configuration | First-step `octo_compose_step` arguments |
+| --- | --- | --- |
+| 1 | Always high | `l1_override: { tier: 2, effort: 2 }`, defaults for layers |
+| 2 | L1 only (no ladder) | `l2_mode: "passthrough"`, `enable_layer3: false` |
+| 3 | Context rules only (fixed tier) | `l1_override: { tier: 2, effort: 2 }`, `l2_mode: "passthrough"`, `enable_layer3: true` (fixed tier is high; record in `PLAN.md` if you use mid) |
+| 4 | Model + ladder | `enable_layer3: false`, `enable_layer2: true` (omit eval fields) |
+| 5 | All three layers | defaults (omit eval fields) |
+| 6 | Ladder without model | `l2_mode: "ladder_no_model"`, `enable_layer2: true` |
+| 7 | Ladder with difficulty labels (upper bound) | per-step `l1_override` from `true_difficulty` (easy→`{tier:0}`, mid→`{tier:1}`, hard→`{tier:2}`; set `effort` / probabilities in `PLAN.md`) |
+| 8 | Always mid + ladder | `l1_override: { tier: 1, effort: 1 }` |
+
+| Cache assumption | `cache_switch_policy` |
+| --- | --- |
+| Cache lost on any main-tier change | `"lose_on_switch"` (default) |
+| Prior tier cache kept within TTL | `"keep_previous_within_ttl"` (+ optional `cache_ttl_steps`) |
 
 ## MCP tools
 
