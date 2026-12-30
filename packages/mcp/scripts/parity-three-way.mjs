@@ -2,11 +2,16 @@
 /**
  * Three-way parity: Python val_parity_200.jsonl vs router HTTP compose/step vs @octo/mcp octo_route_request.
  *
+ * Phase `language` (default): router and MCP must make the same serve/fallback decision on every row.
+ * Phase `onnx200`: parity harness only — set OCTO_ML_PARITY_IGNORE_LANGUAGE=1 on router and MCP to
+ * compare ONNX inference on rows that would otherwise hit non_english_no_v8.
+ *
  * MCP rounds published probabilities with round4 (see src/engine/layer1.ts); tier agreement must be 100%;
  * blended probabilities vs reference tolerances: <= 1e-3 (router full precision, MCP compared after round4).
  *
  * Env: OCTO_ML_PARITY_JSONL, OCTO_ML_MODELS_DIR, OCTO_ROUTER_URL (e.g. http://127.0.0.1:8811),
- *      ORT_DYLIB_PATH (router), optional OCTO_ML_PARITY_SUMMARY_OUT
+ *      ORT_DYLIB_PATH (router), OCTO_ML_PARITY_PHASE=language|onnx200,
+ *      optional OCTO_ML_PARITY_SUMMARY_OUT
  */
 import fs from "node:fs";
 import { createRequire } from "node:module";
@@ -22,9 +27,7 @@ const MODELS_DIR = process.env.OCTO_ML_MODELS_DIR;
 const ROUTER_URL = process.env.OCTO_ROUTER_URL ?? "http://127.0.0.1:8811";
 const EXPECTED_ROWS = Number.parseInt(process.env.OCTO_ML_PARITY_EXPECTED_ROWS ?? "200", 10);
 const TOL = 1e-3;
-
-/** Both sides may skip ONNX comparison only for this paired fallback reason. */
-const ALLOWED_DUAL_FALLBACK = new Set(["non_english_no_v8"]);
+const PHASE = process.env.OCTO_ML_PARITY_PHASE ?? "language";
 
 function round4(n) {
   return Math.round(n * 1e4) / 1e4;
@@ -86,33 +89,14 @@ function onnxSide(modelUsed, fallbackReason) {
   return { onnx: false, reason: `not_onnx:${tag || "unknown"}` };
 }
 
-async function main() {
-  if (!PARITY_PATH || !MODELS_DIR) {
-    console.error("Set OCTO_ML_PARITY_JSONL and OCTO_ML_MODELS_DIR");
-    process.exit(2);
-  }
-  process.env.OCTO_ML_MODELS_DIR = MODELS_DIR;
-  const { StandaloneBackend } = await import(path.join(ROOT, "packages/mcp/dist/backend.js"));
-  const { loadConfigFromDir, presetThresholds, resolveVersionModelDir } = await import(
-    path.join(ROOT, "packages/mcp/dist/engine/config.js"),
-  );
-  const modelDir = resolveVersionModelDir(MODELS_DIR, "v7");
-  const cfg = loadConfigFromDir(modelDir);
-  const { tau_low: tauLow, tau_mid: tauMid } = presetThresholds(cfg, "quality_q97");
-  const backend = new StandaloneBackend();
-
-  const { meta, rows } = readJsonlWithMeta(PARITY_PATH);
-  if (rows.length !== EXPECTED_ROWS) {
-    throw new Error(`expected ${EXPECTED_ROWS} rows, got ${rows.length}`);
-  }
-
+async function runPhase(backend, cfg, rows, label) {
   const summary = {
+    phase: label,
     rows: rows.length,
     compared: 0,
-    skipped_dual_non_english: 0,
-    skipped_asymmetric_non_english: 0,
-    skipped_rows: [],
+    dual_fallback: 0,
     asymmetric_fallback_rows: [],
+    dual_fallback_rows: [],
     tier_mismatches_router: 0,
     tier_mismatches_mcp: 0,
     tier_mismatches_router_vs_mcp: 0,
@@ -195,37 +179,16 @@ async function main() {
     if (!routerSide.onnx && !mcpSide.onnx) {
       const rr = routerSide.reason;
       const mr = mcpSide.reason;
-      if (ALLOWED_DUAL_FALLBACK.has(rr) && ALLOWED_DUAL_FALLBACK.has(mr)) {
-        summary.skipped_dual_non_english += 1;
-        summary.skipped_rows.push({ row: i, router_reason: rr, mcp_reason: mr, kind: "dual_non_english" });
-        continue;
-      }
-      summary.asymmetric_fallback_rows.push({
+      summary.dual_fallback += 1;
+      summary.dual_fallback_rows.push({
         row: i,
-        router_model: rt.model_used,
         router_reason: rr,
-        mcp_model: mcp.model_used,
         mcp_reason: mr,
-        kind: "dual_fallback_not_allowed",
       });
-      console.error(
-        `row ${i}: both fell back but reasons not allowed: router=${rr} mcp=${mr}`,
-      );
-      summary.failures += 1;
-      continue;
-    }
-
-    const fallbackReason = routerSide.onnx ? mcpSide.reason : routerSide.reason;
-    if (fallbackReason && ALLOWED_DUAL_FALLBACK.has(fallbackReason)) {
-      summary.skipped_asymmetric_non_english += 1;
-      summary.skipped_rows.push({
-        row: i,
-        router_model: rt.model_used,
-        router_reason: routerSide.reason,
-        mcp_model: mcp.model_used,
-        mcp_reason: mcpSide.reason,
-        kind: "asymmetric_non_english_no_v8",
-      });
+      if (rr !== mr) {
+        console.error(`row ${i}: dual fallback reason mismatch router=${rr} mcp=${mr}`);
+        summary.failures += 1;
+      }
       continue;
     }
 
@@ -237,7 +200,6 @@ async function main() {
       mcp_model: mcp.model_used,
       mcp_reason: mcpSide.reason,
       mcp_onnx: mcpSide.onnx,
-      kind: "asymmetric_fallback",
     });
     console.error(
       `row ${i}: asymmetric fallback router_onnx=${routerSide.onnx} (${routerSide.reason}) mcp_onnx=${mcpSide.onnx} (${mcpSide.reason})`,
@@ -245,27 +207,30 @@ async function main() {
     summary.failures += 1;
   }
 
-  if (meta) console.error("parity meta:", JSON.stringify(meta));
-  console.error("three-way summary:", JSON.stringify(summary, null, 2));
-  const out = process.env.OCTO_ML_PARITY_SUMMARY_OUT;
-  if (out) fs.writeFileSync(out, JSON.stringify({ meta, summary }, null, 2));
+  return summary;
+}
 
+function assertPhase(summary, phaseExpectOnnx200) {
   const accounted =
-    summary.compared +
-    summary.skipped_dual_non_english +
-    summary.skipped_asymmetric_non_english +
-    summary.asymmetric_fallback_rows.length;
+    summary.compared + summary.dual_fallback + summary.asymmetric_fallback_rows.length;
   if (accounted !== EXPECTED_ROWS) {
     console.error(
-      `row count mismatch: compared=${summary.compared} skipped_dual=${summary.skipped_dual_non_english} bad=${summary.asymmetric_fallback_rows.length} expected=${EXPECTED_ROWS}`,
+      `row count mismatch [${summary.phase}]: compared=${summary.compared} dual=${summary.dual_fallback} asymmetric=${summary.asymmetric_fallback_rows.length} expected=${EXPECTED_ROWS}`,
     );
     process.exit(1);
   }
-  if (summary.compared === 0) {
-    console.error("compared === 0; refusing to pass (router could be all-fallback)");
+  if (summary.asymmetric_fallback_rows.length > 0) {
     process.exit(1);
   }
-  if (summary.asymmetric_fallback_rows.length > 0) {
+  if (phaseExpectOnnx200) {
+    if (summary.compared !== EXPECTED_ROWS) {
+      console.error(
+        `[${summary.phase}] expected ${EXPECTED_ROWS} ONNX rows, compared=${summary.compared} dual_fallback=${summary.dual_fallback}`,
+      );
+      process.exit(1);
+    }
+  } else if (summary.compared === 0) {
+    console.error(`[${summary.phase}] compared === 0; refusing to pass`);
     process.exit(1);
   }
   if (summary.failures > 0 || summary.tier_mismatches_router > 0 || summary.tier_mismatches_mcp > 0) {
@@ -274,11 +239,50 @@ async function main() {
   if (summary.max_abs_prob_router > TOL || summary.max_abs_prob_mcp_round4 > TOL) {
     process.exit(1);
   }
-  const skippedTotal =
-    summary.skipped_dual_non_english + summary.skipped_asymmetric_non_english;
-  if (skippedTotal > 0) {
+}
+
+async function main() {
+  if (!PARITY_PATH || !MODELS_DIR) {
+    console.error("Set OCTO_ML_PARITY_JSONL and OCTO_ML_MODELS_DIR");
+    process.exit(2);
+  }
+  process.env.OCTO_ML_MODELS_DIR = MODELS_DIR;
+  if (PHASE === "onnx200") {
+    process.env.OCTO_ML_PARITY_IGNORE_LANGUAGE = "1";
+  } else if (PHASE !== "language") {
+    console.error(`Unknown OCTO_ML_PARITY_PHASE=${PHASE} (language|onnx200)`);
+    process.exit(2);
+  }
+
+  const { StandaloneBackend } = await import(path.join(ROOT, "packages/mcp/dist/backend.js"));
+  const { loadConfigFromDir, presetThresholds, resolveVersionModelDir } = await import(
+    path.join(ROOT, "packages/mcp/dist/engine/config.js"),
+  );
+  const modelDir = resolveVersionModelDir(MODELS_DIR, "v7");
+  const cfg = loadConfigFromDir(modelDir);
+  void presetThresholds(cfg, "quality_q97");
+  const backend = new StandaloneBackend();
+
+  const { meta, rows } = readJsonlWithMeta(PARITY_PATH);
+  if (rows.length !== EXPECTED_ROWS) {
+    throw new Error(`expected ${EXPECTED_ROWS} rows, got ${rows.length}`);
+  }
+
+  const label =
+    PHASE === "onnx200"
+      ? "onnx_inference_parity_200_rows_language_bypass"
+      : "language_gate_decision_parity_200_rows";
+
+  const summary = await runPhase(backend, cfg, rows, label);
+  if (meta) console.error("parity meta:", JSON.stringify(meta));
+  console.error("three-way summary:", JSON.stringify(summary, null, 2));
+  const out = process.env.OCTO_ML_PARITY_SUMMARY_OUT;
+  if (out) fs.writeFileSync(out, JSON.stringify({ meta, summary }, null, 2));
+
+  assertPhase(summary, PHASE === "onnx200");
+  if (PHASE === "language") {
     console.error(
-      `note: ${skippedTotal} row(s) skipped for non_english_no_v8 (dual=${summary.skipped_dual_non_english} asymmetric=${summary.skipped_asymmetric_non_english}); compared ${summary.compared} ONNX rows`,
+      `language gate OK: compared=${summary.compared} dual_fallback=${summary.dual_fallback} (reason-matched)`,
     );
   }
 }

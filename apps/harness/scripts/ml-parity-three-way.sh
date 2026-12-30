@@ -32,12 +32,25 @@ sed -i "s|^bind_addr = .*|bind_addr = \"127.0.0.1:$RP\"|" "$TMP/config/server.to
 sed -i "s|^v7_model_dir = .*|v7_model_dir = \"$OCTO_ML_MODELS_DIR\"|" "$TMP/config/autoroute.toml"
 sed -i 's|^cascade_mode = .*|cascade_mode = "eval_lift"|' "$TMP/config/autoroute.toml"
 
-OCTO_CONFIG="$TMP/config" "$ROOT/target/debug/octo" >"$TMP/router.log" 2>&1 & PIDS+=($!)
-wait_http "http://127.0.0.1:$RP/health" "$WAIT"
+start_router() {
+  OCTO_CONFIG="$TMP/config" "$@" "$ROOT/target/debug/octo" >"$TMP/router.log" 2>&1 &
+  PIDS+=($!)
+  wait_http "http://127.0.0.1:$RP/health" "$WAIT"
+}
 
 export OCTO_ROUTER_URL="http://127.0.0.1:$RP"
 export OCTO_ML_PARITY_EXPECTED_ROWS="${OCTO_ML_PARITY_EXPECTED_ROWS:-200}"
-export OCTO_ML_PARITY_SUMMARY_OUT="${OCTO_ML_PARITY_SUMMARY_OUT:-$TMP/three-way-summary.json}"
 
+start_router env
+export OCTO_ML_PARITY_PHASE=language
+export OCTO_ML_PARITY_SUMMARY_OUT="${OCTO_ML_PARITY_SUMMARY_OUT:-$TMP/three-way-summary-language.json}"
 node "$ROOT/packages/mcp/scripts/parity-three-way.mjs" 2>&1 | tee "$OUT_LOG"
+
+for p in "${PIDS[@]:-}"; do kill "$p" 2>/dev/null || true; done
+PIDS=()
+start_router env OCTO_ML_PARITY_IGNORE_LANGUAGE=1
+export OCTO_ML_PARITY_PHASE=onnx200
+export OCTO_ML_PARITY_SUMMARY_OUT="${OCTO_ML_PARITY_SUMMARY_ONNX_OUT:-$TMP/three-way-summary-onnx200.json}"
+node "$ROOT/packages/mcp/scripts/parity-three-way.mjs" 2>&1 | tee -a "$OUT_LOG"
+
 echo "ml-parity-three-way OK (log: $OUT_LOG)"

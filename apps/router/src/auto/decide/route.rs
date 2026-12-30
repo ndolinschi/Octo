@@ -7,7 +7,8 @@ use super::super::action::{Compact, Forward, Turn};
 use super::super::body::{self, compaction_body, ShapeInPlacePlan};
 use super::super::catalog::{self, CachedCatalog, LargerFitCached, RequestShape, Tiers};
 use super::super::metrics::{self, context_estimate};
-use super::super::routing::RouteMeta;
+use super::super::ml_composition::StepClassifier;
+use super::super::routing::{self, RouteMeta};
 use super::super::session::SessionChoice;
 use super::models::counted_bytes;
 use super::sticky::{cap_for_budget_with, StickyOutcome};
@@ -463,6 +464,7 @@ pub(super) struct Passthrough<'a> {
     pub auto: &'a Auto,
     pub body: Value,
     pub catalog: Option<&'a CachedCatalog>,
+    pub step_classifier: StepClassifier,
 }
 
 pub(super) fn passthrough(mut plan: Passthrough<'_>) -> Turn {
@@ -480,7 +482,12 @@ pub(super) fn passthrough(mut plan: Passthrough<'_>) -> Turn {
         &plan.auto.tiers,
     );
     let meta = RouteMeta::from_plan("unset".to_string(), "unset".to_string(), None)
-        .with_stripped(&stripped);
+        .with_stripped(&stripped)
+        .with_decided_by(routing::local_model_decided_by(
+            plan.step_classifier,
+            None,
+            "client_passthrough",
+        ));
     encode_forward(&plan.body, meta, None)
 }
 
@@ -521,6 +528,7 @@ pub(super) fn repeat_compact(plan: RepeatCompact<'_>) -> Turn {
                 auto: plan.auto,
                 body: plan.body,
                 catalog: plan.catalog,
+                step_classifier: StepClassifier::Jev,
             })
         }
     }

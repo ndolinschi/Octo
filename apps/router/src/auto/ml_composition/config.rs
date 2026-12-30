@@ -36,6 +36,8 @@ pub struct MlCompositionSettings {
     pub v8_model_dir: String,
     pub active_en_router: String,
     pub cascade_mode: CascadeMode,
+    /// Overrides cascade for `step_classifier = local_model` only; compose/session keeps `cascade_mode`.
+    pub classifier_cascade_mode: Option<CascadeMode>,
     pub preset: String,
     pub sidecar_url: String,
     pub classifier_weights_path: String,
@@ -55,6 +57,7 @@ impl Default for MlCompositionSettings {
             v8_model_dir: String::new(),
             active_en_router: "v7".to_string(),
             cascade_mode: CascadeMode::UnifiedStrict,
+            classifier_cascade_mode: None,
             preset: "quality_q97".to_string(),
             sidecar_url: String::new(),
             classifier_weights_path: String::new(),

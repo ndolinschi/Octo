@@ -1,3 +1,19 @@
+pub fn local_model_decided_by(
+    step: super::ml_composition::StepClassifier,
+    reason: Option<&str>,
+    when_absent: &str,
+) -> Option<String> {
+    if step != super::ml_composition::StepClassifier::LocalModel {
+        return None;
+    }
+    let trigger = normalize_trigger(reason);
+    if trigger == "none" {
+        Some(when_absent.to_string())
+    } else {
+        Some(trigger)
+    }
+}
+
 pub fn normalize_trigger(reason: Option<&str>) -> String {
     let Some(reason) = reason else {
         return "none".to_string();

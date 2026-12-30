@@ -97,6 +97,10 @@ for rid, raw in rows:
         f"decided_by={rec.get('decided_by')} classifier="
         f"{clf.get('source')} applied={clf.get('applied')} model={clf.get('model')}"
     )
+    db = rec.get("decided_by")
+    if not db or db == "none":
+        print(f"decided_by missing on {rid}: {rec}", file=sys.stderr)
+        sys.exit(1)
 
 hit = None
 for rid, raw in rows:

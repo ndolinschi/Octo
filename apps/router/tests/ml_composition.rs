@@ -12,9 +12,9 @@ use octo::auto::ml_composition::{
     cascade_route, compaction_call_cost, compute_cliff_aware_cost_usd, context_rot_penalty,
     default_v7_config, detect_non_english, profile, validate_session_id, validate_sidecar_url,
     CascadeMode, CliffCostInput, CompactionConfig, EscalationLadderStateMachine,
-    FastMultinomialClassifier, HttpSidecarBackend, MlRouterBackend, MlRouterSignal, ModelConfig,
-    OctoHybridContextPolicy, SessionState, StepTelemetry, MAX_REMAINING_TURNS, MAX_SESSIONS,
-    SIDECAR_RESPONSE_MAX_BYTES,
+    FastMultinomialClassifier, HttpSidecarBackend, Layer1Router, MlCompositionSettings,
+    MlRouterBackend, MlRouterSignal, ModelConfig, OctoHybridContextPolicy, SessionState,
+    StepTelemetry, MAX_REMAINING_TURNS, MAX_SESSIONS, SIDECAR_RESPONSE_MAX_BYTES,
 };
 use octo::routes;
 use octo::state::AppState;
@@ -78,10 +78,58 @@ fn v7_v8_v9a_config_normalization() {
 #[test]
 fn unicode_language_switch() {
     let (en, _) = detect_non_english("Fix the unit tests in src/main.rs");
+    let (amedee, _) = detect_non_english(
+        "On what day, month, and year did Amédée Gibaud, a French chess master, die?",
+    );
+    assert!(!amedee);
     assert!(!en);
     let (cyr, hint) = detect_non_english("Исправь ошибку в модуле");
     assert!(cyr);
     assert_eq!(hint, "cyrillic");
+}
+
+#[test]
+fn classifier_cascade_mode_respects_override() {
+    let settings = MlCompositionSettings {
+        cascade_mode: CascadeMode::UnifiedStrict,
+        classifier_cascade_mode: Some(CascadeMode::UnifiedStrict),
+        ..Default::default()
+    };
+    let layer1 = Layer1Router::from_settings(&settings).expect("layer1");
+    let unified_tier = cascade_route([0.2, 0.5, 0.8], 0, 0.1, 0.5, settings.cascade_mode, "v7");
+    let classifier_tier = cascade_route(
+        [0.2, 0.5, 0.8],
+        0,
+        0.1,
+        0.5,
+        settings.classifier_cascade_mode.unwrap(),
+        "v7",
+    );
+    assert_eq!(classifier_tier, unified_tier);
+    let high_effort_low_prob = [0.9, 0.1, 0.05];
+    let unified_high = cascade_route(
+        high_effort_low_prob,
+        2,
+        0.5,
+        0.5,
+        CascadeMode::UnifiedStrict,
+        "v7",
+    );
+    let eval_lift_high = cascade_route(
+        high_effort_low_prob,
+        2,
+        0.5,
+        0.5,
+        CascadeMode::EvalLift,
+        "v7",
+    );
+    assert_ne!(unified_high, eval_lift_high);
+    let default_settings = MlCompositionSettings {
+        cascade_mode: CascadeMode::UnifiedStrict,
+        ..Default::default()
+    };
+    let _default_classifier = Layer1Router::from_settings(&default_settings).expect("layer1");
+    drop(layer1);
 }
 
 #[test]

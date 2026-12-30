@@ -361,6 +361,7 @@ pub struct Layer1Router {
     pub v9: Option<ModelConfig>,
     active_en: String,
     cascade: CascadeMode,
+    cascade_classifier: CascadeMode,
     ood: OodGateConfig,
     backend: Arc<dyn MlRouterBackend>,
 }
@@ -403,19 +404,45 @@ impl Layer1Router {
         } else {
             Arc::new(CalibratedFallbackBackend::with_reason("no_models_dir"))
         };
+        let cascade_classifier = settings.classifier_cascade_mode.unwrap_or_else(|| {
+            if v7.version == "v7" {
+                CascadeMode::EvalLift
+            } else {
+                settings.cascade_mode
+            }
+        });
         Ok(Self {
             v7,
             v8,
             v9,
             active_en: settings.active_en_router.clone(),
             cascade: settings.cascade_mode,
+            cascade_classifier,
             ood: settings.ood_gate.clone(),
             backend,
         })
     }
 
     pub async fn route(&self, prompt: &str) -> Layer1Output {
-        let (non_en, lang_hint) = detect_non_english(prompt);
+        self.route_with_cascade(prompt, self.cascade).await
+    }
+
+    /// Step classifier (`step_classifier = local_model`) uses thresholds calibrated for this cascade.
+    pub async fn route_for_step_classifier(&self, prompt: &str) -> Layer1Output {
+        self.route_with_cascade(prompt, self.cascade_classifier)
+            .await
+    }
+
+    async fn route_with_cascade(&self, prompt: &str, cascade: CascadeMode) -> Layer1Output {
+        let (non_en, lang_hint) = if std::env::var("OCTO_ML_PARITY_IGNORE_LANGUAGE")
+            .ok()
+            .as_deref()
+            == Some("1")
+        {
+            (false, "en")
+        } else {
+            detect_non_english(prompt)
+        };
         let config = if non_en {
             self.v8.as_ref().unwrap_or(&self.v7)
         } else if self.active_en == "v9a" || self.active_en == "v9b" {
@@ -438,7 +465,7 @@ impl Layer1Router {
             effort_idx,
             config.preset.tau_low,
             config.preset.tau_mid,
-            self.cascade,
+            cascade,
             &config.version,
         );
         if self.ood.enabled {

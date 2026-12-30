@@ -40,17 +40,21 @@ fn classifier_output_applied(reason: Option<&str>) -> bool {
 
 fn finalize_step_classifier(
     mut classifier: Option<super::calls::ClassifierRecord>,
-    reason: &Option<String>,
+    classify_reason: &Option<String>,
+    final_reason: &Option<String>,
     step: super::ml_composition::StepClassifier,
 ) -> (Option<super::calls::ClassifierRecord>, Option<String>) {
     if let Some(row) = classifier.as_mut() {
-        row.applied = classifier_output_applied(reason.as_deref());
+        let picked = classifier_output_applied(classify_reason.as_deref());
+        let final_applied = classifier_output_applied(final_reason.as_deref());
+        row.applied =
+            picked && (final_applied || classify_reason.as_deref() == final_reason.as_deref());
     }
-    let decided_by = if step == super::ml_composition::StepClassifier::LocalModel {
-        Some(super::routing::normalize_trigger(reason.as_deref()))
-    } else {
-        None
-    };
+    let decided_by = super::routing::local_model_decided_by(
+        step,
+        final_reason.as_deref().or(classify_reason.as_deref()),
+        "session_reuse",
+    );
     (classifier, decided_by)
 }
 const COMPACT_NOT_APPLIED_REASON: &str = "compact_not_applied";
@@ -678,7 +682,11 @@ pub async fn decide_with(mut req: DecideRequest<'_>, hints: &Hints) -> Turn {
             spent_micros: spent,
             limits: limits.clone(),
             classifier: None,
-            decided_by: None,
+            decided_by: super::routing::local_model_decided_by(
+                req.step_classifier,
+                Some("permission_check"),
+                "permission_check",
+            ),
         };
         clamp_plan(&mut plan, &req.auto.tiers);
         return route::run(RouteCtx {
@@ -709,6 +717,7 @@ pub async fn decide_with(mut req: DecideRequest<'_>, hints: &Hints) -> Turn {
             persist: false,
             spent_micros: spent,
             limits: limits.clone(),
+            step_classifier: req.step_classifier,
         });
     }
 
@@ -735,6 +744,7 @@ pub async fn decide_with(mut req: DecideRequest<'_>, hints: &Hints) -> Turn {
             persist: false,
             spent_micros: spent,
             limits: limits.clone(),
+            step_classifier: req.step_classifier,
         });
     }
 
@@ -842,7 +852,11 @@ pub async fn decide_with(mut req: DecideRequest<'_>, hints: &Hints) -> Turn {
                 spent_micros: spent,
                 limits: route_limits,
                 classifier: None,
-                decided_by: None,
+                decided_by: super::routing::local_model_decided_by(
+                    req.step_classifier,
+                    Some("hint"),
+                    "hint",
+                ),
             },
         });
     }
@@ -894,6 +908,7 @@ pub async fn decide_with(mut req: DecideRequest<'_>, hints: &Hints) -> Turn {
                 tiers: &req.auto.tiers,
                 shape: budget_shape,
                 limits: &limits,
+                step_classifier: req.step_classifier,
             }),
         });
     }
@@ -924,6 +939,7 @@ pub async fn decide_with(mut req: DecideRequest<'_>, hints: &Hints) -> Turn {
             persist,
             spent_micros: spent,
             limits: limits.clone(),
+            step_classifier: req.step_classifier,
         });
     }
 
@@ -974,6 +990,7 @@ pub async fn decide_with(mut req: DecideRequest<'_>, hints: &Hints) -> Turn {
                 auto: req.auto,
                 body: req.body,
                 catalog,
+                step_classifier: req.step_classifier,
             });
         }
         None
@@ -992,6 +1009,7 @@ pub async fn decide_with(mut req: DecideRequest<'_>, hints: &Hints) -> Turn {
                             auto: req.auto,
                             body: req.body,
                             catalog,
+                            step_classifier: req.step_classifier,
                         });
                     }
                 } else {
@@ -1077,12 +1095,17 @@ pub async fn decide_with(mut req: DecideRequest<'_>, hints: &Hints) -> Turn {
         budget_shape,
     );
     let previous_model = choice.as_ref().map(|row| row.model.clone());
+    let classify_reason_ref = classify_reason.clone();
     let reason = sticky
         .reason
         .or(classify_reason)
         .or_else(|| compact_event.map(str::to_string));
-    let (step_classifier, decided_by) =
-        finalize_step_classifier(step_classifier, &reason, req.step_classifier);
+    let (step_classifier, decided_by) = finalize_step_classifier(
+        step_classifier,
+        &classify_reason_ref,
+        &reason,
+        req.step_classifier,
+    );
     route::run(RouteCtx {
         auto: req.auto,
         body: req.body,
@@ -1147,6 +1170,7 @@ struct LowNoSticky<'a> {
     persist: bool,
     spent_micros: u64,
     limits: Limits,
+    step_classifier: super::ml_composition::StepClassifier,
 }
 
 fn low_no_sticky(plan: LowNoSticky<'_>) -> Turn {
@@ -1198,7 +1222,11 @@ fn low_no_sticky(plan: LowNoSticky<'_>) -> Turn {
             spent_micros: plan.spent_micros,
             limits: plan.limits,
             classifier: None,
-            decided_by: None,
+            decided_by: super::routing::local_model_decided_by(
+                plan.step_classifier,
+                Some(reason),
+                plan.reason_base,
+            ),
         },
     })
 }
@@ -1226,6 +1254,11 @@ fn session_plan_budget(plan: SessionPlanBudget<'_>) -> RoutePlan {
         plan.spent,
         plan.shape,
     );
+    let decided_by = super::routing::local_model_decided_by(
+        plan.step_classifier,
+        sticky.reason.as_deref(),
+        "session_reuse",
+    );
     let mut ceiled = RoutePlan {
         model: sticky.model,
         tools: plan.row.tools.clone(),
@@ -1244,7 +1277,7 @@ fn session_plan_budget(plan: SessionPlanBudget<'_>) -> RoutePlan {
         spent_micros: plan.spent,
         limits: plan.limits.clone(),
         classifier: None,
-        decided_by: None,
+        decided_by,
     };
     clamp_plan(&mut ceiled, plan.tiers);
     ceiled
@@ -1261,6 +1294,7 @@ struct SessionPlanBudget<'a> {
     tiers: &'a Tiers,
     shape: RequestShape,
     limits: &'a Limits,
+    step_classifier: super::ml_composition::StepClassifier,
 }
 
 fn band_complexity(band: &str) -> Complexity {

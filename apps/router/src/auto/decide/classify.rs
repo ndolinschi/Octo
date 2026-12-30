@@ -229,7 +229,11 @@ async fn ml_classify(
         None => user_text.to_string(),
     };
     let classifier_text = body::cap_classifier_text(&with_task);
-    let l1 = ml.engine.layer1.route(&classifier_text).await;
+    let l1 = ml
+        .engine
+        .layer1
+        .route_for_step_classifier(&classifier_text)
+        .await;
     let complexity = match l1.signal.tier {
         0 => jev::Complexity::Low,
         1 => jev::Complexity::Mid,

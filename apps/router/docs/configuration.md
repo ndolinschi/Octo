@@ -84,8 +84,9 @@ Build with `--features ml-onnx` to run the v7 ONNX router in-process (same casca
 | Key (`autoroute.toml` → `[autoroute.ml_composition]`) | Meaning |
 | --- | --- |
 | `v7_model_dir` | Directory with `octo_router_v7_int8.onnx`, `tokenizer/`, and `config_patch.json` or `production_config.json` |
-| `cascade_mode` | `eval_lift` (v7 default, matches MCP) or `unified_strict` |
-| `step_classifier` | `jev` (OpenRouter Decisions each step) or `local_model` (same ONNX signal as compose) |
+| `cascade_mode` | Tier cascade for **compose/session** routing: `unified_strict` (default in TOML) or `eval_lift` |
+| `classifier_cascade_mode` | Optional override for `step_classifier = local_model` only. When unset, v7 uses `eval_lift` (attempt_03 / MCP calibration) even if `cascade_mode` is `unified_strict`. Explicit value always wins. |
+| `step_classifier` | `jev` (OpenRouter Decisions each step) or `local_model` (v7 ONNX via `route_for_step_classifier`) |
 | `preset` | Threshold preset name, e.g. `quality_q97` |
 
 Integration test `tests/ml_parity.rs` (feature `ml-onnx`): set `OCTO_ML_MODELS_DIR`, `OCTO_ML_PARITY_JSONL`, and `ORT_DYLIB_PATH` before `cargo test -p octo --features ml-onnx --test ml_parity`.
