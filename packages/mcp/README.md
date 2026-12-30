@@ -54,12 +54,20 @@ ONNX Runtime defaults to **single-threaded sequential** execution (`intraOpNumTh
 | Setting | Role |
 | --- | --- |
 | `session.x64quantprecision=1` | Required for ≤1e-3 logit parity vs the Python reference on tested hardware |
-| `enableCpuMemArena: true` | Used with `x64quantprecision`; faster on the machine measured below |
+| `enableCpuMemArena: true` | Used with `x64quantprecision` |
 | `enableMemPattern: false` | Unchanged default |
 
-**Single-machine latency** (real v7 int8, `onnxruntime-node` 1.31.x, one CPU with AVX-512 VNNI + AMX, batch=1): with `x64quantprecision` and CPU mem arena on, mean **~68 ms** / p95 **~245 ms** per inference vs **~35 ms** / **~138 ms** without `x64quantprecision` (same machine; not a guarantee on other hosts).
+**`x64quantprecision` micro-benchmark (not MCP end-to-end):** On one machine (AVX-512 VNNI + AMX, attempt_02 v7 int8, `onnxruntime-node` 1.31.x), `createOnnxRunner().infer()` — tokenization + mutex + `session.run`, batch=1 — over 200 mixed-length val rows while other heavy jobs ran on the same box: mean **~68 ms** / p95 **~245 ms** with `x64quantprecision` on vs **~35 ms** / p95 **~138 ms** with it off (~2× slower). Noisy, not a clean bench.
 
-Set `OCTO_ML_ORT_X64QUANTPRECISION=0` to disable the extra session entry for lower latency; **logit parity vs `val_parity_200.jsonl` is not guaranteed** when it is off. Override thread count only with `OCTO_ML_ORT_THREADS` (parity not guaranteed when set).
+**Latency samples (Octo ML Bot, one machine, attempt_03 unless noted):**
+
+| What it measures | p50 | p95 |
+| --- | ---: | ---: |
+| MCP `octo_compose_step` end-to-end (~512-token step) | 75.6 ms | 107.7 ms |
+| MCP end-to-end (short request) | 5.1 ms | — |
+| Offline Python ORT `session.run` (512-token, batch=1) | 39.2 ms | — |
+
+Set `OCTO_ML_ORT_X64QUANTPRECISION=0` to disable the extra session entry; **logit parity vs `val_parity_200.jsonl` is not guaranteed** when it is off. Override thread count only with `OCTO_ML_ORT_THREADS` (parity not guaranteed when set).
 
 **Parity reference JSONL** must be produced with **batch size 1** — use [`scripts/dump-val-parity-reference.py`](./scripts/dump-val-parity-reference.py), which runs one row per `session.run`. Batching with padding changes dynamic int8 activation scales and will not match MCP inference.
 

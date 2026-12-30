@@ -28,6 +28,9 @@ describe("CPU DoS bounds", () => {
   it("schema rejects huge remaining turn estimates", () => {
     assert.throws(() => sessionStateSchema.parse({ ...baseState(), estimated_remaining_turns: 5000 }));
     assert.throws(() => remainingTurnsEstSchema.parse(2000));
+    assert.throws(() => remainingTurnsEstSchema.parse(1001));
+    assert.throws(() => remainingTurnsEstSchema.parse(-1));
+    assert.equal(remainingTurnsEstSchema.parse(0), 0);
   });
 });
 

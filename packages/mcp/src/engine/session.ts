@@ -126,7 +126,7 @@ export class UnifiedOctoSession {
           maskable_tool_tokens: Math.min(this.maskableToolTokens, this.toolOutputTokens, ctxBeforeL3),
           stale_turn_ratio: options.stale_turn_ratio ?? 0.1,
           topic_similarity_drop: options.topic_similarity_drop ?? 0.1,
-          estimated_remaining_turns: Math.max(1, options.remaining_turns_est ?? 12),
+          estimated_remaining_turns: options.remaining_turns_est ?? 12,
           cache_hit_streak: this.cacheHitStreak,
           upcoming_tool_tokens: options.upcoming_tool_tokens ?? 0,
           turns_since_last_action: this.turnsSinceL3Action,
