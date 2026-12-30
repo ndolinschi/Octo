@@ -29,7 +29,7 @@ echo "Verifying Tauri updater signature for $TAR_NAME"
 (
   cd apps/desktop/src-tauri
   cargo run --quiet --bin verify-updater-sig --release -- \
-    "$TAR_ABS" "$SIG_ABS" "$PUBKEY_ABS"
+    "$TAR_ABS" "$SIG_ABS" "$PUBKEY_ABS" "$VERSION"
 )
 
 node -e "

@@ -48,6 +48,7 @@ panic = "abort"
 strip = true
 
 [target.'cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))'.dependencies]
+base64 = "0.22"
 minisign-verify = "0.3.2"
 tauri-plugin-process = "2.4.0"
 tauri-plugin-updater = "2.14.1"
