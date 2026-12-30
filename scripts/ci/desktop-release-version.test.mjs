@@ -15,6 +15,12 @@ test("mainDesktopReleaseVersion rejects invalid input", () => {
   assert.throws(() => mainDesktopReleaseVersion({ baseVersion: "0.2.0", runNumber: 1, shortSha: "short" }));
 });
 
+test("release tags with +build metadata URL-encode for GitHub assets", () => {
+  const { tag } = mainDesktopReleaseVersion({ baseVersion: "0.2.0", runNumber: 9, shortSha: "abc1234" });
+  assert.equal(tag, "v0.2.9+abc1234");
+  assert.equal(encodeURIComponent(tag), "v0.2.9%2Babc1234");
+});
+
 test("isSemverNewer compares patch releases from CI", () => {
   assert.equal(isSemverNewer("0.2.43", "0.2.42"), true);
   assert.equal(isSemverNewer("0.2.42", "0.2.43"), false);

@@ -7,15 +7,11 @@ on:
     branches: [main]
     paths:
       - .github/workflows/desktop-macos-main-release.yml
-      - apps/desktop/**
-      - packages/ui/**
-      - scripts/build-sidecar.sh
-      - scripts/ci/**
-      - apps/harness/**
-      - apps/router/**
-      - apps/web/**
-      - Cargo.toml
-      - Cargo.lock
+      - scripts/ci/desktop-release-version.mjs
+      - scripts/ci/desktop-release-version.test.mjs
+      - scripts/ci/tauri-release-config.mjs
+      - scripts/ci/tauri-release-config.test.mjs
+      - scripts/ci/write-latest-json.mjs
   workflow_dispatch:
 
 permissions:
@@ -31,10 +27,12 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Install actionlint
+      - name: Install actionlint 1.7.12
         run: |
-          curl -sSfL https://raw.githubusercontent.com/rhysd/actionlint/main/scripts/download-actionlint.bash | bash
+          curl -sSfL -o actionlint.tgz "https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz"
+          tar xzf actionlint.tgz actionlint
           sudo mv actionlint /usr/local/bin/
+          actionlint -version
       - run: actionlint -color
 
   version-scheme:
@@ -49,13 +47,13 @@ jobs:
 
   build-macos:
     needs: [actionlint, version-scheme]
-    runs-on: macos-14
+    runs-on: macos-latest
     timeout-minutes: 50
     outputs:
       version: ${{ steps.meta.outputs.version }}
       tag: ${{ steps.meta.outputs.tag }}
-      updater: ${{ steps.meta.outputs.updater }}
-      apple_signing: ${{ steps.meta.outputs.apple_signing }}
+      updater: ${{ steps.signing.outputs.updater || 'false' }}
+      apple_signing: ${{ steps.signing.outputs.apple_signing || 'false' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -95,7 +93,14 @@ jobs:
           eval "$(node scripts/ci/desktop-release-version.mjs --from-repo --run "$GITHUB_RUN_NUMBER" --sha "$SHORT_SHA")"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          if [[ -n "${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}" && -n "${{ vars.TAURI_UPDATER_PUBKEY }}" ]]; then
+
+      - name: Detect signing and updater (main pushes only)
+        id: signing
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          if [[ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" && -n "${{ vars.TAURI_UPDATER_PUBKEY }}" ]]; then
             echo "updater=true" >> "$GITHUB_OUTPUT"
           else
             echo "updater=false" >> "$GITHUB_OUTPUT"
@@ -118,6 +123,7 @@ jobs:
           test -f apps/web/dist/index.html
 
       - name: Build Tauri config overlay
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
           VERSION: ${{ steps.meta.outputs.version }}
           TAURI_UPDATER_PUBKEY: ${{ vars.TAURI_UPDATER_PUBKEY }}
@@ -126,19 +132,27 @@ jobs:
           node scripts/ci/tauri-release-config.mjs --version "$VERSION" > tauri-release-config.json
           cat tauri-release-config.json
 
+      - name: Build Tauri config overlay (PR / unsigned)
+        if: github.event_name != 'push' || github.ref != 'refs/heads/main'
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          node scripts/ci/tauri-release-config.mjs --version "$VERSION" > tauri-release-config.json
+          cat tauri-release-config.json
+
       - name: Build macOS bundles (dmg + app)
         env:
           VERSION: ${{ steps.meta.outputs.version }}
           VITE_APP_VERSION: ${{ steps.meta.outputs.version }}
-          VITE_TAURI_UPDATER: ${{ steps.meta.outputs.updater == 'true' && '1' || '0' }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          VITE_TAURI_UPDATER: ${{ steps.signing.outputs.updater == 'true' && '1' || '0' }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
+          APPLE_CERTIFICATE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.APPLE_CERTIFICATE || '' }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.APPLE_CERTIFICATE_PASSWORD || '' }}
+          APPLE_SIGNING_IDENTITY: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.APPLE_SIGNING_IDENTITY || '' }}
+          APPLE_ID: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.APPLE_ID || '' }}
+          APPLE_PASSWORD: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.APPLE_PASSWORD || '' }}
+          APPLE_TEAM_ID: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.APPLE_TEAM_ID || '' }}
         run: |
           pnpm --filter @octo/desktop tauri build \
             --bundles dmg,app \
@@ -147,10 +161,10 @@ jobs:
       - name: Stage macOS release artifacts
         env:
           VERSION: ${{ steps.meta.outputs.version }}
-          UPDATER: ${{ steps.meta.outputs.updater }}
+          UPDATER: ${{ steps.signing.outputs.updater || 'false' }}
           TAG: ${{ steps.meta.outputs.tag }}
           REPO: ${{ github.repository }}
-          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_SIGNING_IDENTITY: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.APPLE_SIGNING_IDENTITY || '' }}
         run: |
           APP_PATH="$(find apps/desktop/src-tauri/target/release/bundle/macos -maxdepth 1 -name '*.app' -print -quit)"
           test -d "$APP_PATH"
@@ -171,7 +185,8 @@ jobs:
             TAR_NAME="Octo-${VERSION}-macos-aarch64.app.tar.gz"
             cp -f "$TAR_PATH" "release-artifacts/$TAR_NAME"
             cp -f "$SIG_PATH" "release-artifacts/${TAR_NAME}.sig"
-            ASSET_URL="https://github.com/${REPO}/releases/download/${TAG}/${TAR_NAME}"
+            TAG_URL="$(node -e 'console.log(encodeURIComponent(process.argv[1]))' "$TAG")"
+            ASSET_URL="https://github.com/${REPO}/releases/download/${TAG_URL}/${TAR_NAME}"
             node scripts/ci/write-latest-json.mjs \
               --version "$VERSION" \
               --sig "release-artifacts/${TAR_NAME}.sig" \

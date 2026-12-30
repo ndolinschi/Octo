@@ -120,7 +120,17 @@ pub fn run() {
         .setup(|app| {
             #[cfg(desktop)]
             {
-                app.handle().plugin(tauri_plugin_updater::Builder::new().build())?;
+                let updater_pubkey = app
+                    .config()
+                    .plugins
+                    .updater
+                    .as_ref()
+                    .map(|c| c.pubkey.as_str())
+                    .unwrap_or("");
+                if !updater_pubkey.is_empty() {
+                    app.handle()
+                        .plugin(tauri_plugin_updater::Builder::new().build())?;
+                }
                 app.handle().plugin(tauri_plugin_process::init())?;
             }
             let data_dir = app.path().app_data_dir()?.join("harness");

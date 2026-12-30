@@ -111,7 +111,7 @@ jobs:
 
   build-macos:
     # Produces an ad-hoc signed / unsigned .app bundle (no Apple Developer ID signing or notarization yet).
-    runs-on: macos-14
+    runs-on: macos-latest
     timeout-minutes: 45
     outputs:
       version: ${{ steps.meta.outputs.version }}
