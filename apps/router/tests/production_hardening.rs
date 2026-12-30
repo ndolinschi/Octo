@@ -512,6 +512,8 @@ async fn fetch_models_enforces_byte_limit_and_skips_non_openrouter_autofetch() {
             api_key: "sk-never-leak",
             body: json!({"model": "m", "messages": [{"role": "user", "content": "hi"}]}),
             allow_compact: false,
+            ml_composition: None,
+            step_classifier: octo::auto::ml_composition::StepClassifier::Jev,
         },
         &Hints::default(),
     )

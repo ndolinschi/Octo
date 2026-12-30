@@ -101,6 +101,8 @@ enable_layer3 = true
 cliff_tokens = 200000
 compact_summary_tokens = 6000
 load_v8 = true
+# Use the local ONNX router instead of the JEV Decisions classifier on each autoroute step.
+step_classifier = "jev"
 
 [autoroute.ml_composition.ood_gate]
 enabled = false

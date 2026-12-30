@@ -76,3 +76,16 @@ ANTHROPIC_BASE_URL=http://127.0.0.1:8080/autoroute
 ```
 
 See `config/claude-code.env.example` for a fuller template (statusline, model env, disable-thinking workarounds when needed).
+
+## ML composition (optional `ml-onnx`)
+
+Build with `--features ml-onnx` to run the v7 ONNX router in-process (same cascade as `@octo/mcp`, `eval_lift` by default). Runtime loads **ONNX Runtime 1.32.x** dynamically (`ORT_DYLIB_PATH` → `libonnxruntime.so.1.32.0`; pip `onnxruntime==1.32.0` works).
+
+| Key (`autoroute.toml` → `[autoroute.ml_composition]`) | Meaning |
+| --- | --- |
+| `v7_model_dir` | Directory with `octo_router_v7_int8.onnx`, `tokenizer/`, and `config_patch.json` or `production_config.json` |
+| `cascade_mode` | `eval_lift` (v7 default, matches MCP) or `unified_strict` |
+| `step_classifier` | `jev` (OpenRouter Decisions each step) or `local_model` (same ONNX signal as compose) |
+| `preset` | Threshold preset name, e.g. `quality_q97` |
+
+Integration test `tests/ml_parity.rs` (feature `ml-onnx`): set `OCTO_ML_MODELS_DIR`, `OCTO_ML_PARITY_JSONL`, and `ORT_DYLIB_PATH` before `cargo test -p octo --features ml-onnx --test ml_parity`.

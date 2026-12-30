@@ -526,6 +526,8 @@ pub struct DecideRequest<'a> {
     pub api_key: &'a str,
     pub body: Value,
     pub allow_compact: bool,
+    pub ml_composition: Option<&'a super::MlCompositionState>,
+    pub step_classifier: super::StepClassifier,
 }
 
 pub fn request_shape(body: &Value) -> RequestShape {
@@ -841,6 +843,8 @@ pub async fn decide_with(mut req: DecideRequest<'_>, hints: &Hints) -> Turn {
         tiers: &req.auto.tiers,
         current_tier,
         task: hints.task.as_deref(),
+        ml_composition: req.ml_composition,
+        step_classifier: req.step_classifier,
     };
 
     if let Some(row) = hold_without_classify(HoldWithoutClassify {

@@ -88,11 +88,40 @@ fn unicode_language_switch() {
 fn cascade_unified_strict_and_eval_lift() {
     let probs = [0.9, 0.2, 0.1];
     assert_eq!(
-        cascade_route(probs, 2, 0.5, 0.5, CascadeMode::UnifiedStrict),
+        cascade_route(probs, 2, 0.5, 0.5, CascadeMode::UnifiedStrict, "v7"),
         2
     );
-    let tier = cascade_route(probs, 0, 0.5, 0.5, CascadeMode::UnifiedStrict);
+    let tier = cascade_route(probs, 0, 0.5, 0.5, CascadeMode::UnifiedStrict, "v7");
     assert_eq!(tier, 0);
+
+    let high_effort_low_prob = [0.9, 0.1, 0.05];
+    assert_eq!(
+        cascade_route(
+            high_effort_low_prob,
+            2,
+            0.5,
+            0.5,
+            CascadeMode::UnifiedStrict,
+            "v7"
+        ),
+        2
+    );
+    assert_eq!(
+        cascade_route(
+            high_effort_low_prob,
+            2,
+            0.5,
+            0.5,
+            CascadeMode::EvalLift,
+            "v7"
+        ),
+        1
+    );
+    let mid_tau = [0.2, 0.7, 0.1];
+    assert_eq!(
+        cascade_route(mid_tau, 1, 0.5, 0.6, CascadeMode::EvalLift, "v7"),
+        1
+    );
 }
 
 #[test]
@@ -496,7 +525,8 @@ async fn http_sidecar_valid_response_used() {
     let (url, _srv) = spawn_infer_server(sentinel_sidecar_json).await;
     let backend = HttpSidecarBackend::new(url).unwrap();
     let cfg = default_v7_config();
-    let raw = backend.infer("refactor architecture", &cfg).await;
+    let (raw, meta) = backend.infer("refactor architecture", &cfg).await;
+    assert_eq!(meta.model_used, "http_sidecar");
     assert_eq!(raw.tier_logits, SENTINEL_TIER);
     assert_eq!(raw.delta_probs, SENTINEL_DELTA);
     assert_eq!(raw.effort_logits, SENTINEL_EFFORT);
@@ -523,7 +553,7 @@ async fn http_sidecar_rejects_redirect_non_success_nan_and_oversized() {
         axum::serve(listener, redirect_app).await.unwrap();
     });
     let redirect_backend = HttpSidecarBackend::new(redirect_url).unwrap();
-    let redirect_raw = redirect_backend.infer("test", &cfg).await;
+    let (redirect_raw, _) = redirect_backend.infer("test", &cfg).await;
     assert!(redirect_raw.tier_logits.iter().all(|v| v.is_finite()));
 
     let (fail_url, _) = spawn_infer_server(|| {
@@ -536,7 +566,7 @@ async fn http_sidecar_rejects_redirect_non_success_nan_and_oversized() {
     })
     .await;
     let nan_backend = HttpSidecarBackend::new(fail_url).unwrap();
-    let nan_raw = nan_backend.infer("test", &cfg).await;
+    let (nan_raw, _) = nan_backend.infer("test", &cfg).await;
     assert!(!nan_raw.tier_logits[0].is_nan());
 
     let oversize = "x".repeat(80 * 1024);
@@ -548,7 +578,7 @@ async fn http_sidecar_rejects_redirect_non_success_nan_and_oversized() {
     })
     .await;
     let big_backend = HttpSidecarBackend::new(big_url).unwrap();
-    let big_raw = big_backend.infer("test", &cfg).await;
+    let (big_raw, _) = big_backend.infer("test", &cfg).await;
     assert!(big_raw.tier_logits.iter().all(|v| v.is_finite()));
 
     let error_app = Router::new().route(
@@ -561,7 +591,7 @@ async fn http_sidecar_rejects_redirect_non_success_nan_and_oversized() {
         axum::serve(err_listener, error_app).await.unwrap();
     });
     let err_backend = HttpSidecarBackend::new(err_url).unwrap();
-    let err_raw = err_backend.infer("test", &cfg).await;
+    let (err_raw, _) = err_backend.infer("test", &cfg).await;
     assert!(err_raw.tier_logits.iter().all(|v| v.is_finite()));
 }
 
@@ -597,7 +627,7 @@ async fn http_sidecar_streaming_rejects_oversized_bodies() {
         axum::serve(cl_listener, cl_app).await.unwrap();
     });
     let cl_backend = HttpSidecarBackend::new(cl_url).unwrap();
-    let cl_raw = cl_backend.infer("test", &cfg).await;
+    let (cl_raw, _) = cl_backend.infer("test", &cfg).await;
     assert_ne!(cl_raw.tier_logits, SENTINEL_TIER);
 
     let mut padded_json = serde_json::to_vec(&sentinel_sidecar_json()).unwrap();
@@ -628,7 +658,7 @@ async fn http_sidecar_streaming_rejects_oversized_bodies() {
         axum::serve(chunk_listener, chunk_app).await.unwrap();
     });
     let chunk_backend = HttpSidecarBackend::new(chunk_url).unwrap();
-    let chunk_raw = chunk_backend.infer("test", &cfg).await;
+    let (chunk_raw, _) = chunk_backend.infer("test", &cfg).await;
     assert_ne!(chunk_raw.tier_logits, SENTINEL_TIER);
 }
 

@@ -56,7 +56,7 @@ pub use jev::{
 pub use ladder::ladder_warnings;
 pub use metrics::{context_estimate, dropped, needs_compact, output_reserve};
 pub use ml_composition::{
-    detect_non_english, MlCompositionSettings, MlCompositionState, LEARNED_VERSION,
+    detect_non_english, MlCompositionSettings, MlCompositionState, StepClassifier, LEARNED_VERSION,
 };
 pub use routing::RouteMeta;
 pub use session::SessionChoice;

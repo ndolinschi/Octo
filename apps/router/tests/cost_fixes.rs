@@ -100,6 +100,8 @@ impl Harness {
             api_key: key,
             body,
             allow_compact: true,
+            ml_composition: None,
+            step_classifier: octo::auto::ml_composition::StepClassifier::Jev,
         })
         .await
     }
@@ -999,6 +1001,8 @@ async fn r7_spend_is_restored_from_history_without_a_budget() {
         api_key: "",
         body: tool_result_turn("restored"),
         allow_compact: true,
+        ml_composition: None,
+        step_classifier: octo::auto::ml_composition::StepClassifier::Jev,
     })
     .await;
     assert_eq!(auto.session_cost_micros("restored"), 750_000);

@@ -121,6 +121,8 @@ async fn run(state: &AppState, request: Request, chat: bool) -> Result<Response,
             api_key: &api_key,
             body: value,
             allow_compact: !chat,
+            ml_composition: Some(&state.ml_composition),
+            step_classifier: state.config.autoroute_ml_composition.step_classifier,
         },
         &hints,
     )

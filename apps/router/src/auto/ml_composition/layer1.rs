@@ -31,9 +31,17 @@ pub struct MlRouterSignal {
 pub struct Layer1Output {
     pub signal: MlRouterSignal,
     pub model_used: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fallback_reason: Option<String>,
     pub lang_hint: &'static str,
     pub non_english: bool,
     pub probabilities: [f64; 3],
+}
+
+#[derive(Clone, Debug)]
+pub struct InferMeta {
+    pub model_used: String,
+    pub fallback_reason: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -46,11 +54,22 @@ pub struct RawMlOutputs {
 
 #[async_trait]
 pub trait MlRouterBackend: Send + Sync {
-    async fn infer(&self, prompt: &str, config: &ModelConfig) -> RawMlOutputs;
+    async fn infer(&self, prompt: &str, config: &ModelConfig) -> (RawMlOutputs, InferMeta);
     fn name(&self) -> &'static str;
 }
 
-pub struct CalibratedFallbackBackend;
+#[derive(Default)]
+pub struct CalibratedFallbackBackend {
+    pub reason: Option<&'static str>,
+}
+
+impl CalibratedFallbackBackend {
+    pub fn with_reason(reason: &'static str) -> Self {
+        Self {
+            reason: Some(reason),
+        }
+    }
+}
 
 #[async_trait]
 impl MlRouterBackend for CalibratedFallbackBackend {
@@ -58,8 +77,17 @@ impl MlRouterBackend for CalibratedFallbackBackend {
         "calibrated_fallback"
     }
 
-    async fn infer(&self, prompt: &str, _config: &ModelConfig) -> RawMlOutputs {
-        sync_fallback_infer(prompt)
+    async fn infer(&self, prompt: &str, _config: &ModelConfig) -> (RawMlOutputs, InferMeta) {
+        (
+            sync_fallback_infer(prompt),
+            InferMeta {
+                model_used: "fallback".to_string(),
+                fallback_reason: self
+                    .reason
+                    .map(str::to_string)
+                    .or_else(|| Some("heuristic_default".to_string())),
+            },
+        )
     }
 }
 
@@ -100,9 +128,28 @@ fn sync_fallback_infer(prompt: &str) -> RawMlOutputs {
 
 #[cfg(feature = "ml-onnx")]
 pub mod onnx {
-    use super::*;
+    use std::path::Path;
+    use std::sync::Arc;
 
-    pub struct OnnxRouterBackend;
+    use super::*;
+    use crate::auto::ml_composition::onnx as ort_backend;
+    use crate::auto::ml_composition::onnx::OnnxLoadError;
+
+    pub struct OnnxRouterBackend {
+        inner: Arc<ort_backend::OnnxRouterBackend>,
+        model_tag: String,
+    }
+
+    impl OnnxRouterBackend {
+        pub fn try_new(models_dir: &Path, cfg: &ModelConfig) -> Result<Self, OnnxLoadError> {
+            let inner = ort_backend::OnnxRouterBackend::new(models_dir, cfg)?;
+            let model_tag = inner.model_tag().to_string();
+            Ok(Self {
+                inner: Arc::new(inner),
+                model_tag,
+            })
+        }
+    }
 
     #[async_trait]
     impl MlRouterBackend for OnnxRouterBackend {
@@ -110,8 +157,38 @@ pub mod onnx {
             "onnx_native"
         }
 
-        async fn infer(&self, prompt: &str, config: &ModelConfig) -> RawMlOutputs {
-            CalibratedFallbackBackend.infer(prompt, config).await
+        async fn infer(&self, prompt: &str, config: &ModelConfig) -> (RawMlOutputs, InferMeta) {
+            let inner = Arc::clone(&self.inner);
+            let prompt_owned = prompt.to_string();
+            let prompt_for_panic = prompt_owned.clone();
+            let config = config.clone();
+            let model_tag = self.model_tag.clone();
+            tokio::task::spawn_blocking(move || match inner.infer_sync(&prompt_owned, &config) {
+                Ok(raw) => (
+                    raw,
+                    InferMeta {
+                        model_used: model_tag,
+                        fallback_reason: None,
+                    },
+                ),
+                Err(e) => (
+                    sync_fallback_infer(&prompt_owned),
+                    InferMeta {
+                        model_used: "fallback".to_string(),
+                        fallback_reason: Some(format!("onnx_infer_error: {e}")),
+                    },
+                ),
+            })
+            .await
+            .unwrap_or_else(|_| {
+                (
+                    sync_fallback_infer(&prompt_for_panic),
+                    InferMeta {
+                        model_used: "fallback".to_string(),
+                        fallback_reason: Some("onnx_task_panic".to_string()),
+                    },
+                )
+            })
         }
     }
 }
@@ -149,20 +226,28 @@ impl MlRouterBackend for HttpSidecarBackend {
         "http_sidecar"
     }
 
-    async fn infer(&self, prompt: &str, config: &ModelConfig) -> RawMlOutputs {
+    async fn infer(&self, prompt: &str, config: &ModelConfig) -> (RawMlOutputs, InferMeta) {
         let url = format!("{}/infer", self.base_url.trim_end_matches('/'));
         let body = serde_json::json!({ "prompt": prompt });
         let Ok(resp) = self.client.post(&url).json(&body).send().await else {
-            return CalibratedFallbackBackend.infer(prompt, config).await;
+            return CalibratedFallbackBackend::with_reason("sidecar_unreachable")
+                .infer(prompt, config)
+                .await;
         };
         if !resp.status().is_success() {
-            return CalibratedFallbackBackend.infer(prompt, config).await;
+            return CalibratedFallbackBackend::with_reason("sidecar_http_error")
+                .infer(prompt, config)
+                .await;
         }
         let Some(bytes) = read_capped_sidecar_body(resp).await else {
-            return CalibratedFallbackBackend.infer(prompt, config).await;
+            return CalibratedFallbackBackend::with_reason("sidecar_oversized")
+                .infer(prompt, config)
+                .await;
         };
         let Ok(parsed) = serde_json::from_slice::<SidecarResponse>(&bytes) else {
-            return CalibratedFallbackBackend.infer(prompt, config).await;
+            return CalibratedFallbackBackend::with_reason("sidecar_invalid_json")
+                .infer(prompt, config)
+                .await;
         };
         let tier_logits = three(&parsed.tier_logits, [0.0, 0.0, 0.0]);
         let delta_probs = two(&parsed.delta_probs, [0.1, 0.05]);
@@ -175,14 +260,22 @@ impl MlRouterBackend for HttpSidecarBackend {
             exec_logits.as_slice(),
         ];
         if all.iter().all(|s| logits_finite(s)) {
-            return RawMlOutputs {
-                tier_logits,
-                delta_probs,
-                effort_logits,
-                exec_logits,
-            };
+            return (
+                RawMlOutputs {
+                    tier_logits,
+                    delta_probs,
+                    effort_logits,
+                    exec_logits,
+                },
+                InferMeta {
+                    model_used: "http_sidecar".to_string(),
+                    fallback_reason: None,
+                },
+            );
         }
-        CalibratedFallbackBackend.infer(prompt, config).await
+        CalibratedFallbackBackend::with_reason("sidecar_non_finite")
+            .infer(prompt, config)
+            .await
     }
 }
 
@@ -222,6 +315,30 @@ fn two(src: &[f64], default: [f64; 2]) -> [f64; 2] {
         out[i] = *v;
     }
     out
+}
+
+pub fn backend_for_model_dir(model_dir: &str, cfg: &ModelConfig) -> Arc<dyn MlRouterBackend> {
+    #[cfg(feature = "ml-onnx")]
+    {
+        let dir = Path::new(model_dir);
+        match onnx::OnnxRouterBackend::try_new(dir, cfg) {
+            Ok(b) => Arc::new(b),
+            Err(super::onnx::OnnxLoadError::TokenizerMissing) => {
+                Arc::new(CalibratedFallbackBackend::with_reason("tokenizer_missing"))
+            }
+            Err(super::onnx::OnnxLoadError::ShaMismatch) => {
+                Arc::new(CalibratedFallbackBackend::with_reason("sha_mismatch"))
+            }
+            Err(_) => Arc::new(CalibratedFallbackBackend::with_reason("onnx_load_error")),
+        }
+    }
+    #[cfg(not(feature = "ml-onnx"))]
+    {
+        let _ = (model_dir, cfg);
+        Arc::new(CalibratedFallbackBackend::with_reason(
+            "onnx_feature_disabled",
+        ))
+    }
 }
 
 #[derive(Clone)]
@@ -268,15 +385,10 @@ impl Layer1Router {
         };
         let backend: Arc<dyn MlRouterBackend> = if !settings.sidecar_url.is_empty() {
             Arc::new(HttpSidecarBackend::new(settings.sidecar_url.clone())?)
+        } else if !settings.v7_model_dir.is_empty() {
+            backend_for_model_dir(&settings.v7_model_dir, &v7)
         } else {
-            #[cfg(feature = "ml-onnx")]
-            {
-                Arc::new(onnx::OnnxRouterBackend)
-            }
-            #[cfg(not(feature = "ml-onnx"))]
-            {
-                Arc::new(CalibratedFallbackBackend)
-            }
+            Arc::new(CalibratedFallbackBackend::with_reason("no_models_dir"))
         };
         Ok(Self {
             v7,
@@ -291,22 +403,20 @@ impl Layer1Router {
 
     pub async fn route(&self, prompt: &str) -> Layer1Output {
         let (non_en, lang_hint) = detect_non_english(prompt);
-        let (config, model_used) = if non_en {
-            if let Some(v8) = &self.v8 {
-                (v8, "v8_multilingual".to_string())
-            } else {
-                (&self.v7, "v7_en".to_string())
-            }
+        let config = if non_en {
+            self.v8.as_ref().unwrap_or(&self.v7)
         } else if self.active_en == "v9a" || self.active_en == "v9b" {
-            if let Some(v9) = &self.v9 {
-                (v9, format!("{}_en", self.active_en))
-            } else {
-                (&self.v7, "v7_en".to_string())
-            }
+            self.v9.as_ref().unwrap_or(&self.v7)
         } else {
-            (&self.v7, "v7_en".to_string())
+            &self.v7
         };
-        let raw = self.backend.infer(prompt, config).await;
+        let (raw, mut meta) = if non_en && self.v8.is_none() {
+            CalibratedFallbackBackend::with_reason("non_english_no_v8")
+                .infer(prompt, config)
+                .await
+        } else {
+            self.backend.infer(prompt, config).await
+        };
         let probs = blend_probs(&raw.tier_logits, &raw.delta_probs, &config.temperatures);
         let effort_idx = argmax3(&raw.effort_logits);
         let exec_idx = argmax3(&raw.exec_logits);
@@ -316,10 +426,8 @@ impl Layer1Router {
             config.preset.tau_low,
             config.preset.tau_mid,
             self.cascade,
+            &config.version,
         );
-        if self.cascade == CascadeMode::EvalLift && effort_idx == 2 && tier_idx == 0 {
-            tier_idx = 1;
-        }
         if self.ood.enabled {
             let spread = (probs[2] - probs[0]).abs();
             if spread < self.ood.min_confidence || spread > self.ood.max_prob_spread {
@@ -334,9 +442,13 @@ impl Layer1Router {
             p_mid: probs[1],
             p_high: probs[2],
         };
+        if meta.fallback_reason.is_some() {
+            meta.model_used = "fallback".to_string();
+        }
         Layer1Output {
             signal,
-            model_used,
+            model_used: meta.model_used,
+            fallback_reason: meta.fallback_reason,
             lang_hint,
             non_english: non_en,
             probabilities: probs,
@@ -372,12 +484,17 @@ pub fn cascade_route(
     tau_low: f64,
     tau_mid: f64,
     mode: CascadeMode,
+    version: &str,
 ) -> u8 {
+    match mode {
+        CascadeMode::UnifiedStrict => cascade_unified_strict(probs, effort_idx, tau_low, tau_mid),
+        CascadeMode::EvalLift => cascade_eval_lift(probs, effort_idx, tau_low, tau_mid, version),
+    }
+}
+
+pub fn cascade_unified_strict(probs: [f64; 3], effort_idx: u8, tau_low: f64, tau_mid: f64) -> u8 {
     if effort_idx == 2 {
-        return match mode {
-            CascadeMode::UnifiedStrict => 2,
-            CascadeMode::EvalLift => 2,
-        };
+        return 2;
     }
     if probs[0] >= tau_low && effort_idx == 0 {
         return 0;
@@ -386,6 +503,31 @@ pub fn cascade_route(
         return 1;
     }
     2
+}
+
+pub fn cascade_eval_lift(
+    probs: [f64; 3],
+    effort_idx: u8,
+    tau_low: f64,
+    tau_mid: f64,
+    version: &str,
+) -> u8 {
+    if version == "v7" {
+        if probs[0] >= tau_low {
+            return if effort_idx == 2 { 1 } else { 0 };
+        }
+        if probs[1] >= tau_mid {
+            return 1;
+        }
+        return 2;
+    }
+    if probs[0] >= tau_low && effort_idx != 2 {
+        return 0;
+    }
+    if effort_idx == 2 || probs[1] < tau_mid {
+        return 2;
+    }
+    1
 }
 
 fn argmax3(vals: &[f64; 3]) -> u8 {
