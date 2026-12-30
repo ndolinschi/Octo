@@ -2,6 +2,19 @@
 /**
  * JSON config fragment for `tauri build --config` on release builds.
  */
+import { isCliEntry } from "./is-cli.mjs";
+
+export function assertUpdaterSigningPair({ signingPrivateKey, pubkey }) {
+  const hasKey = Boolean(signingPrivateKey && String(signingPrivateKey).trim());
+  const hasPub = Boolean(pubkey && String(pubkey).trim());
+  if (hasKey !== hasPub) {
+    throw new Error(
+      "updater signing requires both TAURI_SIGNING_PRIVATE_KEY and TAURI_UPDATER_PUBKEY (set both or neither)",
+    );
+  }
+  return hasKey && hasPub;
+}
+
 export function tauriReleaseConfig({ version, pubkey, signingEnabled, endpoints }) {
   const updaterOn = Boolean(signingEnabled && pubkey && pubkey.trim());
   const config = {
@@ -33,11 +46,20 @@ function cli() {
   const version = get("--version");
   if (!version) throw new Error("need --version");
   const pubkey = process.env.TAURI_UPDATER_PUBKEY ?? get("--pubkey") ?? "";
-  const signingEnabled = process.env.TAURI_SIGNING_PRIVATE_KEY ? true : args.includes("--signing");
+  const signingPrivateKey = process.env.TAURI_SIGNING_PRIVATE_KEY ?? "";
+  if (args.includes("--require-pair")) {
+    assertUpdaterSigningPair({ signingPrivateKey, pubkey });
+  }
+  const signingEnabled = signingPrivateKey ? true : args.includes("--signing");
   const json = tauriReleaseConfig({ version, pubkey, signingEnabled });
   process.stdout.write(`${JSON.stringify(json)}\n`);
 }
 
-if (process.argv[1]?.endsWith("tauri-release-config.mjs")) {
-  cli();
+if (isCliEntry(import.meta.url)) {
+  try {
+    cli();
+  } catch (e) {
+    console.error(e instanceof Error ? e.message : e);
+    process.exit(1);
+  }
 }

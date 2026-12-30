@@ -6,10 +6,11 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { isCliEntry } from "./is-cli.mjs";
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), "../..");
 
-export function mainDesktopReleaseVersion({ baseVersion, runNumber, shortSha }) {
+export function mainDesktopReleaseVersion({ baseVersion, runNumber }) {
   if (typeof baseVersion !== "string" || !/^\d+\.\d+\.\d+$/.test(baseVersion)) {
     throw new Error(`invalid baseVersion (expected MAJOR.MINOR.PATCH): ${String(baseVersion)}`);
   }
@@ -17,13 +18,24 @@ export function mainDesktopReleaseVersion({ baseVersion, runNumber, shortSha }) 
   if (!Number.isInteger(run) || run < 1) {
     throw new Error(`invalid runNumber (expected positive integer): ${String(runNumber)}`);
   }
-  if (typeof shortSha !== "string" || !/^[0-9a-f]{7,40}$/i.test(shortSha)) {
-    throw new Error(`invalid shortSha: ${String(shortSha)}`);
-  }
   const [major, minor] = baseVersion.split(".");
   const version = `${major}.${minor}.${run}`;
-  const tag = `v${version}+${shortSha.toLowerCase()}`;
+  const tag = `v${version}`;
   return { version, tag };
+}
+
+/** Extract semver from tags like `v0.2.42` (ignores manual legacy tags with suffixes). */
+export function parseReleaseVersion(tagName) {
+  const m = String(tagName).match(/^v(\d+\.\d+\.\d+)$/);
+  return m ? m[1] : null;
+}
+
+export function isNewestReleaseVersion(version, tagNames) {
+  for (const tagName of tagNames) {
+    const other = parseReleaseVersion(tagName);
+    if (other && isSemverNewer(other, version)) return false;
+  }
+  return true;
 }
 
 /** Semver precedence for updater acceptance (numeric major/minor/patch only). */
@@ -59,17 +71,16 @@ function cli() {
   };
   if (args.includes("--help")) {
     process.stdout.write(
-      "Usage: desktop-release-version.mjs [--base 0.2.0 | --from-repo] --run <n> --sha <shortSha> [--json]\n",
+      "Usage: desktop-release-version.mjs [--base 0.2.0 | --from-repo] --run <n> [--json]\n",
     );
     return;
   }
   const runNumber = get("--run");
-  const shortSha = get("--sha");
   const base = get("--base") ?? (args.includes("--from-repo") ? readTauriBaseVersion() : undefined);
-  if (!base || !runNumber || !shortSha) {
-    throw new Error("need --run, --sha, and --base or --from-repo");
+  if (!base || !runNumber) {
+    throw new Error("need --run and --base or --from-repo");
   }
-  const out = mainDesktopReleaseVersion({ baseVersion: base, runNumber, shortSha });
+  const out = mainDesktopReleaseVersion({ baseVersion: base, runNumber });
   if (args.includes("--json")) {
     process.stdout.write(`${JSON.stringify(out)}\n`);
     return;
@@ -77,8 +88,7 @@ function cli() {
   for (const [k, v] of Object.entries(out)) process.stdout.write(`${k}=${v}\n`);
 }
 
-const invoked = process.argv[1] && fileURLToPath(import.meta.url) === join(process.argv[1]);
-if (invoked) {
+if (isCliEntry(import.meta.url)) {
   try {
     cli();
   } catch (e) {

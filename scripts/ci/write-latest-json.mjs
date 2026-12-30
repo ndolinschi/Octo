@@ -3,6 +3,7 @@
  * Builds Tauri static updater manifest (latest.json) for a published GitHub release tag.
  */
 import { readFileSync, writeFileSync } from "node:fs";
+import { isCliEntry } from "./is-cli.mjs";
 
 export function buildLatestJson({ version, notes, pubDate, darwinAarch64 }) {
   if (!version || !darwinAarch64?.url || !darwinAarch64.signature) {
@@ -39,7 +40,7 @@ function cli() {
   writeFileSync(out, `${JSON.stringify(json, null, 2)}\n`);
 }
 
-if (import.meta.url.endsWith(process.argv[1] ?? "\0")) {
+if (isCliEntry(import.meta.url)) {
   try {
     cli();
   } catch (e) {

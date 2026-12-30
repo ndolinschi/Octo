@@ -64,7 +64,7 @@ The updater reads `https://github.com/ndolinschi/Octo/releases/latest/download/l
 **One-time maintainer setup** (never commit the private key):
 
 1. On a trusted machine, generate a Tauri updater keypair: `pnpm --filter @octo/desktop tauri signer generate -w ~/.tauri/octo-updater.key` (choose a strong password).
-2. Add GitHub **secrets**: `TAURI_SIGNING_PRIVATE_KEY` (paste the **contents** of `~/.tauri/octo-updater.key` or the path on the CI runner), `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` (if used).
+2. Add GitHub **secrets**: `TAURI_SIGNING_PRIVATE_KEY` (paste the **contents** of `~/.tauri/octo-updater.key`), `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` (if used).
 3. Add GitHub **repository variable** `TAURI_UPDATER_PUBKEY` with the **contents** of `~/.tauri/octo-updater.key.pub` (not a file path).
 4. Optional Apple distribution secrets (`APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`, `APPLE_ID`, `APPLE_PASSWORD`, `APPLE_TEAM_ID`) enable Developer ID signing and notarization when already available in the repo; without them CI ad-hoc signs the `.app` before packaging the `.dmg`.
 

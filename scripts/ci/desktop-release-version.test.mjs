@@ -1,24 +1,32 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { isSemverNewer, mainDesktopReleaseVersion } from "./desktop-release-version.mjs";
+import {
+  isSemverNewer,
+  mainDesktopReleaseVersion,
+  parseReleaseVersion,
+} from "./desktop-release-version.mjs";
 
 test("mainDesktopReleaseVersion uses run number as patch", () => {
-  assert.deepEqual(mainDesktopReleaseVersion({ baseVersion: "0.2.0", runNumber: 42, shortSha: "abc1234" }), {
+  assert.deepEqual(mainDesktopReleaseVersion({ baseVersion: "0.2.0", runNumber: 42 }), {
     version: "0.2.42",
-    tag: "v0.2.42+abc1234",
+    tag: "v0.2.42",
   });
 });
 
 test("mainDesktopReleaseVersion rejects invalid input", () => {
-  assert.throws(() => mainDesktopReleaseVersion({ baseVersion: "0.2", runNumber: 1, shortSha: "abcd123" }));
-  assert.throws(() => mainDesktopReleaseVersion({ baseVersion: "0.2.0", runNumber: 0, shortSha: "abcd123" }));
-  assert.throws(() => mainDesktopReleaseVersion({ baseVersion: "0.2.0", runNumber: 1, shortSha: "short" }));
+  assert.throws(() => mainDesktopReleaseVersion({ baseVersion: "0.2", runNumber: 1 }));
+  assert.throws(() => mainDesktopReleaseVersion({ baseVersion: "0.2.0", runNumber: 0 }));
 });
 
-test("release tags with +build metadata URL-encode for GitHub assets", () => {
-  const { tag } = mainDesktopReleaseVersion({ baseVersion: "0.2.0", runNumber: 9, shortSha: "abc1234" });
-  assert.equal(tag, "v0.2.9+abc1234");
-  assert.equal(encodeURIComponent(tag), "v0.2.9%2Babc1234");
+test("release tags are plain vsemver", () => {
+  const { tag } = mainDesktopReleaseVersion({ baseVersion: "0.2.0", runNumber: 9 });
+  assert.equal(tag, "v0.2.9");
+  assert.equal(encodeURIComponent(tag), "v0.2.9");
+});
+
+test("parseReleaseVersion accepts v-prefixed CI tags only", () => {
+  assert.equal(parseReleaseVersion("v0.2.9"), "0.2.9");
+  assert.equal(parseReleaseVersion("v0.2.9+abc"), null);
 });
 
 test("isSemverNewer compares patch releases from CI", () => {
