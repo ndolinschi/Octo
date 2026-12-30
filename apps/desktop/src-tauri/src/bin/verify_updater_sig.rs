@@ -60,7 +60,7 @@ fn main() {
         process::exit(1);
     });
 
-    let trusted = sig.trusted_comment().unwrap_or("");
+    let trusted = sig.trusted_comment();
     if let Some(signed) = signed_version(trusted) {
         let signed_v = signed.trim_start_matches('v');
         if signed_v != announced {
