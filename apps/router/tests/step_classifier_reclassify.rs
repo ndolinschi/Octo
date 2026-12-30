@@ -2,7 +2,6 @@
 
 mod support;
 
-use std::net::SocketAddr;
 use axum::{
     body::{to_bytes, Body},
     http::{header, Request as HttpRequest, StatusCode},
@@ -13,6 +12,7 @@ use axum::{
 use octo::routes;
 use octo::state::AppState;
 use serde_json::{json, Value};
+use std::net::SocketAddr;
 use support::sample_config;
 use tokio::net::TcpListener;
 use tower::ServiceExt;
@@ -35,12 +35,7 @@ async fn spawn_mock() -> Mock {
         )
         .route(
             "/v1/decisions",
-            post(|| async {
-                (
-                    [(header::CONTENT_TYPE, "application/json")],
-                    JEV_LOW,
-                )
-            }),
+            post(|| async { ([(header::CONTENT_TYPE, "application/json")], JEV_LOW) }),
         );
     tokio::spawn(async move {
         axum::serve(listener, app).await.unwrap();
