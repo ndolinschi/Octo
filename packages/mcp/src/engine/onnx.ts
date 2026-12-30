@@ -86,14 +86,29 @@ function tokenizerEncodeLock(tokenizerRealPath: string): AsyncMutex {
   return lock;
 }
 
-/** Default ORT options are single-threaded for deterministic parity with Python reference runs. */
-export function inferenceSessionOptions(): OrtSessionOptions {
+/** Parity with Python reference runs requires single-thread sequential ORT plus x64 int8 precision (see README). */
+export function ortX64QuantPrecisionEnabled(): boolean {
+  return process.env.OCTO_ML_ORT_X64QUANTPRECISION?.trim() !== "0";
+}
+
+function baseInferenceSessionOptions(): OrtSessionOptions {
   const base: OrtSessionOptions = {
     executionProviders: ["cpu"],
     graphOptimizationLevel: "all",
-    enableCpuMemArena: false,
-    enableMemPattern: false,
   };
+  // Arena on is faster on AVX-512 VNNI / AMX when x64quantprecision is set; arena off alone does not fix int8 drift.
+  base.enableCpuMemArena = true;
+  base.enableMemPattern = false;
+  // ORT x64 int8 kernels without this can drift >1e-3 across sequential runs on some CPUs; tier can still match.
+  if (ortX64QuantPrecisionEnabled()) {
+    base.extra = { session: { x64quantprecision: "1" } };
+  }
+  return base;
+}
+
+/** Default ORT options: single-thread sequential execution and session.x64quantprecision=1 for logit parity. */
+export function inferenceSessionOptions(): OrtSessionOptions {
+  const base = baseInferenceSessionOptions();
   const override = process.env.OCTO_ML_ORT_THREADS?.trim();
   if (override) {
     const threads = Number.parseInt(override, 10);

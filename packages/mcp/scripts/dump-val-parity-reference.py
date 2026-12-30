@@ -85,6 +85,7 @@ def collect_env_meta(sess_opts: ort.SessionOptions) -> dict:
             "graph_optimization_level": str(sess_opts.graph_optimization_level),
             "enable_cpu_mem_arena": sess_opts.enable_cpu_mem_arena,
             "enable_mem_pattern": sess_opts.enable_mem_pattern,
+            "x64quantprecision": "1",
         },
     }
     try:
@@ -134,6 +135,9 @@ def main() -> None:
     sess_opts.intra_op_num_threads = 1
     sess_opts.inter_op_num_threads = 1
     sess_opts.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
+    sess_opts.enable_cpu_mem_arena = True
+    sess_opts.enable_mem_pattern = False
+    sess_opts.add_session_config_entry("session.x64quantprecision", "1")
     sess = ort.InferenceSession(str(onnx_path), sess_options=sess_opts, providers=["CPUExecutionProvider"])
     input_names = {i.name for i in sess.get_inputs()}
 

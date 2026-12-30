@@ -45,9 +45,23 @@ OCTO_ML_MODELS_DIR=/path/to/v7 OCTO_ML_TOKENIZER_PATH=/path/to/v7/tokenizer.json
 OCTO_ML_MODELS_DIR=/path/to/v7 OCTO_ML_TOKENIZER_PATH=/path/to/v7/tokenizer.json node packages/mcp/dist/cli.js --transport sse --host 127.0.0.1 --port 8792
 ```
 
-`octo_route_request` responses include `model_used`: `onnx:v7` when int8 ONNX inference ran, or `fallback` for the explicit heuristic path (never labeled as ONNX). Fallback responses also include `fallback_reason` (`tokenizer_missing`, `sha_mismatch`, `non_english_no_v8`, etc.). **v8 multilingual ONNX is not wired in MCP** — non-English prompts use fallback unless you add a separate integration; with `OCTO_ML_REQUIRE_ONNX=1` they return an error instead of fallback.
+`octo_route_request` responses include `model_used`: `onnx:v7` when int8 ONNX inference ran, or `fallback` for the explicit heuristic path (never labeled as ONNX). Fallback responses also include `fallback_reason` (`tokenizer_missing`, `sha_mismatch`, `non_english_no_v8`, etc.). **Non-English prompts are not served by v7** — MCP does not load v8 multilingual ONNX today; they use heuristic fallback, or error when `OCTO_ML_REQUIRE_ONNX=1`.
 
-ONNX Runtime uses **single-threaded sequential** execution by default (`intraOpNumThreads` / `interOpNumThreads` = 1) so logits match the Python parity harness. Override only with `OCTO_ML_ORT_THREADS` (parity is not guaranteed when set).
+### ONNX Runtime and logit parity
+
+ONNX Runtime defaults to **single-threaded sequential** execution (`intraOpNumThreads` / `interOpNumThreads` = 1). The session also sets `session.x64quantprecision=1` (`extra.session` on Node) because on some x64 CPUs (including AVX-512 VNNI / AMX) the int8 matmul kernels can return logits that drift by >1e-3 across sequential runs without it; tier labels can still match. Per-session mutexes serialize `session.run` and tokenizer encode but **did not remove that drift** in root-cause experiments — `x64quantprecision` did.
+
+| Setting | Role |
+| --- | --- |
+| `session.x64quantprecision=1` | Required for ≤1e-3 logit parity vs the Python reference on tested hardware |
+| `enableCpuMemArena: true` | Used with `x64quantprecision`; faster on the machine measured below |
+| `enableMemPattern: false` | Unchanged default |
+
+**Single-machine latency** (real v7 int8, `onnxruntime-node` 1.31.x, one CPU with AVX-512 VNNI + AMX, batch=1): with `x64quantprecision` and CPU mem arena on, mean **~68 ms** / p95 **~245 ms** per inference vs **~35 ms** / **~138 ms** without `x64quantprecision` (same machine; not a guarantee on other hosts).
+
+Set `OCTO_ML_ORT_X64QUANTPRECISION=0` to disable the extra session entry for lower latency; **logit parity vs `val_parity_200.jsonl` is not guaranteed** when it is off. Override thread count only with `OCTO_ML_ORT_THREADS` (parity not guaranteed when set).
+
+**Parity reference JSONL** must be produced with **batch size 1** — use [`scripts/dump-val-parity-reference.py`](./scripts/dump-val-parity-reference.py), which runs one row per `session.run`. Batching with padding changes dynamic int8 activation scales and will not match MCP inference.
 
 ## Environment
 
@@ -57,7 +71,8 @@ ONNX Runtime uses **single-threaded sequential** execution by default (`intraOpN
 | `OCTO_ML_MODELS_DIR` | Handoff directory: int8 ONNX + `config_patch.json` (merged over bundled v7 defaults) or `production_config.json`; flat or `v7/` layout |
 | `OCTO_ML_TOKENIZER_PATH` | Path to Hugging Face `tokenizer.json` (optional if `<models-dir>/tokenizer/tokenizer.json` exists) |
 | `OCTO_ML_REQUIRE_ONNX` | When `1`, English routes fail if v7 ONNX cannot load; **non-English prompts error** (v8 not in MCP) |
-| `OCTO_ML_ORT_THREADS` | Optional ORT thread override (default single-threaded for deterministic parity) |
+| `OCTO_ML_ORT_THREADS` | Optional ORT thread override (default single-threaded sequential; parity not guaranteed when set) |
+| `OCTO_ML_ORT_X64QUANTPRECISION` | Default on (`session.x64quantprecision=1`). Set `0` to disable (faster, voids parity guarantee) |
 | `OCTO_ML_PARITY_JSONL` | Path to `val_parity_200.jsonl` for the gated parity integration test |
 | `OCTO_ML_PARITY_EXPECTED_ROWS` | Parity row count (default `200`) |
 | `OCTO_ML_PARITY_REPEATS` | Per-row sequential + concurrent inference repeats in parity test (default `3`) |

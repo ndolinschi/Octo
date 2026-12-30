@@ -22,15 +22,20 @@ Newer is not better here. Router v9a to v11, context manager v3 and tool selecto
 
 | Component                                                        | Status on branch `feat/router-real-mcp`                                                                                                                                                                                                  |
 | ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Router v7 in [`@octo/mcp`](../../packages/mcp/README.md)         | **Real ONNX inference** when `OCTO_ML_MODELS_DIR` and `OCTO_ML_TOKENIZER_PATH` point at verified v7 int8 weights and `tokenizer.json` (SHA-256 checked against `production_config_v7.json` / `config_patch.json`). Responses use `model_used: onnx:v7` or explicit `model_used: fallback` — not unlabeled heuristics |
-| Router v8 in `@octo/mcp`                                         | Same ONNX pipeline when a `v8/` model directory is present; parity fixture for v8 not published yet                                                                                                                                      |
+| Router v7 in [`@octo/mcp`](../../packages/mcp/README.md)         | **Real ONNX inference** when `OCTO_ML_MODELS_DIR` points at verified v7 int8 weights plus tokenizer (SHA-256 / byte size from merged `production_config_v7.json` + optional `config_patch.json`). English prompts: `model_used: onnx:v7` or explicit `fallback` |
+| Router v8 in `@octo/mcp`                                         | **Not wired** — v7-only in MCP today; non-English requests use heuristic fallback (or error with `OCTO_ML_REQUIRE_ONNX=1`). A future v8 directory does not change this until integration lands |
 | Router v7 and v8 in [`apps/router`](../../apps/router/README.md) | Unchanged on this branch (Rust router still separate)                                                                                                                                                                                    |
 | Context manager v1 to v3                                         | Not integrated. Layer 3 uses an earlier hybrid rule policy with a small embedded classifier                                                                                                                                              |
 | Tool selector, hallucination guard                               | Not integrated                                                                                                                                                                                                                           |
 
-**Pending from Octo ML Bot:** publish int8 ONNX + `tokenizer.json` via download URLs or local paths; `config_patch.json` if bundled hashes change; `val_parity_200.jsonl` (200 val rows with reference logits and `tier_q97`); confirmed parity metrics (max abs diff ≤ 1e-3 on logits and derived probabilities, 100% tier agreement). Weights are not stored in git — use `packages/mcp/scripts/download-router-assets.mjs`.
+### v7 parity (MCP ↔ Python reference)
 
-Offline benchmark numbers in these docs still describe lab evaluation, not automatic guarantees until parity CI runs with published fixtures.
+- **Reference file:** `val_parity_200.jsonl` from [`packages/mcp/scripts/dump-val-parity-reference.py`](../../packages/mcp/scripts/dump-val-parity-reference.py) — **batch size 1 only** (one `session.run` per row). Batched Python inference with padding uses different dynamic int8 activation scales and will not match MCP logits.
+- **ORT session:** Node and the dump script use single-thread sequential CPU execution, `enable_cpu_mem_arena=true`, `enable_mem_pattern=false`, and `session.x64quantprecision=1`. On x64 CPUs with fast int8 paths (e.g. AVX-512 VNNI / AMX), without `x64quantprecision` logits can drift >1e-3 across sequential runs even though tier agreement may stay at 100%; per-session mutexes alone did not fix that drift in local root-cause runs.
+- **Latency trade-off (one measured machine, not a SLA):** with `x64quantprecision` + arena on, mean ~68 ms / p95 ~245 ms per inference vs ~35 ms / ~138 ms without `x64quantprecision` on the same host (`onnxruntime-node` 1.31.x, real v7 int8). Disable via `OCTO_ML_ORT_X64QUANTPRECISION=0` only if you accept losing the parity guarantee.
+- **Targets when fixtures are published:** max abs logit/probability diff ≤ 1e-3, 100% `tier_q97` agreement on 200 val rows. Weights stay out of git — use `packages/mcp/scripts/download-router-assets.mjs`.
+
+Offline benchmark numbers in the model family pages still describe lab evaluation, not live MCP guarantees until parity CI runs with published fixtures.
 
 ## Pages
 

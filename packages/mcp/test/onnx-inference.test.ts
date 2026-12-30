@@ -7,12 +7,60 @@ import { describe, it } from "node:test";
 
 import { clearConfigCachesForTests, loadConfigFromDir, resolveOnnxModelPath } from "../src/engine/config.js";
 import { clearLoggedFallbackReasonsForTests, deterministicFallbackLogits, Layer1Router } from "../src/engine/layer1.js";
-import { clearTokenizerEncodeLocksForTests, createOnnxRunner } from "../src/engine/onnx.js";
+import { clearTokenizerEncodeLocksForTests, createOnnxRunner, inferenceSessionOptions, ortX64QuantPrecisionEnabled } from "../src/engine/onnx.js";
 import { createBackend } from "../src/backend.js";
 
 const FIXTURE_DIR = join(import.meta.dirname, "fixtures", "synthetic");
 
 describe("ONNX inference", () => {
+  it("inferenceSessionOptions sets x64quantprecision by default", () => {
+    const prevQuant = process.env.OCTO_ML_ORT_X64QUANTPRECISION;
+    const prevThreads = process.env.OCTO_ML_ORT_THREADS;
+    delete process.env.OCTO_ML_ORT_X64QUANTPRECISION;
+    delete process.env.OCTO_ML_ORT_THREADS;
+    try {
+      assert.equal(ortX64QuantPrecisionEnabled(), true);
+      const opts = inferenceSessionOptions();
+      assert.equal(opts.enableCpuMemArena, true);
+      assert.equal(opts.enableMemPattern, false);
+      assert.equal(opts.extra?.session?.x64quantprecision, "1");
+    } finally {
+      if (prevQuant === undefined) {
+        delete process.env.OCTO_ML_ORT_X64QUANTPRECISION;
+      } else {
+        process.env.OCTO_ML_ORT_X64QUANTPRECISION = prevQuant;
+      }
+      if (prevThreads === undefined) {
+        delete process.env.OCTO_ML_ORT_THREADS;
+      } else {
+        process.env.OCTO_ML_ORT_THREADS = prevThreads;
+      }
+    }
+  });
+
+  it("inferenceSessionOptions omits x64quantprecision when OCTO_ML_ORT_X64QUANTPRECISION=0", () => {
+    const prevQuant = process.env.OCTO_ML_ORT_X64QUANTPRECISION;
+    const prevThreads = process.env.OCTO_ML_ORT_THREADS;
+    process.env.OCTO_ML_ORT_X64QUANTPRECISION = "0";
+    delete process.env.OCTO_ML_ORT_THREADS;
+    try {
+      assert.equal(ortX64QuantPrecisionEnabled(), false);
+      const opts = inferenceSessionOptions();
+      assert.equal(opts.extra?.session?.x64quantprecision, undefined);
+    } finally {
+      if (prevQuant === undefined) {
+        delete process.env.OCTO_ML_ORT_X64QUANTPRECISION;
+      } else {
+        process.env.OCTO_ML_ORT_X64QUANTPRECISION = prevQuant;
+      }
+      if (prevThreads === undefined) {
+        delete process.env.OCTO_ML_ORT_THREADS;
+      } else {
+        process.env.OCTO_ML_ORT_THREADS = prevThreads;
+      }
+    }
+  });
+
   it("runs real ONNX logits (not deterministic fallback)", async () => {
     const prevDir = process.env.OCTO_ML_MODELS_DIR;
     const prevTok = process.env.OCTO_ML_TOKENIZER_PATH;
