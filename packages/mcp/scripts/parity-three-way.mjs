@@ -23,6 +23,9 @@ const ROUTER_URL = process.env.OCTO_ROUTER_URL ?? "http://127.0.0.1:8811";
 const EXPECTED_ROWS = Number.parseInt(process.env.OCTO_ML_PARITY_EXPECTED_ROWS ?? "200", 10);
 const TOL = 1e-3;
 
+/** Both sides may skip ONNX comparison only for this paired fallback reason. */
+const ALLOWED_DUAL_FALLBACK = new Set(["non_english_no_v8"]);
+
 function round4(n) {
   return Math.round(n * 1e4) / 1e4;
 }
@@ -52,12 +55,6 @@ function blendProbs(tl, dp, temps) {
   ];
 }
 
-function cascadeEvalLift(probs, effortIdx, tauLow, tauMid) {
-  if (probs[0] >= tauLow) return effortIdx === 2 ? 1 : 0;
-  if (probs[1] >= tauMid) return 1;
-  return 2;
-}
-
 function tierIndex(value, tiers = ["low", "mid", "high"]) {
   if (typeof value === "number") return value;
   const i = tiers.indexOf(value);
@@ -75,23 +72,18 @@ function probsFromMcp(obj) {
   return [obj.low, obj.mid, obj.high];
 }
 
-async function routerComposeStep(text) {
-  const res = await fetch(`${ROUTER_URL}/autoroute/v1/compose/step`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({
-      prompt: text,
-      telemetry: { step_idx: 1, tokens_in: 800, tokens_out: 120 },
-    }),
-  });
-  if (!res.ok) throw new Error(`router compose ${res.status}: ${await res.text()}`);
-  const body = await res.json();
-  const dec = body.decision;
-  return {
-    tier: tierIndex(dec.l1_tier ?? dec.tier_name ?? dec.tier),
-    probs: dec.probabilities,
-    model_used: dec.l1_model_used,
-  };
+function onnxSide(modelUsed, fallbackReason) {
+  if (fallbackReason) {
+    return { onnx: false, reason: String(fallbackReason) };
+  }
+  const tag = String(modelUsed ?? "");
+  if (tag.startsWith("onnx:")) {
+    return { onnx: true, reason: null };
+  }
+  if (tag === "fallback") {
+    return { onnx: false, reason: "fallback_heuristic" };
+  }
+  return { onnx: false, reason: `not_onnx:${tag || "unknown"}` };
 }
 
 async function main() {
@@ -117,12 +109,17 @@ async function main() {
   const summary = {
     rows: rows.length,
     compared: 0,
-    skipped_fallback: 0,
+    skipped_dual_non_english: 0,
+    skipped_asymmetric_non_english: 0,
+    skipped_rows: [],
+    asymmetric_fallback_rows: [],
     tier_mismatches_router: 0,
     tier_mismatches_mcp: 0,
+    tier_mismatches_router_vs_mcp: 0,
     max_abs_prob_router: 0,
     max_abs_prob_mcp_raw: 0,
     max_abs_prob_mcp_round4: 0,
+    max_abs_prob_router_vs_mcp: 0,
     failures: 0,
     mcp_round4_note:
       "MCP octo_route_request publishes probabilities.low|mid|high as round4(signal); compare MCP with round4(reference_probs) or tolerate <=1e-3 vs full-precision router.",
@@ -135,7 +132,7 @@ async function main() {
     const refProbs = blendProbs(row.tl, row.dp, cfg.temperatures);
 
     const mcp = await backend.routeRequest({ prompt: text, preset: "quality_q97", model_version: "v7" });
-  const res = await fetch(`${ROUTER_URL}/autoroute/v1/compose/step`, {
+    const res = await fetch(`${ROUTER_URL}/autoroute/v1/compose/step`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
@@ -143,48 +140,109 @@ async function main() {
         telemetry: { step_idx: 1, tokens_in: 800, tokens_out: 120 },
       }),
     });
+    if (!res.ok) {
+      throw new Error(`router compose ${res.status}: ${await res.text()}`);
+    }
     const body = await res.json();
     const dec = body.decision;
     const rt = {
-      tier: tierIndex(dec.l1_tier ?? dec.tier_name),
+      tier: tierIndex(dec.l1_tier ?? dec.tier_name ?? dec.tier),
       probs: dec.probabilities,
       model_used: dec.l1_model_used,
+      fallback_reason: dec.l1_fallback_reason ?? null,
     };
 
-    const onnxRouter = String(rt.model_used ?? "").startsWith("onnx:");
-    const onnxMcp = mcp.model_used === "onnx:v7";
-    if (!onnxRouter || !onnxMcp || mcp.fallback_reason) {
-      summary.skipped_fallback += 1;
+    const routerSide = onnxSide(rt.model_used, rt.fallback_reason);
+    const mcpSide = onnxSide(mcp.model_used, mcp.fallback_reason);
+
+    if (routerSide.onnx && mcpSide.onnx) {
+      summary.compared += 1;
+      const rtProbs = Array.isArray(rt.probs) ? rt.probs.slice(0, 3) : probsFromMcp(rt.probs);
+      summary.max_abs_prob_router = Math.max(summary.max_abs_prob_router, maxAbs(rtProbs, refProbs));
+      if (rt.tier !== refTier) summary.tier_mismatches_router += 1;
+
+      const mcpProbsRounded = probsFromMcp(mcp.probabilities);
+      const mcpTier = tierIndex(mcp.tier);
+      summary.max_abs_prob_mcp_round4 = Math.max(
+        summary.max_abs_prob_mcp_round4,
+        maxAbs(mcpProbsRounded, refProbs.map(round4)),
+      );
+      summary.max_abs_prob_mcp_raw = Math.max(
+        summary.max_abs_prob_mcp_raw,
+        maxAbs(mcpProbsRounded, refProbs),
+      );
+      if (mcpTier !== refTier) summary.tier_mismatches_mcp += 1;
+
+      summary.max_abs_prob_router_vs_mcp = Math.max(
+        summary.max_abs_prob_router_vs_mcp,
+        maxAbs(rtProbs, mcpProbsRounded),
+      );
+      if (rt.tier !== mcpTier) summary.tier_mismatches_router_vs_mcp += 1;
+
+      const dRouter = maxAbs(rtProbs, refProbs);
+      const dMcpR4 = maxAbs(mcpProbsRounded, refProbs.map(round4));
+      if (rt.tier !== refTier || mcpTier !== refTier || dRouter > TOL || dMcpR4 > TOL) {
+        summary.failures += 1;
+        if (summary.failures <= 5) {
+          console.error(
+            `row ${i}: ref_tier=${refTier} router_l1=${rt.tier} mcp=${mcpTier} d_router=${dRouter} d_mcp_r4=${dMcpR4}`,
+          );
+        }
+      }
       continue;
     }
-    summary.compared += 1;
 
-    const rtProbs = Array.isArray(rt.probs) ? rt.probs.slice(0, 3) : probsFromMcp(rt.probs);
-    summary.max_abs_prob_router = Math.max(summary.max_abs_prob_router, maxAbs(rtProbs, refProbs));
-    if (rt.tier !== refTier) summary.tier_mismatches_router += 1;
-
-    const mcpProbsRounded = probsFromMcp(mcp.probabilities);
-    const mcpTier = tierIndex(mcp.tier);
-    summary.max_abs_prob_mcp_round4 = Math.max(
-      summary.max_abs_prob_mcp_round4,
-      maxAbs(mcpProbsRounded, refProbs.map(round4)),
-    );
-    summary.max_abs_prob_mcp_raw = Math.max(
-      summary.max_abs_prob_mcp_raw,
-      maxAbs(mcpProbsRounded, refProbs),
-    );
-    if (mcpTier !== refTier) summary.tier_mismatches_mcp += 1;
-
-    const dRouter = maxAbs(rtProbs, refProbs);
-    const dMcpR4 = maxAbs(mcpProbsRounded, refProbs.map(round4));
-    if (rt.tier !== refTier || mcpTier !== refTier || dRouter > TOL || dMcpR4 > TOL) {
-      summary.failures += 1;
-      if (summary.failures <= 5) {
-        console.error(
-          `row ${i}: ref_tier=${refTier} router_l1=${rt.tier} mcp=${mcpTier} d_router=${dRouter} d_mcp_r4=${dMcpR4}`,
-        );
+    if (!routerSide.onnx && !mcpSide.onnx) {
+      const rr = routerSide.reason;
+      const mr = mcpSide.reason;
+      if (ALLOWED_DUAL_FALLBACK.has(rr) && ALLOWED_DUAL_FALLBACK.has(mr)) {
+        summary.skipped_dual_non_english += 1;
+        summary.skipped_rows.push({ row: i, router_reason: rr, mcp_reason: mr, kind: "dual_non_english" });
+        continue;
       }
+      summary.asymmetric_fallback_rows.push({
+        row: i,
+        router_model: rt.model_used,
+        router_reason: rr,
+        mcp_model: mcp.model_used,
+        mcp_reason: mr,
+        kind: "dual_fallback_not_allowed",
+      });
+      console.error(
+        `row ${i}: both fell back but reasons not allowed: router=${rr} mcp=${mr}`,
+      );
+      summary.failures += 1;
+      continue;
     }
+
+    const fallbackReason = routerSide.onnx ? mcpSide.reason : routerSide.reason;
+    if (fallbackReason && ALLOWED_DUAL_FALLBACK.has(fallbackReason)) {
+      summary.skipped_asymmetric_non_english += 1;
+      summary.skipped_rows.push({
+        row: i,
+        router_model: rt.model_used,
+        router_reason: routerSide.reason,
+        mcp_model: mcp.model_used,
+        mcp_reason: mcpSide.reason,
+        kind: "asymmetric_non_english_no_v8",
+      });
+      continue;
+    }
+
+    summary.asymmetric_fallback_rows.push({
+      row: i,
+      router_model: rt.model_used,
+      router_reason: routerSide.reason,
+      router_onnx: routerSide.onnx,
+      mcp_model: mcp.model_used,
+      mcp_reason: mcpSide.reason,
+      mcp_onnx: mcpSide.onnx,
+      kind: "asymmetric_fallback",
+    });
+    console.error(
+      `row ${i}: asymmetric fallback router_onnx=${routerSide.onnx} (${routerSide.reason}) mcp_onnx=${mcpSide.onnx} (${mcpSide.reason})`,
+    );
+    summary.failures += 1;
   }
 
   if (meta) console.error("parity meta:", JSON.stringify(meta));
@@ -192,10 +250,22 @@ async function main() {
   const out = process.env.OCTO_ML_PARITY_SUMMARY_OUT;
   if (out) fs.writeFileSync(out, JSON.stringify({ meta, summary }, null, 2));
 
-  if (summary.compared + summary.skipped_fallback !== EXPECTED_ROWS) {
+  const accounted =
+    summary.compared +
+    summary.skipped_dual_non_english +
+    summary.skipped_asymmetric_non_english +
+    summary.asymmetric_fallback_rows.length;
+  if (accounted !== EXPECTED_ROWS) {
     console.error(
-      `row count mismatch: compared=${summary.compared} skipped=${summary.skipped_fallback} expected=${EXPECTED_ROWS}`,
+      `row count mismatch: compared=${summary.compared} skipped_dual=${summary.skipped_dual_non_english} bad=${summary.asymmetric_fallback_rows.length} expected=${EXPECTED_ROWS}`,
     );
+    process.exit(1);
+  }
+  if (summary.compared === 0) {
+    console.error("compared === 0; refusing to pass (router could be all-fallback)");
+    process.exit(1);
+  }
+  if (summary.asymmetric_fallback_rows.length > 0) {
     process.exit(1);
   }
   if (summary.failures > 0 || summary.tier_mismatches_router > 0 || summary.tier_mismatches_mcp > 0) {
@@ -204,9 +274,11 @@ async function main() {
   if (summary.max_abs_prob_router > TOL || summary.max_abs_prob_mcp_round4 > TOL) {
     process.exit(1);
   }
-  if (summary.skipped_fallback > 0) {
+  const skippedTotal =
+    summary.skipped_dual_non_english + summary.skipped_asymmetric_non_english;
+  if (skippedTotal > 0) {
     console.error(
-      `note: ${summary.skipped_fallback} row(s) used explicit fallback (typically non-English without v8); compared ${summary.compared} ONNX rows with 100% tier agreement`,
+      `note: ${skippedTotal} row(s) skipped for non_english_no_v8 (dual=${summary.skipped_dual_non_english} asymmetric=${summary.skipped_asymmetric_non_english}); compared ${summary.compared} ONNX rows`,
     );
   }
 }

@@ -130,19 +130,19 @@ async fn val_parity_reference_onnx() {
             let probs = blend_probs(&out.tier_logits, &out.delta_probs, &cfg.temperatures);
             let ref_probs = blend_probs(&f64_arr3(&ref_tl), &f64_arr2(&ref_dp), &cfg.temperatures);
             summary.max_abs_prob = summary.max_abs_prob.max(max_abs(&probs, &ref_probs));
+            let abs_tl = max_abs(&out.tier_logits, &ref_tl);
+            let abs_dp = max_abs(&out.delta_probs, &f64_slice2(&ref_dp));
+            let abs_el = max_abs(&out.effort_logits, &ref_el);
+            let abs_eml = max_abs(&out.exec_logits, &ref_eml);
+            let abs_prob = max_abs(&probs, &ref_probs);
+            if abs_tl > TOL || abs_dp > TOL || abs_el > TOL || abs_eml > TOL || abs_prob > TOL {
+                summary.logit_tolerance_failures += 1;
+            }
             let effort_idx = argmax3(&out.effort_logits);
             let tier_idx = cascade_eval_lift(probs, effort_idx, tau_low, tau_mid, "v7");
             if tier_idx != ref_tier {
                 summary.tier_mismatches += 1;
                 summary.failures += 1;
-            }
-            if summary.max_abs_tl > TOL
-                || summary.max_abs_dp > TOL
-                || summary.max_abs_el > TOL
-                || summary.max_abs_eml > TOL
-                || summary.max_abs_prob > TOL
-            {
-                summary.logit_tolerance_failures += 1;
             }
         }
     }
@@ -166,6 +166,12 @@ async fn val_parity_reference_onnx() {
         .expect("write parity summary");
     }
 
+    assert_eq!(
+        summary.logit_tolerance_failures, 0,
+        "logit/prob tolerance failures: {}",
+        summary.logit_tolerance_failures
+    );
+    assert_eq!(summary.failures, 0, "failures: {}", summary.failures);
     assert_eq!(
         summary.tier_mismatches, 0,
         "tier mismatches: {}",

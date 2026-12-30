@@ -329,6 +329,19 @@ pub fn backend_for_model_dir(model_dir: &str, cfg: &ModelConfig) -> Arc<dyn MlRo
             Err(super::onnx::OnnxLoadError::ShaMismatch) => {
                 Arc::new(CalibratedFallbackBackend::with_reason("sha_mismatch"))
             }
+            Err(super::onnx::OnnxLoadError::OrtDylibMissing) => {
+                Arc::new(CalibratedFallbackBackend::with_reason("ort_dylib_missing"))
+            }
+            Err(super::onnx::OnnxLoadError::OrtDylibLoadFailed(_)) => Arc::new(
+                CalibratedFallbackBackend::with_reason("ort_dylib_load_failed"),
+            ),
+            Err(super::onnx::OnnxLoadError::Runtime(ref msg))
+                if msg.starts_with("ort_dylib_load_failed") =>
+            {
+                Arc::new(CalibratedFallbackBackend::with_reason(
+                    "ort_dylib_load_failed",
+                ))
+            }
             Err(_) => Arc::new(CalibratedFallbackBackend::with_reason("onnx_load_error")),
         }
     }

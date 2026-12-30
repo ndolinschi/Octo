@@ -28,23 +28,51 @@ fn sha256_bytes(bytes: &[u8]) -> [u8; 32] {
     hasher.finalize().into()
 }
 
-static ORT_ENV: OnceCell<Arc<Environment>> = OnceCell::new();
+static ORT_ENV: OnceCell<Result<Arc<Environment>, OnnxLoadError>> = OnceCell::new();
 
-fn ort_environment() -> Arc<Environment> {
-    ORT_ENV
-        .get_or_init(|| {
-            let pool = GlobalThreadPoolOptions::default()
-                .with_intra_threads(1)
-                .expect("ort intra threads");
-            Arc::new(
-                ort::init()
-                    .with_name("octo_router")
-                    .with_global_thread_pool(pool)
-                    .build()
-                    .expect("ort environment"),
-            )
-        })
-        .clone()
+fn ort_environment() -> Result<Arc<Environment>, OnnxLoadError> {
+    let cached = ORT_ENV.get_or_init(try_create_ort_environment);
+    match cached {
+        Ok(env) => Ok(Arc::clone(env)),
+        Err(err) => Err(clone_load_error(err)),
+    }
+}
+
+fn clone_load_error(err: &OnnxLoadError) -> OnnxLoadError {
+    match err {
+        OnnxLoadError::Missing(msg) => OnnxLoadError::Missing(msg.clone()),
+        OnnxLoadError::ShaMismatch => OnnxLoadError::ShaMismatch,
+        OnnxLoadError::TokenizerMissing => OnnxLoadError::TokenizerMissing,
+        OnnxLoadError::OrtDylibMissing => OnnxLoadError::OrtDylibMissing,
+        OnnxLoadError::OrtDylibLoadFailed(e) => {
+            OnnxLoadError::Runtime(format!("ort_dylib_load_failed: {e}"))
+        }
+        OnnxLoadError::Runtime(msg) => OnnxLoadError::Runtime(msg.clone()),
+    }
+}
+
+fn try_create_ort_environment() -> Result<Arc<Environment>, OnnxLoadError> {
+    // Load the dylib before any other `ort` API call: `GlobalThreadPoolOptions` triggers `ort::api()`,
+    // which would panic on a bad `ORT_DYLIB_PATH` instead of returning an error.
+    let builder = match env::var("ORT_DYLIB_PATH") {
+        Ok(raw) if !raw.trim().is_empty() => {
+            let path = Path::new(raw.trim());
+            if !path.is_file() {
+                return Err(OnnxLoadError::OrtDylibMissing);
+            }
+            ort::init_from(path).map_err(OnnxLoadError::OrtDylibLoadFailed)?
+        }
+        _ => ort::init(),
+    };
+    let pool = GlobalThreadPoolOptions::default()
+        .with_intra_threads(1)
+        .map_err(|e| OnnxLoadError::Runtime(format!("ort_intra_threads: {e}")))?;
+    builder
+        .with_name("octo_router")
+        .with_global_thread_pool(pool)
+        .build()
+        .map_err(|e| OnnxLoadError::Runtime(e.to_string()))
+        .map(Arc::new)
 }
 
 pub(crate) struct OnnxRouterBackend {
@@ -63,6 +91,8 @@ pub(crate) enum OnnxLoadError {
     Missing(String),
     ShaMismatch,
     TokenizerMissing,
+    OrtDylibMissing,
+    OrtDylibLoadFailed(ort::LoadDynamicError),
     Runtime(String),
 }
 
@@ -72,6 +102,8 @@ impl std::fmt::Display for OnnxLoadError {
             Self::Missing(msg) => write!(f, "{msg}"),
             Self::ShaMismatch => write!(f, "ONNX SHA-256 mismatch"),
             Self::TokenizerMissing => write!(f, "tokenizer missing"),
+            Self::OrtDylibMissing => write!(f, "ort dylib path missing or not a file"),
+            Self::OrtDylibLoadFailed(e) => write!(f, "ort dylib load failed: {e}"),
             Self::Runtime(msg) => write!(f, "{msg}"),
         }
     }
@@ -139,26 +171,28 @@ fn truncate_token_ids(ids: &[u32], cfg: &ModelConfig) -> Vec<i64> {
     out
 }
 
-fn build_session(model_path: &Path) -> Result<Session, String> {
-    let env = ort_environment();
+fn build_session(model_path: &Path) -> Result<Session, OnnxLoadError> {
+    let env = ort_environment()?;
     let mut builder = Session::builder(&env)
-        .map_err(|e| e.to_string())?
+        .map_err(|e| OnnxLoadError::Runtime(e.to_string()))?
         .with_optimization_level(GraphOptimizationLevel::Level3)
-        .map_err(|e| e.to_string())?
+        .map_err(|e| OnnxLoadError::Runtime(e.to_string()))?
         .with_intra_threads(1)
-        .map_err(|e| e.to_string())?
+        .map_err(|e| OnnxLoadError::Runtime(e.to_string()))?
         .with_inter_threads(1)
-        .map_err(|e| e.to_string())?
+        .map_err(|e| OnnxLoadError::Runtime(e.to_string()))?
         .with_memory_pattern(false)
-        .map_err(|e| e.to_string())?
+        .map_err(|e| OnnxLoadError::Runtime(e.to_string()))?
         .with_parallel_execution(false)
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| OnnxLoadError::Runtime(e.to_string()))?;
     if ort_x64_quant_enabled() {
-        builder = builder.with_precise_qmm().map_err(|e| e.to_string())?;
+        builder = builder
+            .with_precise_qmm()
+            .map_err(|e| OnnxLoadError::Runtime(e.to_string()))?;
     }
     builder
         .commit_from_file(model_path)
-        .map_err(|e| e.to_string())
+        .map_err(|e| OnnxLoadError::Runtime(e.to_string()))
 }
 
 pub(crate) fn try_load_session(
@@ -192,7 +226,7 @@ pub(crate) fn try_load_session(
     verify_tokenizer(&tok_path, cfg.tokenizer_sha256.as_deref())?;
     let tokenizer =
         Tokenizer::from_file(&tok_path).map_err(|e| OnnxLoadError::Runtime(e.to_string()))?;
-    let session = build_session(&onnx_path).map_err(OnnxLoadError::Runtime)?;
+    let session = build_session(&onnx_path)?;
     let input_names: HashSet<String> = session
         .inputs()
         .iter()

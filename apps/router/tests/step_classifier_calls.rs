@@ -82,7 +82,10 @@ async fn post_messages(state: &AppState, body: &Value) -> Response {
         .header(header::AUTHORIZATION, "Bearer sk-test")
         .body(Body::from(serde_json::to_vec(body).unwrap()))
         .unwrap();
-    routes::router(state.clone()).oneshot(request).await.unwrap()
+    routes::router(state.clone())
+        .oneshot(request)
+        .await
+        .unwrap()
 }
 
 async fn get_call(state: &AppState, id: &str) -> (StatusCode, Value) {
@@ -157,5 +160,8 @@ async fn local_model_step_classifier_on_call_record() {
     let (status, row) = get_call(&state, &id).await;
     assert_eq!(status, StatusCode::OK, "{row}");
     assert_eq!(row["classifier"]["source"], "local_model");
-    assert!(row["classifier"]["model"].as_str().unwrap().starts_with("onnx:"));
+    assert!(row["classifier"]["model"]
+        .as_str()
+        .unwrap()
+        .starts_with("onnx:"));
 }
