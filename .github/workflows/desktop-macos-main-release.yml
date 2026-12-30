@@ -113,6 +113,8 @@ jobs:
           APPLE_SIGNING_IDENTITY: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.APPLE_SIGNING_IDENTITY || '' }}
         run: |
           set -euo pipefail
+          UPDATER_OUT=false
+          APPLE_OUT=false
           if [[ "$ON_MAIN" == "true" ]]; then
             HAS_KEY=0
             HAS_PUB=0
@@ -123,18 +125,16 @@ jobs:
               exit 1
             fi
             if [[ "$HAS_KEY" -eq 1 ]]; then
-              echo "updater=true" >> "$GITHUB_OUTPUT"
-            else
-              echo "updater=false" >> "$GITHUB_OUTPUT"
+              UPDATER_OUT=true
             fi
-          else
-            echo "updater=false" >> "$GITHUB_OUTPUT"
+            if [[ -n "${APPLE_SIGNING_IDENTITY:-}" ]]; then
+              APPLE_OUT=true
+            fi
           fi
-          if [[ "$ON_MAIN" == "true" && -n "${APPLE_SIGNING_IDENTITY:-}" ]]; then
-            echo "apple_signing=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "apple_signing=false" >> "$GITHUB_OUTPUT"
-          fi
+          {
+            echo "updater=$UPDATER_OUT"
+            echo "apple_signing=$APPLE_OUT"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Build sidecars and web client
         run: |
