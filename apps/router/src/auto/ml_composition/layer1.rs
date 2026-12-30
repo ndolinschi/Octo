@@ -529,7 +529,9 @@ impl Layer1Router {
             &self.v7
         };
         let v7_onnx_only = self.backend.name() == "onnx_native" && self.v8_onnx.is_none();
-        let (raw, mut meta) = if non_en && v7_onnx_only {
+        let non_english_no_v8 =
+            non_en && self.v8_onnx.is_none() && (self.v8.is_none() || v7_onnx_only);
+        let (raw, mut meta) = if non_english_no_v8 {
             CalibratedFallbackBackend::with_reason("non_english_no_v8")
                 .infer(prompt, config)
                 .await

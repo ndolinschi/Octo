@@ -101,6 +101,14 @@ for rid, raw in rows:
     if not db or db == "none":
         print(f"decided_by missing on {rid}: {rec}", file=sys.stderr)
         sys.exit(1)
+    applied = clf.get("applied") is True
+    clf_won = db in ("classify", "reclassify")
+    if clf_won != applied:
+        print(
+            f"applied/decided_by mismatch on {rid}: decided_by={db} applied={clf.get('applied')}",
+            file=sys.stderr,
+        )
+        sys.exit(1)
 
 hit = None
 for rid, raw in rows:

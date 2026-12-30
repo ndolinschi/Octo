@@ -10,6 +10,18 @@ trap cleanup EXIT
 : "${OCTO_ML_MODELS_DIR:?set OCTO_ML_MODELS_DIR}"
 : "${OCTO_ML_PARITY_JSONL:?set OCTO_ML_PARITY_JSONL}"
 OUT_LOG="${OCTO_ML_PARITY_THREE_WAY_LOG:-$TMP/three-way.log}"
+PARITY_REPO_ROOT="$ROOT"
+parity_log_header() {
+  {
+    echo "=== ml-parity-three-way ==="
+    echo "command: OCTO_ML_PARITY_THREE_WAY_LOG=$OUT_LOG bash $PARITY_REPO_ROOT/apps/harness/scripts/ml-parity-three-way.sh"
+    if git -C "$PARITY_REPO_ROOT" rev-parse HEAD >/dev/null 2>&1; then
+      echo "sha: $(git -C "$PARITY_REPO_ROOT" rev-parse HEAD)"
+    fi
+    echo "started: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  } >"$OUT_LOG"
+}
+parity_log_header
 
 if [[ -z "${ORT_DYLIB_PATH:-}" ]]; then
   for cand in \
@@ -44,7 +56,7 @@ export OCTO_ML_PARITY_EXPECTED_ROWS="${OCTO_ML_PARITY_EXPECTED_ROWS:-200}"
 start_router env
 export OCTO_ML_PARITY_PHASE=language
 export OCTO_ML_PARITY_SUMMARY_OUT="${OCTO_ML_PARITY_SUMMARY_OUT:-$TMP/three-way-summary-language.json}"
-node "$ROOT/packages/mcp/scripts/parity-three-way.mjs" 2>&1 | tee "$OUT_LOG"
+node "$ROOT/packages/mcp/scripts/parity-three-way.mjs" 2>&1 | tee -a "$OUT_LOG"
 
 for p in "${PIDS[@]:-}"; do kill "$p" 2>/dev/null || true; done
 PIDS=()

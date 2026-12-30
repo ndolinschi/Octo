@@ -218,3 +218,57 @@ async fn local_model_orchestrator_tier_hint_records_decided_by_without_classifie
     assert_eq!(row["trigger"], "hint");
     assert_eq!(row["decided_by"], "hint");
 }
+
+#[cfg(feature = "ml-onnx")]
+#[tokio::test]
+async fn local_model_sub_agent_hint_when_classifier_loses_invariant() {
+    let Some(models) = std::env::var("OCTO_ML_MODELS_DIR")
+        .ok()
+        .filter(|s| !s.is_empty())
+    else {
+        return;
+    };
+    if !std::path::Path::new(&models)
+        .join("octo_router_v7_int8.onnx")
+        .is_file()
+    {
+        return;
+    }
+    let mock = spawn_mock(JEV_LOW).await;
+    let mut config = config_for(mock.addr);
+    config.autoroute_ml_composition.v7_model_dir = models;
+    config.autoroute_ml_composition.step_classifier =
+        octo::auto::ml_composition::StepClassifier::LocalModel;
+    let state = AppState::new(config).unwrap();
+    let body = json!({
+        "model": "client-model",
+        "max_tokens": 16,
+        "metadata": {"user_id": "{\"session_id\":\"ml-sub-hint\"}"},
+        "messages": [{"role": "user", "content": "rename a local variable"}]
+    });
+    let request = HttpRequest::builder()
+        .method("POST")
+        .uri("/autoroute/v1/messages")
+        .header(header::CONTENT_TYPE, "application/json")
+        .header(header::AUTHORIZATION, "Bearer sk-test")
+        .header("x-octo-agent-role", "sub")
+        .header("x-octo-tier-hint", "balanced")
+        .body(Body::from(serde_json::to_vec(&body).unwrap()))
+        .unwrap();
+    let response = routes::router(state.clone())
+        .oneshot(request)
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let id = header_id(&response);
+    let _ = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let (status, row) = get_call(&state, &id).await;
+    assert_eq!(status, StatusCode::OK, "{row}");
+    assert_eq!(row["trigger"], "hint");
+    assert_eq!(row["decided_by"], "hint");
+    assert_eq!(row["classifier"]["applied"], false);
+    let db = row["decided_by"].as_str().unwrap();
+    let applied = row["classifier"]["applied"].as_bool() == Some(true);
+    let clf_won = db == "classify" || db == "reclassify";
+    assert_eq!(clf_won, applied);
+}

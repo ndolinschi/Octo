@@ -41,29 +41,48 @@ struct ClassifierApplyTrace {
     tier_overridden: bool,
 }
 
+fn classifier_outcome_counts_as_win(classify_reason: Option<&str>) -> bool {
+    match classify_reason {
+        None => true,
+        Some(reason) => {
+            let trigger = super::routing::normalize_trigger(Some(reason));
+            trigger == "classify" || trigger == "reclassify"
+        }
+    }
+}
+
 fn finalize_step_classifier(
     mut classifier: Option<super::calls::ClassifierRecord>,
     trace: ClassifierApplyTrace,
     served_model: &str,
     final_reason: &Option<String>,
+    classify_reason: Option<&str>,
     step: super::ml_composition::StepClassifier,
 ) -> (Option<super::calls::ClassifierRecord>, Option<String>) {
+    let won = classifier_outcome_counts_as_win(classify_reason);
     if let Some(row) = classifier.as_mut() {
         row.applied = trace.consulted
+            && won
             && trace.pick_model.as_ref().is_some_and(|pick| {
                 !trace.tier_overridden && super::catalog::ids_match(pick, served_model)
             });
     }
+    let applied = classifier.as_ref().is_some_and(|row| row.applied);
     let decided_by = if step != super::ml_composition::StepClassifier::LocalModel {
         None
-    } else if trace.consulted && !trace.tier_overridden {
+    } else if applied {
         Some(if trace.had_session {
             "reclassify".to_string()
         } else {
             "classify".to_string()
         })
     } else {
-        super::routing::local_model_decided_by(step, final_reason.as_deref(), "session_reuse")
+        let when_absent = if trace.consulted {
+            "sticky"
+        } else {
+            "session_reuse"
+        };
+        super::routing::local_model_decided_by(step, final_reason.as_deref(), when_absent)
     };
     (classifier, decided_by)
 }
@@ -1118,6 +1137,7 @@ pub async fn decide_with(mut req: DecideRequest<'_>, hints: &Hints) -> Turn {
     let had_session = choice.is_some();
     let consulted = pick_model.is_some();
     let tier_overridden = clamped || sticky.model != model_after_sticky;
+    let classify_reason_for_finalize = classify_reason.clone();
     let reason = sticky
         .reason
         .or(classify_reason)
@@ -1132,6 +1152,7 @@ pub async fn decide_with(mut req: DecideRequest<'_>, hints: &Hints) -> Turn {
         },
         &sticky.model,
         &reason,
+        classify_reason_for_finalize.as_deref(),
         req.step_classifier,
     );
     route::run(RouteCtx {
@@ -1384,5 +1405,108 @@ fn clamp_plan(plan: &mut RoutePlan, tiers: &Tiers) {
         .is_some_and(|band| catalog::band_rank(band) > cap)
     {
         plan.escalate_band = Some(max.to_string());
+    }
+}
+
+#[cfg(test)]
+mod finalize_step_classifier_tests {
+    use super::super::calls::ClassifierRecord;
+    use super::super::ml_composition::StepClassifier;
+    use super::*;
+
+    fn trace(consulted: bool, pick: &str, had_session: bool) -> ClassifierApplyTrace {
+        ClassifierApplyTrace {
+            consulted,
+            pick_model: consulted.then(|| pick.to_string()),
+            had_session,
+            tier_overridden: false,
+        }
+    }
+
+    #[test]
+    fn decided_by_classify_iff_applied() {
+        let model = "low-model";
+        let row = ClassifierRecord {
+            source: "local_model".into(),
+            model: "onnx:v7".into(),
+            fallback_reason: None,
+            applied: false,
+        };
+        let (out, db) = finalize_step_classifier(
+            Some(row),
+            trace(true, model, false),
+            model,
+            &Some("hint".to_string()),
+            Some("hint"),
+            StepClassifier::LocalModel,
+        );
+        let row = out.unwrap();
+        assert!(!row.applied);
+        assert_eq!(db.as_deref(), Some("hint"));
+    }
+
+    #[test]
+    fn hint_path_same_model_still_not_applied() {
+        let model = "mid-model";
+        let row = ClassifierRecord {
+            source: "local_model".into(),
+            model: "onnx:v7".into(),
+            fallback_reason: None,
+            applied: false,
+        };
+        let (out, db) = finalize_step_classifier(
+            Some(row),
+            trace(true, model, false),
+            model,
+            &Some("hint".to_string()),
+            Some("hint"),
+            StepClassifier::LocalModel,
+        );
+        let row = out.unwrap();
+        assert!(!row.applied);
+        assert_ne!(db.as_deref(), Some("classify"));
+    }
+
+    #[test]
+    fn classify_win_sets_applied_and_decided_by() {
+        let model = "low-model";
+        let row = ClassifierRecord {
+            source: "local_model".into(),
+            model: "onnx:v7".into(),
+            fallback_reason: None,
+            applied: false,
+        };
+        let (out, db) = finalize_step_classifier(
+            Some(row),
+            trace(true, model, false),
+            model,
+            &Some("classify".to_string()),
+            Some("classify"),
+            StepClassifier::LocalModel,
+        );
+        let row = out.unwrap();
+        assert!(row.applied);
+        assert_eq!(db.as_deref(), Some("classify"));
+    }
+
+    #[test]
+    fn consulted_but_lost_falls_back_to_sticky_not_session_reuse() {
+        let model = "mid-model";
+        let row = ClassifierRecord {
+            source: "local_model".into(),
+            model: "onnx:v7".into(),
+            fallback_reason: None,
+            applied: false,
+        };
+        let (out, db) = finalize_step_classifier(
+            Some(row),
+            trace(true, "low-model", true),
+            model,
+            &None,
+            None,
+            StepClassifier::LocalModel,
+        );
+        assert!(!out.unwrap().applied);
+        assert_eq!(db.as_deref(), Some("sticky"));
     }
 }

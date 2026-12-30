@@ -118,6 +118,19 @@ async fn missing_tokenizer_uses_explicit_fallback_marker() {
 }
 
 #[tokio::test]
+async fn non_english_uses_no_v8_fallback_when_load_v8_false_and_no_onnx() {
+    let settings = MlCompositionSettings {
+        load_v8: false,
+        preset: "quality_q97".into(),
+        ..Default::default()
+    };
+    let router = Layer1Router::from_settings(&settings).expect("layer1 settings");
+    let out = router.route("这是一段中文说明，用于测试语言检测").await;
+    assert_eq!(out.fallback_reason.as_deref(), Some("non_english_no_v8"));
+    assert_eq!(out.model_used, "fallback");
+}
+
+#[tokio::test]
 async fn non_english_uses_no_v8_fallback_with_default_load_v8_and_v7_onnx() {
     let Some(real) = models_dir() else {
         return;
