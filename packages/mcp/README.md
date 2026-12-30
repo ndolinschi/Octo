@@ -85,20 +85,27 @@ Set `OCTO_ML_ORT_X64QUANTPRECISION=0` to disable the extra session entry; **logi
 | `OCTO_ML_PARITY_JSONL` | Path to `val_parity_200.jsonl` for the gated parity integration test |
 | `OCTO_ML_PARITY_EXPECTED_ROWS` | Parity row count (default `200`) |
 | `OCTO_ML_PARITY_REPEATS` | Per-row sequential + concurrent inference repeats in parity test (default `3`) |
-| `OCTO_MCP_EVAL_MODES` | Set to `1` to allow **evaluation-only** `octo_compose_step` options (`l1_override`, `l2_mode`, `cache_switch_policy`, `cache_ttl_steps`). Disabled by default so production deployments cannot be fed synthetic L1 signals. When `OCTO_ROUTER_URL` is set, these options are **rejected** (not proxied). |
+| `OCTO_MCP_EVAL_MODES` | Set to `1` to allow **evaluation-only** `octo_compose_step` options (`l1_override`, `l2_mode`, `cache_switch_policy`, `cache_ttl_steps`, `ladder_no_model_keep_l1_exec_mode`). Disabled by default so production deployments cannot be fed synthetic L1 signals. When `OCTO_ROUTER_URL` is set, these options are **rejected** (not proxied). |
 
 ## Stage D evaluation modes (`octo_compose_step`)
 
-Requires `OCTO_MCP_EVAL_MODES=1` when any eval-only field is present. Use a **fresh `session_id` per configuration**; pass `enable_layer2` / `enable_layer3` on the **first** step of each session (they are fixed at session creation).
+Requires `OCTO_MCP_EVAL_MODES=1` when any eval-only field is present. Use a **fresh `session_id` per configuration**.
+
+**Session-level (first step only, fixed for the life of the session):** `enable_layer2`, `enable_layer3`, `l2_mode`, `cache_switch_policy`, `cache_ttl_steps`, `ladder_no_model_keep_l1_exec_mode`. Sending different values on later steps is rejected.
+
+**Per-step:** `l1_override` (when used, send on **every** step of that session), plus normal step fields (`telemetry`, `prompt`, L3 knobs, short-session fields).
+
+`enable_layer2=false` cannot be combined with a non-default `l2_mode` (rejected).
 
 ### Eval-only parameters
 
 | Parameter | Schema | Default | Purpose |
 | --- | --- | --- | --- |
-| `l1_override` | `{ tier: 0\|1\|2, effort?: 0\|1\|2, exec_mode?: 0\|1\|2, p_low?, p_mid?, p_high? }` | (omit) | Replace ONNX/heuristic L1 with a fixed signal. Response `l1_model_used` is `"override"` (never `onnx`). |
-| `l2_mode` | `"ladder"` \| `"passthrough"` \| `"ladder_no_model"` | `"ladder"` | `passthrough`: final tier/rung follow L1 with no ladder or circuit-breaker escalation. `ladder_no_model`: ladder uses `tier=0`, `effort=0`, `p_mid=1.0` so only difficulty telemetry raises the rung (`enable_layer2=false` is unchanged and still feeds model `p_mid`). |
+| `l1_override` | `{ tier: 0\|1\|2, effort?: 0\|1\|2, exec_mode?: 0\|1\|2, p_low?, p_mid?, p_high? }` | (omit) | Replace ONNX/heuristic L1 with a fixed signal. Response `l1_model_used` is `"override"` (never `onnx`). If `p_*` are omitted, defaults depend on `tier` (monotone cumulative success, above ladder `p_mid` gates): tier **0** → `0.95 / 0.97 / 0.99`; tier **1** → `0.3 / 0.95 / 0.99`; tier **2** → `0.1 / 0.3 / 0.95`. |
+| `l2_mode` | `"ladder"` \| `"passthrough"` \| `"ladder_no_model"` | `"ladder"` | `passthrough`: final tier/rung follow L1 with no ladder or circuit-breaker escalation. `ladder_no_model`: ladder ignores L1 tier/effort/probabilities and uses a fixed low signal (`p_mid=1.0`, `exec_mode=0`); only difficulty telemetry raises the rung. `enable_layer2=false` is unchanged and still feeds model `p_mid`. |
 | `cache_switch_policy` | `"lose_on_switch"` \| `"keep_previous_within_ttl"` | `"lose_on_switch"` | Cache invalidation when the main tier changes. |
 | `cache_ttl_steps` | positive integer | `50` | For `keep_previous_within_ttl`: max **step index gap** between two steps on the same main tier while the prior tier’s KV prefix remains billable. TTL is measured in **simulated steps** (not wall-clock); each benchmark step advances `telemetry.step_idx` by 1. |
+| `ladder_no_model_keep_l1_exec_mode` | boolean | `false` | When `l2_mode` is `ladder_no_model`, preserve L1 `exec_mode` (subagent/swarm) instead of forcing direct. Record the choice in `PLAN.md`. |
 
 ### Response fields (always present)
 
@@ -108,27 +115,27 @@ Requires `OCTO_MCP_EVAL_MODES=1` when any eval-only field is present. Use a **fr
 | `main_step_cost_usd` | Main model call (0 when `use_subagent`). |
 | `l2_compaction_cost_usd` | L2 handoff summarization cost. |
 | `subagent_step_cost_usd` | Subagent path cost (`main_step_cost_usd` is 0). |
-| `l3_compaction_cost_usd` | L3 compaction cost (unchanged). |
+| `l3_compaction_cost_usd` | L3 compaction cost (6-decimal USD). |
 | `cache_source_tier` | Main tier index whose KV prefix was charged when `keep_previous_within_ttl` applies; `null` when fully cold. |
 
-`main_step_cost_usd + l2_compaction_cost_usd + subagent_step_cost_usd + l3_compaction_cost_usd === step_cost_usd`.
+`main_step_cost_usd + l2_compaction_cost_usd + subagent_step_cost_usd + l3_compaction_cost_usd === step_cost_usd` (each component and `step_cost_usd` are rounded to 6 decimal places; `step_cost_usd` is the sum of the rounded parts). Session `total_cost_usd` still accumulates unrounded internal economics.
 
 ### Eight stage D configurations (× two cache assumptions)
 
-Use one new `session_id` per row. Add `cache_switch_policy` per column below.
+Use one new `session_id` per row. Set session-level fields on the **first** step; repeat `l1_override` on every step when that row uses it. Add `cache_switch_policy` per cache column.
 
-| # | Configuration | First-step `octo_compose_step` arguments |
+| # | Configuration | Arguments |
 | --- | --- | --- |
-| 1 | Always high | `l1_override: { tier: 2, effort: 2 }`, defaults for layers |
-| 2 | L1 only (no ladder) | `l2_mode: "passthrough"`, `enable_layer3: false` |
-| 3 | Context rules only (fixed tier) | `l1_override: { tier: 2, effort: 2 }`, `l2_mode: "passthrough"`, `enable_layer3: true` (fixed tier is high; record in `PLAN.md` if you use mid) |
-| 4 | Model + ladder | `enable_layer3: false`, `enable_layer2: true` (omit eval fields) |
-| 5 | All three layers | defaults (omit eval fields) |
-| 6 | Ladder without model | `l2_mode: "ladder_no_model"`, `enable_layer2: true` |
-| 7 | Ladder with difficulty labels (upper bound) | per-step `l1_override` from `true_difficulty` (easy→`{tier:0}`, mid→`{tier:1}`, hard→`{tier:2}`; set `effort` / probabilities in `PLAN.md`) |
-| 8 | Always mid + ladder | `l1_override: { tier: 1, effort: 1 }` |
+| 1 | Always high | **Session (step 1):** `l1_override: { tier: 2, effort: 2 }`, `l2_mode: "passthrough"`, `enable_layer3: false`. **Every step:** same `l1_override`. |
+| 2 | L1 only (no ladder) | **Session:** `l2_mode: "passthrough"`, `enable_layer3: false`. |
+| 3 | Context rules only (fixed tier) | **Session:** `l1_override: { tier: 2, effort: 2 }`, `l2_mode: "passthrough"`, `enable_layer3: true`. **Every step:** same `l1_override`. |
+| 4 | Model + ladder | **Session:** `enable_layer3: false`, `enable_layer2: true` (omit eval fields). |
+| 5 | All three layers | **Session:** defaults (omit eval fields). |
+| 6 | Ladder without model | **Session:** `l2_mode: "ladder_no_model"`, `enable_layer2: true`. L3 on by default — set `enable_layer3` explicitly in `PLAN.md` if you need it off. |
+| 7 | Ladder with difficulty labels (upper bound) | **Every step:** `l1_override` from `true_difficulty` (easy→`{tier:0}`, mid→`{tier:1}`, hard→`{tier:2}`; optional `effort` / custom `p_*` per `PLAN.md`). Omitting `p_*` uses tier defaults above. |
+| 8 | Always mid + ladder | **Every step:** `l1_override: { tier: 1, effort: 1 }`. L3 on by default — set `enable_layer3` explicitly in `PLAN.md` if needed. |
 
-| Cache assumption | `cache_switch_policy` |
+| Cache assumption | `cache_switch_policy` (session, step 1) |
 | --- | --- |
 | Cache lost on any main-tier change | `"lose_on_switch"` (default) |
 | Prior tier cache kept within TTL | `"keep_previous_within_ttl"` (+ optional `cache_ttl_steps`) |

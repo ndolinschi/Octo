@@ -1,5 +1,13 @@
 import type { Layer1RouteResult, MLRouterSignal } from "./engine/types.js";
 import { EFFORTS, EXEC_MODES, TIERS } from "./engine/types.js";
+import { DEFAULT_CIRCUIT_BREAKER } from "./engine/layer2.js";
+
+export interface EvalSessionSnapshot {
+  l2Mode: L2Mode;
+  cacheSwitchPolicy: CacheSwitchPolicy;
+  cacheTtlSteps: number;
+  ladderNoModelKeepL1ExecMode: boolean;
+}
 
 export const EVAL_MODES_ENV = "OCTO_MCP_EVAL_MODES";
 
@@ -21,7 +29,19 @@ export interface EvalComposeFields {
   cache_switch_policy?: CacheSwitchPolicy;
   /** Steps between uses of the same main tier while cache stays valid (simulation only). */
   cache_ttl_steps?: number;
+  /** When `l2_mode` is `ladder_no_model`, use L1 `exec_mode` for subagent/swarm instead of forcing direct. */
+  ladder_no_model_keep_l1_exec_mode?: boolean;
 }
+
+/** Fixed L2 signal for `ladder_no_model` (above ladder p_mid thresholds). */
+export const LADDER_NO_MODEL_ML: MLRouterSignal = {
+  tier: 0,
+  effort: 0,
+  exec_mode: 0,
+  p_low: 0.95,
+  p_mid: 1.0,
+  p_high: 0.99,
+};
 
 export function evalModesEnabled(): boolean {
   const v = process.env[EVAL_MODES_ENV]?.trim().toLowerCase();
@@ -39,6 +59,9 @@ export function usesEvalComposeFields(fields: EvalComposeFields): boolean {
     return true;
   }
   if (fields.cache_ttl_steps !== undefined) {
+    return true;
+  }
+  if (fields.ladder_no_model_keep_l1_exec_mode === true) {
     return true;
   }
   return false;
@@ -96,13 +119,66 @@ export function compactL1Override(override: L1OverrideParsed): L1OverrideInput {
   return out;
 }
 
+/** Default override probabilities when p_* are omitted (monotone; above ladder p_mid gates). */
+export function defaultOverrideProbabilities(tier: number): { p_low: number; p_mid: number; p_high: number } {
+  if (tier === 1) {
+    return { p_low: 0.3, p_mid: 0.95, p_high: 0.99 };
+  }
+  if (tier === 2) {
+    return { p_low: 0.1, p_mid: 0.3, p_high: 0.95 };
+  }
+  return { p_low: 0.95, p_mid: 0.97, p_high: 0.99 };
+}
+
+export function roundUsd6(usd: number): number {
+  return Math.round(usd * 1e6) / 1e6;
+}
+
+export function assertComposeEvalConsistency(
+  args: {
+    enable_layer2?: boolean;
+    l2_mode?: L2Mode;
+    cache_switch_policy?: CacheSwitchPolicy;
+    cache_ttl_steps?: number;
+    ladder_no_model_keep_l1_exec_mode?: boolean;
+  },
+  existing: EvalSessionSnapshot | undefined,
+): void {
+  const l2Mode = args.l2_mode ?? "ladder";
+  if (args.enable_layer2 === false && l2Mode !== "ladder") {
+    throw new EvalModesRejectedError("enable_layer2=false cannot be combined with non-default l2_mode");
+  }
+  if (!existing) {
+    return;
+  }
+  if (args.l2_mode !== undefined && args.l2_mode !== existing.l2Mode) {
+    throw new EvalModesRejectedError(`l2_mode was fixed to "${existing.l2Mode}" at session creation`);
+  }
+  if (args.cache_switch_policy !== undefined && args.cache_switch_policy !== existing.cacheSwitchPolicy) {
+    throw new EvalModesRejectedError(`cache_switch_policy was fixed to "${existing.cacheSwitchPolicy}" at session creation`);
+  }
+  if (args.cache_ttl_steps !== undefined && args.cache_ttl_steps !== existing.cacheTtlSteps) {
+    throw new EvalModesRejectedError(`cache_ttl_steps was fixed to ${existing.cacheTtlSteps} at session creation`);
+  }
+  if (args.ladder_no_model_keep_l1_exec_mode !== undefined && args.ladder_no_model_keep_l1_exec_mode !== existing.ladderNoModelKeepL1ExecMode) {
+    throw new EvalModesRejectedError(`ladder_no_model_keep_l1_exec_mode was fixed to ${existing.ladderNoModelKeepL1ExecMode} at session creation`);
+  }
+}
+
+/** Sanity: defaults sit above DEFAULT_CIRCUIT_BREAKER p_mid_to_strong / p_mid_to_frontier for tier-0-shaped ladder input. */
+export function overrideDefaultsClearLadderProbGates(): boolean {
+  const d = defaultOverrideProbabilities(0);
+  return d.p_mid >= DEFAULT_CIRCUIT_BREAKER.p_mid_to_strong && d.p_mid >= DEFAULT_CIRCUIT_BREAKER.p_mid_to_frontier;
+}
+
 export function layer1FromOverride(override: L1OverrideInput): Layer1RouteResult {
   const tier = Math.min(2, Math.max(0, Math.trunc(override.tier)));
   const effort = Math.min(2, Math.max(0, Math.trunc(override.effort ?? 0)));
   const exec_mode = Math.min(2, Math.max(0, Math.trunc(override.exec_mode ?? 0)));
-  const p_low = override.p_low ?? (tier === 0 ? 0.9 : 0.1);
-  const p_mid = override.p_mid ?? (tier === 1 ? 0.9 : 0.5);
-  const p_high = override.p_high ?? (tier === 2 ? 0.9 : 0.1);
+  const defaults = defaultOverrideProbabilities(tier);
+  const p_low = override.p_low ?? defaults.p_low;
+  const p_mid = override.p_mid ?? defaults.p_mid;
+  const p_high = override.p_high ?? defaults.p_high;
   const signal: MLRouterSignal = { tier, effort, exec_mode, p_low, p_mid, p_high };
   return {
     tier: TIERS[tier]!,

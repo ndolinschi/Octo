@@ -1,7 +1,15 @@
 import { performance } from "node:perf_hooks";
 import { randomUUID } from "node:crypto";
 
-import { DEFAULT_CACHE_TTL_STEPS, layer1FromOverride, type CacheSwitchPolicy, type L1OverrideInput, type L2Mode } from "../eval-modes.js";
+import {
+  DEFAULT_CACHE_TTL_STEPS,
+  LADDER_NO_MODEL_ML,
+  layer1FromOverride,
+  roundUsd6,
+  type CacheSwitchPolicy,
+  type L1OverrideInput,
+  type L2Mode,
+} from "../eval-modes.js";
 import { RingBuffer, BoundedMap } from "../bounded-map.js";
 import { compactionCallCost, computeCliffAwareCostUsd, type PricingProfile } from "./economics.js";
 import { Layer1Router } from "./layer1.js";
@@ -50,6 +58,7 @@ export class UnifiedOctoSession {
     readonly l2Mode: L2Mode = "ladder",
     readonly cacheSwitchPolicy: CacheSwitchPolicy = "lose_on_switch",
     readonly cacheTtlSteps = DEFAULT_CACHE_TTL_STEPS,
+    readonly ladderNoModelKeepL1ExecMode = false,
     readonly cliffTokens = 200_000,
     readonly compactSummaryTokens = 6000,
   ) {
@@ -206,14 +215,7 @@ export class UnifiedOctoSession {
     } else if (this.l2Mode === "passthrough") {
       dec = this.sm.stepPassthrough(tel, mlForL2, shortOut);
     } else if (this.l2Mode === "ladder_no_model") {
-      const ladderMl: MLRouterSignal = {
-        ...mlForL2,
-        tier: 0,
-        effort: 0,
-        p_mid: 1.0,
-        p_low: mlForL2.p_low,
-        p_high: mlForL2.p_high,
-      };
+      const ladderMl: MLRouterSignal = this.ladderNoModelKeepL1ExecMode ? { ...LADDER_NO_MODEL_ML, exec_mode: ml.exec_mode } : LADDER_NO_MODEL_ML;
       dec = this.sm.step(tel, ladderMl, shortOut);
     } else {
       dec = this.sm.step(tel, mlForL2, shortOut);
@@ -273,6 +275,11 @@ export class UnifiedOctoSession {
     const totalStepUsd = mainUsd + l2CompUsd + l3CompUsd;
     const mainStepUsd = dec.use_subagent ? 0 : mainUsd;
     const subagentStepUsd = dec.use_subagent ? mainUsd : 0;
+    const l3CostUsd = roundUsd6(l3CompUsd);
+    const mainCostUsd = roundUsd6(mainStepUsd);
+    const l2CostUsd = roundUsd6(l2CompUsd);
+    const subCostUsd = roundUsd6(subagentStepUsd);
+    const stepCostUsd = mainCostUsd + l2CostUsd + subCostUsd + l3CostUsd;
 
     const [baselineUsd] = computeCliffAwareCostUsd(
       2,
@@ -320,10 +327,10 @@ export class UnifiedOctoSession {
       context_action: l3Action,
       context_tokens_before_l3: ctxBeforeL3,
       context_tokens_after_l3: ctxAfterL3,
-      l3_compaction_cost_usd: l3CompUsd,
-      main_step_cost_usd: mainStepUsd,
-      l2_compaction_cost_usd: l2CompUsd,
-      subagent_step_cost_usd: subagentStepUsd,
+      l3_compaction_cost_usd: l3CostUsd,
+      main_step_cost_usd: mainCostUsd,
+      l2_compaction_cost_usd: l2CostUsd,
+      subagent_step_cost_usd: subCostUsd,
       l3_cache_invalidated: l3CacheInvalidated,
       cache_source_tier: this.sm.lastCacheSourceTier(),
       rung: dec.rung,
@@ -342,7 +349,7 @@ export class UnifiedOctoSession {
       reasoning_tokens: dec.reasoning_tokens,
       total_input_tokens: cachedPref + uncachedIn,
       crossed_200k_cliff: crossedCliff,
-      step_cost_usd: totalStepUsd,
+      step_cost_usd: stepCostUsd,
       live_context_after: dec.live_context_after,
       l1_ms: l1.l1_ms,
       l2_ms: l2Ms,
@@ -419,6 +426,7 @@ export class OctoCompositionEngine {
       l2_mode?: L2Mode;
       cache_switch_policy?: CacheSwitchPolicy;
       cache_ttl_steps?: number;
+      ladder_no_model_keep_l1_exec_mode?: boolean;
     } = {},
   ): UnifiedOctoSession {
     const s = new UnifiedOctoSession(
@@ -430,6 +438,7 @@ export class OctoCompositionEngine {
       sessionOpts.l2_mode ?? "ladder",
       sessionOpts.cache_switch_policy ?? "lose_on_switch",
       sessionOpts.cache_ttl_steps ?? DEFAULT_CACHE_TTL_STEPS,
+      sessionOpts.ladder_no_model_keep_l1_exec_mode ?? false,
     );
     this.sessions.set(sessionId, s);
     return s;

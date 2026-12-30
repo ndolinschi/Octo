@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
 
 import { RouterBackedBackend, StandaloneBackend } from "../src/backend.js";
-import { EVAL_MODES_ENV } from "../src/eval-modes.js";
+import { defaultOverrideProbabilities, EVAL_MODES_ENV, overrideDefaultsClearLadderProbGates } from "../src/eval-modes.js";
 import { EscalationLadderStateMachine, rungFromL1Direct } from "../src/engine/layer2.js";
 import { OctoCompositionEngine } from "../src/engine/session.js";
 import { Rung } from "../src/engine/types.js";
@@ -65,6 +65,28 @@ describe("eval compose modes", () => {
     );
   });
 
+  it("default override probs for tier 0 do not trip ladder p_mid gates", () => {
+    assert.equal(overrideDefaultsClearLadderProbGates(), true);
+    const p = defaultOverrideProbabilities(0);
+    assert.deepEqual(p, { p_low: 0.95, p_mid: 0.97, p_high: 0.99 });
+  });
+
+  it("l1_override {tier:0} stays low on the ladder", async () => {
+    await withEvalModes(async () => {
+      const backend = new StandaloneBackend();
+      const r = await backend.composeStep({
+        session_id: "override-tier0-low",
+        prompt: "ignored",
+        telemetry: { ...baseTel, consecutive_test_failures: 0 },
+        l1_override: { tier: 0 },
+      });
+      const d = r.decision as Record<string, unknown>;
+      assert.equal(d.rung, Rung.LOW_LOW);
+      assert.equal(d.tier, 0);
+      assert.deepEqual(d.l1_probabilities, { low: 0.95, mid: 0.97, high: 0.99 });
+    });
+  });
+
   it("l1_override fixes high tier and marks override", async () => {
     await withEvalModes(async () => {
       const backend = new StandaloneBackend();
@@ -113,9 +135,55 @@ describe("eval compose modes", () => {
     await withEvalModes(async () => {
       const engine = new OctoCompositionEngine();
       const session = engine.newSession("no-model", 5000, true, false, { l2_mode: "ladder_no_model" });
-      const d = await session.step("p", { ...baseTel, consecutive_test_failures: 0 }, { l1_override: { tier: 2, effort: 2, p_mid: 0.1 } });
-      assert.equal(d.l1_tier, "high");
-      assert.equal(d.rung, Rung.LOW_LOW);
+      const tel = { ...baseTel, consecutive_test_failures: 0, step_idx: 0 };
+      const d1 = await session.step("p", tel, { l1_override: { tier: 2, effort: 2, exec_mode: 2, p_mid: 0.01 } });
+      const d2 = await session.step("p", { ...tel, step_idx: 1 }, { l1_override: { tier: 0, effort: 0, exec_mode: 1, p_mid: 0.01 } });
+      assert.equal(d1.rung, Rung.LOW_LOW);
+      assert.equal(d2.rung, Rung.LOW_LOW);
+      assert.equal(d1.use_subagent, false);
+      assert.equal(d2.use_subagent, false);
+      assert.equal(d1.recommend_swarm, false);
+      assert.equal(d2.recommend_swarm, false);
+    });
+  });
+
+  it("rejects enable_layer2=false with passthrough", async () => {
+    await withEvalModes(async () => {
+      const backend = new StandaloneBackend();
+      await assert.rejects(
+        () =>
+          backend.composeStep({
+            session_id: "l2-off-passthrough",
+            prompt: "x",
+            telemetry: { ...baseTel },
+            enable_layer2: false,
+            l2_mode: "passthrough",
+          }),
+        /enable_layer2=false/,
+      );
+    });
+  });
+
+  it("rejects changing session l2_mode on a later step", async () => {
+    await withEvalModes(async () => {
+      const backend = new StandaloneBackend();
+      await backend.composeStep({
+        session_id: "session-l2-fixed",
+        prompt: "first",
+        telemetry: { ...baseTel },
+        l2_mode: "passthrough",
+        enable_layer3: false,
+      });
+      await assert.rejects(
+        () =>
+          backend.composeStep({
+            session_id: "session-l2-fixed",
+            prompt: "second",
+            telemetry: { ...baseTel, step_idx: 1 },
+            l2_mode: "ladder",
+          }),
+        /l2_mode was fixed/,
+      );
     });
   });
 

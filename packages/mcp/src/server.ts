@@ -200,6 +200,9 @@ export function createOctoMcpServer(backend?: OctoBackend): McpServer {
             ...(args.l2_mode !== undefined ? { l2_mode: args.l2_mode } : {}),
             ...(args.cache_switch_policy !== undefined ? { cache_switch_policy: args.cache_switch_policy } : {}),
             ...(args.cache_ttl_steps !== undefined ? { cache_ttl_steps: args.cache_ttl_steps } : {}),
+            ...(args.ladder_no_model_keep_l1_exec_mode !== undefined
+              ? { ladder_no_model_keep_l1_exec_mode: args.ladder_no_model_keep_l1_exec_mode }
+              : {}),
           }),
         );
       } catch (e) {

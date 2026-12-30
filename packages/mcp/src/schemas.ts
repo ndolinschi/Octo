@@ -74,4 +74,5 @@ export const evalComposeFieldsSchema = {
   l2_mode: l2ModeSchema.optional(),
   cache_switch_policy: cacheSwitchPolicySchema.optional(),
   cache_ttl_steps: z.number().int().positive().max(10_000).optional(),
+  ladder_no_model_keep_l1_exec_mode: z.boolean().optional(),
 };
