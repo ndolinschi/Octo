@@ -1,4 +1,5 @@
 //! Local-model reclassify `applied` / `decided_by` (same model and tools).
+#![cfg(feature = "ml-onnx")]
 
 mod support;
 
@@ -118,16 +119,22 @@ async fn local_model_reclassify_same_model_marks_applied() {
         octo::auto::ml_composition::StepClassifier::LocalModel;
     let state = AppState::new(config).unwrap();
     let session = "reclassify-same";
+    let tools =
+        json!([{"name": "read", "description": "read", "input_schema": {"type": "object"}}]);
     let first = json!({
         "model": "client-model",
         "max_tokens": 16,
+        "tools": tools,
         "metadata": {"user_id": format!("{{\"session_id\":\"{session}\"}}")},
         "messages": [{"role": "user", "content": "find the bug in apps/router/src"}]
     });
-    assert_eq!(post_messages(&state, &first).await.status(), StatusCode::OK);
+    let first_resp = post_messages(&state, &first).await;
+    assert_eq!(first_resp.status(), StatusCode::OK);
+    let _ = to_bytes(first_resp.into_body(), usize::MAX).await.unwrap();
     let follow_up = json!({
         "model": "client-model",
         "max_tokens": 16,
+        "tools": tools,
         "metadata": {"user_id": format!("{{\"session_id\":\"{session}\"}}")},
         "messages": [
             {"role": "user", "content": "find the bug in apps/router/src"},
@@ -138,6 +145,7 @@ async fn local_model_reclassify_same_model_marks_applied() {
     let response = post_messages(&state, &follow_up).await;
     assert_eq!(response.status(), StatusCode::OK);
     let id = header_id(&response);
+    let _ = to_bytes(response.into_body(), usize::MAX).await.unwrap();
     let (status, row) = get_call(&state, &id).await;
     assert_eq!(status, StatusCode::OK, "{row}");
     assert_eq!(row["classifier"]["source"], "local_model");
