@@ -15,23 +15,17 @@ test -f "$TAR"
 test -f "$SIG"
 test -f "$MANIFEST"
 
-PUB_FILE="$(mktemp)"
-cleanup_pub() { rm -f "$PUB_FILE"; }
-trap cleanup_pub EXIT
-if [[ -n "${PUBKEY_FILE:-}" && -f "$PUBKEY_FILE" ]]; then
-  base64 -d <"$PUBKEY_FILE" >"$PUB_FILE"
-elif [[ -n "${PUBKEY:-}" ]]; then
-  printf '%s' "$PUBKEY" | tr -d '\n' | base64 -d >"$PUB_FILE"
-else
-  echo "need PUBKEY_FILE or PUBKEY" >&2
+if [[ -z "${PUBKEY_FILE:-}" || ! -f "$PUBKEY_FILE" ]]; then
+  echo "need PUBKEY_FILE" >&2
   exit 1
 fi
 
-echo "Verifying minisign signature for $TAR_NAME"
-if ! command -v minisign >/dev/null 2>&1; then
-  brew install minisign
-fi
-minisign -Vm "$TAR" -P "$PUB_FILE" -x "$SIG"
+echo "Verifying Tauri updater signature for $TAR_NAME"
+(
+  cd apps/desktop/src-tauri
+  cargo run --quiet --bin verify-updater-sig --release -- \
+    "$OLDPWD/$TAR" "$OLDPWD/$SIG" "$OLDPWD/$PUBKEY_FILE"
+)
 
 node -e "
 const fs = require('node:fs');
@@ -46,7 +40,7 @@ console.log('latest.json fields OK');
 "
 
 VERIFY_DIR="$(mktemp -d)"
-trap 'rm -rf "$VERIFY_DIR"; rm -f "$PUB_FILE"' EXIT
+trap 'rm -rf "$VERIFY_DIR"' EXIT
 tar -xzf "$TAR" -C "$VERIFY_DIR"
 APP_PATH="$(find "$VERIFY_DIR" -maxdepth 2 -name '*.app' -print -quit)"
 test -d "$APP_PATH"
