@@ -123,9 +123,11 @@ pub fn run() {
                 let updater_pubkey = app
                     .config()
                     .plugins
-                    .updater
-                    .as_ref()
-                    .map(|c| c.pubkey.as_str())
+                    .0
+                    .as_object()
+                    .and_then(|m| m.get("updater"))
+                    .and_then(|u| u.get("pubkey"))
+                    .and_then(|p| p.as_str())
                     .unwrap_or("");
                 if !updater_pubkey.is_empty() {
                     app.handle()
