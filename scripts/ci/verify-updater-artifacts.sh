@@ -19,13 +19,9 @@ PUB_FILE="$(mktemp)"
 cleanup_pub() { rm -f "$PUB_FILE"; }
 trap cleanup_pub EXIT
 if [[ -n "${PUBKEY_FILE:-}" && -f "$PUBKEY_FILE" ]]; then
-  cp -f "$PUBKEY_FILE" "$PUB_FILE"
+  base64 -d <"$PUBKEY_FILE" >"$PUB_FILE"
 elif [[ -n "${PUBKEY:-}" ]]; then
-  if printf '%s' "$PUBKEY" | base64 -d >"$PUB_FILE" 2>/dev/null && grep -q '^untrusted comment:' "$PUB_FILE"; then
-    :
-  else
-    printf '%s\n' "$PUBKEY" >"$PUB_FILE"
-  fi
+  printf '%s' "$PUBKEY" | tr -d '\n' | base64 -d >"$PUB_FILE"
 else
   echo "need PUBKEY_FILE or PUBKEY" >&2
   exit 1
