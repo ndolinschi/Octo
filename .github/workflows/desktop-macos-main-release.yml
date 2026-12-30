@@ -140,19 +140,35 @@ jobs:
           node scripts/ci/tauri-release-config.mjs --version "$VERSION" > tauri-release-config.json
           cat tauri-release-config.json
 
-      - name: Build macOS bundles (dmg + app)
+      # Do not set APPLE_CERTIFICATE to "" on PRs: Tauri treats an empty value as "import PKCS#12" and fails.
+      - name: Build macOS bundles (dmg + app, Apple ID)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.APPLE_SIGNING_IDENTITY != ''
         env:
           VERSION: ${{ steps.meta.outputs.version }}
           VITE_APP_VERSION: ${{ steps.meta.outputs.version }}
           VITE_TAURI_UPDATER: ${{ steps.signing.outputs.updater == 'true' && '1' || '0' }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          pnpm --filter @octo/desktop tauri build \
+            --bundles dmg,app \
+            --config "$(cat tauri-release-config.json)"
+
+      - name: Build macOS bundles (dmg + app, ad-hoc)
+        if: github.event_name != 'push' || github.ref != 'refs/heads/main' || secrets.APPLE_SIGNING_IDENTITY == ''
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+          VITE_APP_VERSION: ${{ steps.meta.outputs.version }}
+          VITE_TAURI_UPDATER: ${{ steps.signing.outputs.updater == 'true' && '1' || '0' }}
+          APPLE_SIGNING_IDENTITY: '-'
           TAURI_SIGNING_PRIVATE_KEY: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
-          APPLE_CERTIFICATE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.APPLE_CERTIFICATE || '' }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.APPLE_CERTIFICATE_PASSWORD || '' }}
-          APPLE_SIGNING_IDENTITY: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.APPLE_SIGNING_IDENTITY || '' }}
-          APPLE_ID: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.APPLE_ID || '' }}
-          APPLE_PASSWORD: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.APPLE_PASSWORD || '' }}
-          APPLE_TEAM_ID: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.APPLE_TEAM_ID || '' }}
         run: |
           pnpm --filter @octo/desktop tauri build \
             --bundles dmg,app \
