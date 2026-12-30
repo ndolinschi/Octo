@@ -227,7 +227,7 @@ jobs:
           test -f "$LINUX_ASSET"
           test -f "$MACOS_ASSET"
 
-          rm -f SHA256SUMS.txt *.sha256
+          rm -f SHA256SUMS.txt ./*.sha256
           sha256sum "$LINUX_ASSET" > "${LINUX_ASSET}.sha256"
           sha256sum "$MACOS_ASSET" > "${MACOS_ASSET}.sha256"
           sha256sum "$LINUX_ASSET" "$MACOS_ASSET" > SHA256SUMS.txt
