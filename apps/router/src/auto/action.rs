@@ -17,6 +17,7 @@ pub struct Compact {
     pub model: String,
     pub fallback_model: Option<String>,
     pub decided_tier: Option<String>,
+    pub decided_by: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

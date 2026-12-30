@@ -91,6 +91,30 @@ impl MlRouterBackend for CalibratedFallbackBackend {
     }
 }
 
+/// Returns fixed logits for cascade / routing tests.
+#[derive(Clone)]
+pub struct StubLogitsBackend {
+    pub raw: RawMlOutputs,
+    pub model_tag: String,
+}
+
+#[async_trait]
+impl MlRouterBackend for StubLogitsBackend {
+    fn name(&self) -> &'static str {
+        "onnx_native"
+    }
+
+    async fn infer(&self, _prompt: &str, _config: &ModelConfig) -> (RawMlOutputs, InferMeta) {
+        (
+            self.raw.clone(),
+            InferMeta {
+                model_used: self.model_tag.clone(),
+                fallback_reason: None,
+            },
+        )
+    }
+}
+
 fn sync_fallback_infer(prompt: &str) -> RawMlOutputs {
     let mut hash = 0xcbf29ce484222325u64;
     for byte in prompt.as_bytes() {
@@ -364,6 +388,8 @@ pub struct Layer1Router {
     cascade_classifier: CascadeMode,
     ood: OodGateConfig,
     backend: Arc<dyn MlRouterBackend>,
+    /// Multilingual ONNX when `v8_model_dir` loads a real model; not default_v8 config + v7 weights.
+    v8_onnx: Option<Arc<dyn MlRouterBackend>>,
 }
 
 impl Layer1Router {
@@ -404,6 +430,14 @@ impl Layer1Router {
         } else {
             Arc::new(CalibratedFallbackBackend::with_reason("no_models_dir"))
         };
+        let v8_onnx = if settings.load_v8 && !settings.v8_model_dir.is_empty() {
+            let v8_cfg =
+                ModelConfig::load_dir(Path::new(&settings.v8_model_dir), &settings.preset)?;
+            let candidate = backend_for_model_dir(&settings.v8_model_dir, &v8_cfg);
+            (candidate.name() == "onnx_native").then_some(candidate)
+        } else {
+            None
+        };
         let cascade_classifier = settings.classifier_cascade_mode.unwrap_or_else(|| {
             if v7.version == "v7" {
                 CascadeMode::EvalLift
@@ -420,6 +454,50 @@ impl Layer1Router {
             cascade_classifier,
             ood: settings.ood_gate.clone(),
             backend,
+            v8_onnx,
+        })
+    }
+
+    /// Inject backends for integration tests (English prompts avoid non-English gating).
+    pub fn from_backends(
+        settings: MlCompositionSettings,
+        backend: Arc<dyn MlRouterBackend>,
+        v8_onnx: Option<Arc<dyn MlRouterBackend>>,
+    ) -> Result<Self, String> {
+        let v7 = if settings.v7_model_dir.is_empty() {
+            super::config::default_v7_config()
+        } else {
+            ModelConfig::load_dir(Path::new(&settings.v7_model_dir), &settings.preset)?
+        };
+        let v8 = if settings.load_v8 {
+            if settings.v8_model_dir.is_empty() {
+                Some(super::config::default_v8_config())
+            } else {
+                Some(ModelConfig::load_dir(
+                    Path::new(&settings.v8_model_dir),
+                    &settings.preset,
+                )?)
+            }
+        } else {
+            None
+        };
+        let cascade_classifier = settings.classifier_cascade_mode.unwrap_or_else(|| {
+            if v7.version == "v7" {
+                CascadeMode::EvalLift
+            } else {
+                settings.cascade_mode
+            }
+        });
+        Ok(Self {
+            v7,
+            v8,
+            v9: None,
+            active_en: settings.active_en_router.clone(),
+            cascade: settings.cascade_mode,
+            cascade_classifier,
+            ood: settings.ood_gate.clone(),
+            backend,
+            v8_onnx,
         })
     }
 
@@ -450,10 +528,17 @@ impl Layer1Router {
         } else {
             &self.v7
         };
-        let (raw, mut meta) = if non_en && self.v8.is_none() {
+        let v7_onnx_only = self.backend.name() == "onnx_native" && self.v8_onnx.is_none();
+        let (raw, mut meta) = if non_en && v7_onnx_only {
             CalibratedFallbackBackend::with_reason("non_english_no_v8")
                 .infer(prompt, config)
                 .await
+        } else if non_en {
+            if let Some(v8b) = &self.v8_onnx {
+                v8b.infer(prompt, config).await
+            } else {
+                self.backend.infer(prompt, config).await
+            }
         } else {
             self.backend.infer(prompt, config).await
         };

@@ -24,7 +24,7 @@ pub use language::detect_non_english;
 pub use layer1::{
     backend_for_model_dir, blend_probs, cascade_eval_lift, cascade_route, tier_to_band,
     CalibratedFallbackBackend, HttpSidecarBackend, Layer1Output, Layer1Router, MlRouterBackend,
-    MlRouterSignal, EFFORTS, EXEC_MODES, LEARNED_VERSION, TIERS,
+    MlRouterSignal, RawMlOutputs, StubLogitsBackend, EFFORTS, EXEC_MODES, LEARNED_VERSION, TIERS,
 };
 pub use layer2::{
     context_rot_penalty, CircuitBreakerConfig, CompactionConfig, EscalationDecision,

@@ -60,7 +60,7 @@ describe("language detector", () => {
     assert.equal(detectNonEnglish("Привет мир").nonEnglish, true);
     assert.equal(detectNonEnglish("știință").nonEnglish, true);
     const amedee =
-      "On what day, month, and year did Amédée Gibaud, a French chess master, die?";
+      "Please email Renée about the Amélie project status before Friday's review.";
     assert.equal(detectNonEnglish(amedee).nonEnglish, false);
   });
 });

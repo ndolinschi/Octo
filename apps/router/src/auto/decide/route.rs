@@ -89,6 +89,7 @@ pub(super) struct RoutePlan {
     pub limits: super::Limits,
     pub classifier: Option<super::super::calls::ClassifierRecord>,
     pub decided_by: Option<String>,
+    pub step_classifier: StepClassifier,
 }
 
 pub(super) struct RouteCtx<'a> {
@@ -133,6 +134,7 @@ pub(super) struct RepeatCompact<'a> {
     pub decided_tier: Option<String>,
     pub catalog: Option<&'a CachedCatalog>,
     pub limits: &'a Limits,
+    pub step_classifier: StepClassifier,
 }
 
 fn restore_reversible_fields(
@@ -457,6 +459,7 @@ fn finish_overflow(ctx: OverflowCtx<'_>) -> Turn {
         decided_tier: served.decided_tier,
         catalog: ctx.catalog,
         limits: &plan.limits,
+        step_classifier: plan.step_classifier,
     })
 }
 
@@ -521,6 +524,11 @@ pub(super) fn repeat_compact(plan: RepeatCompact<'_>) -> Turn {
             model: plan.model.to_string(),
             fallback_model: fallback.map(str::to_string),
             decided_tier: plan.decided_tier,
+            decided_by: routing::local_model_decided_by(
+                plan.step_classifier,
+                Some("compact"),
+                "compact",
+            ),
         }),
         Err(err) => {
             tracing::error!(%err, "autoroute compact encode failed");

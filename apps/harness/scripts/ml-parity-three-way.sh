@@ -31,8 +31,6 @@ cp -r "$ROOT/apps/router/config" "$TMP/config"
 sed -i "s|^bind_addr = .*|bind_addr = \"127.0.0.1:$RP\"|" "$TMP/config/server.toml"
 sed -i "s|^v7_model_dir = .*|v7_model_dir = \"$OCTO_ML_MODELS_DIR\"|" "$TMP/config/autoroute.toml"
 sed -i 's|^cascade_mode = .*|cascade_mode = "eval_lift"|' "$TMP/config/autoroute.toml"
-# Match MCP parity (v7 ONNX only, no multilingual v8 weights).
-sed -i 's|^load_v8 = .*|load_v8 = false|' "$TMP/config/autoroute.toml"
 
 start_router() {
   OCTO_CONFIG="$TMP/config" "$@" "$ROOT/target/debug/octo" >"$TMP/router.log" 2>&1 &

@@ -68,6 +68,7 @@ pub(super) async fn upstream(
         } else {
             None
         },
+        compact_decided_by: compact.decided_by.clone(),
     });
     let mut response = Response::new(Body::from(bytes.to_vec()));
     *response.status_mut() = StatusCode::from_u16(status).unwrap_or(StatusCode::BAD_GATEWAY);
@@ -167,6 +168,7 @@ struct RecordPlan<'a> {
     hints: &'a Hints,
     request_id: &'a str,
     decided_tier: Option<&'a str>,
+    compact_decided_by: Option<String>,
 }
 
 struct Recorded {
@@ -231,7 +233,7 @@ fn record(plan: RecordPlan<'_>) -> Recorded {
         spent_after_usd: spent_after.map(crate::auto::micros_usd),
         route: None,
         classifier: None,
-        decided_by: None,
+        decided_by: plan.compact_decided_by.clone(),
     };
     plan.state.auto.record_call_persisted(
         &plan.state.history,

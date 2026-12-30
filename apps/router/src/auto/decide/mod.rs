@@ -34,27 +34,37 @@ const SESSION_TTL: Duration = Duration::from_secs(60 * 60);
 const CATALOG_TTL: Duration = Duration::from_secs(10 * 60);
 const CLASSIFIER_FAILURE_REASON: &str = "classifier_failure";
 
-fn classifier_output_applied(reason: Option<&str>) -> bool {
-    matches!(reason, Some("classify" | "reclassify" | "tool_update"))
+struct ClassifierApplyTrace {
+    consulted: bool,
+    pick_model: Option<String>,
+    had_session: bool,
+    tier_overridden: bool,
 }
 
 fn finalize_step_classifier(
     mut classifier: Option<super::calls::ClassifierRecord>,
-    classify_reason: &Option<String>,
+    trace: ClassifierApplyTrace,
+    served_model: &str,
     final_reason: &Option<String>,
     step: super::ml_composition::StepClassifier,
 ) -> (Option<super::calls::ClassifierRecord>, Option<String>) {
     if let Some(row) = classifier.as_mut() {
-        let picked = classifier_output_applied(classify_reason.as_deref());
-        let final_applied = classifier_output_applied(final_reason.as_deref());
-        row.applied =
-            picked && (final_applied || classify_reason.as_deref() == final_reason.as_deref());
+        row.applied = trace.consulted
+            && trace.pick_model.as_ref().is_some_and(|pick| {
+                !trace.tier_overridden && super::catalog::ids_match(pick, served_model)
+            });
     }
-    let decided_by = super::routing::local_model_decided_by(
-        step,
-        final_reason.as_deref().or(classify_reason.as_deref()),
-        "session_reuse",
-    );
+    let decided_by = if step != super::ml_composition::StepClassifier::LocalModel {
+        None
+    } else if trace.consulted && !trace.tier_overridden {
+        Some(if trace.had_session {
+            "reclassify".to_string()
+        } else {
+            "classify".to_string()
+        })
+    } else {
+        super::routing::local_model_decided_by(step, final_reason.as_deref(), "session_reuse")
+    };
     (classifier, decided_by)
 }
 const COMPACT_NOT_APPLIED_REASON: &str = "compact_not_applied";
@@ -687,6 +697,7 @@ pub async fn decide_with(mut req: DecideRequest<'_>, hints: &Hints) -> Turn {
                 Some("permission_check"),
                 "permission_check",
             ),
+            step_classifier: req.step_classifier,
         };
         clamp_plan(&mut plan, &req.auto.tiers);
         return route::run(RouteCtx {
@@ -792,6 +803,7 @@ pub async fn decide_with(mut req: DecideRequest<'_>, hints: &Hints) -> Turn {
                     decided_tier: served.decided_tier,
                     catalog,
                     limits: &limits,
+                    step_classifier: req.step_classifier,
                 });
             } else if let Some(id) = actor.as_deref() {
                 req.auto.clear_awaiting_compact(id);
@@ -857,6 +869,7 @@ pub async fn decide_with(mut req: DecideRequest<'_>, hints: &Hints) -> Turn {
                     Some("hint"),
                     "hint",
                 ),
+                step_classifier: req.step_classifier,
             },
         });
     }
@@ -945,6 +958,7 @@ pub async fn decide_with(mut req: DecideRequest<'_>, hints: &Hints) -> Turn {
 
     let mut classifier_failed = false;
     let mut step_classifier: Option<super::calls::ClassifierRecord> = None;
+    let mut hint_pick_model: Option<String> = None;
     let hint_start = match hints.tier {
         Some(band) if subagent_unset => {
             let mut complexity = band_complexity(band);
@@ -952,6 +966,7 @@ pub async fn decide_with(mut req: DecideRequest<'_>, hints: &Hints) -> Turn {
             let mut reason = "hint";
             if hints.is_sub() && !question.trim().is_empty() {
                 if let Some(pick) = classify::fresh(&classify_ctx, preferred.as_deref()).await {
+                    hint_pick_model = Some(pick.model.clone());
                     step_classifier = Some(pick.classifier);
                     tools = pick.tools;
                     if catalog::band_rank(catalog::complexity_band(pick.complexity))
@@ -1026,6 +1041,10 @@ pub async fn decide_with(mut req: DecideRequest<'_>, hints: &Hints) -> Turn {
     };
 
     let picked_classifier = picked.as_ref().map(|pick| pick.classifier.clone());
+    let pick_model = picked
+        .as_ref()
+        .map(|pick| pick.model.clone())
+        .or(hint_pick_model);
     let (classified, tools, classify_reason) = if let Some((complexity, tools, reason)) = hint_start
     {
         (complexity, tools, Some(reason))
@@ -1087,6 +1106,7 @@ pub async fn decide_with(mut req: DecideRequest<'_>, hints: &Hints) -> Turn {
     if clamped {
         sticky.reason = Some("hint".to_string());
     }
+    let model_after_sticky = sticky.model.clone();
     cap_for_budget_with(
         &mut sticky,
         &req.auto.tiers,
@@ -1095,14 +1115,22 @@ pub async fn decide_with(mut req: DecideRequest<'_>, hints: &Hints) -> Turn {
         budget_shape,
     );
     let previous_model = choice.as_ref().map(|row| row.model.clone());
-    let classify_reason_ref = classify_reason.clone();
+    let had_session = choice.is_some();
+    let consulted = pick_model.is_some();
+    let tier_overridden = clamped || sticky.model != model_after_sticky;
     let reason = sticky
         .reason
         .or(classify_reason)
         .or_else(|| compact_event.map(str::to_string));
     let (step_classifier, decided_by) = finalize_step_classifier(
         step_classifier,
-        &classify_reason_ref,
+        ClassifierApplyTrace {
+            consulted,
+            pick_model,
+            had_session,
+            tier_overridden,
+        },
+        &sticky.model,
         &reason,
         req.step_classifier,
     );
@@ -1131,6 +1159,7 @@ pub async fn decide_with(mut req: DecideRequest<'_>, hints: &Hints) -> Turn {
             limits,
             classifier: step_classifier,
             decided_by,
+            step_classifier: req.step_classifier,
         },
     })
 }
@@ -1227,6 +1256,7 @@ fn low_no_sticky(plan: LowNoSticky<'_>) -> Turn {
                 Some(reason),
                 plan.reason_base,
             ),
+            step_classifier: plan.step_classifier,
         },
     })
 }
@@ -1278,6 +1308,7 @@ fn session_plan_budget(plan: SessionPlanBudget<'_>) -> RoutePlan {
         limits: plan.limits.clone(),
         classifier: None,
         decided_by,
+        step_classifier: plan.step_classifier,
     };
     clamp_plan(&mut ceiled, plan.tiers);
     ceiled
