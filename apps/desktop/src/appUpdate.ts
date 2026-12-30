@@ -43,9 +43,7 @@ export async function checkForAppUpdate(current = appVersion()): Promise<Availab
   };
 }
 
-export async function downloadAndInstallUpdate(
-  onProgress: (progress: UpdateProgress) => void,
-): Promise<void> {
+export async function downloadAndInstallUpdate(onProgress: (progress: UpdateProgress) => void): Promise<void> {
   const { check } = await import("@tauri-apps/plugin-updater");
   const found = await check();
   if (!found) throw new Error("No update is available anymore.");

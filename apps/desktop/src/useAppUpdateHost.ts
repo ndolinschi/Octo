@@ -1,14 +1,7 @@
 import type { AppUpdateViewState, HostAppUpdate } from "@octo/ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { appVersion, updaterEnabled } from "./appVersion";
-import {
-  checkForAppUpdate,
-  describeUpdateError,
-  downloadAndInstallUpdate,
-  initialUpdateState,
-  releasePageUrl,
-  type AppUpdateState,
-} from "./appUpdate";
+import { checkForAppUpdate, describeUpdateError, downloadAndInstallUpdate, initialUpdateState, releasePageUrl, type AppUpdateState } from "./appUpdate";
 import { isTauri } from "./bridgeChoice";
 
 function toView(state: AppUpdateState): AppUpdateViewState {
