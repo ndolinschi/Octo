@@ -11,7 +11,7 @@ export interface EvalSessionSnapshot {
 
 export const EVAL_MODES_ENV = "OCTO_MCP_EVAL_MODES";
 
-export type L2Mode = "ladder" | "passthrough" | "ladder_no_model";
+export type L2Mode = "ladder" | "passthrough" | "passthrough_pure" | "ladder_no_model";
 export type CacheSwitchPolicy = "lose_on_switch" | "keep_previous_within_ttl";
 
 export interface L1OverrideInput {

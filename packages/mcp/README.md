@@ -102,7 +102,7 @@ Requires `OCTO_MCP_EVAL_MODES=1` when any eval-only field is present. Use a **fr
 | Parameter | Schema | Default | Purpose |
 | --- | --- | --- | --- |
 | `l1_override` | `{ tier: 0\|1\|2, effort?: 0\|1\|2, exec_mode?: 0\|1\|2, p_low?, p_mid?, p_high? }` | (omit) | Replace ONNX/heuristic L1 with a fixed signal. Response `l1_model_used` is `"override"` (never `onnx`). If `p_*` are omitted, defaults depend on `tier` (monotone cumulative success, above ladder `p_mid` gates): tier **0** → `0.95 / 0.97 / 0.99`; tier **1** → `0.3 / 0.95 / 0.99`; tier **2** → `0.1 / 0.3 / 0.95`. |
-| `l2_mode` | `"ladder"` \| `"passthrough"` \| `"ladder_no_model"` | `"ladder"` | `passthrough`: final tier/rung follow L1 with no ladder or circuit-breaker escalation. `ladder_no_model`: ladder ignores L1 tier/effort/probabilities and uses a fixed low signal (`p_mid=1.0`, `exec_mode=0`); only difficulty telemetry raises the rung. `enable_layer2=false` is unchanged and still feeds model `p_mid`. |
+| `l2_mode` | `"ladder"` \| `"passthrough"` \| `"passthrough_pure"` \| `"ladder_no_model"` | `"ladder"` | `passthrough`: L1 maps to tier/rung with **short-session stickiness** (can hold a high tier across L1 downgrades), optional subagent offload, and L3 may rewrite `exec_mode` before L2. `passthrough_pure`: **strict L1 mirror** — no stickiness, no ladder/CB escalation, no L3→L2 subagent rewrite, no subagent offload; `tier`/`effort` equal L1; `use_subagent` always false; `recommend_swarm` reflects L1 `exec_mode===2` only. `ladder_no_model`: fixed low ladder signal; only difficulty telemetry raises the rung. `enable_layer2=false` is unchanged. |
 | `cache_switch_policy` | `"lose_on_switch"` \| `"keep_previous_within_ttl"` | `"lose_on_switch"` | Cache invalidation when the main tier changes. |
 | `cache_ttl_steps` | positive integer | `50` | For `keep_previous_within_ttl`: max **step index gap** between two steps on the same main tier while the prior tier’s KV prefix remains billable. TTL is measured in **simulated steps** (not wall-clock); each benchmark step advances `telemetry.step_idx` by 1. |
 | `ladder_no_model_keep_l1_exec_mode` | boolean | `false` | When `l2_mode` is `ladder_no_model`, preserve L1 `exec_mode` (subagent/swarm) instead of forcing direct. Record the choice in `PLAN.md`. |
@@ -127,7 +127,7 @@ Use one new `session_id` per row. Set session-level fields on the **first** step
 | # | Configuration | Arguments |
 | --- | --- | --- |
 | 1 | Always high | **Session (step 1):** `l1_override: { tier: 2, effort: 2 }`, `l2_mode: "passthrough"`, `enable_layer3: false`. **Every step:** same `l1_override`. |
-| 2 | L1 only (no ladder) | **Session:** `l2_mode: "passthrough"`, `enable_layer3: false`. |
+| 2 | L1 only (no ladder) | **Session:** `l2_mode: "passthrough_pure"`, `enable_layer3: false`. (Use `passthrough` instead only when you want short-session stickiness and L3/L2 subagent paths unchanged.) |
 | 3 | Context rules only (fixed tier) | **Session:** `l1_override: { tier: 2, effort: 2 }`, `l2_mode: "passthrough"`, `enable_layer3: true`. **Every step:** same `l1_override`. |
 | 4 | Model + ladder | **Session:** `enable_layer3: false`, `enable_layer2: true` (omit eval fields). |
 | 5 | All three layers | **Session:** defaults (omit eval fields). |

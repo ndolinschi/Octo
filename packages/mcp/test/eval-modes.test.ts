@@ -104,6 +104,36 @@ describe("eval compose modes", () => {
     });
   });
 
+  it("passthrough_pure follows L1 on A->B->A while passthrough sticky holds tier", async () => {
+    await withEvalModes(async () => {
+      const stickySessionFields = { cache_ttl: "1h" as const, min_cache_prefix_tokens: 512 };
+      const engine = new OctoCompositionEngine();
+      const sticky = engine.newSession("sticky-aba", 8000, true, false, { l2_mode: "passthrough" });
+      const pure = engine.newSession("pure-aba", 8000, true, false, {
+        l2_mode: "passthrough_pure",
+        cache_switch_policy: "keep_previous_within_ttl",
+        cache_ttl_steps: 20,
+      });
+      const mlA = { tier: 0, effort: 0, exec_mode: 0, p_low: 0.95, p_mid: 0.97, p_high: 0.99 };
+      const mlB = { tier: 2, effort: 2, exec_mode: 0, p_low: 0.1, p_mid: 0.3, p_high: 0.95 };
+      const tel = (idx: number) => ({ ...baseTel, step_idx: idx, tokens_in: 1000, tokens_out: 200 });
+      const s0 = await sticky.step("p", tel(0), { ...stickySessionFields, l1_override: { tier: mlB.tier, effort: mlB.effort } });
+      const s1 = await sticky.step("p", tel(1), { ...stickySessionFields, l1_override: { tier: mlA.tier, effort: mlA.effort } });
+      assert.equal(s0.tier, 2);
+      assert.equal(s1.tier, 2);
+
+      const p0 = await pure.step("p", tel(0), { l1_override: { tier: mlA.tier, effort: mlA.effort } });
+      const p1 = await pure.step("p", tel(1), { l1_override: { tier: mlB.tier, effort: mlB.effort } });
+      const p2 = await pure.step("p", tel(3), { l1_override: { tier: mlA.tier, effort: mlA.effort } });
+      assert.equal(p0.tier, 0);
+      assert.equal(p1.tier, 2);
+      assert.equal(p2.tier, 0);
+      assert.equal(p2.cache_miss, false);
+      assert.ok(p2.cached_prefix_tokens > 0);
+      assert.equal(p2.cache_source_tier, 0);
+    });
+  });
+
   it("passthrough keeps rung aligned with L1 without failure escalation", async () => {
     await withEvalModes(async () => {
       const engine = new OctoCompositionEngine();

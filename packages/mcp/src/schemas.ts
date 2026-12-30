@@ -64,7 +64,7 @@ export const l1OverrideSchema = z.object({
   p_high: z.number().min(0).max(1).optional(),
 });
 
-export const l2ModeSchema = z.enum(["ladder", "passthrough", "ladder_no_model"]);
+export const l2ModeSchema = z.enum(["ladder", "passthrough", "passthrough_pure", "ladder_no_model"]);
 
 export const cacheSwitchPolicySchema = z.enum(["lose_on_switch", "keep_previous_within_ttl"]);
 

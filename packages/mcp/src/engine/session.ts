@@ -205,13 +205,15 @@ export class UnifiedOctoSession {
 
     const tL2 = performance.now();
     let mlForL2: MLRouterSignal = ml;
-    if (l3ForceSubagent && ml.exec_mode !== 1) {
+    if (this.l2Mode !== "passthrough_pure" && l3ForceSubagent && ml.exec_mode !== 1) {
       mlForL2 = { ...ml, tier: 0, exec_mode: 1 };
     }
 
     let dec;
     if (!this.enableLayer2) {
       dec = this.sm.step(tel, { ...mlForL2, tier: 0, effort: 0, exec_mode: 0 });
+    } else if (this.l2Mode === "passthrough_pure") {
+      dec = this.sm.stepPassthroughPure(tel, ml);
     } else if (this.l2Mode === "passthrough") {
       dec = this.sm.stepPassthrough(tel, mlForL2, shortOut);
     } else if (this.l2Mode === "ladder_no_model") {

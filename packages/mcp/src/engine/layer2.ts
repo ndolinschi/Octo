@@ -385,20 +385,32 @@ export class EscalationLadderStateMachine {
     return dec;
   }
 
-  stepPassthrough(tel: StepTelemetry, ml: MLRouterSignal, short?: ShortSessionOutcome): StepDecision {
+  stepPassthroughPure(tel: StepTelemetry, ml: MLRouterSignal): StepDecision {
+    return this.stepPassthrough(tel, ml, undefined, { pure: true });
+  }
+
+  stepPassthrough(tel: StepTelemetry, ml: MLRouterSignal, short?: ShortSessionOutcome, opts?: { pure?: boolean }): StepDecision {
+    const pure = opts?.pure === true;
     const ctxBefore = this.liveContextTokens;
 
-    if (this.cb.enable_subagent_offload && ml.exec_mode === 1 && ml.tier === 0) {
+    if (!pure && this.cb.enable_subagent_offload && ml.exec_mode === 1 && ml.tier === 0) {
       return this.stepSubagentOnly(tel, ctxBefore);
     }
 
     let newRung = rungFromL1Direct(ml);
-    const [proposedTier] = RUNG_SPEC[newRung];
-    if (short) {
-      const sticky = stickyResolveTier(ml.tier, this.activeMainTier, proposedTier, short);
-      newRung = adjustRungForTier(sticky, newRung);
+    let newTier: number;
+    let newEff: number;
+    if (pure) {
+      newTier = ml.tier;
+      newEff = ml.effort;
+    } else {
+      const [proposedTier] = RUNG_SPEC[newRung];
+      if (short) {
+        const sticky = stickyResolveTier(ml.tier, this.activeMainTier, proposedTier, short);
+        newRung = adjustRungForTier(sticky, newRung);
+      }
+      [newTier, newEff] = RUNG_SPEC[newRung];
     }
-    const [newTier, newEff] = RUNG_SPEC[newRung];
     const prevRung = this.currentRung;
     const escalatedFrom = newRung > prevRung ? prevRung : null;
     const isWeakToStrong = prevRung <= Rung.LOW_HIGH && newRung >= Rung.STRONG_MED;
