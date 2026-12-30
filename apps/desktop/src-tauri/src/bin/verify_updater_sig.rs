@@ -27,7 +27,7 @@ fn main() {
         eprintln!("decode sig: {e}");
         process::exit(1);
     });
-    pk.verify(&data, &sig).unwrap_or_else(|e| {
+    pk.verify(&data, &sig, false).unwrap_or_else(|e| {
         eprintln!("verify: {e}");
         process::exit(1);
     });
