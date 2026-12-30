@@ -59,13 +59,14 @@ ONNX Runtime defaults to **single-threaded sequential** execution (`intraOpNumTh
 
 **`x64quantprecision` micro-benchmark (not MCP end-to-end):** On one machine (AVX-512 VNNI + AMX, attempt_02 v7 int8, `onnxruntime-node` 1.31.x), `createOnnxRunner().infer()` — tokenization + mutex + `session.run`, batch=1 — over 200 mixed-length val rows while other heavy jobs ran on the same box: mean **~68 ms** / p95 **~245 ms** with `x64quantprecision` on vs **~35 ms** / p95 **~138 ms** with it off (~2× slower). Noisy, not a clean bench.
 
-**Latency samples (Octo ML Bot, one machine, attempt_03 unless noted):**
+**Latency (attempt_03, one machine — see `cpu_latency` in bundled `production_config_v7.json`):**
 
 | What it measures | p50 | p95 |
 | --- | ---: | ---: |
-| MCP `octo_compose_step` end-to-end (~512-token step) | 75.6 ms | 107.7 ms |
-| MCP end-to-end (short request) | 5.1 ms | — |
-| Offline Python ORT `session.run` (512-token, batch=1) | 39.2 ms | — |
+| Offline Python ORT int8 `session.run`, short prompt | 2.58 ms | 2.71 ms |
+| Offline Python ORT int8 `session.run`, 512-token step, batch=1 | 39.2 ms | 46.58 ms |
+| MCP `octo_route_request` end-to-end (stdio), short request | 5.06 ms | 6.95 ms |
+| MCP `octo_route_request` end-to-end (stdio), ~512-token step | 75.64 ms | 107.67 ms |
 
 Set `OCTO_ML_ORT_X64QUANTPRECISION=0` to disable the extra session entry; **logit parity vs `val_parity_200.jsonl` is not guaranteed** when it is off. Override thread count only with `OCTO_ML_ORT_THREADS` (parity not guaranteed when set).
 
@@ -107,7 +108,7 @@ Set `OCTO_ML_ORT_X64QUANTPRECISION=0` to disable the extra session entry; **logi
 - **Download:** `node packages/mcp/scripts/download-router-assets.mjs --out ./models/v7` with `OCTO_ML_ONNX_URL` / `OCTO_ML_TOKENIZER_URL` or local `OCTO_ML_ONNX_SRC` / `OCTO_ML_TOKENIZER_SRC`. SHA-256 checks use `production_config_v7.json` merged with optional `config_patch.json` from Octo ML Bot.
 - **Parity reference dump (Python):** `pip install -r packages/mcp/scripts/requirements-parity.txt` then `packages/mcp/scripts/dump-val-parity-reference.py` (supports `tokenizers` 0.23.x and 1.x) writes `val_parity_200.jsonl` for the TypeScript parity test.
 
-Bundled `production_config_v7.json` lists expected `onnx_sha256`, `tokenizer_sha256`, and `temperatures` for v7. Parity max-abs-diff numbers are recorded when ML Bot publishes `val_parity_200.jsonl`.
+Bundled `production_config_v7.json` pins **attempt_03** production values (`onnx_sha256` `ee1b7cfc…fcd1cf`, 34 217 214 bytes, calibrated `temperatures` / `presets`). Optional handoff `config_patch.json` still deep-merges on top. Parity reference rows ship as `val_parity_200.jsonl` beside the weights (not in git).
 
 ## Cursor / Claude Desktop config (stdio)
 
