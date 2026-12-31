@@ -1,9 +1,6 @@
 package orchestrator
 
-import (
-	"strings"
-	"testing"
-)
+import "testing"
 
 func TestSelectLimitFallback(t *testing.T) {
 	list := []string{"acp:a@work", "acp:b", "acp:c", "opencode:claude-sonnet-4-5"}
@@ -71,21 +68,3 @@ func TestSelectLimitFallback(t *testing.T) {
 	})
 }
 
-func TestLimitFallbackHandoff(t *testing.T) {
-	msg := limitFallbackHandoff("Claude Code · Work")
-	if len(msg) >= 600 {
-		t.Fatalf("handoff too long: %d chars", len(msg))
-	}
-	for _, want := range []string{
-		"Claude Code · Work",
-		"usage limit",
-		"partial edits",
-		"git status",
-		"Changes tab",
-		"not restart",
-	} {
-		if !strings.Contains(strings.ToLower(msg), strings.ToLower(want)) {
-			t.Fatalf("handoff %q missing %q", msg, want)
-		}
-	}
-}

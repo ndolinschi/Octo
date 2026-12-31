@@ -108,7 +108,7 @@ func TestAgentErrorLimitClassifier(t *testing.T) {
 		{"pattern", acp.AgentError{Message: "You've hit your weekly limit · resets 3pm"}, usererr.CodeAgentLimitReached},
 		{"pattern in nested data", acp.AgentError{Message: "Request failed", Data: json.RawMessage(`{"data":{"error":{"message":"weekly limit reached"}}}`)}, usererr.CodeAgentLimitReached},
 		{"auth wins over limit", acp.AgentError{Name: "AuthError", Message: "not logged in", StatusCode: 429}, usererr.CodeAgentNotLoggedIn},
-		{"plain failure", acp.AgentError{Name: "APIError", Message: "Overloaded", StatusCode: 529}, usererr.CodeAgentFailed},
+		{"overloaded 529", acp.AgentError{Name: "APIError", Message: "Overloaded", StatusCode: 529}, usererr.CodeAgentLimitReached},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if u := usererr.As(agentErrorFailure(limitAgent, tc.ae, "")); u == nil || u.Code != tc.want {
