@@ -13,6 +13,11 @@ const scrubHoldBack = 256
 // token Scrub would redact; short PTY lines with no such suffix publish at once.
 var partialSecretSuffix = regexp.MustCompile(`(?i)(?:bearer\s+|basic\s+|github_pat_|ghp_|gho_|ghu_|ghs_|ghr_|glpat_|fk-|sk-|pk-|xai-|AKIA)[-_A-Za-z0-9]*$`)
 
+// partialKvSecretTail is a credential key name plus := waiting for a value
+// (same key shape as kvSecret in logring.go); publishing it alone would prevent
+// kvSecret from matching the value in the next chunk.
+var partialKvSecretTail = regexp.MustCompile(`(?i)[A-Za-z0-9_.-]*(?:key|token|secret|password|passwd|credential|authorization)[A-Za-z0-9_.-]*\s*[:=]\s*$`)
+
 // StreamScrub redacts credential-like text from a byte stream chunk by chunk.
 type StreamScrub struct {
 	hold string
@@ -58,10 +63,18 @@ func safeToPublishShort(text string) bool {
 	if partialSecretSuffix.MatchString(text) {
 		return false
 	}
+	if partialKvSecretTail.MatchString(text) {
+		return false
+	}
+	if strings.Contains(text, "[redacted]") {
+		return false
+	}
 	last := text[len(text)-1]
 	switch last {
 	case ' ', '\n', '\r', '\t':
 		return true
+	case '=', ':':
+		return false
 	}
-	return strings.ContainsAny(string(last), `?:!.,;'"<>]})`)
+	return strings.ContainsAny(string(last), `?!.,;'"<>]})`)
 }
