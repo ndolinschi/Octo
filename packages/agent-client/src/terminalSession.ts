@@ -1,15 +1,7 @@
 import { BridgeError } from "./client";
 import { isExitInfo } from "./lspChannel";
 import type { LspTransport } from "./lspSession";
-import type {
-  AgentLoginOptions,
-  AgentLoginPrompt,
-  AgentLoginSession,
-  AgentLoginState,
-  TerminalExit,
-  TerminalOpenOptions,
-  TerminalSession,
-} from "./types";
+import type { AgentLoginOptions, AgentLoginPrompt, AgentLoginSession, AgentLoginState, TerminalExit, TerminalOpenOptions, TerminalSession } from "./types";
 
 export const MAX_TERMINAL_QUEUE = 1024;
 
