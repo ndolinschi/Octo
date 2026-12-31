@@ -22,6 +22,7 @@ import (
 	"github.com/ndolinschi/Octo/apps/harness/internal/plugins"
 	"github.com/ndolinschi/Octo/apps/harness/internal/project"
 	"github.com/ndolinschi/Octo/apps/harness/internal/review"
+	"github.com/ndolinschi/Octo/apps/harness/internal/evidence"
 	"github.com/ndolinschi/Octo/apps/harness/internal/toolguard"
 	"github.com/ndolinschi/Octo/apps/harness/internal/usererr"
 )
@@ -56,8 +57,9 @@ type Server struct {
 	extMgr     *extensions.Manager
 	modesStore *modes.Store
 	eventBus   *eventbus.Bus
-	toolGuard  *toolguard.Store
-	middleware *middleware.Pipeline
+	toolGuard   *toolguard.Store
+	evidenceLog *evidence.Log
+	middleware  *middleware.Pipeline
 
 	settings         SettingsStore
 	settingsLoopback bool
@@ -115,6 +117,9 @@ func WithEventBus(b *eventbus.Bus) Option { return func(s *Server) { s.eventBus 
 // WithToolGuard serves GET /v1/tool-guard/blocked from the shared blocked-call ring buffer.
 func WithToolGuard(st *toolguard.Store) Option { return func(s *Server) { s.toolGuard = st } }
 
+// WithEvidenceLog serves GET /v1/evidence and GET /v1/evidence/verify (loopback only).
+func WithEvidenceLog(l *evidence.Log) Option { return func(s *Server) { s.evidenceLog = l } }
+
 // WithMiddlewarePipeline attaches the HTTP request/response middleware pipeline.
 func WithMiddlewarePipeline(p *middleware.Pipeline) Option {
 	return func(s *Server) { s.middleware = p }
@@ -162,6 +167,7 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("GET /v1/plugins", s.listPlugins)
 	s.extensionRoutes(mux)
 	s.toolGuardRoutes(mux)
+	s.evidenceRoutes(mux)
 	s.modeRoutes(mux)
 	if s.settings != nil {
 		mux.HandleFunc("GET /v1/settings", s.getSettings)

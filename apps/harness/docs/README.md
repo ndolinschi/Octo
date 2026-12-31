@@ -17,6 +17,7 @@ Product docs for the Go agent harness (`apps/harness/`). Operational notes and b
 | [commands.md](./commands.md) | Project commands, ad-hoc processes, interactive PTY terminals (`/terminals`), force-kill (`SIGKILL`), restart, and worker subprocess management (`/commands`, `/runs`, `/processes`) |
 | [extensions.md](./extensions.md) | Runtime `.zip` plugins (`octo.plugin/v1`): archive & storage layout, permissions, JSON-RPC backend protocol, middleware hooks, event bus, and `/v1/extensions/*` API |
 | [code-mode.md](./code-mode.md) | Code Mode (`run_code` sandboxed TypeScript/JavaScript tool for built-in loop and ACP MCP, generated `.d.ts`, plugin `tools[]` / `tool/call` RPC, resource caps) |
+| [evidence.md](./evidence.md) | Local tamper-evident audit log (`evidence.jsonl`), hash chain, `GET /v1/evidence`, privileged/boundary hooks |
 | [errors.md](./errors.md) | The error catalogue (`internal/usererr`): `message`, `hint`, `command`, `action`, `details`, every code |
 | [parity.md](./parity.md) | Parity features B1-B7 (slash commands, `/clear`, images, side question, always-allow, modes, plans, rewind, steer): exact API |
 

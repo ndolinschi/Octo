@@ -23,7 +23,29 @@ var ErrProtectedDir = errors.New("path is not available: it is inside the harnes
 var (
 	protectedMu sync.RWMutex
 	protected   []string
+
+	boundaryMu       sync.RWMutex
+	boundaryObserver func(workspace, rel, abs string, err error)
 )
+
+// SetBoundaryObserver records workspace confinement outcomes (denied only).
+func SetBoundaryObserver(fn func(workspace, rel, abs string, err error)) {
+	boundaryMu.Lock()
+	boundaryObserver = fn
+	boundaryMu.Unlock()
+}
+
+func observeBoundary(workspace, rel, abs string, err error) {
+	if err == nil {
+		return
+	}
+	boundaryMu.RLock()
+	fn := boundaryObserver
+	boundaryMu.RUnlock()
+	if fn != nil {
+		fn(workspace, rel, abs, err)
+	}
+}
 
 // ProtectDir closes dir (the harness data directory, which holds the bridge
 // API token) to every path this package resolves, wherever a project folder
@@ -237,7 +259,11 @@ func isManagedCheckoutRoot(workspace, protectedDir string) bool {
 
 // Resolve returns the absolute path of rel under root, rejecting absolute
 // paths, traversal and symlink escape. An empty rel is an error.
-func Resolve(root, rel string) (string, error) { return resolveUnderWorkspace(root, rel) }
+func Resolve(root, rel string) (string, error) {
+	abs, err := resolveUnderWorkspace(root, rel)
+	observeBoundary(root, rel, abs, err)
+	return abs, err
+}
 
 // ErrGitPath: a write, delete, rename or revert names a path inside a Git
 // directory (or a worktree's or submodule's .git file). Git runs programs
@@ -252,6 +278,7 @@ var ErrGitPath = errors.New("path is inside .git: Octo does not change Git's own
 func ResolveWritable(root, rel string) (string, error) {
 	abs, err := resolveUnderWorkspace(root, rel)
 	if err != nil {
+		observeBoundary(root, rel, abs, err)
 		return "", err
 	}
 	if hasGitSegment(filepath.Clean(rel)) {
