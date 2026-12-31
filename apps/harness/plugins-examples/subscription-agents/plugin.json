@@ -105,10 +105,12 @@
           {
             "id": "login",
             "label": "GitHub account",
-            "args": [
+            "command": [
               "copilot",
               "login"
-            ]
+            ],
+            "kind": "device_code",
+            "timeoutSec": 600
           }
         ]
       },
@@ -502,7 +504,21 @@
         "skip": [
           "device-pairing"
         ],
-        "hint": "Start the harness with FACTORY_API_KEY set (needed on headless machines); the browser device pairing of droid cannot be completed by the harness."
+        "command": "droid auth login",
+        "hint": "Log in with the Log in button (runs `droid auth login` in a terminal here), or start the harness with FACTORY_API_KEY set on headless machines.",
+        "login": [
+          {
+            "id": "browser",
+            "label": "Factory account",
+            "command": [
+              "droid",
+              "auth",
+              "login"
+            ],
+            "kind": "browser",
+            "timeoutSec": 600
+          }
+        ]
       },
       "accounts": {
         "unsupported": "Factory Droid signs in with an API key, and Octo does not store keys."

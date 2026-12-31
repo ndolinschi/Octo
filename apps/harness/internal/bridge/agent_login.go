@@ -188,7 +188,13 @@ func (s *Server) loginEvents(w http.ResponseWriter, r *http.Request) {
 				s.loginFinish(r.Context(), l, held, states, send)
 				return
 			}
-			if !send("output", map[string]string{"data": base64.StdEncoding.EncodeToString(chunk)}) {
+			redacted, prompts := l.Feed(chunk)
+			for _, pr := range prompts {
+				if !send("prompt", pr) {
+					return
+				}
+			}
+			if !send("output", map[string]string{"data": base64.StdEncoding.EncodeToString(redacted)}) {
 				return
 			}
 		case st := <-live:

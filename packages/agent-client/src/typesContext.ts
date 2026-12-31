@@ -112,10 +112,18 @@ export type AgentLoginOptions = { method?: string; cols?: number; rows?: number 
 /** State a login's recheck settled on (`event: login`). */
 export type AgentLoginState = "ok" | "not_logged_in" | "unchecked";
 
+/** Structured device or browser prompt (`event: prompt`) parsed from login output. */
+export type AgentLoginPrompt = {
+  kind?: string;
+  url?: string;
+  user_code?: string;
+};
+
 /** A live login terminal (`POST /v1/providers/{id}/login` + SSE `/events`); `command` is the text to run by hand instead. */
 export type AgentLoginSession = Omit<TerminalSession, "folder" | "cwd" | "shell"> & {
   command: string;
   onLogin(cb: (state: AgentLoginState) => void): () => void;
+  onPrompt(cb: (prompt: AgentLoginPrompt) => void): () => void;
 };
 
 /** An agent id split at its first `@`: `claude-code@work` is base `claude-code`, account `work`. */

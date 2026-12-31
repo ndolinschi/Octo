@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 )
 
 // NoAccountsReason is why an agent whose manifest has no accounts block keeps one login only.
@@ -25,12 +26,28 @@ type manifestAccounts struct {
 	Unsupported string            `json:"unsupported"`
 }
 
-// manifestLogin is one entry of auth.login: an interactive command that logs
-// the CLI in (args[0] is the program).
+// manifestLogin is one entry of auth.login: an interactive argv that logs the
+// CLI in. Args is the legacy form (argv, program first); Command is the same
+// layout. Env adds variables for this method only (no shell interpolation).
 type manifestLogin struct {
-	ID    string   `json:"id"`
-	Label string   `json:"label"`
-	Args  []string `json:"args"`
+	ID         string                `json:"id"`
+	Label      string                `json:"label"`
+	Args       []string              `json:"args"`
+	Command    []string              `json:"command"`
+	Env        map[string]string     `json:"env"`
+	Kind       string                `json:"kind"`
+	Success    *manifestLoginSuccess `json:"success"`
+	Verify     *manifestLoginVerify  `json:"verify"`
+	TimeoutSec int                   `json:"timeoutSec"`
+}
+
+type manifestLoginSuccess struct {
+	ExitCode    *int   `json:"exitCode"`
+	OutputRegex string `json:"outputRegex"`
+}
+
+type manifestLoginVerify struct {
+	Command []string `json:"command"`
 }
 
 func (m manifestAccounts) unsupported() string { return strings.TrimSpace(m.Unsupported) }
@@ -68,10 +85,70 @@ func validateLogins(logins []manifestLogin) error {
 			return fmt.Errorf("auth.login: duplicate id %q", l.ID)
 		case strings.TrimSpace(l.Label) == "":
 			return fmt.Errorf("auth.login %q: label is required", l.ID)
-		case len(l.Args) == 0 || strings.TrimSpace(l.Args[0]) == "":
-			return fmt.Errorf("auth.login %q: args[0] must be a command", l.ID)
+		}
+		argv, err := loginArgv(l)
+		if err != nil {
+			return fmt.Errorf("auth.login %q: %w", l.ID, err)
+		}
+		if err := validateLoginArgv(argv); err != nil {
+			return fmt.Errorf("auth.login %q: %w", l.ID, err)
+		}
+		if err := validateEnv(l.Env); err != nil {
+			return fmt.Errorf("auth.login %q env: %w", l.ID, err)
+		}
+		switch k := strings.TrimSpace(l.Kind); k {
+		case "", "device_code", "browser", "interactive":
+		default:
+			return fmt.Errorf("auth.login %q: kind %q must be device_code, browser or interactive", l.ID, k)
+		}
+		if l.TimeoutSec < 0 || l.TimeoutSec > 24*3600 {
+			return fmt.Errorf("auth.login %q: timeoutSec must be between 0 and 86400", l.ID)
+		}
+		if l.Success != nil {
+			if l.Success.OutputRegex != "" {
+				if _, err := regexp.Compile(l.Success.OutputRegex); err != nil {
+					return fmt.Errorf("auth.login %q success.outputRegex: %w", l.ID, err)
+				}
+			}
+		}
+		if l.Verify != nil {
+			if err := validateLoginArgv(l.Verify.Command); err != nil {
+				return fmt.Errorf("auth.login %q verify: %w", l.ID, err)
+			}
 		}
 		seen[l.ID] = true
+	}
+	return nil
+}
+
+func loginArgv(l manifestLogin) ([]string, error) {
+	switch {
+	case len(l.Command) > 0 && len(l.Args) > 0:
+		return nil, fmt.Errorf("set command or args, not both")
+	case len(l.Command) > 0:
+		return slices.Clone(l.Command), nil
+	case len(l.Args) > 0:
+		return slices.Clone(l.Args), nil
+	default:
+		return nil, fmt.Errorf("command or args is required")
+	}
+}
+
+// validateLoginArgv rejects shell strings: argv only, no newlines, first token required.
+func validateLoginArgv(argv []string) error {
+	if len(argv) == 0 || strings.TrimSpace(argv[0]) == "" {
+		return fmt.Errorf("argv[0] must be a command")
+	}
+	for i, a := range argv {
+		if a == "" {
+			return fmt.Errorf("argv[%d] must not be empty", i)
+		}
+		if strings.ContainsAny(a, "\x00\n\r") {
+			return fmt.Errorf("argv[%d] must not contain control characters", i)
+		}
+	}
+	if strings.Contains(argv[0], "..") {
+		return fmt.Errorf("argv[0] must not contain ..")
 	}
 	return nil
 }
@@ -126,7 +203,24 @@ func populateAccounts(ag *Agent, a manifestAgent, dir string) {
 		return
 	}
 	for _, l := range a.Auth.Login {
-		path, _ := resolveCommandIn(l.Args[0], dir, a.SearchPaths)
-		ag.Logins = append(ag.Logins, LoginMethod{ID: l.ID, Label: strings.TrimSpace(l.Label), Args: slices.Clone(l.Args), command: path})
+		argv, _ := loginArgv(l)
+		path, _ := resolveCommandIn(argv[0], dir, a.SearchPaths)
+		lm := LoginMethod{
+			ID: l.ID, Label: strings.TrimSpace(l.Label), Args: argv, command: path,
+			Kind: strings.TrimSpace(l.Kind), timeout: time.Duration(l.TimeoutSec) * time.Second,
+			env: maps.Clone(l.Env),
+		}
+		if l.Success != nil {
+			lm.successExit = l.Success.ExitCode
+			if l.Success.OutputRegex != "" {
+				lm.successOutput, _ = regexp.Compile(l.Success.OutputRegex)
+			}
+		}
+		if l.Verify != nil && len(l.Verify.Command) > 0 {
+			vpath, _ := resolveCommandIn(l.Verify.Command[0], dir, a.SearchPaths)
+			lm.verifyArgv = slices.Clone(l.Verify.Command)
+			lm.verifyCommand = vpath
+		}
+		ag.Logins = append(ag.Logins, lm)
 	}
 }

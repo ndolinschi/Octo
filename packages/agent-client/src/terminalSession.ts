@@ -1,7 +1,15 @@
 import { BridgeError } from "./client";
 import { isExitInfo } from "./lspChannel";
 import type { LspTransport } from "./lspSession";
-import type { AgentLoginOptions, AgentLoginSession, AgentLoginState, TerminalExit, TerminalOpenOptions, TerminalSession } from "./types";
+import type {
+  AgentLoginOptions,
+  AgentLoginPrompt,
+  AgentLoginSession,
+  AgentLoginState,
+  TerminalExit,
+  TerminalOpenOptions,
+  TerminalSession,
+} from "./types";
 
 export const MAX_TERMINAL_QUEUE = 1024;
 
@@ -238,7 +246,20 @@ export async function openTerminalSession(t: LspTransport, projectPath: string, 
 export async function openLoginSession(t: LspTransport, providerId: string, options?: AgentLoginOptions): Promise<AgentLoginSession> {
   const { created, session, source } = await openPtySession(t, `/v1/providers/${encodeURIComponent(providerId)}/login`, options ?? {}, parseLoginCreated, true);
   const loginListeners = new Set<(state: AgentLoginState) => void>();
+  const promptListeners = new Set<(prompt: AgentLoginPrompt) => void>();
   let last: AgentLoginState | undefined;
+  source.addEventListener("prompt", (ev) => {
+    const parsed = parseFrame(ev.data);
+    if (typeof parsed !== "object" || parsed === null) return;
+    const r = parsed as Record<string, unknown>;
+    const prompt: AgentLoginPrompt = {
+      ...(typeof r.kind === "string" && r.kind ? { kind: r.kind } : {}),
+      ...(typeof r.url === "string" && r.url ? { url: r.url } : {}),
+      ...(typeof r.user_code === "string" && r.user_code ? { user_code: r.user_code } : {}),
+    };
+    if (prompt.kind === undefined && prompt.url === undefined && prompt.user_code === undefined) return;
+    promptListeners.forEach((cb) => cb(prompt));
+  });
   source.addEventListener("login", (ev) => {
     const parsed = parseFrame(ev.data);
     const state = typeof parsed === "object" && parsed !== null ? (parsed as Record<string, unknown>).state : undefined;
@@ -253,6 +274,10 @@ export async function openLoginSession(t: LspTransport, providerId: string, opti
       loginListeners.add(cb);
       if (last !== undefined) cb(last);
       return () => void loginListeners.delete(cb);
+    },
+    onPrompt(cb) {
+      promptListeners.add(cb);
+      return () => void promptListeners.delete(cb);
     },
   };
 }

@@ -1,7 +1,7 @@
 import "@xterm/xterm/css/xterm.css";
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
-import type { AgentLoginSession, AgentLoginState, Provider } from "@octo/agent-client";
+import type { AgentLoginPrompt, AgentLoginSession, AgentLoginState, Provider } from "@octo/agent-client";
 import { Check, Copy, ExternalLink } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { findUrls } from "../../../lib/findUrls";
@@ -45,6 +45,7 @@ export function LoginSheet(props: { provider: Provider; method?: string | undefi
   const [sessionCommand, setSessionCommand] = useState<string | null>(null);
   const command = sessionCommand ?? provider.login_command ?? "";
   const [link, setLink] = useState<string | null>(null);
+  const [deviceCode, setDeviceCode] = useState<string | null>(null);
   const [state, setState] = useState<AgentLoginState | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [copied, copy] = useCopy();
@@ -166,6 +167,12 @@ export function LoginSheet(props: { provider: Provider; method?: string | undefi
             refreshFor(next);
           }),
         );
+        cleanups.push(
+          s.onPrompt((pr: AgentLoginPrompt) => {
+            if (pr.url) setLink((prev) => (prev === pr.url ? prev : pr.url ?? prev));
+            if (pr.user_code) setDeviceCode((prev) => (prev === pr.user_code ? prev : pr.user_code ?? prev));
+          }),
+        );
       },
       (error: unknown) => {
         if (alive) setPhase({ kind: "failed", error });
@@ -184,6 +191,7 @@ export function LoginSheet(props: { provider: Provider; method?: string | undefi
     setPhase({ kind: "starting" });
     setState(null);
     setLink(null);
+    setDeviceCode(null);
     setAttempt((n) => n + 1);
   };
   // No login method on the bridge (an older harness, a host that cannot open one): the same notice as a failed start.
@@ -229,26 +237,40 @@ export function LoginSheet(props: { provider: Provider; method?: string | undefi
         <div className={cn("octo-code-surface min-w-0 overflow-hidden rounded-md", cannot && "hidden")}>
           <div ref={host} data-audit-ignore data-login-terminal className="h-64 w-full p-2" />
         </div>
-        {link && !cannot && state !== "ok" && (
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <a
-              href={link}
-              target="_blank"
-              rel="noreferrer noopener"
-              className={cn(
-                "touch-hit inline-flex press items-center gap-1.5 rounded-sm border border-line-strong px-3 text-sm text-fg hover:bg-hover",
-                CONTROL.sm.h,
-              )}
-            >
-              <Glyph icon={ExternalLink} size={14} />
-              Open in browser
-            </a>
-            <Button variant="quiet" size="sm" icon={copied ? Check : Copy} onClick={() => copy(link)}>
-              {copied ? "Copied" : "Copy link"}
-            </Button>
-            <span className="min-w-0 flex-1 truncate text-xs text-fg-3" title={link}>
-              {link}
-            </span>
+        {(link || deviceCode) && !cannot && state !== "ok" && (
+          <div className="flex min-w-0 flex-col gap-2">
+            {deviceCode && (
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
+                <span className="text-sm text-fg-2">
+                  Device code: <span className="font-mono text-fg">{deviceCode}</span>
+                </span>
+                <Button variant="quiet" size="sm" icon={copied ? Check : Copy} onClick={() => copy(deviceCode)}>
+                  {copied ? "Copied" : "Copy code"}
+                </Button>
+              </div>
+            )}
+            {link && (
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
+                <a
+                  href={link}
+                  target="_blank"
+                  rel="noreferrer noopener"
+                  className={cn(
+                    "touch-hit inline-flex press items-center gap-1.5 rounded-sm border border-line-strong px-3 text-sm text-fg hover:bg-hover",
+                    CONTROL.sm.h,
+                  )}
+                >
+                  <Glyph icon={ExternalLink} size={14} />
+                  Open in browser
+                </a>
+                <Button variant="quiet" size="sm" icon={copied ? Check : Copy} onClick={() => copy(link)}>
+                  {copied ? "Copied" : "Copy link"}
+                </Button>
+                <span className="min-w-0 flex-1 truncate text-xs text-fg-3" title={link}>
+                  {link}
+                </span>
+              </div>
+            )}
           </div>
         )}
         {state === "ok" && <Notice tone="success">Logged in to {name}.</Notice>}

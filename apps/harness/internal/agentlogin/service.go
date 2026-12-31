@@ -112,10 +112,11 @@ func (s *Service) Start(ctx context.Context, agentID string, req Request) (*Logi
 	if label == "" {
 		label = a.ID
 	}
-	command, args, env, ok := a.LoginSpec(req.Method)
+	run, ok := a.LoginRun(req.Method)
 	if !ok {
 		return nil, &UnavailableError{Label: label, Command: a.LoginCmd(), Reason: "the agent has no login command to run" + methodNote(req.Method)}
 	}
+	command, args, env := run.Command, run.Args, run.Env
 	// The previous login goes first, so replacing it never meets the per-project
 	// session limit it holds a place of.
 	s.mu.Lock()
@@ -134,7 +135,7 @@ func (s *Service) Start(ctx context.Context, agentID string, req Request) (*Logi
 	case err != nil:
 		return nil, &UnavailableError{Label: label, Command: a.LoginCmd(), Reason: err.Error()}
 	}
-	l := newLogin(agentID, a.LoginCmd(), sess)
+	l := newLogin(agentID, a.LoginCmd(), run, s.dirOf(a), sess)
 	s.mu.Lock()
 	racer := s.logins[agentID] // a concurrent Start of the same agent
 	s.logins[agentID] = l
@@ -143,7 +144,7 @@ func (s *Service) Start(ctx context.Context, agentID string, req Request) (*Logi
 		racer.sess.Close("replaced by a newer login")
 	}
 	slog.Info("agent login started", "agent", agentID, "session", l.ID)
-	go s.watch(l)
+	go s.watch(l, run.Timeout)
 	return l, nil
 }
 
