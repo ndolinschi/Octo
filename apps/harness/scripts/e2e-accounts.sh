@@ -162,8 +162,8 @@ assert p.get("limit") and p["limit"].get("reached_at"), p
     [ "$(provider fake@two | jget 'd.get("limit")')" = None ] || fail "$marker: transient limit must not stick on fake@two: $(provider fake@two)"
   fi
 }
-run_limit_case '[limit:rpc]' 'Fake · Two has reached its usage limit.' 1
 run_limit_case '[limit:agent_error]' 'Fake · Two is being rate limited.' 0
+run_limit_case '[limit:rpc]' 'Fake · Two has reached its usage limit.' 1
 [ "$(provider fake | jget 'd.get("limit")')" = None ] || fail "the default account shows the other account's limit: $(provider fake)"
 
 echo "== 5. PATCH the project to the default account and retry: a new agent session"
