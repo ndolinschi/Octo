@@ -26,6 +26,14 @@ func TestStreamScrubSplitToken(t *testing.T) {
 	}
 }
 
+func TestStreamScrubPublishesShortPromptLine(t *testing.T) {
+	var scrub StreamScrub
+	out := scrub.Write([]byte("code? "))
+	if string(out) != "code? " {
+		t.Fatalf("got %q", out)
+	}
+}
+
 func TestStreamScrubFactoryKey(t *testing.T) {
 	secret := "FACTORY_API_KEY=fk-" + strings.Repeat("a", 40)
 	var scrub StreamScrub
