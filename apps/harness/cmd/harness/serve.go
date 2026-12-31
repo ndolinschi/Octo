@@ -298,6 +298,9 @@ func serve(ctx context.Context, cfg config.Config, addr string) error {
 	evidence.SetGlobal(evLog)
 	evidence.SetReadOnlyCheck(orchestrator.ReadOnlyCommand)
 	evidence.BindConfineHooks()
+	evidence.SetAppendFailureNotifier(func(err error) {
+		slog.Warn("evidence append failed", "err", err)
+	})
 	pipe := middleware.NewPipeline(middleware.Options{})
 	extMgr, err := extensions.NewManager(extensions.Options{
 		DataDir:  cfg.DataDir,

@@ -27,6 +27,7 @@ type Log struct {
 	maxBytes int64
 	maxFiles int
 	prevHash string
+	seq      uint64
 	now      func() time.Time
 	disabled bool
 }
@@ -64,7 +65,7 @@ func Open(opts Options) (*Log, error) {
 	l := &Log{
 		path: path, maxBytes: maxB, maxFiles: maxF, now: now, disabled: opts.Disabled,
 	}
-	if err := l.loadTailHash(); err != nil && !os.IsNotExist(err) {
+	if err := l.loadChainState(); err != nil && !os.IsNotExist(err) {
 		return nil, err
 	}
 	return l, nil
@@ -104,9 +105,14 @@ func (l *Log) Record(in Input) {
 	}
 	line = append(line, '\n')
 	if err := l.appendLineLocked(line); err != nil {
+		noteAppendFailure(err)
 		return
 	}
+	l.seq++
 	l.prevHash = rec.Hash
+	if err := l.writeHeadLocked(rec.Hash, l.seq); err != nil {
+		noteAppendFailure(err)
+	}
 }
 
 func (l *Log) appendLineLocked(line []byte) error {
@@ -127,7 +133,6 @@ func (l *Log) rotateIfNeededLocked(extra int64) error {
 	fi, err := os.Stat(l.path)
 	if err != nil {
 		if os.IsNotExist(err) {
-			l.prevHash = genesisHash
 			return nil
 		}
 		return err
@@ -135,19 +140,18 @@ func (l *Log) rotateIfNeededLocked(extra int64) error {
 	if fi.Size()+extra <= l.maxBytes {
 		return nil
 	}
-	_ = os.Rename(l.path, l.rotated(1))
-	for i := l.maxFiles; i >= 1; i-- {
+	if _, err := os.Stat(l.rotated(l.maxFiles)); err == nil {
+		_ = os.Remove(l.rotated(l.maxFiles))
+	}
+	for i := l.maxFiles - 1; i >= 1; i-- {
 		from := l.rotated(i)
 		if _, err := os.Stat(from); err != nil {
 			continue
 		}
-		if i >= l.maxFiles {
-			_ = os.Remove(from)
-			continue
-		}
 		_ = os.Rename(from, l.rotated(i+1))
 	}
-	l.prevHash = genesisHash
+	_ = os.Rename(l.path, l.rotated(1))
+	// prevHash stays the tail hash of the rotated file; the next record chains across files.
 	return nil
 }
 
@@ -155,36 +159,30 @@ func (l *Log) rotated(n int) string {
 	return fmt.Sprintf("%s.%d", l.path, n)
 }
 
-func (l *Log) loadTailHash() error {
-	f, err := os.Open(l.path)
+func (l *Log) loadChainState() error {
+	all, err := l.allRecordsChrono()
 	if err != nil {
-		if os.IsNotExist(err) {
-			l.prevHash = genesisHash
-			return nil
-		}
 		return err
 	}
-	defer f.Close()
-	var last []byte
-	sc := bufio.NewScanner(f)
-	buf := make([]byte, 0, 64*1024)
-	sc.Buffer(buf, 1024*1024)
-	for sc.Scan() {
-		last = append([]byte(nil), sc.Bytes()...)
-	}
-	if len(last) == 0 {
+	if len(all) == 0 {
 		l.prevHash = genesisHash
-		return sc.Err()
+		l.seq = 0
+		return nil
 	}
-	var rec Record
-	if err := json.Unmarshal(last, &rec); err != nil {
-		return err
-	}
-	if rec.Hash == "" {
+	last := all[len(all)-1]
+	if last.Hash == "" {
 		return errors.New("evidence: tail record missing hash")
 	}
-	l.prevHash = rec.Hash
-	return sc.Err()
+	l.prevHash = last.Hash
+	l.seq = uint64(len(all))
+	h, err := l.loadHead()
+	if err != nil {
+		return err
+	}
+	if h.Seq > 0 && h.Seq > l.seq {
+		l.seq = h.Seq
+	}
+	return nil
 }
 
 // Read returns newest-first records matching filters.
@@ -234,43 +232,12 @@ func (l *Log) allRecordsChrono() ([]Record, error) {
 }
 
 func (l *Log) chronoPaths() ([]string, error) {
-	dir := filepath.Dir(l.path)
-	base := filepath.Base(l.path)
-	ents, err := os.ReadDir(dir)
+	p, missing, err := l.chronoPathsDetailed()
 	if err != nil {
 		return nil, err
 	}
-	type rot struct {
-		n    int
-		path string
-	}
-	var rots []rot
-	hasActive := false
-	for _, e := range ents {
-		name := e.Name()
-		if name == base {
-			hasActive = true
-			continue
-		}
-		if !strings.HasPrefix(name, base+".") {
-			continue
-		}
-		suffix := strings.TrimPrefix(name, base+".")
-		n, err := strconv.Atoi(suffix)
-		if err != nil {
-			continue
-		}
-		rots = append(rots, rot{n: n, path: filepath.Join(dir, name)})
-	}
-	sort.Slice(rots, func(i, j int) bool { return rots[i].n > rots[j].n })
-	out := make([]string, 0, len(rots)+1)
-	for _, r := range rots {
-		out = append(out, r.path)
-	}
-	if hasActive {
-		out = append(out, l.path)
-	}
-	return out, nil
+	_ = missing
+	return p, nil
 }
 
 func readFileRecords(path string) ([]Record, error) {
@@ -309,25 +276,52 @@ func (l *Log) Verify() (VerifyReport, error) {
 	if l == nil {
 		return VerifyReport{OK: true}, nil
 	}
-	return VerifyPaths(l.path, l.maxFiles)
+	rep, err := VerifyPaths(l.path, l.maxFiles)
+	if err != nil {
+		return rep, err
+	}
+	rep.AppendFailures = AppendFailures()
+	head, err := l.loadHead()
+	if err != nil {
+		rep.HeadOK = false
+		rep.Detail = "head read: " + err.Error()
+		return rep, nil
+	}
+	if head.Hash != "" && rep.Records > 0 {
+		all, err := l.allRecordsChrono()
+		if err == nil && len(all) > 0 && all[len(all)-1].Hash != head.Hash {
+			rep.OK = false
+			rep.HeadOK = false
+			rep.Detail = "head hash disagrees with log tail"
+			return rep, nil
+		}
+	}
+	rep.HeadOK = true
+	rep.HeadSeq = head.Seq
+	return rep, nil
 }
 
 // VerifyPaths checks hash chains across rotated files (newest rotation number first).
 func VerifyPaths(active string, maxFiles int) (VerifyReport, error) {
 	st := VerifyReport{Path: active}
 	l := &Log{path: active, maxFiles: maxFiles}
-	paths, err := l.chronoPaths()
+	paths, gaps, err := l.chronoPathsDetailed()
 	if err != nil {
 		return st, err
 	}
+	if len(gaps) > 0 {
+		st.Detail = fmt.Sprintf("missing rotation segment(s): %v", gaps)
+		return st, nil
+	}
 	prev := genesisHash
 	idx := 0
+	var prevFile string
 	for _, fp := range paths {
 		recs, err := readFileRecords(fp)
 		if err != nil {
 			return st, err
 		}
-		for _, rec := range recs {
+		for i, rec := range recs {
 			idx++
 			if rec.Hash == "" {
 				st.Detail = "missing hash"
@@ -341,22 +335,90 @@ func VerifyPaths(active string, maxFiles int) (VerifyReport, error) {
 			}
 			if rec.PrevHash != prev {
 				st.BrokenAt = idx
-				st.Detail = "prevHash chain broken"
+				if prevFile != "" && i == 0 {
+					st.Detail = fmt.Sprintf("chain break across files %s -> %s", prevFile, fp)
+				} else {
+					st.Detail = "prevHash chain broken"
+				}
 				return st, nil
 			}
 			prev = rec.Hash
 		}
+		prevFile = fp
 	}
 	st.OK = true
 	st.Records = idx
 	return st, nil
 }
 
+func (l *Log) chronoPathsDetailed() (paths []string, missing []int, err error) {
+	dir := filepath.Dir(l.path)
+	base := filepath.Base(l.path)
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, nil, err
+	}
+	var nums []int
+	hasActive := false
+	for _, e := range ents {
+		name := e.Name()
+		if name == base {
+			hasActive = true
+			continue
+		}
+		if !strings.HasPrefix(name, base+".") {
+			continue
+		}
+		suffix := strings.TrimPrefix(name, base+".")
+		n, err := strconv.Atoi(suffix)
+		if err != nil {
+			continue
+		}
+		nums = append(nums, n)
+	}
+	if len(nums) == 0 {
+		if hasActive {
+			return []string{l.path}, nil, nil
+		}
+		return nil, nil, nil
+	}
+	minN, maxN := nums[0], nums[0]
+	for _, n := range nums {
+		if n < minN {
+			minN = n
+		}
+		if n > maxN {
+			maxN = n
+		}
+	}
+	present := make(map[int]bool, len(nums))
+	for _, n := range nums {
+		present[n] = true
+	}
+	for n := minN; n <= maxN; n++ {
+		if !present[n] {
+			missing = append(missing, n)
+		}
+	}
+	sort.Slice(nums, func(i, j int) bool { return nums[i] > nums[j] })
+	out := make([]string, 0, len(nums)+1)
+	for _, n := range nums {
+		out = append(out, l.rotated(n))
+	}
+	if hasActive {
+		out = append(out, l.path)
+	}
+	return out, missing, nil
+}
+
 // VerifyReport is the outcome of chain verification.
 type VerifyReport struct {
-	OK       bool   `json:"ok"`
-	Records  int    `json:"records"`
-	BrokenAt int    `json:"brokenAt,omitempty"`
-	Detail   string `json:"detail,omitempty"`
-	Path     string `json:"path"`
+	OK             bool   `json:"ok"`
+	Records        int    `json:"records"`
+	BrokenAt       int    `json:"brokenAt,omitempty"`
+	Detail         string `json:"detail,omitempty"`
+	Path           string `json:"path"`
+	HeadOK         bool   `json:"headOk,omitempty"`
+	HeadSeq        uint64 `json:"headSeq,omitempty"`
+	AppendFailures uint64 `json:"appendFailures"`
 }

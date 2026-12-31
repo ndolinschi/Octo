@@ -282,6 +282,7 @@ func ResolveWritable(root, rel string) (string, error) {
 		return "", err
 	}
 	if hasGitSegment(filepath.Clean(rel)) {
+		observeBoundary(root, rel, abs, ErrGitPath)
 		return "", ErrGitPath
 	}
 	realRoot, err := filepath.EvalSymlinks(root)
@@ -293,6 +294,7 @@ func ResolveWritable(root, rel string) (string, error) {
 		return "", err
 	}
 	if inside, err := filepath.Rel(realRoot, realTarget); err != nil || hasGitSegment(inside) {
+		observeBoundary(root, rel, abs, ErrGitPath)
 		return "", ErrGitPath
 	}
 	return abs, nil

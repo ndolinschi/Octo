@@ -37,3 +37,18 @@ when a shell command is involved).
 
 The in-memory blocked-tool ring (`GET /v1/tool-guard/blocked`, SSE
 `harness.tool.blocked`) is unchanged; this log is the durable audit trail.
+
+## Chain across rotation
+
+When `evidence.jsonl` rotates, the next line keeps chaining from the last hash
+of the rotated file (not `sha256:genesis`). `GET /v1/evidence/verify` walks every
+`evidence.jsonl.N` segment in order and checks cross-file `prevHash` links,
+flags missing rotation numbers, and compares `{data-dir}/evidence.head` (atomic
+`hash` + `seq` sidecar) to the log tail.
+
+**Limits:** truncating the newest active file without updating `evidence.head`
+may not be detectable if the head sidecar is removed too; tail-only deletion on
+an empty active file after restart cannot be distinguished from a clean start
+without an external anchor. String fields are redacted with `diag.Scrub` (plus
+shell-word split and sensitive-flag handling) before write; append failures
+increment a counter exposed on verify and are logged via `slog`.

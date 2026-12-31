@@ -91,18 +91,22 @@ func (r *LogRing) Lines(n int) []string {
 }
 
 var (
-	kvSecret = regexp.MustCompile(`(?i)([A-Za-z0-9_.-]*(?:key|token|secret|password|passwd|credential|authorization)[A-Za-z0-9_.-]*)(=|:\s*)("[^"]*"|\S+)`)
-	bearer   = regexp.MustCompile(`(?i)(bearer|basic)\s+[A-Za-z0-9._~+/=-]{6,}`)
-	urlCreds = regexp.MustCompile(`(://)[^/\s:@]+:[^/\s@]+@`)
-	skLike   = regexp.MustCompile(`\b(sk|pk|xai|ghp|gho|github_pat|glpat|AKIA)[-_A-Za-z0-9]{10,}`)
+	kvSecret      = regexp.MustCompile(`(?i)([A-Za-z0-9_.-]*(?:key|token|secret|password|passwd|credential|authorization)[A-Za-z0-9_.-]*)(=|:\s*)("[^"]*"|\S+)`)
+	bearer        = regexp.MustCompile(`(?i)(bearer|basic)\s+[A-Za-z0-9._~+/=-]{6,}`)
+	urlCreds      = regexp.MustCompile(`(://)[^/\s:@]+:[^/\s@]+@`)
+	queryCred     = regexp.MustCompile(`(?i)([?&](?:token|access_token|api_key|apikey|password|secret|auth)=)[^&\s#]+`)
+	skLike        = regexp.MustCompile(`\b(sk|pk|xai|ghp|gho|github_pat|glpat|AKIA|ASIA|xox[baprs]-)[-_A-Za-z0-9]{8,}`)
+	labeledOpaque = regexp.MustCompile(`(?i)\b[A-Za-z0-9_]*(?:secret|token|password|canary|passwd)[A-Za-z0-9_]{8,}\b`)
 )
 
 // Scrub removes credential-looking text from a log line.
 func Scrub(s string) string {
 	s = urlCreds.ReplaceAllString(s, "${1}[redacted]@")
+	s = queryCred.ReplaceAllString(s, "${1}[redacted]")
 	s = bearer.ReplaceAllString(s, "$1 [redacted]")
 	s = kvSecret.ReplaceAllString(s, "${1}${2}[redacted]")
-	return skLike.ReplaceAllString(s, "[redacted]")
+	s = skLike.ReplaceAllString(s, "[redacted]")
+	return labeledOpaque.ReplaceAllString(s, "[redacted]")
 }
 
 // legacy writes records the way slog's default handler does ("LEVEL msg k=v",

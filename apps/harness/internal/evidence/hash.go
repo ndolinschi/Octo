@@ -6,13 +6,12 @@ import (
 	"encoding/json"
 )
 
-// genesisHash is the prevHash of the first record in a log file or after rotation.
+// genesisHash is the prevHash of the first record in the whole audit chain.
 const genesisHash = "sha256:genesis"
 
 func hashRecord(r Record) string {
 	dup := r
 	dup.Hash = ""
-	dup.PrevHash = ""
 	b, _ := json.Marshal(dup)
 	sum := sha256.Sum256(b)
 	return "sha256:" + hex.EncodeToString(sum[:])
@@ -25,6 +24,7 @@ func finalizeRecord(in Input, prev string) Record {
 	if in.At.IsZero() {
 		in.At = nowUTC()
 	}
+	sanitizeInput(&in)
 	rec := Record{
 		Timestamp:   in.At.UTC().Format("2006-01-02T15:04:05Z"),
 		ProjectID:   in.ProjectID,
