@@ -47,6 +47,13 @@ type Record struct {
 	Hash        string   `json:"hash"`
 }
 
+// Actor holds correlation ids for one evidence record.
+type Actor struct {
+	ProjectID string
+	SessionID string
+	AgentID   string
+}
+
 // Input is what callers pass before hashing and persistence.
 type Input struct {
 	ProjectID   string

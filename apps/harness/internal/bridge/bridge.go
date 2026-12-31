@@ -15,6 +15,7 @@ import (
 	"github.com/ndolinschi/Octo/apps/harness/internal/buildinfo"
 	"github.com/ndolinschi/Octo/apps/harness/internal/commands"
 	"github.com/ndolinschi/Octo/apps/harness/internal/eventbus"
+	"github.com/ndolinschi/Octo/apps/harness/internal/evidence"
 	"github.com/ndolinschi/Octo/apps/harness/internal/extensions"
 	"github.com/ndolinschi/Octo/apps/harness/internal/mcp"
 	"github.com/ndolinschi/Octo/apps/harness/internal/middleware"
@@ -22,7 +23,6 @@ import (
 	"github.com/ndolinschi/Octo/apps/harness/internal/plugins"
 	"github.com/ndolinschi/Octo/apps/harness/internal/project"
 	"github.com/ndolinschi/Octo/apps/harness/internal/review"
-	"github.com/ndolinschi/Octo/apps/harness/internal/evidence"
 	"github.com/ndolinschi/Octo/apps/harness/internal/toolguard"
 	"github.com/ndolinschi/Octo/apps/harness/internal/usererr"
 )
@@ -37,26 +37,26 @@ const (
 
 // Server is the HTTP + SSE face of the project service.
 type Server struct {
-	svc        *project.Service
-	notes      *project.Notes
-	files      *project.Files
-	plugins    PluginSource
-	langs      LanguageServers
-	lsp        LSPSessions
-	limits     LimitSource
-	router     RouterInfo
-	features   FeatureSource
-	mcp        http.Handler
-	reviews    *review.Service
-	commands   *commands.Service
-	browser    BrowserProxy
-	workers    WorkerProcesses
-	terminals  TerminalSessions
-	logins     AgentLogins
-	bots       *bots.Service
-	extMgr     *extensions.Manager
-	modesStore *modes.Store
-	eventBus   *eventbus.Bus
+	svc         *project.Service
+	notes       *project.Notes
+	files       *project.Files
+	plugins     PluginSource
+	langs       LanguageServers
+	lsp         LSPSessions
+	limits      LimitSource
+	router      RouterInfo
+	features    FeatureSource
+	mcp         http.Handler
+	reviews     *review.Service
+	commands    *commands.Service
+	browser     BrowserProxy
+	workers     WorkerProcesses
+	terminals   TerminalSessions
+	logins      AgentLogins
+	bots        *bots.Service
+	extMgr      *extensions.Manager
+	modesStore  *modes.Store
+	eventBus    *eventbus.Bus
 	toolGuard   *toolguard.Store
 	evidenceLog *evidence.Log
 	middleware  *middleware.Pipeline
