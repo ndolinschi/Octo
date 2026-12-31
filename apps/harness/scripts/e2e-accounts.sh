@@ -139,21 +139,31 @@ grep -qF "OCTO_FAKEACP_HOME=$DIR." <<<"$T1" || fail "the turn on fake@two did no
 [ "$(orch_error "$PID")" = "" ] || fail "the turn on fake@two failed: $(orch_error "$PID")"
 
 echo "== 4. a usage limit ends the turn with the switch_account action"
-for marker in '[limit:rpc]' '[limit:agent_error]'; do
+run_limit_case() {
+  local marker expect provider_limit
+  marker=$1
+  expect=$2
+  provider_limit=$3
   curl -sN --max-time "$WAIT" "$BASE/v1/projects/$PID/events" >"$TMP/limit-sse.txt" 2>/dev/null & PIDS+=($!)
   LSSE=$!
   sleep 0.3
   say "$PID" "$marker please" >/dev/null
   sleep 0.5; kill "$LSSE" 2>/dev/null || true
   err=$(orch_error "$PID")
-  [ "$err" = "Fake · Two has reached its usage limit." ] || fail "$marker: the turn did not end with the limit notice, it says: '$err'"
+  [ "$err" = "$expect" ] || fail "$marker: the turn did not end with the limit notice, it says: '$err'"
   grep -q '"action":"switch_account"' "$TMP/limit-sse.txt" || fail "$marker: no event carries the action switch_account: $(grep -c . "$TMP/limit-sse.txt") lines"
-  provider fake@two | python3 -c '
+  if [ "$provider_limit" = 1 ]; then
+    provider fake@two | python3 -c '
 import json, sys
 p = json.load(sys.stdin)
 assert p.get("limit") and p["limit"].get("reached_at"), p
 ' || fail "$marker: fake@two shows no limit: $(provider fake@two)"
-done
+  else
+    [ "$(provider fake@two | jget 'd.get("limit")')" = None ] || fail "$marker: transient limit must not stick on fake@two: $(provider fake@two)"
+  fi
+}
+run_limit_case '[limit:rpc]' 'Fake · Two has reached its usage limit.' 1
+run_limit_case '[limit:agent_error]' 'Fake · Two is being rate limited.' 0
 [ "$(provider fake | jget 'd.get("limit")')" = None ] || fail "the default account shows the other account's limit: $(provider fake)"
 
 echo "== 5. PATCH the project to the default account and retry: a new agent session"
