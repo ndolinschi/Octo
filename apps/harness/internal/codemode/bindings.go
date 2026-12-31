@@ -9,6 +9,7 @@ import (
 
 type bindingEntry struct {
 	id         string
+	methodName string // e.g. octo.fs.read or plugins.turnMeter.stats
 	rawName    string
 	toolKind   ToolKind
 	pluginID   string
@@ -101,8 +102,13 @@ func buildBindingPlan(builtins []ToolDescriptor, plugins []PluginTool) bindingPl
 			method := builtinMethodName(d.Name)
 			bindID := "b:" + d.Name
 			spec, known := builtinSpecs[d.Name]
+			apiMethod := fmt.Sprintf("octo.%s.%s", ns, method)
+			if ns == "tools" && !known {
+				apiMethod = fmt.Sprintf("octo.tools.%s", method)
+			}
 			entry := bindingEntry{
 				id:         bindID,
+				methodName: apiMethod,
 				rawName:    d.Name,
 				toolKind:   ToolKindFor(d.Name),
 				jsonResult: !known || spec.jsonResult,
@@ -130,6 +136,7 @@ func buildBindingPlan(builtins []ToolDescriptor, plugins []PluginTool) bindingPl
 			bindID := "p:" + rp.PluginID + ":" + pt.ToolName
 			entries[bindID] = bindingEntry{
 				id:         bindID,
+				methodName: fmt.Sprintf("plugins.%s.%s", rp.Namespace, pt.ToolName),
 				rawName:    "plugin:" + rp.PluginID + ":" + pt.ToolName,
 				toolKind:   ToolKindOther,
 				pluginID:   rp.PluginID,

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strconv"
+	"strings"
 	"sync/atomic"
 
 	"github.com/ndolinschi/Octo/apps/harness/internal/codemode"
@@ -130,7 +131,23 @@ func (inv *codeModeInvoker) invokeBuiltin(ctx context.Context, call codemode.Too
 	if inv.bctx.Redact != nil {
 		out = inv.bctx.Redact(out)
 	}
-	return codemode.ToolOutcome{Output: out, IsError: isErr}, nil
+	o := codemode.ToolOutcome{Output: out, IsError: isErr}
+	if isErr {
+		if blocked, reason := inferBuiltinBlocked(out); blocked {
+			o.Blocked = true
+			o.Aborted = true
+			o.BlockReason = reason
+		}
+	}
+	return o, nil
+}
+
+func inferBuiltinBlocked(output string) (bool, string) {
+	msg := strings.TrimSpace(output)
+	if strings.HasPrefix(strings.ToLower(msg), "blocked by") {
+		return true, msg
+	}
+	return false, ""
 }
 
 func (inv *codeModeInvoker) invokePlugin(ctx context.Context, callID string, call codemode.ToolInvocation) (codemode.ToolOutcome, error) {
@@ -170,7 +187,15 @@ func (inv *codeModeInvoker) invokePlugin(ctx context.Context, callID string, cal
 		if err != nil {
 			return codemode.ToolOutcome{}, err
 		}
-		return codemode.ToolOutcome{Output: outcome.Output, IsJSON: true, IsError: outcome.IsError}, nil
+		return codemode.ToolOutcome{
+			Output:      outcome.Output,
+			IsJSON:      true,
+			IsError:     outcome.IsError,
+			Blocked:     outcome.Aborted,
+			Aborted:     outcome.Aborted,
+			BlockReason: outcome.AbortReason,
+			DurationMs:  outcome.DurationMs,
+		}, nil
 	}
 
 	out, isErr, err := execPlugin(ctx, call.Input)
