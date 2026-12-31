@@ -1012,8 +1012,7 @@ export function WorkspaceProvider({
         commit(next);
         // Decision 60: where the user puts the divider between the conversation and its one neighbour is where the next first split opens.
         const [first] = next.groups;
-        if (next.groups.length === 2 && index === 0 && first?.tabs.includes(L.CHAT))
-          writePref(PREFS.chatSplit, CHAT_SPLIT_CODEC.stringify(first.size * inner));
+        if (next.groups.length === 2 && index === 0 && first?.tabs.includes(L.CHAT)) writePref(PREFS.chatSplit, CHAT_SPLIT_CODEC.stringify(first.size * inner));
       },
       equalize: () => commit(L.equalize(layoutRef.current)),
       walkGroup: () => (narrowRef.current ? "all" : L.focusedGroup(layoutRef.current).id),
