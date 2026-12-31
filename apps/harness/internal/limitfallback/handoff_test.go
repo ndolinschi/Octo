@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 type shellGit struct{}
@@ -81,6 +82,70 @@ func TestBuildHandoffTruncatesLargeDiff(t *testing.T) {
 	})
 	if !strings.Contains(out, "[Octo: diff truncated at 512 bytes]") {
 		t.Fatalf("expected truncation marker: len=%d", len(out))
+	}
+}
+
+func TestClipUTF8DoesNotSplitRune(t *testing.T) {
+	// U+20AC euro sign is 3 bytes; clip at 2 must drop the whole rune.
+	b := []byte("a\xe2\x82\xac")
+	got := clipUTF8(b, 2)
+	if !utf8.Valid(got) {
+		t.Fatalf("invalid utf8: %q", got)
+	}
+}
+
+func TestBuildHandoffStagedChangesAndUntracked(t *testing.T) {
+	dir := t.TempDir()
+	runGit(t, dir, "init")
+	runGit(t, dir, "config", "user.email", "t@example.com")
+	runGit(t, dir, "config", "user.name", "t")
+	_ = os.WriteFile(filepath.Join(dir, "tracked.txt"), []byte("one\n"), 0o644)
+	runGit(t, dir, "add", "tracked.txt")
+	runGit(t, dir, "commit", "-m", "init")
+	_ = os.WriteFile(filepath.Join(dir, "tracked.txt"), []byte("two\n"), 0o644)
+	runGit(t, dir, "add", "tracked.txt")
+	_ = os.WriteFile(filepath.Join(dir, "new-file.go"), []byte("package x\n"), 0o644)
+	out := Build(context.Background(), shellGit{}, Params{FromLabel: "A", Goal: "g", RepoDir: dir})
+	if !strings.Contains(out, "tracked.txt") || !strings.Contains(out, "Untracked files:") || !strings.Contains(out, "new-file.go") {
+		t.Fatalf("want staged diff and untracked name:\n%s", out)
+	}
+}
+
+func TestHandoffScrubsSecretsAndExcludesNestedEnv(t *testing.T) {
+	dir := t.TempDir()
+	runGit(t, dir, "init")
+	runGit(t, dir, "config", "user.email", "t@example.com")
+	runGit(t, dir, "config", "user.name", "t")
+	_ = os.MkdirAll(filepath.Join(dir, "apps", "x", "config", "secrets"), 0o755)
+	_ = os.MkdirAll(filepath.Join(dir, "pkg"), 0o755)
+	_ = os.WriteFile(filepath.Join(dir, "pkg", "auth.go"), []byte("package pkg\nconst Safe = 1\n"), 0o644)
+	runGit(t, dir, "add", "pkg/auth.go")
+	runGit(t, dir, "commit", "-m", "init")
+	// Nested env: tracked change and untracked copy must not appear in handoff.
+	_ = os.WriteFile(filepath.Join(dir, "apps", "x", ".env"), []byte("API_KEY=top-secret\n"), 0o644)
+	runGit(t, dir, "add", "apps/x/.env")
+	_ = os.WriteFile(filepath.Join(dir, "config", "secrets", "id.pem"), []byte("-----BEGIN PRIVATE KEY-----\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(dir, "notes.txt"), []byte("visible\n"), 0o644)
+	// Working tree edits with canary secrets in an ordinary source diff.
+	_ = os.WriteFile(filepath.Join(dir, "pkg", "auth.go"), []byte(`package pkg
+
+const Key = "sk-CANARY1234567890abcdefghij"
+const H = "Authorization: Bearer CANARY-token-value-xyz"
+`), 0o644)
+	out := Build(context.Background(), shellGit{}, Params{FromLabel: "A", Goal: "g", RepoDir: dir})
+	for _, forbidden := range []string{
+		"top-secret", "API_KEY=top-secret", "apps/x/.env", "config/secrets/id.pem",
+		"sk-CANARY", "CANARY-token-value", "BEGIN PRIVATE KEY",
+	} {
+		if strings.Contains(out, forbidden) {
+			t.Fatalf("handoff must not contain %q:\n%s", forbidden, out)
+		}
+	}
+	if !strings.Contains(out, "notes.txt") {
+		t.Fatalf("untracked non-secret file should be listed:\n%s", out)
+	}
+	if !strings.Contains(out, "[redacted]") && !strings.Contains(out, "pkg/auth.go") {
+		t.Fatalf("expected scrubbed diff for pkg/auth.go:\n%s", out)
 	}
 }
 

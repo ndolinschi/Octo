@@ -6,8 +6,12 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
+
+	"github.com/ndolinschi/Octo/apps/harness/internal/diag"
 )
 
 // DefaultMaxDiffBytes caps the patch section of a handoff (12 KiB).
@@ -27,6 +31,27 @@ type Params struct {
 	ResetsAt     *time.Time
 	RepoDir      string
 	MaxDiffBytes int
+}
+
+// gitPathspec limits diff and untracked listings; sensitive paths must not leave the harness.
+var gitPathspec = []string{
+	".",
+	":(exclude,glob)**/.env",
+	":(exclude,glob)**/.env.*",
+	":(exclude,glob)**/*.pem",
+	":(exclude,glob)**/*.key",
+	":(exclude,glob)**/id_rsa*",
+	":(exclude,glob)**/id_ed25519*",
+	":(exclude,glob)**/*.p12",
+	":(exclude,glob)**/*.pfx",
+	":(exclude,glob)**/credentials*.json",
+	":(exclude,glob)**/.npmrc",
+	":(exclude,glob)**/.netrc",
+	":(exclude,glob)**/package-lock.json",
+	":(exclude,glob)**/pnpm-lock.yaml",
+	":(exclude,glob)**/yarn.lock",
+	":(exclude,glob)**/Cargo.lock",
+	":(exclude,glob)**/go.sum",
 }
 
 // Build returns one text block suitable for extraContextBlocks on the fallback
@@ -72,18 +97,6 @@ func Build(ctx context.Context, git Git, p Params) string {
 	return strings.TrimRight(b.String(), "\n")
 }
 
-var diffExcludes = []string{
-	":(exclude).env",
-	":(exclude).env.*",
-	":(exclude)package-lock.json",
-	":(exclude)pnpm-lock.yaml",
-	":(exclude)yarn.lock",
-	":(exclude)Cargo.lock",
-	":(exclude)go.sum",
-	":(exclude)*.pem",
-	":(exclude)*.key",
-}
-
 func appendGit(ctx context.Context, git Git, dir string, cap int, b *strings.Builder) {
 	branchOut, err := git.Run(ctx, dir, "rev-parse", "--abbrev-ref", "HEAD")
 	if err != nil {
@@ -95,27 +108,63 @@ func appendGit(ctx context.Context, git Git, dir string, cap int, b *strings.Bui
 		b.WriteString(branch)
 		b.WriteString("\n\n")
 	}
-	statArgs := append([]string{"diff", "--stat", "--"}, ".")
-	statArgs = append(statArgs, diffExcludes...)
+	statArgs := append([]string{"diff", "HEAD", "--stat", "--"}, gitPathspec...)
 	if stat, err := git.Run(ctx, dir, statArgs...); err == nil {
-		if s := strings.TrimSpace(string(stat)); s != "" {
+		if s := strings.TrimSpace(diag.Scrub(string(stat))); s != "" {
 			b.WriteString("Diff stat:\n")
 			b.WriteString(s)
 			b.WriteString("\n\n")
 		}
 	}
-	diffArgs := append([]string{"diff", "--no-ext-diff", "--no-color", "--", "."}, diffExcludes...)
+	if untracked := listUntracked(ctx, git, dir); len(untracked) > 0 {
+		b.WriteString("Untracked files:\n")
+		for _, name := range untracked {
+			b.WriteString(name)
+			b.WriteByte('\n')
+		}
+		b.WriteByte('\n')
+	}
+	diffArgs := append([]string{"diff", "HEAD", "--no-ext-diff", "--no-color", "--"}, gitPathspec...)
 	patch, err := git.Run(ctx, dir, diffArgs...)
 	if err != nil || len(bytes.TrimSpace(patch)) == 0 {
 		return
 	}
 	patch = bytes.TrimSpace(patch)
+	scrubbed := []byte(diag.Scrub(string(patch)))
 	b.WriteString("Diff:\n")
-	if len(patch) > cap {
-		b.Write(patch[:cap])
+	if len(scrubbed) > cap {
+		b.Write(clipUTF8(scrubbed, cap))
 		b.WriteString("\n\n[Octo: diff truncated at " + fmt.Sprint(cap) + " bytes]\n")
 		return
 	}
-	b.Write(patch)
+	b.Write(scrubbed)
 	b.WriteByte('\n')
+}
+
+func listUntracked(ctx context.Context, git Git, dir string) []string {
+	args := append([]string{"ls-files", "--others", "--exclude-standard", "--"}, gitPathspec...)
+	out, err := git.Run(ctx, dir, args...)
+	if err != nil {
+		return nil
+	}
+	var names []string
+	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		line = strings.TrimSpace(line)
+		if line != "" {
+			names = append(names, line)
+		}
+	}
+	sort.Strings(names)
+	return names
+}
+
+func clipUTF8(b []byte, max int) []byte {
+	if len(b) <= max {
+		return b
+	}
+	cut := b[:max]
+	for len(cut) > 0 && !utf8.Valid(cut) {
+		cut = cut[:len(cut)-1]
+	}
+	return cut
 }
