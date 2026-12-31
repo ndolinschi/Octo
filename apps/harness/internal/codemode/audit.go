@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ndolinschi/Octo/apps/harness/internal/diag"
 	"github.com/ndolinschi/Octo/apps/harness/internal/tools"
 )
 
@@ -124,15 +125,17 @@ func (rec *callRecorder) flushInFlight(reason CallOutcome, detail string) {
 	rec.mu.Lock()
 	defer rec.mu.Unlock()
 	for _, pc := range rec.pending {
-		rec.records = append(rec.records, APICallRecord{
+		row := APICallRecord{
 			Seq:         pc.seq,
 			Method:      pc.method,
 			ArgsPreview: pc.args,
 			StartedAt:   pc.started,
 			DurationMs:  time.Since(pc.started).Milliseconds(),
 			Outcome:     reason,
-			Reason:      detail,
-		})
+			Reason:      sanitizeAuditReason(detail),
+		}
+		finalizeAPICallRecord(&row)
+		rec.records = append(rec.records, row)
 	}
 	rec.pending = nil
 	rec.limits.active = make(map[int]struct{})
@@ -152,28 +155,33 @@ func (rec *callRecorder) buildRecord(pc *pendingCall, out ToolOutcome, invokeErr
 	}
 	if inFlight {
 		row.Outcome = CallOutcomeInFlight
+		finalizeAPICallRecord(&row)
 		return row
 	}
 	if invokeErr != nil {
 		row.Outcome = CallOutcomeError
-		row.Reason = truncateReason(invokeErr.Error())
+		row.Reason = sanitizeAuditReason(invokeErr.Error())
+		finalizeAPICallRecord(&row)
 		return row
 	}
 	if out.Blocked || out.Aborted {
 		row.Outcome = CallOutcomeBlocked
-		row.Reason = truncateReason(firstNonEmpty(out.BlockReason, out.Output, "Blocked by tool policy."))
+		row.Reason = sanitizeAuditReason(firstNonEmpty(out.BlockReason, out.Output, "Blocked by tool policy."))
+		finalizeAPICallRecord(&row)
 		return row
 	}
 	if out.IsError {
 		row.Outcome = CallOutcomeError
-		row.Reason = truncateReason(strings.TrimSpace(out.Output))
+		row.Reason = sanitizeAuditReason(strings.TrimSpace(out.Output))
 		if row.Reason == "" {
 			row.Reason = "tool call failed"
 		}
+		finalizeAPICallRecord(&row)
 		return row
 	}
 	row.Outcome = CallOutcomeOK
-	row.ResultSummary = summarizeToolOutput(out.Output, out.IsJSON)
+	row.ResultSummary = sanitizeAuditSummary(summarizeToolOutput(out.Output, out.IsJSON))
+	finalizeAPICallRecord(&row)
 	return row
 }
 
@@ -234,20 +242,42 @@ func bindingMethodName(entry bindingEntry) string {
 	return "octo.tools." + toCamelIdent(entry.rawName)
 }
 
+func scrubAuditText(s string) string {
+	if s == "" {
+		return s
+	}
+	return diag.Scrub(s)
+}
+
+func sanitizeAuditReason(s string) string {
+	return clipUTF8(scrubAuditText(strings.TrimSpace(s)), 512)
+}
+
+func sanitizeAuditSummary(s string) string {
+	return clipUTF8(scrubAuditText(s), 256)
+}
+
+func finalizeAPICallRecord(row *APICallRecord) {
+	row.ArgsPreview = clipUTF8(scrubAuditText(row.ArgsPreview), defaultAuditArgsPreviewByte+64)
+	row.Reason = scrubAuditText(row.Reason)
+	row.ResultSummary = scrubAuditText(row.ResultSummary)
+}
+
 func redactArgsPreview(raw json.RawMessage, maxBytes int) string {
 	if len(raw) == 0 {
 		return "{}"
 	}
 	var m map[string]any
 	if json.Unmarshal(raw, &m) != nil {
-		return clipUTF8(redactSecretsInString(string(raw)), maxBytes)
+		s := scrubAuditText(string(raw))
+		return clipUTF8(s, maxBytes)
 	}
 	redactArgsMap(m)
 	b, err := json.Marshal(m)
 	if err != nil {
 		return "{}"
 	}
-	s := string(b)
+	s := scrubAuditText(string(b))
 	if len(s) > maxBytes {
 		return clipUTF8(s, maxBytes) + "…"
 	}
@@ -255,46 +285,108 @@ func redactArgsPreview(raw json.RawMessage, maxBytes int) string {
 }
 
 func redactArgsMap(m map[string]any) {
-	sensitiveKeys := []string{"content", "token", "secret", "password", "api_key", "apikey", "authorization", "env"}
+	if len(m) == 0 {
+		return
+	}
+	if name, _ := m["name"].(string); m["value"] != nil && isSensitiveHeaderName(name) {
+		m["value"] = redactSensitiveValue(m["value"])
+	}
 	for k, v := range m {
-		kl := strings.ToLower(k)
-		redacted := false
-		for _, sk := range sensitiveKeys {
-			if strings.Contains(kl, sk) {
-				m[k] = redactValuePreview(v)
-				redacted = true
-				break
-			}
-		}
-		if redacted {
+		if isSensitiveArgKey(k) {
+			m[k] = redactSensitiveValue(v)
 			continue
 		}
-		if child, ok := v.(map[string]any); ok {
-			redactArgsMap(child)
-		}
+		m[k] = redactArgsValue(v)
 	}
 }
 
-func redactValuePreview(v any) string {
+func redactArgsValue(v any) any {
+	switch x := v.(type) {
+	case map[string]any:
+		redactArgsMap(x)
+		return x
+	case []any:
+		for i, item := range x {
+			x[i] = redactArgsValue(item)
+		}
+		return x
+	case string:
+		if redacted, ok := redactEnvAssignment(x); ok {
+			return redacted
+		}
+		return scrubAuditText(x)
+	default:
+		return v
+	}
+}
+
+func isSensitiveArgKey(k string) bool {
+	kl := strings.ToLower(strings.TrimSpace(k))
+	switch kl {
+	case "author", "authors":
+		return false
+	}
+	for _, frag := range []string{
+		"content", "token", "secret", "password", "api_key", "apikey",
+		"authorization", "env", "cookie", "credential", "private_key", "session",
+	} {
+		if strings.Contains(kl, frag) {
+			return true
+		}
+	}
+	if strings.Contains(kl, "author") {
+		return false
+	}
+	if kl == "auth" || kl == "authentication" || strings.Contains(kl, "authorization") {
+		return true
+	}
+	if strings.Contains(kl, "auth") {
+		return true
+	}
+	return false
+}
+
+func isSensitiveHeaderName(name string) bool {
+	nl := strings.ToLower(strings.TrimSpace(name))
+	switch nl {
+	case "authorization", "proxy-authorization", "cookie", "set-cookie", "x-api-key", "api-key":
+		return true
+	}
+	return strings.Contains(nl, "token") || strings.Contains(nl, "secret") || nl == "auth"
+}
+
+func redactEnvAssignment(s string) (string, bool) {
+	eq := strings.IndexByte(s, '=')
+	if eq <= 0 {
+		return "", false
+	}
+	key := strings.ToLower(strings.TrimSpace(s[:eq]))
+	val := s[eq+1:]
+	if !isSensitiveArgKey(key) && !strings.Contains(key, "secret") && !strings.Contains(key, "token") && !strings.Contains(key, "password") {
+		return "", false
+	}
+	return key + "=[redacted:" + fmt.Sprint(len(val)) + "b]", true
+}
+
+func redactSensitiveValue(v any) any {
 	switch x := v.(type) {
 	case string:
-		if len(x) <= 48 {
-			return "[redacted:" + fmt.Sprint(len(x)) + "b]"
+		return "[redacted:" + fmt.Sprint(len(x)) + "b]"
+	case []any:
+		out := make([]any, len(x))
+		for i, item := range x {
+			out[i] = redactSensitiveValue(item)
 		}
-		return "[redacted:" + fmt.Sprint(len(x)) + "b preview:" + clipUTF8(redactSecretsInString(x), 24) + "]"
+		return out
+	case map[string]any:
+		out := make(map[string]any, len(x))
+		for k, item := range x {
+			out[k] = redactSensitiveValue(item)
+		}
+		return out
 	default:
 		return "[redacted]"
 	}
-}
-
-func redactSecretsInString(s string) string {
-	if strings.Contains(s, "[REDACTED]") {
-		return "[REDACTED]"
-	}
-	if len(s) > 80 {
-		return clipUTF8(s, 40) + "…"
-	}
-	return s
 }
 
 func summarizeToolOutput(output string, isJSON bool) string {
@@ -339,10 +431,6 @@ func summarizeJSONValue(v any) string {
 	}
 }
 
-func truncateReason(s string) string {
-	return clipUTF8(strings.TrimSpace(s), 512)
-}
-
 func firstNonEmpty(vals ...string) string {
 	for _, v := range vals {
 		if strings.TrimSpace(v) != "" {
@@ -359,6 +447,8 @@ type RunCodeToolResult struct {
 }
 
 // FormatRunCodeToolResult builds the JSON string returned by the run_code tool.
+// MCP and the built-in agent loop store this string as the tool result text block;
+// ACP/MCP callers that need legacy plain output should use RunCodeResultText.
 func FormatRunCodeToolResult(res ExecResult, maxBytes int) string {
 	if maxBytes <= 0 {
 		maxBytes = DefaultMaxOutputBytes
@@ -372,7 +462,10 @@ func FormatRunCodeToolResult(res ExecResult, maxBytes int) string {
 			text = text + "\n\n" + summary
 		}
 	}
-	payload := RunCodeToolResult{Text: toolsTruncate(text, maxBytes, runCodeTruncHint), APICallLog: log}
+	payload := RunCodeToolResult{
+		Text:       toolsTruncate(scrubAuditText(text), maxBytes, runCodeTruncHint),
+		APICallLog: log,
+	}
 	b, err := json.Marshal(payload)
 	if err != nil {
 		return toolsTruncate(text, maxBytes, runCodeTruncHint)
