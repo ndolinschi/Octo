@@ -170,6 +170,10 @@ func (b *builder) populate(p *Plugin, m manifest) {
 			p.Errors = append(p.Errors, fmt.Sprintf("agents[%d]: %v", i, err))
 			continue
 		}
+		if err := a.validateLoginPaths(p.Dir); err != nil {
+			p.Errors = append(p.Errors, fmt.Sprintf("agents[%d]: %v", i, err))
+			continue
+		}
 		if _, dup := b.reg.agents[a.ID]; dup {
 			if p.Builtin {
 				slog.Info("built-in agent skipped: id already provided by another plugin", "agent", a.ID)

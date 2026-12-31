@@ -100,7 +100,7 @@
       },
       "auth": {
         "command": "copilot login",
-        "hint": "Log in once: run `copilot` and type /login, or start the harness with COPILOT_GITHUB_TOKEN set to a fine-grained token that has the \"Copilot Requests\" permission. The harness has no non-interactive Copilot login check, so its login state shows as unknown.",
+        "hint": "Log in with `copilot login` (device code or browser; see GitHub Copilot CLI reference) or run `copilot` and type /login. On headless hosts, set COPILOT_GITHUB_TOKEN to a fine-grained token with the \"Copilot Requests\" permission. The harness has no non-interactive Copilot login check, so its login state shows as unknown.",
         "login": [
           {
             "id": "login",
@@ -504,21 +504,7 @@
         "skip": [
           "device-pairing"
         ],
-        "command": "droid auth login",
-        "hint": "Log in with the Log in button (runs `droid auth login` in a terminal here), or start the harness with FACTORY_API_KEY set on headless machines.",
-        "login": [
-          {
-            "id": "browser",
-            "label": "Factory account",
-            "command": [
-              "droid",
-              "auth",
-              "login"
-            ],
-            "kind": "browser",
-            "timeoutSec": 600
-          }
-        ]
+        "hint": "Sign in on first interactive `droid` run (browser flow) or set FACTORY_API_KEY (Factory CLI overview). Factory documents no separate `droid auth login` subcommand; Octo does not run an unverified login command for Droid."
       },
       "accounts": {
         "unsupported": "Factory Droid signs in with an API key, and Octo does not store keys."

@@ -185,6 +185,11 @@ func (s *Server) loginEvents(w http.ResponseWriter, r *http.Request) {
 			return
 		case chunk, open := <-out:
 			if !open {
+				if tail := l.FlushOutput(); len(tail) > 0 {
+					if !send("output", map[string]string{"data": base64.StdEncoding.EncodeToString(tail)}) {
+						return
+					}
+				}
 				s.loginFinish(r.Context(), l, held, states, send)
 				return
 			}

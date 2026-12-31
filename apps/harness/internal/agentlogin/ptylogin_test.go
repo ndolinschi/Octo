@@ -3,6 +3,7 @@ package agentlogin_test
 import (
 	"context"
 	"errors"
+	"runtime"
 	"testing"
 	"time"
 
@@ -40,6 +41,33 @@ func TestLoginParserOnPTYOutput(t *testing.T) {
 	}
 	_ = l.Session().WriteInput(context.Background(), []byte("\n"))
 	wantDone(t, l)
+}
+
+func TestLoginManifestTimeoutKillsProcessGroup(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses sh process group")
+	}
+	manifest := `{"name":"p","version":"1","agents":[
+ {"id":"cc","label":"Claude Code","command":"sh","accounts":{"env":"CLAUDE_CONFIG_DIR"},
+  "auth":{"probe":["sh","-c","test -f \"$CLAUDE_CONFIG_DIR/ok\""],"notLoggedInExit":[1],
+   "login":[{"id":"script","label":"Script","args":["sh","-c","%SCRIPT%"],"timeoutSec":1}]}},
+ {"id":"plain","label":"Plain","command":"sh"}]}`
+	f := newFixtureWithManifest(t, manifest, `sleep 120`, agentlogin.Options{PollEvery: time.Hour, MaxLife: 10 * time.Minute})
+	l, err := f.svc.Start(context.Background(), "cc@work", agentlogin.Request{Method: "script"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantDone(t, l)
+	if !l.Session().Finished() {
+		t.Fatal("login did not finish")
+	}
+	info, err := l.Session().Exit(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Reason != "login timed out" {
+		t.Fatalf("exit reason = %q, want login timed out", info.Reason)
+	}
 }
 
 func TestLoginCancelAndTimeout(t *testing.T) {

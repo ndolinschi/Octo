@@ -4,6 +4,8 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+
+	"github.com/ndolinschi/Octo/apps/harness/internal/diag"
 )
 
 // Prompt is a structured login hint parsed from PTY output (device URL and code).
@@ -13,24 +15,17 @@ type Prompt struct {
 	UserCode string `json:"user_code,omitempty"`
 }
 
-const promptKeep = 24_000
+const (
+	promptKeep              = 24_000
+	deviceCodeContextWindow = 120
+)
 
 var (
-	ansiRe       = regexp.MustCompile(`\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)`)
-	urlRe        = regexp.MustCompile(`https?://[^\s"'<>\]\x1b]+`)
-	deviceCodeRe = regexp.MustCompile(`\b([A-Z0-9]{4}-[A-Z0-9]{4})\b`)
-	secretRes    = []*regexp.Regexp{
-		regexp.MustCompile(`(?i)\b(ghp_[a-zA-Z0-9]{20,})\b`),
-		regexp.MustCompile(`(?i)\b(github_pat_[a-zA-Z0-9_]{20,})\b`),
-		regexp.MustCompile(`(?i)\b(gho_[a-zA-Z0-9]{20,})\b`),
-		regexp.MustCompile(`(?i)\b(ghu_[a-zA-Z0-9]{20,})\b`),
-		regexp.MustCompile(`(?i)\b(ghs_[a-zA-Z0-9]{20,})\b`),
-		regexp.MustCompile(`(?i)\b(ghr_[a-zA-Z0-9]{20,})\b`),
-		regexp.MustCompile(`(?i)\b(sk-[a-zA-Z0-9_-]{16,})\b`),
-		regexp.MustCompile(`(?i)\b(xai-[a-zA-Z0-9_-]{16,})\b`),
-		regexp.MustCompile(`(?i)\b(ANTHROPIC_API_KEY[=:]\s*)\S+`),
-		regexp.MustCompile(`(?i)\b(FACTORY_API_KEY[=:]\s*)\S+`),
-	}
+	ansiRe            = regexp.MustCompile(`\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)`)
+	urlRe             = regexp.MustCompile(`https?://[^\s"'<>\]\x1b]+`)
+	deviceCodeRe      = regexp.MustCompile(`\b([A-Z0-9]{4}-[A-Z0-9]{4})\b`)
+	codeContextWordRe = regexp.MustCompile(`(?i)\b(code|device|verification|one[- ]time)\b`)
+	codeContextURLRe  = regexp.MustCompile(`(?i)(github\.com/login/device|microsoft\.com/devicelogin|/device)`)
 )
 
 // StreamParser turns login PTY output into prompts and redacted bytes.
@@ -38,6 +33,7 @@ type StreamParser struct {
 	kind  string
 	plain strings.Builder
 	last  Prompt
+	scrub diag.StreamScrub
 }
 
 func NewStreamParser(kind string) *StreamParser {
@@ -46,10 +42,10 @@ func NewStreamParser(kind string) *StreamParser {
 
 func (p *StreamParser) Feed(chunk []byte) (redacted []byte, prompts []Prompt) {
 	if len(chunk) == 0 {
-		return chunk, nil
+		return nil, nil
 	}
-	redacted = redactSecrets(chunk)
-	p.plain.WriteString(stripANSI(string(redacted)))
+	redacted = p.scrub.Write(chunk)
+	p.plain.WriteString(stripANSI(string(chunk)))
 	if p.plain.Len() > promptKeep {
 		tail := p.plain.String()
 		p.plain.Reset()
@@ -61,6 +57,9 @@ func (p *StreamParser) Feed(chunk []byte) (redacted []byte, prompts []Prompt) {
 	}
 	return redacted, prompts
 }
+
+// Flush returns any redacted output still held back for chunk boundaries.
+func (p *StreamParser) Flush() []byte { return p.scrub.Flush() }
 
 func (p *StreamParser) parseLatest() (Prompt, bool) {
 	text := p.plain.String()
@@ -106,19 +105,31 @@ func newestURL(text string) string {
 func newestDeviceCode(text string) string {
 	upper := strings.ToUpper(text)
 	var last string
-	for _, m := range deviceCodeRe.FindAllStringSubmatch(upper, -1) {
-		if len(m) < 2 {
+	for _, m := range deviceCodeRe.FindAllStringSubmatchIndex(upper, -1) {
+		if len(m) < 4 {
 			continue
 		}
-		last = m[1]
+		code := upper[m[2]:m[3]]
+		if !deviceCodeInContext(text, m[2]) {
+			continue
+		}
+		last = code
 	}
 	return last
 }
 
-func redactSecrets(chunk []byte) []byte {
-	s := string(chunk)
-	for _, re := range secretRes {
-		s = re.ReplaceAllString(s, "[redacted]")
+func deviceCodeInContext(text string, codeStart int) bool {
+	start := codeStart - deviceCodeContextWindow
+	if start < 0 {
+		start = 0
 	}
-	return []byte(s)
+	end := codeStart + deviceCodeContextWindow
+	if end > len(text) {
+		end = len(text)
+	}
+	window := text[start:end]
+	if codeContextWordRe.MatchString(window) {
+		return true
+	}
+	return codeContextURLRe.MatchString(window)
 }

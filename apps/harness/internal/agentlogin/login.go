@@ -76,9 +76,17 @@ func (l *Login) Watch() (<-chan string, func()) {
 // Feed processes one PTY output chunk: redacted bytes for the client and any new prompts.
 func (l *Login) Feed(chunk []byte) (redacted []byte, prompts []Prompt) {
 	if l.parser == nil {
-		return redactSecrets(chunk), nil
+		return chunk, nil
 	}
 	return l.parser.Feed(chunk)
+}
+
+// FlushOutput returns any redacted bytes still held back at a chunk boundary.
+func (l *Login) FlushOutput() []byte {
+	if l.parser == nil {
+		return nil
+	}
+	return l.parser.Flush()
 }
 
 func (l *Login) publish(state string) {

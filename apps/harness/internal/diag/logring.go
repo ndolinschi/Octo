@@ -94,7 +94,7 @@ var (
 	kvSecret = regexp.MustCompile(`(?i)([A-Za-z0-9_.-]*(?:key|token|secret|password|passwd|credential|authorization)[A-Za-z0-9_.-]*)(=|:\s*)("[^"]*"|\S+)`)
 	bearer   = regexp.MustCompile(`(?i)(bearer|basic)\s+[A-Za-z0-9._~+/=-]{6,}`)
 	urlCreds = regexp.MustCompile(`(://)[^/\s:@]+:[^/\s@]+@`)
-	skLike   = regexp.MustCompile(`\b(sk|pk|xai|ghp|gho|github_pat|glpat|AKIA)[-_A-Za-z0-9]{10,}`)
+	skLike   = regexp.MustCompile(`\b(fk|sk|pk|xai|ghp|gho|github_pat|glpat|AKIA)[-_A-Za-z0-9]{10,}`)
 )
 
 // Scrub removes credential-looking text from a log line.

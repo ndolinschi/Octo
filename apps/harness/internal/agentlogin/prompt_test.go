@@ -51,11 +51,50 @@ func TestStreamParserBrowserOnly(t *testing.T) {
 
 func TestRedactSecrets(t *testing.T) {
 	p := agentlogin.NewStreamParser("")
-	red, _ := p.Feed([]byte("token ghp_abcdefghijklmnopqrstuvwxyz1234567890ab\n"))
-	if strings.Contains(string(red), "ghp_") {
-		t.Fatalf("not redacted: %s", red)
+	secret := "ghp_abcdefghijklmnopqrstuvwxyz1234567890ab"
+	var out strings.Builder
+	for _, b := range []byte("token " + secret + "\n") {
+		if red, _ := p.Feed([]byte{b}); len(red) > 0 {
+			out.Write(red)
+		}
 	}
-	if !strings.Contains(string(red), "[redacted]") {
+	out.Write(p.Flush())
+	got := out.String()
+	if strings.Contains(got, "ghp_") {
+		t.Fatalf("not redacted: %s", got)
+	}
+	if !strings.Contains(got, "[redacted]") {
 		t.Fatal("expected placeholder")
+	}
+}
+
+func TestStreamParserIgnoresUnrelatedHyphenatedIds(t *testing.T) {
+	p := agentlogin.NewStreamParser("device_code")
+	_, ps := p.Feed([]byte("ticket DEAD-BEEF updated 2026-12-31\n"))
+	for _, pr := range ps {
+		if pr.UserCode != "" {
+			t.Fatalf("unexpected code prompt %+v", pr)
+		}
+	}
+	_, ps = p.Feed([]byte("hash prefix ABCD-1234 suffix only\n"))
+	for _, pr := range ps {
+		if pr.UserCode != "" {
+			t.Fatalf("unexpected code prompt %+v", pr)
+		}
+	}
+}
+
+func TestStreamParserDeviceCodeNeedsContext(t *testing.T) {
+	p := agentlogin.NewStreamParser("device_code")
+	feed := func(s string) []agentlogin.Prompt {
+		r, ps := p.Feed([]byte(s))
+		_ = r
+		return ps
+	}
+	if ps := feed("Visit https://github.com/login/device then use ABCD-1234\n"); len(ps) == 0 || ps[len(ps)-1].UserCode != "ABCD-1234" {
+		t.Fatalf("expected contextual code near URL, got %+v", ps)
+	}
+	if ps := feed("Enter code: WXYZ-9876\n"); len(ps) == 0 || ps[len(ps)-1].UserCode != "WXYZ-9876" {
+		t.Fatalf("expected contextual code near keyword, got %+v", ps)
 	}
 }

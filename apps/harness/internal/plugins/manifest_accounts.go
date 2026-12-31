@@ -3,11 +3,14 @@ package plugins
 import (
 	"fmt"
 	"maps"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 	"time"
 )
+
+const maxLoginOutputRegexLen = 512
 
 // NoAccountsReason is why an agent whose manifest has no accounts block keeps one login only.
 const NoAccountsReason = "Octo knows no documented way to keep a second login of this CLI apart."
@@ -106,6 +109,9 @@ func validateLogins(logins []manifestLogin) error {
 		}
 		if l.Success != nil {
 			if l.Success.OutputRegex != "" {
+				if len(l.Success.OutputRegex) > maxLoginOutputRegexLen {
+					return fmt.Errorf("auth.login %q success.outputRegex: longer than %d characters", l.ID, maxLoginOutputRegexLen)
+				}
 				if _, err := regexp.Compile(l.Success.OutputRegex); err != nil {
 					return fmt.Errorf("auth.login %q success.outputRegex: %w", l.ID, err)
 				}
@@ -180,6 +186,45 @@ func (a manifestAgent) validateAccountFields() error {
 	return validateLimitPatterns(a.LimitPatterns)
 }
 
+// validateLoginPaths rejects login and verify commands with a relative or
+// absolute path that does not resolve to an executable.
+func (a manifestAgent) validateLoginPaths(pluginDir string) error {
+	if a.Auth == nil {
+		return nil
+	}
+	for _, l := range a.Auth.Login {
+		argv, err := loginArgv(l)
+		if err != nil {
+			return fmt.Errorf("auth.login %q: %w", l.ID, err)
+		}
+		if err := validateLoginCommandResolvable(argv, pluginDir, a.SearchPaths, a.Command); err != nil {
+			return fmt.Errorf("auth.login %q: %w", l.ID, err)
+		}
+		if l.Verify != nil && len(l.Verify.Command) > 0 {
+			if err := validateLoginCommandResolvable(l.Verify.Command, pluginDir, a.SearchPaths, a.Command); err != nil {
+				return fmt.Errorf("auth.login %q verify: %w", l.ID, err)
+			}
+		}
+	}
+	return nil
+}
+
+func validateLoginCommandResolvable(argv []string, pluginDir string, search []string, agentCommand string) error {
+	if len(argv) == 0 {
+		return nil
+	}
+	cmd := argv[0]
+	if filepath.IsAbs(cmd) || strings.ContainsAny(cmd, `/\`) {
+		if filepath.Clean(cmd) == filepath.Clean(agentCommand) {
+			return nil
+		}
+		if _, ok := resolveCommandIn(cmd, pluginDir, search); !ok {
+			return fmt.Errorf("command %q was not found", cmd)
+		}
+	}
+	return nil
+}
+
 // populateAccounts fills the account fields of ag from its (validated) manifest entry.
 func populateAccounts(ag *Agent, a manifestAgent, dir string) {
 	for _, p := range a.LimitPatterns {
@@ -203,7 +248,10 @@ func populateAccounts(ag *Agent, a manifestAgent, dir string) {
 		return
 	}
 	for _, l := range a.Auth.Login {
-		argv, _ := loginArgv(l)
+		argv, err := loginArgv(l)
+		if err != nil {
+			continue
+		}
 		path, _ := resolveCommandIn(argv[0], dir, a.SearchPaths)
 		lm := LoginMethod{
 			ID: l.ID, Label: strings.TrimSpace(l.Label), Args: argv, command: path,
@@ -213,7 +261,7 @@ func populateAccounts(ag *Agent, a manifestAgent, dir string) {
 		if l.Success != nil {
 			lm.successExit = l.Success.ExitCode
 			if l.Success.OutputRegex != "" {
-				lm.successOutput, _ = regexp.Compile(l.Success.OutputRegex)
+				lm.successOutput = regexp.MustCompile(l.Success.OutputRegex)
 			}
 		}
 		if l.Verify != nil && len(l.Verify.Command) > 0 {

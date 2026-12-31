@@ -39,6 +39,16 @@ func TestLoginManifestValidation(t *testing.T) {
 			agent:   `{"id":"a","command":"sh","auth":{"hint":"h","login":[{"id":"x","label":"X","command":["sh"],"success":{"outputRegex":"("}}]}}`,
 			wantErr: "outputRegex",
 		},
+		{
+			name:    "success regex too long",
+			agent:   `{"id":"a","command":"sh","auth":{"hint":"h","login":[{"id":"x","label":"X","command":["sh"],"success":{"outputRegex":"` + strings.Repeat("a", 513) + `"}}]}}`,
+			wantErr: "longer than",
+		},
+		{
+			name:    "missing login command path",
+			agent:   `{"id":"a","command":"sh","auth":{"hint":"h","login":[{"id":"x","label":"X","command":["bin/missing-copilot","login"]}]}}`,
+			wantErr: "was not found",
+		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

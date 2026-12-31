@@ -33,10 +33,15 @@ type fixture struct {
 
 func newFixture(t *testing.T, script string, opts agentlogin.Options) *fixture {
 	t.Helper()
-	return newFixtureWith(t, script, opts, terminal.Options{})
+	return newFixtureWithManifest(t, manifest, script, opts)
 }
 
-func newFixtureWith(t *testing.T, script string, opts agentlogin.Options, termOpts terminal.Options) *fixture {
+func newFixtureWithManifest(t *testing.T, manifestJSON, script string, opts agentlogin.Options) *fixture {
+	t.Helper()
+	return newFixtureWith(t, manifestJSON, script, opts, terminal.Options{})
+}
+
+func newFixtureWith(t *testing.T, manifestJSON, script string, opts agentlogin.Options, termOpts terminal.Options) *fixture {
 	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("uses sh")
@@ -46,7 +51,7 @@ func newFixtureWith(t *testing.T, script string, opts agentlogin.Options, termOp
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	m := strings.ReplaceAll(manifest, "%SCRIPT%", strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(script))
+	m := strings.ReplaceAll(manifestJSON, "%SCRIPT%", strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(script))
 	if err := os.WriteFile(filepath.Join(dir, plugins.ManifestName), []byte(m), 0o644); err != nil {
 		t.Fatal(err)
 	}
