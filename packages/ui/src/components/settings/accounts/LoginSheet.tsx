@@ -169,8 +169,8 @@ export function LoginSheet(props: { provider: Provider; method?: string | undefi
         );
         cleanups.push(
           s.onPrompt((pr: AgentLoginPrompt) => {
-            if (pr.url) setLink((prev) => (prev === pr.url ? prev : pr.url ?? prev));
-            if (pr.user_code) setDeviceCode((prev) => (prev === pr.user_code ? prev : pr.user_code ?? prev));
+            if (pr.url) setLink((prev) => (prev === pr.url ? prev : (pr.url ?? prev)));
+            if (pr.user_code) setDeviceCode((prev) => (prev === pr.user_code ? prev : (pr.user_code ?? prev)));
           }),
         );
       },
