@@ -67,4 +67,3 @@ func TestSelectLimitFallback(t *testing.T) {
 		}
 	})
 }
-
