@@ -15,6 +15,7 @@ func TestEvidenceRedactionNeverLeaksCanary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { evidence.SetGlobal(nil) })
 	evidence.SetGlobal(l)
 	cmd := "curl -H 'Authorization: Bearer " + evidence.TestCanarySecret + "'"
 	evidence.RecordPrivileged(evidence.Actor{ProjectID: "p1"}, "", cmd, false, evidence.TestCanarySecret, "")

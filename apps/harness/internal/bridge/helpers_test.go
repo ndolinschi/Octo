@@ -17,6 +17,7 @@ import (
 	"github.com/ndolinschi/Octo/apps/harness/internal/bridge"
 	"github.com/ndolinschi/Octo/apps/harness/internal/config"
 	"github.com/ndolinschi/Octo/apps/harness/internal/events"
+	"github.com/ndolinschi/Octo/apps/harness/internal/evidence"
 	"github.com/ndolinschi/Octo/apps/harness/internal/mockllm"
 	"github.com/ndolinschi/Octo/apps/harness/internal/orchestrator"
 	"github.com/ndolinschi/Octo/apps/harness/internal/plugins"
@@ -39,6 +40,10 @@ func newEnv(t *testing.T, gate chan struct{}) *env { return newEnvWith(t, gate, 
 // newEnvWith is newEnv with a plugin registry (nil = none).
 func newEnvWith(t *testing.T, gate chan struct{}, reg *plugins.Registry, opts ...bridge.Option) *env {
 	t.Helper()
+	// Bridge tests share the process-wide evidence log with orchestrator hooks; clear any
+	// leftover pointer from an earlier test (its TempDir may already be gone).
+	evidence.SetGlobal(nil)
+	t.Cleanup(func() { evidence.SetGlobal(nil) })
 	llm := mockllm.New(0)
 	llmSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if gate != nil {
