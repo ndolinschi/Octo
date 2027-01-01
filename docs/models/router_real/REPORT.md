@@ -5,7 +5,7 @@
 > Пути вида `router_real/...` и `octo-router-ml/...` указывают на локальное рабочее пространство обучения; эти артефакты (данные, веса, логи) в репозиторий не публикуются.
 
 **Финальная лучшая попытка:** `attempt_03` (`bge-small-en-v1.5-v7-real-attempt03`), артефакты: `router_real/handoff/attempt_03/`, логи MCP: `router_real/mcp_eval/attempt_03/`.
-**Репозиторий MCP:** `ndolinschi/Octo`, ветка `feat/router-real-mcp`, коммит `a08c1db` (основные сплиты `attempt_03` сняты на `1ccb18b`, повтор `cursor_sessions_bench` с `remaining_turns_est=0` — на `a08c1db`).
+**Репозиторий MCP:** `ndolinschi/Octo`, ветка `feat/router-real-mcp`, коммит `a08c1db` (основные сплиты `attempt_03` сняты на `1ccb18b`, повтор `cursor_sessions_bench` с `remaining_turns_est=0` — на `a08c1db`; код ветки не изменялся и не пушился).
 
 ---
 
@@ -160,6 +160,7 @@
 2. **Оговорка по кэшу учителя `v10c` (попытки 5–6):** на `llmrouterbench` доля `v9b` (Qwen3-0.6B) составляет лишь ~2.0%, остальные 98% — температурно-калиброванный ансамбль v7+v8.
 3. **Разметка `exec_mode`:** на `test_id` и `test_ood` истинные метки `exec_mode` отсутствуют; качество головы `exec_mode` измерено на `orchestration_eval_60`.
 4. **Доступ к весам в Google Drive:** файлы весов лежат в приватном Google Drive владельца проекта (не публичные, ID в репозитории не публикуются). Скрипт `packages/mcp/scripts/fetch_router_weights.sh` по умолчанию проверяет SHA-256 локальной директории (`OCTO_ML_MODELS_DIR`), а скачивание с Drive поддерживает через `--from-drive` при наличии `GDRIVE_ACCESS_TOKEN` и ID файлов в переменных `OCTO_ROUTER_DRIVE_ID_*`.
+5. **Код репозитория не пушился** и ветка `feat/router-real-mcp` не редактировалась.
 
 ---
 

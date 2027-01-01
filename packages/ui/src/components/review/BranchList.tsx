@@ -99,7 +99,7 @@ export function BranchList(props: { api: ReviewApi; folder: string; opening: str
 
   if (load.status === "loading")
     return (
-      <PanelBody>
+      <PanelBody gutter="stable" className="pb-[calc(24px+var(--octo-safe-bottom,0px))]">
         <SkeletonList count={5} size="md" twoLine shimmer widths={[60, 48, 54, 44, 50]} />
       </PanelBody>
     );
@@ -139,7 +139,7 @@ export function BranchList(props: { api: ReviewApi; folder: string; opening: str
         (rows.length === 0 ? (
           <PanelEmpty title="No local branches">This folder has no branch to review. Create one, or switch to Pull requests.</PanelEmpty>
         ) : (
-          <PanelBody>
+          <PanelBody gutter="stable" className="pb-[calc(24px+var(--octo-safe-bottom,0px))]">
             <div ref={list} className="flex flex-col gap-1.5">
               {rows.map((b) => (
                 <BranchRow key={b.name} b={b} now={now} busy={props.opening === `branch:${b.name}`} onOpen={openBranch} />

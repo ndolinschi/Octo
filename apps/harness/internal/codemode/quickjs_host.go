@@ -14,11 +14,12 @@ import (
 )
 
 type execState struct {
-	ctx     context.Context
-	vm      *quickjs.VM
-	lim     Limits
-	plan    bindingPlan
-	invoker ToolInvoker
+	ctx      context.Context
+	vm       *quickjs.VM
+	lim      Limits
+	plan     bindingPlan
+	invoker  ToolInvoker
+	recorder *callRecorder
 
 	mu        sync.Mutex
 	calls     int
@@ -50,6 +51,10 @@ func (s *execState) hostCall(args []any) (any, error) {
 	if s.calls >= s.lim.MaxCalls {
 		s.limitErr = fmt.Errorf("%w (max %d calls)", ErrMaxCalls, s.lim.MaxCalls)
 		s.mu.Unlock()
+		if s.recorder != nil {
+			seq := s.recorder.begin(bindingMethodName(entry), nil)
+			s.recorder.finish(seq, ToolOutcome{}, s.limitErr)
+		}
 		return nil, s.limitErr
 	}
 	s.calls++
@@ -64,7 +69,17 @@ func (s *execState) hostCall(args []any) (any, error) {
 	input := normalizeArgsJSON(rawArgs)
 	path, command := ExtractPathCommand(entry.rawName, input)
 	if s.invoker == nil {
-		return nil, errors.New("tool invoker unavailable")
+		err := errors.New("tool invoker unavailable")
+		if s.recorder != nil {
+			seq := s.recorder.begin(bindingMethodName(entry), input)
+			s.recorder.finish(seq, ToolOutcome{}, err)
+		}
+		return nil, err
+	}
+
+	var seq int
+	if s.recorder != nil {
+		seq = s.recorder.begin(bindingMethodName(entry), input)
 	}
 
 	out, err := s.invoker.Invoke(s.ctx, ToolInvocation{
@@ -77,6 +92,9 @@ func (s *execState) hostCall(args []any) (any, error) {
 		Input:    input,
 		Source:   "codemode",
 	})
+	if s.recorder != nil {
+		s.recorder.finish(seq, out, err)
+	}
 	if err != nil {
 		s.mu.Lock()
 		if s.fatalErr == nil {
@@ -90,6 +108,10 @@ func (s *execState) hostCall(args []any) (any, error) {
 		msg := strings.TrimSpace(out.Output)
 		if msg == "" {
 			msg = "tool call failed"
+		}
+		if blocked, reason := inferBlockedFromOutput(true, msg); blocked && !out.Blocked {
+			out.Blocked = true
+			out.BlockReason = reason
 		}
 		return nil, errors.New(msg)
 	}
@@ -142,16 +164,29 @@ func (s *execState) drainPending(deadline time.Time) error {
 }
 
 func (s *execState) result(val string) ExecResult {
+	if s.recorder != nil {
+		reason := CallOutcomeInFlight
+		detail := "script finished before call completed"
+		if err := s.ctx.Err(); err != nil {
+			reason = CallOutcomeCancelled
+			detail = err.Error()
+		}
+		s.recorder.flushInFlight(reason, detail)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	logs := make([]string, len(s.logs))
 	copy(logs, s.logs)
-	return ExecResult{
+	out := ExecResult{
 		Value:     val,
 		Logs:      logs,
 		Truncated: s.truncated,
 		Calls:     s.calls,
 	}
+	if s.recorder != nil {
+		out.APICallLog = s.recorder.snapshot()
+	}
+	return out
 }
 
 func (s *execState) classifyErr(err error, parentCtx, execCtx context.Context, timeout time.Duration) error {

@@ -65,13 +65,16 @@ func limitRPCError() *rpcError {
 	}}
 }
 
+// transientLimitMessage models a bare HTTP 429 with no plan-limit wording (transient rate limit).
+const transientLimitMessage = "Upstream provider rate limit reached"
+
 // limitAgentError emits the agent_error update of MarkerLimitAgentError.
 func (a *agent) limitAgentError() {
 	a.update(map[string]any{
 		"sessionUpdate": "agent_error",
 		"error": map[string]any{
 			"name": "APIError",
-			"data": map[string]any{"message": limitMessage, "statusCode": 429},
+			"data": map[string]any{"message": transientLimitMessage, "statusCode": 429},
 		},
 	})
 }

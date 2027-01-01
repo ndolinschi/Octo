@@ -347,7 +347,7 @@ function Picker(props: {
           {view === "branches" ? (
             <BranchList api={api} folder={folder} opening={opening} onOpen={(id, input) => void run(id, input)} />
           ) : state.loading ? (
-            <PanelBody>
+            <PanelBody gutter="stable" className="pb-[calc(24px+var(--octo-safe-bottom,0px))]">
               <SkeletonList count={7} size="md" twoLine shimmer widths={[70, 52, 64, 44, 58, 66, 48]} />
             </PanelBody>
           ) : ready && !available && resume.length === 0 ? (
@@ -389,7 +389,7 @@ function Picker(props: {
               There is nothing open on {ready.repo ?? "this repository"} right now. Paste an address or type a number above to review a closed one.
             </PanelEmpty>
           ) : (
-            <PanelBody>
+            <PanelBody gutter="stable" className="pb-[calc(24px+var(--octo-safe-bottom,0px))]">
               <div>
                 {ready && !available && (
                   <ViewNotice
@@ -415,7 +415,7 @@ function Picker(props: {
                 {/* B2: with reviews in progress listed, "nothing open" says so above them (it is about the pull requests). */}
                 {available && shown.length === 0 && !typed && resume.length > 0 && <p className="px-2 pb-2 text-sm text-fg-3">{emptyText}</p>}
                 {/* R7: the rows are one Tab stop; ↑/↓/Home/End move between them. Rows span the panel width so timestamps and counts share one right rail with the header actions and search field. */}
-                <div ref={list} className="flex flex-col gap-1.5 pb-3">
+                <div ref={list} className="flex flex-col gap-1.5">
                   {typed && available && (
                     <ListRow
                       size="md"

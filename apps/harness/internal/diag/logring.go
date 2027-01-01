@@ -91,18 +91,32 @@ func (r *LogRing) Lines(n int) []string {
 }
 
 var (
-	kvSecret = regexp.MustCompile(`(?i)([A-Za-z0-9_.-]*(?:key|token|secret|password|passwd|credential|authorization)[A-Za-z0-9_.-]*)(=|:\s*)("[^"]*"|\S+)`)
-	bearer   = regexp.MustCompile(`(?i)(bearer|basic)\s+[A-Za-z0-9._~+/=-]{6,}`)
-	urlCreds = regexp.MustCompile(`(://)[^/\s:@]+:[^/\s@]+@`)
-	skLike   = regexp.MustCompile(`\b(sk|pk|xai|ghp|gho|github_pat|glpat|AKIA)[-_A-Za-z0-9]{10,}`)
+	kvSecret    = regexp.MustCompile(`(?i)([A-Za-z0-9_.-]*(?:key|token|secret|password|passwd|credential|authorization)[A-Za-z0-9_.-]*)(=|:\s*)("[^"]*"|\S+)`)
+	bearer      = regexp.MustCompile(`(?i)(bearer|basic)\s+[A-Za-z0-9._~+/=-]{6,}`)
+	urlCreds    = regexp.MustCompile(`(://)[^/\s:@]+:[^/\s@]+@`)
+	skLike      = regexp.MustCompile(`\b(sk|pk|xai|ghp|gho|github_pat|glpat|AKIA|xox[baprs]?)[-_A-Za-z0-9]{8,}`)
+	querySecret = regexp.MustCompile(`(?i)([?&](?:token|key|api_key|apikey|secret|password|auth|access_token)=)[^&\s#'"]+`)
 )
 
 // Scrub removes credential-looking text from a log line.
 func Scrub(s string) string {
 	s = urlCreds.ReplaceAllString(s, "${1}[redacted]@")
+	s = querySecret.ReplaceAllString(s, "${1}[redacted]")
 	s = bearer.ReplaceAllString(s, "$1 [redacted]")
-	s = kvSecret.ReplaceAllString(s, "${1}${2}[redacted]")
+	s = kvSecret.ReplaceAllStringFunc(s, func(m string) string {
+		parts := kvSecret.FindStringSubmatch(m)
+		if len(parts) < 4 || isRedactionPlaceholder(parts[3]) {
+			return m
+		}
+		return parts[1] + parts[2] + "[redacted]"
+	})
 	return skLike.ReplaceAllString(s, "[redacted]")
+}
+
+func isRedactionPlaceholder(val string) bool {
+	v := strings.TrimSpace(val)
+	v = strings.Trim(v, `"'`)
+	return strings.HasPrefix(v, "[REDACTED") || strings.HasPrefix(v, "[redacted")
 }
 
 // legacy writes records the way slog's default handler does ("LEVEL msg k=v",
