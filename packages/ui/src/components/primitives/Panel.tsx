@@ -110,6 +110,8 @@ export function PanelBody(props: {
   children: ReactNode;
   className?: string;
   fade?: boolean;
+  /** Reserve the scrollbar gutter so the thumb stays visible and content does not shift (decision 69). */
+  gutter?: "none" | "stable" | "both";
   ref?: React.Ref<HTMLDivElement>;
   onScroll?: React.UIEventHandler<HTMLDivElement>;
 }) {
@@ -118,7 +120,8 @@ export function PanelBody(props: {
       {...(props.ref ? { ref: props.ref } : {})}
       {...(props.onScroll ? { onScroll: props.onScroll } : {})}
       fade={props.fade ?? false}
-      className={cn("h-full min-h-0 px-pane pt-1 pb-4", props.className)}
+      gutter={props.gutter ?? "none"}
+      className={cn("h-full min-h-0 px-pane pt-1 pb-[calc(16px+var(--octo-safe-bottom,0px))]", props.className)}
     >
       {props.children}
       <FloatRoom />
