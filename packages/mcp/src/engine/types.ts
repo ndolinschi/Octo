@@ -12,6 +12,26 @@ export type ContextAction = (typeof CONTEXT_ACTIONS)[number];
 
 export type CascadeMode = "unified_strict" | "eval_lift";
 
+export type Layer1FallbackReason =
+  "non_english_no_v8" | "tokenizer_missing" | "sha_mismatch" | "model_missing" | "onnx_load_failed" | "no_models_dir" | "heuristic_default";
+
+export interface Layer1RouteResult {
+  tier: TierName;
+  reasoning_effort: EffortName;
+  execution_mode: ExecModeName;
+  probabilities: RouteProbabilities;
+  confidence: number;
+  language: { non_english: boolean; hint: string };
+  model_version: string;
+  preset: string;
+  recommended_provider_strategy: ProviderStrategy;
+  signal: MLRouterSignal;
+  model_used: string;
+  /** Present when `model_used` is `fallback`. */
+  fallback_reason?: Layer1FallbackReason;
+  l1_ms: number;
+}
+
 export interface MLRouterSignal {
   tier: number;
   effort: number;
@@ -33,21 +53,6 @@ export interface ProviderStrategy {
   dispatch: string;
   note: string;
   [key: string]: unknown;
-}
-
-export interface Layer1RouteResult {
-  tier: TierName;
-  reasoning_effort: EffortName;
-  execution_mode: ExecModeName;
-  probabilities: RouteProbabilities;
-  confidence: number;
-  language: { non_english: boolean; hint: string };
-  model_version: string;
-  preset: string;
-  recommended_provider_strategy: ProviderStrategy;
-  signal: MLRouterSignal;
-  model_used: string;
-  l1_ms: number;
 }
 
 export enum Rung {
@@ -133,6 +138,12 @@ export interface ContextManageResult {
   short_1h?: boolean;
 }
 
+export interface L1Probabilities {
+  low: number;
+  mid: number;
+  high: number;
+}
+
 export interface UnifiedStepDecision {
   step_idx: number;
   l1_model_used: string;
@@ -140,11 +151,17 @@ export interface UnifiedStepDecision {
   l1_tier: TierName;
   l1_effort: EffortName;
   l1_exec_mode: ExecModeName;
+  l1_probabilities: L1Probabilities;
   context_action: ContextAction;
   context_tokens_before_l3: number;
   context_tokens_after_l3: number;
   l3_compaction_cost_usd: number;
+  main_step_cost_usd: number;
+  l2_compaction_cost_usd: number;
+  subagent_step_cost_usd: number;
   l3_cache_invalidated: boolean;
+  /** Main-tier index whose KV prefix was billed when keep_previous_within_ttl applies; null when fresh. */
+  cache_source_tier: number | null;
   rung: Rung;
   tier: number;
   tier_name: TierName;

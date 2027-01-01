@@ -465,6 +465,8 @@ async fn decide_model(auto: &Auto, hints: &Hints) -> (String, String) {
             api_key: "",
             body: stall_body(),
             allow_compact: true,
+            ml_composition: None,
+            step_classifier: octo::auto::ml_composition::StepClassifier::Jev,
         },
         hints,
     )

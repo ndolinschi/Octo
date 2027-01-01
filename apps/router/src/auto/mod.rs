@@ -24,7 +24,9 @@ pub use body::{
     subagent_task_hash, trim_housekeeping, with_model, with_online_suffix, HousekeepingTrim,
     ShapePlan, ShapeResult, DEFAULT_MAX_TOKENS, PROTECTED_STRIP_FIELDS,
 };
-pub use calls::{micros_usd, new_request_id, CallRow, PersistedCall, RouteRecord};
+pub use calls::{
+    micros_usd, new_request_id, CallRow, ClassifierRecord, PersistedCall, RouteRecord,
+};
 pub use catalog::{
     band_rank, bare_id, bump_band, complexity_band, context_length, larger_fit,
     max_completion_tokens, strip_model_marker, supports_reasoning, LargerFit,
@@ -56,7 +58,7 @@ pub use jev::{
 pub use ladder::ladder_warnings;
 pub use metrics::{context_estimate, dropped, needs_compact, output_reserve};
 pub use ml_composition::{
-    detect_non_english, MlCompositionSettings, MlCompositionState, LEARNED_VERSION,
+    detect_non_english, MlCompositionSettings, MlCompositionState, StepClassifier, LEARNED_VERSION,
 };
 pub use routing::RouteMeta;
 pub use session::SessionChoice;

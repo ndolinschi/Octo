@@ -65,6 +65,8 @@ pub struct SessionEconomics {
 pub struct ComposeStepDecision {
     pub step_idx: u32,
     pub l1_model_used: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub l1_fallback_reason: Option<String>,
     pub l1_lang_hint: &'static str,
     pub l1_tier: String,
     pub l1_effort: String,
@@ -436,6 +438,7 @@ impl CompositionSession {
         ComposeStepDecision {
             step_idx: tel.step_idx,
             l1_model_used: l1.model_used.clone(),
+            l1_fallback_reason: l1.fallback_reason.clone(),
             l1_lang_hint: l1.lang_hint,
             l1_tier: TIERS[ml.tier.min(2) as usize].to_string(),
             l1_effort: EFFORTS[ml.effort.min(2) as usize].to_string(),

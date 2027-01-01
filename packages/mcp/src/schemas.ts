@@ -52,4 +52,27 @@ export const mlSignalSchema = z.object({
 
 export const cascadeModeSchema = z.enum(["unified_strict", "eval_lift"]);
 
-export const remainingTurnsEstSchema = z.number().int().positive().max(1000);
+/** Steps left in the session; 0 means the current step is the last. */
+export const remainingTurnsEstSchema = z.number().int().nonnegative().max(1000);
+
+export const l1OverrideSchema = z.object({
+  tier: z.number().int().min(0).max(2),
+  effort: z.number().int().min(0).max(2).optional(),
+  exec_mode: z.number().int().min(0).max(2).optional(),
+  p_low: z.number().min(0).max(1).optional(),
+  p_mid: z.number().min(0).max(1).optional(),
+  p_high: z.number().min(0).max(1).optional(),
+});
+
+export const l2ModeSchema = z.enum(["ladder", "passthrough", "passthrough_pure", "ladder_no_model"]);
+
+export const cacheSwitchPolicySchema = z.enum(["lose_on_switch", "keep_previous_within_ttl"]);
+
+/** Gated by `OCTO_MCP_EVAL_MODES=1`; see packages/mcp/README.md */
+export const evalComposeFieldsSchema = {
+  l1_override: l1OverrideSchema.optional(),
+  l2_mode: l2ModeSchema.optional(),
+  cache_switch_policy: cacheSwitchPolicySchema.optional(),
+  cache_ttl_steps: z.number().int().positive().max(10_000).optional(),
+  ladder_no_model_keep_l1_exec_mode: z.boolean().optional(),
+};

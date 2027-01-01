@@ -38,6 +38,7 @@ import (
 	"github.com/ndolinschi/Octo/apps/harness/internal/diag"
 	"github.com/ndolinschi/Octo/apps/harness/internal/eventbus"
 	"github.com/ndolinschi/Octo/apps/harness/internal/events"
+	"github.com/ndolinschi/Octo/apps/harness/internal/evidence"
 	"github.com/ndolinschi/Octo/apps/harness/internal/extensions"
 	"github.com/ndolinschi/Octo/apps/harness/internal/features"
 	"github.com/ndolinschi/Octo/apps/harness/internal/limits"
@@ -290,6 +291,16 @@ func serve(ctx context.Context, cfg config.Config, addr string) error {
 	bus := eventbus.New()
 	defer bus.Close()
 	blockedGuard := toolguard.New(toolguard.DefaultMaxBlocked)
+	evLog, err := evidence.Open(evidence.Options{DataDir: cfg.DataDir})
+	if err != nil {
+		return fmt.Errorf("evidence log: %w", err)
+	}
+	evidence.SetGlobal(evLog)
+	evidence.SetReadOnlyCheck(orchestrator.ReadOnlyCommand)
+	evidence.BindConfineHooks()
+	evidence.SetAppendFailureNotifier(func(err error) {
+		slog.Warn("evidence append failed", "err", err)
+	})
 	pipe := middleware.NewPipeline(middleware.Options{})
 	extMgr, err := extensions.NewManager(extensions.Options{
 		DataDir:  cfg.DataDir,
@@ -530,7 +541,7 @@ func serve(ctx context.Context, cfg config.Config, addr string) error {
 		bridge.WithPlugins(pluginReg), bridge.WithAccounts(accountSvc), bridge.WithLSP(pluginReg, lspMgr), bridge.WithTerminals(termMgr), bridge.WithLimits(limitStore), bridge.WithRouter(octo), bridge.WithFeatures(featureStore),
 		bridge.WithSettings(settingsMgr, isLoopbackAddr(ln.Addr())), bridge.WithBuiltinLoopFunc(builtin), bridge.WithProviders(provSvc), bridge.WithDefaultOrchestrator(orch.DefaultOrchestrator),
 		bridge.WithBots(botsSvc),
-		bridge.WithExtensionsManager(extMgr), bridge.WithModesStore(modesStore), bridge.WithEventBus(bus), bridge.WithToolGuard(blockedGuard), bridge.WithMiddlewarePipeline(pipe),
+		bridge.WithExtensionsManager(extMgr), bridge.WithModesStore(modesStore), bridge.WithEventBus(bus), bridge.WithToolGuard(blockedGuard), bridge.WithEvidenceLog(evLog), bridge.WithMiddlewarePipeline(pipe),
 		bridge.WithDiagnostics(func() any {
 			ok, why := builtin()
 			c := cfg

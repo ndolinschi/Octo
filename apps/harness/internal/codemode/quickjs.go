@@ -58,11 +58,12 @@ func (e *QuickJSEngine) Run(ctx context.Context, req ExecRequest) (ExecResult, e
 
 	plan := buildBindingPlan(req.Builtins, req.Plugins)
 	st := &execState{
-		ctx:     execCtx,
-		vm:      vm,
-		lim:     lim,
-		plan:    plan,
-		invoker: req.Invoker,
+		ctx:      execCtx,
+		vm:       vm,
+		lim:      lim,
+		plan:     plan,
+		invoker:  req.Invoker,
+		recorder: newCallRecorder(lim),
 	}
 
 	if err := vm.RegisterHostFunc("__octo_call", st.hostCall); err != nil {

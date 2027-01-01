@@ -3,6 +3,7 @@ package agentlogin
 import (
 	"sync"
 
+	"github.com/ndolinschi/Octo/apps/harness/internal/plugins"
 	"github.com/ndolinschi/Octo/apps/harness/internal/terminal"
 )
 
@@ -25,14 +26,21 @@ type Login struct {
 
 	sess *terminal.Session
 	done chan struct{}
+	run  plugins.LoginRun
+	dir  string
+
+	parser *StreamParser
 
 	mu    sync.Mutex
 	state string
 	subs  map[chan string]struct{}
 }
 
-func newLogin(agentID, command string, sess *terminal.Session) *Login {
-	return &Login{ID: sess.ID, AgentID: agentID, Command: command, sess: sess, done: make(chan struct{}), subs: map[chan string]struct{}{}}
+func newLogin(agentID, command string, run plugins.LoginRun, dir string, sess *terminal.Session) *Login {
+	return &Login{
+		ID: sess.ID, AgentID: agentID, Command: command, sess: sess, run: run, dir: dir,
+		parser: NewStreamParser(run.Kind), done: make(chan struct{}), subs: map[chan string]struct{}{},
+	}
 }
 
 // Session is the PTY session; its output, input and resize go through it.
@@ -63,6 +71,22 @@ func (l *Login) Watch() (<-chan string, func()) {
 		delete(l.subs, ch)
 		l.mu.Unlock()
 	}
+}
+
+// Feed processes one PTY output chunk: redacted bytes for the client and any new prompts.
+func (l *Login) Feed(chunk []byte) (redacted []byte, prompts []Prompt) {
+	if l.parser == nil {
+		return chunk, nil
+	}
+	return l.parser.Feed(chunk)
+}
+
+// FlushOutput returns any redacted bytes still held back at a chunk boundary.
+func (l *Login) FlushOutput() []byte {
+	if l.parser == nil {
+		return nil
+	}
+	return l.parser.Flush()
 }
 
 func (l *Login) publish(state string) {

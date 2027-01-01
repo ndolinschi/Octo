@@ -1,6 +1,7 @@
 import { FastMultinomialClassifier, loadClassifierWeights } from "./classifier.js";
 import {
   PROFILES,
+  clampRemainingTurns,
   compactionCallCost,
   contextRotRetention,
   futureCostBranchSubagent,
@@ -41,7 +42,7 @@ export class OctoHybridContextPolicy {
       }
     }
 
-    const r = Math.max(1, s.estimated_remaining_turns);
+    const r = clampRemainingTurns(s.estimated_remaining_turns);
     const avgNew = s.avg_new_tokens_per_turn ?? 4500;
     const avgOut = s.avg_out_tokens_per_turn ?? 900;
     const cKeep = futureCostKeep(s.context_tokens, r, avgNew, avgOut, p);
@@ -128,7 +129,7 @@ export function manageContext(
 
   const cKeep = futureCostKeep(
     state.context_tokens,
-    Math.max(1, state.estimated_remaining_turns),
+    clampRemainingTurns(state.estimated_remaining_turns),
     state.avg_new_tokens_per_turn ?? 4500,
     state.avg_out_tokens_per_turn ?? 900,
     profile,
@@ -142,7 +143,7 @@ export function manageContext(
     actionFinal === "compact_summarize"
       ? futureCostCompact(
           state.context_tokens,
-          Math.max(1, state.estimated_remaining_turns),
+          clampRemainingTurns(state.estimated_remaining_turns),
           state.avg_new_tokens_per_turn ?? 4500,
           state.avg_out_tokens_per_turn ?? 900,
           profile,

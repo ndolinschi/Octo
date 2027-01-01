@@ -216,6 +216,8 @@ async fn background_by_client_model_off_matches_normal_path() {
         api_key: "",
         body,
         allow_compact: true,
+        ml_composition: None,
+        step_classifier: octo::auto::ml_composition::StepClassifier::Jev,
     })
     .await;
     let Turn::Forward(forward) = turn else {
@@ -253,6 +255,8 @@ async fn background_by_client_model_on_forces_low_without_sticky() {
         api_key: "",
         body,
         allow_compact: true,
+        ml_composition: None,
+        step_classifier: octo::auto::ml_composition::StepClassifier::Jev,
     })
     .await;
     let Turn::Forward(forward) = turn else {
@@ -275,6 +279,8 @@ async fn background_by_client_model_on_forces_low_without_sticky() {
             "messages": [{"role": "user", "content": ""}]
         }),
         allow_compact: true,
+        ml_composition: None,
+        step_classifier: octo::auto::ml_composition::StepClassifier::Jev,
     })
     .await;
     let Turn::Forward(held) = hold else {
@@ -309,6 +315,8 @@ async fn permission_check_wins_over_background_model() {
         api_key: "",
         body,
         allow_compact: true,
+        ml_composition: None,
+        step_classifier: octo::auto::ml_composition::StepClassifier::Jev,
     })
     .await;
     let Turn::Forward(forward) = turn else {
@@ -341,6 +349,8 @@ async fn permission_check_keeps_current_model_without_sticky() {
         api_key: "",
         body,
         allow_compact: true,
+        ml_composition: None,
+        step_classifier: octo::auto::ml_composition::StepClassifier::Jev,
     })
     .await;
     let Turn::Forward(forward) = turn else {
@@ -364,6 +374,8 @@ async fn permission_check_keeps_current_model_without_sticky() {
             "messages": [{"role": "user", "content": ""}]
         }),
         allow_compact: true,
+        ml_composition: None,
+        step_classifier: octo::auto::ml_composition::StepClassifier::Jev,
     })
     .await;
     let Turn::Forward(held) = follow else {
@@ -478,6 +490,8 @@ async fn tool_results_only_hold_keeps_sticky_model_without_jev() {
         api_key: "sk-would-call-jev",
         body,
         allow_compact: true,
+        ml_composition: None,
+        step_classifier: octo::auto::ml_composition::StepClassifier::Jev,
     })
     .await;
     let Turn::Forward(forward) = turn else {
@@ -1048,6 +1062,8 @@ async fn mark_text_tool_call_escalate_bumps_next_forward_model() {
         api_key: "",
         body,
         allow_compact: true,
+        ml_composition: None,
+        step_classifier: octo::auto::ml_composition::StepClassifier::Jev,
     })
     .await;
     let Turn::Forward(forward) = turn else {
@@ -1735,6 +1751,8 @@ async fn housekeeping_trimmed_trigger_when_history_long() {
         api_key: "",
         body,
         allow_compact: false,
+        ml_composition: None,
+        step_classifier: octo::auto::ml_composition::StepClassifier::Jev,
     })
     .await;
     let Turn::Forward(forward) = turn else {
@@ -1764,6 +1782,8 @@ async fn decide_stall_escalates_without_catalog_or_jev() {
         api_key: "",
         body,
         allow_compact: true,
+        ml_composition: None,
+        step_classifier: octo::auto::ml_composition::StepClassifier::Jev,
     })
     .await;
     let Turn::Forward(forward) = turn else {
@@ -1800,6 +1820,8 @@ async fn housekeeping_forces_low_even_when_stall_present() {
         api_key: "",
         body,
         allow_compact: true,
+        ml_composition: None,
+        step_classifier: octo::auto::ml_composition::StepClassifier::Jev,
     })
     .await;
     let Turn::Forward(forward) = turn else {
@@ -1842,6 +1864,8 @@ async fn housekeeping_forces_low_without_touching_sticky() {
         api_key: "",
         body: housekeeping,
         allow_compact: true,
+        ml_composition: None,
+        step_classifier: octo::auto::ml_composition::StepClassifier::Jev,
     })
     .await;
     let Turn::Forward(forward) = turn else {
@@ -1866,6 +1890,8 @@ async fn housekeeping_forces_low_without_touching_sticky() {
             "messages": [{"role": "user", "content": ""}]
         }),
         allow_compact: true,
+        ml_composition: None,
+        step_classifier: octo::auto::ml_composition::StepClassifier::Jev,
     })
     .await;
     let Turn::Forward(held) = follow else {
@@ -1899,6 +1925,8 @@ async fn passthrough_empty_question_still_strips_anthropic_only_fields() {
             "messages": [{"role": "user", "content": "   "}]
         }),
         allow_compact: true,
+        ml_composition: None,
+        step_classifier: octo::auto::ml_composition::StepClassifier::Jev,
     })
     .await;
     let Turn::Forward(forward) = turn else {
@@ -1942,6 +1970,8 @@ async fn empty_question_after_strip_holds_current_model() {
             }]
         }),
         allow_compact: true,
+        ml_composition: None,
+        step_classifier: octo::auto::ml_composition::StepClassifier::Jev,
     })
     .await;
     let Turn::Forward(forward) = turn else {
@@ -1986,6 +2016,8 @@ async fn housekeeping_skips_fill_upgrade_keeps_low() {
             }]
         }),
         allow_compact: false,
+        ml_composition: None,
+        step_classifier: octo::auto::ml_composition::StepClassifier::Jev,
     })
     .await;
     let Turn::Forward(forward) = turn else {
@@ -2037,6 +2069,8 @@ async fn housekeeping_trimmed_skips_fill_upgrade_keeps_low() {
             "messages": messages
         }),
         allow_compact: false,
+        ml_composition: None,
+        step_classifier: octo::auto::ml_composition::StepClassifier::Jev,
     })
     .await;
     let Turn::Forward(forward) = turn else {
@@ -2090,6 +2124,8 @@ async fn permission_check_skips_fill_upgrade_keeps_model() {
             }]
         }),
         allow_compact: false,
+        ml_composition: None,
+        step_classifier: octo::auto::ml_composition::StepClassifier::Jev,
     })
     .await;
     let Turn::Forward(forward) = turn else {
@@ -2125,6 +2161,8 @@ async fn housekeeping_bypasses_awaiting_compact() {
             "messages": [{"role": "user", "content": "[SUGGESTION MODE: Suggest next"}]
         }),
         allow_compact: true,
+        ml_composition: None,
+        step_classifier: octo::auto::ml_composition::StepClassifier::Jev,
     })
     .await;
     let Turn::Forward(forward) = turn else {
@@ -2157,6 +2195,8 @@ async fn housekeeping_writes_no_decisions_row() {
             "messages": [{"role": "user", "content": "[SUGGESTION MODE: Suggest next"}]
         }),
         allow_compact: true,
+        ml_composition: None,
+        step_classifier: octo::auto::ml_composition::StepClassifier::Jev,
     })
     .await;
     let Turn::Forward(forward) = turn else {
@@ -2223,6 +2263,8 @@ async fn subagent_first_turn_defaults_low_without_jev() {
         api_key: "sk-would-call-jev",
         body,
         allow_compact: true,
+        ml_composition: None,
+        step_classifier: octo::auto::ml_composition::StepClassifier::Jev,
     })
     .await;
     let Turn::Forward(forward) = turn else {
@@ -2282,6 +2324,8 @@ async fn subagent_stall_does_not_mutate_parent_sticky() {
         api_key: "",
         body,
         allow_compact: true,
+        ml_composition: None,
+        step_classifier: octo::auto::ml_composition::StepClassifier::Jev,
     })
     .await;
     let Turn::Forward(forward) = turn else {
@@ -2334,6 +2378,8 @@ async fn budget_blocks_fill_upgrade_and_compacts_instead() {
             "messages": [{"role": "user", "content": [{"type": "tool_result", "tool_use_id": "1", "content": bulky}]}]
         }),
         allow_compact: true,
+            ml_composition: None,
+            step_classifier: octo::auto::ml_composition::StepClassifier::Jev,
     })
     .await;
     match turn {
@@ -2373,6 +2419,8 @@ async fn catalog_miss_skips_compact_on_large_body() {
             "messages": [{"role": "user", "content": [{"type": "tool_result", "tool_use_id": "1", "content": bulky}]}]
         }),
         allow_compact: true,
+            ml_composition: None,
+            step_classifier: octo::auto::ml_composition::StepClassifier::Jev,
     })
     .await;
     let Turn::Forward(forward) = turn else {

@@ -75,6 +75,8 @@ async fn default_flags_preserve_fixture_triggers_and_bodies() {
             api_key: "",
             body: body.clone(),
             allow_compact: true,
+            ml_composition: None,
+            step_classifier: octo::auto::ml_composition::StepClassifier::Jev,
         })
         .await;
         let Turn::Forward(forward) = turn else {

@@ -31,6 +31,15 @@ describe("config normalization", () => {
     assert.ok(v9a.presets.quality_q97 || v9a.presets.balanced_q95);
   });
 
+  it("bundled v7 production config pins attempt_03 hashes and presets", () => {
+    const v7 = loadBundledConfig("v7");
+    assert.equal(v7.onnxSha256, "ee1b7cfcb637810a5299998e51c1ed96bced7fae6deffbe525de952878fcd1cf");
+    assert.equal(v7.onnxBytes, 34217214);
+    assert.deepEqual(v7.temperatures, [2.1421, 1.6508, 1.8079]);
+    assert.equal(v7.presets.quality_q97?.tau_low, 0.64);
+    assert.equal(v7.presets.quality_q97?.tau_mid, 0.6);
+  });
+
   it("normalizes max_len and head_len aliases", () => {
     const cfg = normalizeRouterConfig({
       version: "v9b",
@@ -50,6 +59,8 @@ describe("language detector", () => {
     assert.equal(detectNonEnglish("hello world").nonEnglish, false);
     assert.equal(detectNonEnglish("Привет мир").nonEnglish, true);
     assert.equal(detectNonEnglish("știință").nonEnglish, true);
+    const amedee = "Please email Renée about the Amélie project status before Friday's review.";
+    assert.equal(detectNonEnglish(amedee).nonEnglish, false);
   });
 });
 
@@ -220,10 +231,10 @@ describe("short session rule v1", () => {
 });
 
 describe("unified composition engine", () => {
-  it("runs L1→L3→L2 and tracks telemetry", () => {
+  it("runs L1→L3→L2 and tracks telemetry", async () => {
     const engine = new OctoCompositionEngine();
     const session = engine.newSession("test-session", 10_000);
-    const decision = session.step("grep stack trace and fix flaky test", {
+    const decision = await session.step("grep stack trace and fix flaky test", {
       step_idx: 0,
       tokens_in: 2000,
       tokens_out: 500,

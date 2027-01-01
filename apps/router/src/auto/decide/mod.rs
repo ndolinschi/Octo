@@ -33,6 +33,59 @@ use sticky::{apply as apply_sticky, cap_for_budget_with, StickyOutcome, StickyPl
 const SESSION_TTL: Duration = Duration::from_secs(60 * 60);
 const CATALOG_TTL: Duration = Duration::from_secs(10 * 60);
 const CLASSIFIER_FAILURE_REASON: &str = "classifier_failure";
+
+struct ClassifierApplyTrace {
+    consulted: bool,
+    pick_model: Option<String>,
+    had_session: bool,
+    tier_overridden: bool,
+}
+
+fn classifier_outcome_counts_as_win(classify_reason: Option<&str>) -> bool {
+    match classify_reason {
+        None => true,
+        Some(reason) => {
+            let trigger = super::routing::normalize_trigger(Some(reason));
+            trigger == "classify" || trigger == "reclassify"
+        }
+    }
+}
+
+fn finalize_step_classifier(
+    mut classifier: Option<super::calls::ClassifierRecord>,
+    trace: ClassifierApplyTrace,
+    served_model: &str,
+    final_reason: &Option<String>,
+    classify_reason: Option<&str>,
+    step: super::ml_composition::StepClassifier,
+) -> (Option<super::calls::ClassifierRecord>, Option<String>) {
+    let won = classifier_outcome_counts_as_win(classify_reason);
+    if let Some(row) = classifier.as_mut() {
+        row.applied = trace.consulted
+            && won
+            && trace.pick_model.as_ref().is_some_and(|pick| {
+                !trace.tier_overridden && super::catalog::ids_match(pick, served_model)
+            });
+    }
+    let applied = classifier.as_ref().is_some_and(|row| row.applied);
+    let decided_by = if step != super::ml_composition::StepClassifier::LocalModel {
+        None
+    } else if applied {
+        Some(if trace.had_session {
+            "reclassify".to_string()
+        } else {
+            "classify".to_string()
+        })
+    } else {
+        let when_absent = if trace.consulted {
+            "sticky"
+        } else {
+            "session_reuse"
+        };
+        super::routing::local_model_decided_by(step, final_reason.as_deref(), when_absent)
+    };
+    (classifier, decided_by)
+}
 const COMPACT_NOT_APPLIED_REASON: &str = "compact_not_applied";
 
 #[derive(Clone)]
@@ -526,6 +579,8 @@ pub struct DecideRequest<'a> {
     pub api_key: &'a str,
     pub body: Value,
     pub allow_compact: bool,
+    pub ml_composition: Option<&'a super::MlCompositionState>,
+    pub step_classifier: super::StepClassifier,
 }
 
 pub fn request_shape(body: &Value) -> RequestShape {
@@ -655,6 +710,13 @@ pub async fn decide_with(mut req: DecideRequest<'_>, hints: &Hints) -> Turn {
             trimmed_from_tokens: None,
             spent_micros: spent,
             limits: limits.clone(),
+            classifier: None,
+            decided_by: super::routing::local_model_decided_by(
+                req.step_classifier,
+                Some("permission_check"),
+                "permission_check",
+            ),
+            step_classifier: req.step_classifier,
         };
         clamp_plan(&mut plan, &req.auto.tiers);
         return route::run(RouteCtx {
@@ -685,6 +747,7 @@ pub async fn decide_with(mut req: DecideRequest<'_>, hints: &Hints) -> Turn {
             persist: false,
             spent_micros: spent,
             limits: limits.clone(),
+            step_classifier: req.step_classifier,
         });
     }
 
@@ -711,6 +774,7 @@ pub async fn decide_with(mut req: DecideRequest<'_>, hints: &Hints) -> Turn {
             persist: false,
             spent_micros: spent,
             limits: limits.clone(),
+            step_classifier: req.step_classifier,
         });
     }
 
@@ -758,6 +822,7 @@ pub async fn decide_with(mut req: DecideRequest<'_>, hints: &Hints) -> Turn {
                     decided_tier: served.decided_tier,
                     catalog,
                     limits: &limits,
+                    step_classifier: req.step_classifier,
                 });
             } else if let Some(id) = actor.as_deref() {
                 req.auto.clear_awaiting_compact(id);
@@ -817,6 +882,13 @@ pub async fn decide_with(mut req: DecideRequest<'_>, hints: &Hints) -> Turn {
                 trimmed_from_tokens: None,
                 spent_micros: spent,
                 limits: route_limits,
+                classifier: None,
+                decided_by: super::routing::local_model_decided_by(
+                    req.step_classifier,
+                    Some("hint"),
+                    "hint",
+                ),
+                step_classifier: req.step_classifier,
             },
         });
     }
@@ -841,6 +913,8 @@ pub async fn decide_with(mut req: DecideRequest<'_>, hints: &Hints) -> Turn {
         tiers: &req.auto.tiers,
         current_tier,
         task: hints.task.as_deref(),
+        ml_composition: req.ml_composition,
+        step_classifier: req.step_classifier,
     };
 
     if let Some(row) = hold_without_classify(HoldWithoutClassify {
@@ -866,6 +940,7 @@ pub async fn decide_with(mut req: DecideRequest<'_>, hints: &Hints) -> Turn {
                 tiers: &req.auto.tiers,
                 shape: budget_shape,
                 limits: &limits,
+                step_classifier: req.step_classifier,
             }),
         });
     }
@@ -896,10 +971,13 @@ pub async fn decide_with(mut req: DecideRequest<'_>, hints: &Hints) -> Turn {
             persist,
             spent_micros: spent,
             limits: limits.clone(),
+            step_classifier: req.step_classifier,
         });
     }
 
     let mut classifier_failed = false;
+    let mut step_classifier: Option<super::calls::ClassifierRecord> = None;
+    let mut hint_pick_model: Option<String> = None;
     let hint_start = match hints.tier {
         Some(band) if subagent_unset => {
             let mut complexity = band_complexity(band);
@@ -907,6 +985,8 @@ pub async fn decide_with(mut req: DecideRequest<'_>, hints: &Hints) -> Turn {
             let mut reason = "hint";
             if hints.is_sub() && !question.trim().is_empty() {
                 if let Some(pick) = classify::fresh(&classify_ctx, preferred.as_deref()).await {
+                    hint_pick_model = Some(pick.model.clone());
+                    step_classifier = Some(pick.classifier);
                     tools = pick.tools;
                     if catalog::band_rank(catalog::complexity_band(pick.complexity))
                         < catalog::band_rank(band)
@@ -944,6 +1024,7 @@ pub async fn decide_with(mut req: DecideRequest<'_>, hints: &Hints) -> Turn {
                 auto: req.auto,
                 body: req.body,
                 catalog,
+                step_classifier: req.step_classifier,
             });
         }
         None
@@ -962,6 +1043,7 @@ pub async fn decide_with(mut req: DecideRequest<'_>, hints: &Hints) -> Turn {
                             auto: req.auto,
                             body: req.body,
                             catalog,
+                            step_classifier: req.step_classifier,
                         });
                     }
                 } else {
@@ -977,6 +1059,11 @@ pub async fn decide_with(mut req: DecideRequest<'_>, hints: &Hints) -> Turn {
         }
     };
 
+    let picked_classifier = picked.as_ref().map(|pick| pick.classifier.clone());
+    let pick_model = picked
+        .as_ref()
+        .map(|pick| pick.model.clone())
+        .or(hint_pick_model);
     let (classified, tools, classify_reason) = if let Some((complexity, tools, reason)) = hint_start
     {
         (complexity, tools, Some(reason))
@@ -1015,6 +1102,17 @@ pub async fn decide_with(mut req: DecideRequest<'_>, hints: &Hints) -> Turn {
         }
     };
 
+    if step_classifier.is_none() {
+        step_classifier = picked_classifier.or_else(|| {
+            classifier_failed.then(|| super::calls::ClassifierRecord {
+                source: "fallback".to_string(),
+                model: "fallback".to_string(),
+                fallback_reason: Some(CLASSIFIER_FAILURE_REASON.to_string()),
+                applied: false,
+            })
+        });
+    }
+
     let mut sticky = apply_sticky(StickyPlan {
         tiers: &req.auto.tiers,
         choice: choice.as_ref().filter(|_| !hinted),
@@ -1027,6 +1125,7 @@ pub async fn decide_with(mut req: DecideRequest<'_>, hints: &Hints) -> Turn {
     if clamped {
         sticky.reason = Some("hint".to_string());
     }
+    let model_after_sticky = sticky.model.clone();
     cap_for_budget_with(
         &mut sticky,
         &req.auto.tiers,
@@ -1035,10 +1134,27 @@ pub async fn decide_with(mut req: DecideRequest<'_>, hints: &Hints) -> Turn {
         budget_shape,
     );
     let previous_model = choice.as_ref().map(|row| row.model.clone());
+    let had_session = choice.is_some();
+    let consulted = pick_model.is_some();
+    let tier_overridden = clamped || sticky.model != model_after_sticky;
+    let classify_reason_for_finalize = classify_reason.clone();
     let reason = sticky
         .reason
         .or(classify_reason)
         .or_else(|| compact_event.map(str::to_string));
+    let (step_classifier, decided_by) = finalize_step_classifier(
+        step_classifier,
+        ClassifierApplyTrace {
+            consulted,
+            pick_model,
+            had_session,
+            tier_overridden,
+        },
+        &sticky.model,
+        &reason,
+        classify_reason_for_finalize.as_deref(),
+        req.step_classifier,
+    );
     route::run(RouteCtx {
         auto: req.auto,
         body: req.body,
@@ -1062,6 +1178,9 @@ pub async fn decide_with(mut req: DecideRequest<'_>, hints: &Hints) -> Turn {
             trimmed_from_tokens: None,
             spent_micros: spent,
             limits,
+            classifier: step_classifier,
+            decided_by,
+            step_classifier: req.step_classifier,
         },
     })
 }
@@ -1101,6 +1220,7 @@ struct LowNoSticky<'a> {
     persist: bool,
     spent_micros: u64,
     limits: Limits,
+    step_classifier: super::ml_composition::StepClassifier,
 }
 
 fn low_no_sticky(plan: LowNoSticky<'_>) -> Turn {
@@ -1151,6 +1271,13 @@ fn low_no_sticky(plan: LowNoSticky<'_>) -> Turn {
             trimmed_from_tokens,
             spent_micros: plan.spent_micros,
             limits: plan.limits,
+            classifier: None,
+            decided_by: super::routing::local_model_decided_by(
+                plan.step_classifier,
+                Some(reason),
+                plan.reason_base,
+            ),
+            step_classifier: plan.step_classifier,
         },
     })
 }
@@ -1178,6 +1305,11 @@ fn session_plan_budget(plan: SessionPlanBudget<'_>) -> RoutePlan {
         plan.spent,
         plan.shape,
     );
+    let decided_by = super::routing::local_model_decided_by(
+        plan.step_classifier,
+        sticky.reason.as_deref(),
+        "session_reuse",
+    );
     let mut ceiled = RoutePlan {
         model: sticky.model,
         tools: plan.row.tools.clone(),
@@ -1195,6 +1327,9 @@ fn session_plan_budget(plan: SessionPlanBudget<'_>) -> RoutePlan {
         trimmed_from_tokens: None,
         spent_micros: plan.spent,
         limits: plan.limits.clone(),
+        classifier: None,
+        decided_by,
+        step_classifier: plan.step_classifier,
     };
     clamp_plan(&mut ceiled, plan.tiers);
     ceiled
@@ -1211,6 +1346,7 @@ struct SessionPlanBudget<'a> {
     tiers: &'a Tiers,
     shape: RequestShape,
     limits: &'a Limits,
+    step_classifier: super::ml_composition::StepClassifier,
 }
 
 fn band_complexity(band: &str) -> Complexity {
@@ -1269,5 +1405,108 @@ fn clamp_plan(plan: &mut RoutePlan, tiers: &Tiers) {
         .is_some_and(|band| catalog::band_rank(band) > cap)
     {
         plan.escalate_band = Some(max.to_string());
+    }
+}
+
+#[cfg(test)]
+mod finalize_step_classifier_tests {
+    use super::super::calls::ClassifierRecord;
+    use super::super::ml_composition::StepClassifier;
+    use super::*;
+
+    fn trace(consulted: bool, pick: &str, had_session: bool) -> ClassifierApplyTrace {
+        ClassifierApplyTrace {
+            consulted,
+            pick_model: consulted.then(|| pick.to_string()),
+            had_session,
+            tier_overridden: false,
+        }
+    }
+
+    #[test]
+    fn decided_by_classify_iff_applied() {
+        let model = "low-model";
+        let row = ClassifierRecord {
+            source: "local_model".into(),
+            model: "onnx:v7".into(),
+            fallback_reason: None,
+            applied: false,
+        };
+        let (out, db) = finalize_step_classifier(
+            Some(row),
+            trace(true, model, false),
+            model,
+            &Some("hint".to_string()),
+            Some("hint"),
+            StepClassifier::LocalModel,
+        );
+        let row = out.unwrap();
+        assert!(!row.applied);
+        assert_eq!(db.as_deref(), Some("hint"));
+    }
+
+    #[test]
+    fn hint_path_same_model_still_not_applied() {
+        let model = "mid-model";
+        let row = ClassifierRecord {
+            source: "local_model".into(),
+            model: "onnx:v7".into(),
+            fallback_reason: None,
+            applied: false,
+        };
+        let (out, db) = finalize_step_classifier(
+            Some(row),
+            trace(true, model, false),
+            model,
+            &Some("hint".to_string()),
+            Some("hint"),
+            StepClassifier::LocalModel,
+        );
+        let row = out.unwrap();
+        assert!(!row.applied);
+        assert_ne!(db.as_deref(), Some("classify"));
+    }
+
+    #[test]
+    fn classify_win_sets_applied_and_decided_by() {
+        let model = "low-model";
+        let row = ClassifierRecord {
+            source: "local_model".into(),
+            model: "onnx:v7".into(),
+            fallback_reason: None,
+            applied: false,
+        };
+        let (out, db) = finalize_step_classifier(
+            Some(row),
+            trace(true, model, false),
+            model,
+            &Some("classify".to_string()),
+            Some("classify"),
+            StepClassifier::LocalModel,
+        );
+        let row = out.unwrap();
+        assert!(row.applied);
+        assert_eq!(db.as_deref(), Some("classify"));
+    }
+
+    #[test]
+    fn consulted_but_lost_falls_back_to_sticky_not_session_reuse() {
+        let model = "mid-model";
+        let row = ClassifierRecord {
+            source: "local_model".into(),
+            model: "onnx:v7".into(),
+            fallback_reason: None,
+            applied: false,
+        };
+        let (out, db) = finalize_step_classifier(
+            Some(row),
+            trace(true, "low-model", true),
+            model,
+            &None,
+            None,
+            StepClassifier::LocalModel,
+        );
+        assert!(!out.unwrap().applied);
+        assert_eq!(db.as_deref(), Some("sticky"));
     }
 }

@@ -54,7 +54,7 @@ export function Segmented<T extends string | number>(props: {
     const to = { x: seg.offsetLeft, w: seg.offsetWidth };
     const was = from.current;
     from.current = to;
-    if (!was || !was.w || !to.w || was.x === to.x || reducedMotion()) return;
+    if (!was?.w || !to.w || was.x === to.x || reducedMotion()) return;
     thumb.animate([{ transform: `translateX(${was.x - to.x}px) scaleX(${was.w / to.w})` }, { transform: "none" }], {
       duration: MOTION_BASE_MS,
       easing: EASE_OUT_QUINT,

@@ -6,6 +6,7 @@ use serde_json::json;
 
 use crate::auto::calls::{CallRow, PersistedCall, RouteRecord};
 use crate::auto::decide::classify::{bump_tool_inspection_off_easy, record, RecordPlan};
+use crate::auto::ml_composition::StepClassifier;
 use crate::auto::{body, jev, new_request_id, valid_budget_key, Auto, Hints, Reject};
 use crate::history::{usage_from_output, DelegationInsert, History};
 
@@ -146,6 +147,10 @@ pub async fn route(
         price_source: None,
         upstream_id: None,
         spent_after_usd: spent_after.map(crate::auto::micros_usd),
+        classifier: None,
+        decided_by: (input.ml_composition.engine.settings.step_classifier
+            == StepClassifier::LocalModel)
+            .then(|| verdict.decided_by.to_string()),
         route: Some(RouteRecord {
             choice: chosen.id().to_string(),
             band: verdict.band.as_str(),

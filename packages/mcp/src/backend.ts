@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 
+import { assertComposeEvalConsistency, assertEvalComposeAllowed, EvalModesRejectedError, type EvalComposeFields } from "./eval-modes.js";
 import { BoundedMap } from "./bounded-map.js";
 import { exportPresetResource } from "./engine/config.js";
 import { EscalationLadderStateMachine, RUNG_SPEC } from "./engine/layer2.js";
@@ -76,7 +77,7 @@ export interface ManageContextArgs {
   warm_cache?: boolean;
 }
 
-export interface ComposeStepArgs extends ShortSessionInputs {
+export interface ComposeStepArgs extends ShortSessionInputs, EvalComposeFields {
   session_id?: string;
   prompt: string;
   telemetry: StepTelemetry;
@@ -88,12 +89,23 @@ export interface ComposeStepArgs extends ShortSessionInputs {
   enable_layer3?: boolean;
 }
 
+function evalFieldsFromCompose(args: ComposeStepArgs): EvalComposeFields {
+  return {
+    ...(args.l1_override !== undefined ? { l1_override: args.l1_override } : {}),
+    ...(args.l2_mode !== undefined ? { l2_mode: args.l2_mode } : {}),
+    ...(args.cache_switch_policy !== undefined ? { cache_switch_policy: args.cache_switch_policy } : {}),
+    ...(args.cache_ttl_steps !== undefined ? { cache_ttl_steps: args.cache_ttl_steps } : {}),
+    ...(args.ladder_no_model_keep_l1_exec_mode !== undefined ? { ladder_no_model_keep_l1_exec_mode: args.ladder_no_model_keep_l1_exec_mode } : {}),
+  };
+}
+
 export class StandaloneBackend implements OctoBackend {
   readonly engine = new OctoCompositionEngine();
   readonly ladders = new BoundedMap<string, EscalationLadderStateMachine>(MAX_LADDERS);
 
   async routeRequest(args: RouteRequestArgs): Promise<Record<string, unknown>> {
-    const r = this.engine.layer1.route(args.prompt, {
+    await this.engine.layer1.ready();
+    const r = await this.engine.layer1.routeAsync(args.prompt, {
       ...(args.messages !== undefined ? { messages: args.messages } : {}),
       ...(args.tools !== undefined ? { tools: args.tools } : {}),
       ...(args.preset !== undefined ? { preset: args.preset } : {}),
@@ -110,6 +122,8 @@ export class StandaloneBackend implements OctoBackend {
       model_version: r.model_version,
       preset: r.preset,
       recommended_provider_strategy: r.recommended_provider_strategy,
+      model_used: r.model_used,
+      ...(r.fallback_reason !== undefined ? { fallback_reason: r.fallback_reason } : {}),
       backend: "standalone",
     };
   }
@@ -151,14 +165,22 @@ export class StandaloneBackend implements OctoBackend {
   }
 
   async composeStep(args: ComposeStepArgs): Promise<Record<string, unknown>> {
+    assertEvalComposeAllowed(evalFieldsFromCompose(args), "standalone");
     const sessionId = args.session_id ?? randomUUID();
     let session = this.engine.getSession(sessionId);
+    assertComposeEvalConsistency(args, session);
     if (!session) {
       session = this.engine.newSession(
         sessionId,
         estimateContextTokensFromMessages(undefined, args.prompt),
         args.enable_layer2 ?? true,
         args.enable_layer3 ?? true,
+        {
+          ...(args.l2_mode !== undefined ? { l2_mode: args.l2_mode } : {}),
+          ...(args.cache_switch_policy !== undefined ? { cache_switch_policy: args.cache_switch_policy } : {}),
+          ...(args.cache_ttl_steps !== undefined ? { cache_ttl_steps: args.cache_ttl_steps } : {}),
+          ...(args.ladder_no_model_keep_l1_exec_mode !== undefined ? { ladder_no_model_keep_l1_exec_mode: args.ladder_no_model_keep_l1_exec_mode } : {}),
+        },
       );
     }
     const stepOpts: Parameters<UnifiedOctoSession["step"]>[2] = {};
@@ -186,7 +208,11 @@ export class StandaloneBackend implements OctoBackend {
     if (args.expected_turns_hint !== undefined) {
       stepOpts.expected_turns_hint = args.expected_turns_hint;
     }
-    const decision = session.step(args.prompt, args.telemetry, stepOpts);
+    if (args.l1_override !== undefined) {
+      stepOpts.l1_override = args.l1_override;
+    }
+    await this.engine.layer1.ready();
+    const decision = await session.step(args.prompt, args.telemetry, stepOpts);
     return {
       session_id: sessionId,
       decision,
@@ -284,7 +310,10 @@ export class RouterBackedBackend implements OctoBackend {
   }
 
   async composeStep(args: ComposeStepArgs): Promise<Record<string, unknown>> {
+    const evalFields = evalFieldsFromCompose(args);
+    assertEvalComposeAllowed(evalFields, "router");
     const sessionId = args.session_id ?? randomUUID();
+    assertComposeEvalConsistency(args, this.fallback.engine.getSession(sessionId));
     try {
       return {
         ...(await this.client.postJson("/autoroute/v1/compose/step", {
@@ -294,6 +323,9 @@ export class RouterBackedBackend implements OctoBackend {
         backend: "router",
       };
     } catch (e) {
+      if (e instanceof EvalModesRejectedError) {
+        throw e;
+      }
       if (isRouterFallbackError(e)) {
         return this.fallback.composeStep({ ...args, session_id: sessionId });
       }

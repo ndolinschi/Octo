@@ -1,6 +1,28 @@
+import type { CacheSwitchPolicy } from "../eval-modes.js";
 import type { MLRouterSignal, StepDecision, StepTelemetry } from "./types.js";
 import { Rung } from "./types.js";
 import { adjustRungForTier, stickyResolveTier, type ShortSessionOutcome } from "./shortSession.js";
+
+export function rungFromL1Direct(ml: MLRouterSignal): Rung {
+  if (ml.tier === 2) {
+    return Rung.FRONTIER_HIGH;
+  }
+  if (ml.tier === 1) {
+    return Rung.STRONG_MED;
+  }
+  if (ml.effort >= 2) {
+    return Rung.LOW_HIGH;
+  }
+  if (ml.effort >= 1) {
+    return Rung.LOW_MED;
+  }
+  return Rung.LOW_LOW;
+}
+
+interface TierCacheEntry {
+  last_step_idx: number;
+  cached_prefix_tokens: number;
+}
 
 export interface CircuitBreakerConfig {
   consec_fail_to_strong: number;
@@ -88,10 +110,19 @@ export class EscalationLadderStateMachine {
   liveContextTokens: number;
   weakReasoningBurnNoProgress = 0;
   failuresSinceStrong = 0;
+  cacheSwitchPolicy: CacheSwitchPolicy = "lose_on_switch";
+  cacheTtlSteps = 50;
+  private readonly tierCacheBook = new Map<number, TierCacheEntry>();
+  private cacheSourceTier: number | null = null;
+
   constructor(cbCfg: CircuitBreakerConfig = DEFAULT_CIRCUIT_BREAKER, compCfg: CompactionConfig = DEFAULT_COMPACTION, initialContextTokens = 3500) {
     this.cb = cbCfg;
     this.comp = compCfg;
     this.liveContextTokens = initialContextTokens;
+  }
+
+  lastCacheSourceTier(): number | null {
+    return this.cacheSourceTier;
   }
 
   private proposeRung(tel: StepTelemetry, ml: MLRouterSignal): [Rung, string[]] {
@@ -247,6 +278,12 @@ export class EscalationLadderStateMachine {
     const isWeakToStrong = prevRung <= Rung.LOW_HIGH && newRung >= Rung.STRONG_MED;
 
     const tierChanged = this.activeMainTier !== null && newTier !== this.activeMainTier;
+    if (this.activeMainTier !== null && this.cacheSwitchPolicy === "keep_previous_within_ttl") {
+      this.tierCacheBook.set(this.activeMainTier, {
+        last_step_idx: tel.step_idx,
+        cached_prefix_tokens: ctxBefore,
+      });
+    }
 
     let compactionTriggered = false;
     let compactedFrom = 0;
@@ -274,10 +311,16 @@ export class EscalationLadderStateMachine {
       uncachedIn = compactedTo + tel.tokens_in;
       ctxAfter = uncachedIn + tel.tokens_out;
     } else if (tierChanged) {
-      cacheMiss = true;
-      cachedPrefix = 0;
-      uncachedIn = ctxBefore + tel.tokens_in;
-      ctxAfter = uncachedIn + tel.tokens_out;
+      const kept = this.tryKeepCacheOnTierSwitch(newTier, tel.step_idx, tel.tokens_in, tel.tokens_out);
+      if (kept) {
+        ({ cacheMiss, cachedPrefix, uncachedIn, ctxAfter } = kept);
+      } else {
+        cacheMiss = true;
+        cachedPrefix = 0;
+        uncachedIn = ctxBefore + tel.tokens_in;
+        ctxAfter = uncachedIn + tel.tokens_out;
+        this.cacheSourceTier = null;
+      }
     } else if (this.activeMainTier === null) {
       cacheMiss = false;
       cachedPrefix = 0;
@@ -288,6 +331,7 @@ export class EscalationLadderStateMachine {
       cachedPrefix = ctxBefore;
       uncachedIn = tel.tokens_in;
       ctxAfter = ctxBefore + tel.tokens_in + tel.tokens_out;
+      this.cacheSourceTier = this.activeMainTier;
     }
 
     const reasToks = tel.reasoning_tokens_by_rung[newRung] ?? 0;
@@ -339,5 +383,160 @@ export class EscalationLadderStateMachine {
       compaction_summarizer_tier: compTier,
     };
     return dec;
+  }
+
+  stepPassthroughPure(tel: StepTelemetry, ml: MLRouterSignal): StepDecision {
+    return this.stepPassthrough(tel, ml, undefined, { pure: true });
+  }
+
+  stepPassthrough(tel: StepTelemetry, ml: MLRouterSignal, short?: ShortSessionOutcome, opts?: { pure?: boolean }): StepDecision {
+    const pure = opts?.pure === true;
+    const ctxBefore = this.liveContextTokens;
+
+    if (!pure && this.cb.enable_subagent_offload && ml.exec_mode === 1 && ml.tier === 0) {
+      return this.stepSubagentOnly(tel, ctxBefore);
+    }
+
+    let newRung = rungFromL1Direct(ml);
+    let newTier: number;
+    let newEff: number;
+    if (pure) {
+      newTier = ml.tier;
+      newEff = ml.effort;
+    } else {
+      const [proposedTier] = RUNG_SPEC[newRung];
+      if (short) {
+        const sticky = stickyResolveTier(ml.tier, this.activeMainTier, proposedTier, short);
+        newRung = adjustRungForTier(sticky, newRung);
+      }
+      [newTier, newEff] = RUNG_SPEC[newRung];
+    }
+    const prevRung = this.currentRung;
+    const escalatedFrom = newRung > prevRung ? prevRung : null;
+    const isWeakToStrong = prevRung <= Rung.LOW_HIGH && newRung >= Rung.STRONG_MED;
+
+    const tierChanged = this.activeMainTier !== null && newTier !== this.activeMainTier;
+    if (this.activeMainTier !== null && this.cacheSwitchPolicy === "keep_previous_within_ttl") {
+      this.tierCacheBook.set(this.activeMainTier, {
+        last_step_idx: tel.step_idx,
+        cached_prefix_tokens: ctxBefore,
+      });
+    }
+
+    let cacheMiss: boolean;
+    let cachedPrefix: number;
+    let uncachedIn: number;
+    let ctxAfter: number;
+    if (tierChanged) {
+      const kept = this.tryKeepCacheOnTierSwitch(newTier, tel.step_idx, tel.tokens_in, tel.tokens_out);
+      if (kept) {
+        ({ cacheMiss, cachedPrefix, uncachedIn, ctxAfter } = kept);
+      } else {
+        cacheMiss = true;
+        cachedPrefix = 0;
+        uncachedIn = ctxBefore + tel.tokens_in;
+        ctxAfter = uncachedIn + tel.tokens_out;
+        this.cacheSourceTier = null;
+      }
+    } else if (this.activeMainTier === null) {
+      cacheMiss = false;
+      cachedPrefix = 0;
+      uncachedIn = ctxBefore + tel.tokens_in;
+      ctxAfter = ctxBefore + tel.tokens_in + tel.tokens_out;
+      this.cacheSourceTier = null;
+    } else {
+      cacheMiss = false;
+      cachedPrefix = ctxBefore;
+      uncachedIn = tel.tokens_in;
+      ctxAfter = ctxBefore + tel.tokens_in + tel.tokens_out;
+      this.cacheSourceTier = this.activeMainTier;
+    }
+
+    const reasToks = tel.reasoning_tokens_by_rung[newRung] ?? 0;
+    this.currentRung = newRung;
+    this.activeMainTier = newTier;
+    this.liveContextTokens = ctxAfter;
+
+    return {
+      step_idx: tel.step_idx,
+      rung: newRung,
+      tier: newTier,
+      effort: newEff,
+      use_subagent: false,
+      recommend_swarm: ml.exec_mode === 2,
+      escalated_from: escalatedFrom,
+      escalation_reasons: [],
+      is_weak_to_strong_jump: isWeakToStrong,
+      compaction_triggered: false,
+      compacted_from_tokens: 0,
+      compacted_to_tokens: 0,
+      cache_miss: cacheMiss,
+      live_context_before: ctxBefore,
+      live_context_after: ctxAfter,
+      cached_prefix_tokens: cachedPrefix,
+      uncached_input_tokens: uncachedIn,
+      output_tokens: tel.tokens_out,
+      reasoning_tokens: reasToks,
+      compaction_cost_tokens_cached: 0,
+      compaction_cost_tokens_uncached: 0,
+      compaction_cost_tokens_out: 0,
+      compaction_summarizer_tier: 0,
+    };
+  }
+
+  private stepSubagentOnly(tel: StepTelemetry, ctxBefore: number): StepDecision {
+    const subRung = Rung.LOW_LOW;
+    const [subTier, subEff] = RUNG_SPEC[subRung];
+    const freshIn = Math.min(tel.tokens_in, this.comp.subagent_fresh_input_cap);
+    const subReas = tel.reasoning_tokens_by_rung[subRung] ?? 0;
+    this.liveContextTokens = ctxBefore + this.comp.subagent_summary_return;
+    this.cacheSourceTier = null;
+    return {
+      step_idx: tel.step_idx,
+      rung: subRung,
+      tier: subTier,
+      effort: subEff,
+      use_subagent: true,
+      recommend_swarm: false,
+      escalated_from: null,
+      escalation_reasons: [],
+      is_weak_to_strong_jump: false,
+      compaction_triggered: false,
+      compacted_from_tokens: 0,
+      compacted_to_tokens: 0,
+      cache_miss: false,
+      live_context_before: ctxBefore,
+      live_context_after: this.liveContextTokens,
+      cached_prefix_tokens: 0,
+      uncached_input_tokens: freshIn,
+      output_tokens: tel.tokens_out + this.comp.subagent_summary_return,
+      reasoning_tokens: subReas,
+      compaction_cost_tokens_cached: 0,
+      compaction_cost_tokens_uncached: 0,
+      compaction_cost_tokens_out: 0,
+      compaction_summarizer_tier: 0,
+    };
+  }
+
+  private tryKeepCacheOnTierSwitch(
+    newTier: number,
+    stepIdx: number,
+    tokensIn: number,
+    tokensOut: number,
+  ): { cacheMiss: boolean; cachedPrefix: number; uncachedIn: number; ctxAfter: number } | null {
+    if (this.cacheSwitchPolicy !== "keep_previous_within_ttl") {
+      return null;
+    }
+    const entry = this.tierCacheBook.get(newTier);
+    if (!entry || stepIdx - entry.last_step_idx > this.cacheTtlSteps) {
+      return null;
+    }
+    this.cacheSourceTier = newTier;
+    return {
+      cacheMiss: false,
+      cachedPrefix: entry.cached_prefix_tokens,
+      uncachedIn: tokensIn,
+      ctxAfter: entry.cached_prefix_tokens + tokensIn + tokensOut,
+    };
   }
 }

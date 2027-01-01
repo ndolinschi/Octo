@@ -1,0 +1,19 @@
+{
+  "version": "v7",
+  "slug": "bge-small-en-v1.5-v7-real-attempt03",
+  "backbone": "BAAI/bge-small-en-v1.5",
+  "onnx_file": "octo_router_v7_int8.onnx",
+  "onnx_sha256": "ee1b7cfcb637810a5299998e51c1ed96bced7fae6deffbe525de952878fcd1cf",
+  "onnx_bytes": 34217214,
+  "tokenizer_sha256": "d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66",
+  "max_length": 512,
+  "head_tokens": 160,
+  "tail_tokens": 352,
+  "temperatures": [2.1421, 1.6508, 1.8079],
+  "default_preset": "quality_q97",
+  "presets": {
+    "balanced_q95": { "tau_low": 0.64, "tau_mid": 0.32 },
+    "quality_q97": { "tau_low": 0.64, "tau_mid": 0.6 },
+    "strict_q98": { "tau_low": 0.66, "tau_mid": 0.66 }
+  }
+}

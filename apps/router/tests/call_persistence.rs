@@ -420,6 +420,8 @@ fn row(model: &str, cost_usd: f64) -> CallRow {
             fallback_reason: None,
             attempt: None,
         }),
+        classifier: None,
+        decided_by: None,
     }
 }
 

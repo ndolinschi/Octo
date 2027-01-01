@@ -3,6 +3,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
+use serde_json::Value as JsonValue;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
@@ -10,6 +11,14 @@ pub enum CascadeMode {
     #[default]
     UnifiedStrict,
     EvalLift,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum StepClassifier {
+    #[default]
+    Jev,
+    LocalModel,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -27,6 +36,8 @@ pub struct MlCompositionSettings {
     pub v8_model_dir: String,
     pub active_en_router: String,
     pub cascade_mode: CascadeMode,
+    /// Overrides cascade for `step_classifier = local_model` only; compose/session keeps `cascade_mode`.
+    pub classifier_cascade_mode: Option<CascadeMode>,
     pub preset: String,
     pub sidecar_url: String,
     pub classifier_weights_path: String,
@@ -36,6 +47,7 @@ pub struct MlCompositionSettings {
     pub compact_summary_tokens: u32,
     pub ood_gate: OodGateConfig,
     pub load_v8: bool,
+    pub step_classifier: StepClassifier,
 }
 
 impl Default for MlCompositionSettings {
@@ -45,6 +57,7 @@ impl Default for MlCompositionSettings {
             v8_model_dir: String::new(),
             active_en_router: "v7".to_string(),
             cascade_mode: CascadeMode::UnifiedStrict,
+            classifier_cascade_mode: None,
             preset: "quality_q97".to_string(),
             sidecar_url: String::new(),
             classifier_weights_path: String::new(),
@@ -54,6 +67,7 @@ impl Default for MlCompositionSettings {
             compact_summary_tokens: 6_000,
             ood_gate: OodGateConfig::default(),
             load_v8: true,
+            step_classifier: StepClassifier::Jev,
         }
     }
 }
@@ -79,6 +93,9 @@ pub struct ModelConfig {
     pub tier_names: Vec<String>,
     pub effort_names: Vec<String>,
     pub exec_mode_names: Vec<String>,
+    pub onnx_sha256: Option<String>,
+    pub tokenizer_sha256: Option<String>,
+    pub onnx_bytes: Option<u64>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -123,6 +140,12 @@ struct RawProductionConfig {
     effort_names: Vec<String>,
     #[serde(default)]
     exec_mode_names: Vec<String>,
+    #[serde(default)]
+    onnx_sha256: Option<String>,
+    #[serde(default)]
+    tokenizer_sha256: Option<String>,
+    #[serde(default)]
+    onnx_bytes: Option<u64>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -131,20 +154,86 @@ struct RawPreset {
     tau_mid: f64,
 }
 
+fn deep_merge_json(base: JsonValue, patch: JsonValue) -> JsonValue {
+    match (base, patch) {
+        (JsonValue::Object(mut base_map), JsonValue::Object(patch_map)) => {
+            for (key, patch_val) in patch_map {
+                let merged = if let Some(base_val) = base_map.get(&key) {
+                    if base_val.is_object() && patch_val.is_object() {
+                        deep_merge_json(base_val.clone(), patch_val)
+                    } else {
+                        patch_val
+                    }
+                } else {
+                    patch_val
+                };
+                base_map.insert(key, merged);
+            }
+            JsonValue::Object(base_map)
+        }
+        (_, patch) => patch,
+    }
+}
+
+fn read_json_file(path: &Path) -> Result<JsonValue, String> {
+    let text = fs::read_to_string(path).map_err(|e| e.to_string())?;
+    serde_json::from_str(&text).map_err(|e| e.to_string())
+}
+
+fn bundled_v7_raw_json() -> JsonValue {
+    serde_json::from_str(include_str!("v7_bundled_production_config.json"))
+        .expect("bundled v7 production config")
+}
+
+#[cfg(feature = "ml-onnx")]
+pub fn model_dir_has_config(dir: &Path) -> bool {
+    [
+        "production_config.json",
+        "router_config.json",
+        "config_patch.json",
+    ]
+    .iter()
+    .any(|name| dir.join(name).is_file())
+}
+
+#[cfg(feature = "ml-onnx")]
+pub fn resolve_version_model_dir(models_dir: &Path, version: &str) -> PathBuf {
+    if model_dir_has_config(models_dir) {
+        return models_dir.to_path_buf();
+    }
+    let versioned = models_dir.join(version);
+    if model_dir_has_config(&versioned) {
+        return versioned;
+    }
+    versioned
+}
+
 impl ModelConfig {
     pub fn load_dir(dir: &Path, preset_name: &str) -> Result<Self, String> {
-        let path = dir.join("production_config.json");
-        if !path.is_file() {
-            let alt = dir.join("router_config.json");
-            if alt.is_file() {
-                return Self::load_file(&alt, preset_name);
+        let resolved = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
+        for name in ["production_config.json", "router_config.json"] {
+            let path = resolved.join(name);
+            if path.is_file() {
+                let mut raw = read_json_file(&path)?;
+                let patch_path = resolved.join("config_patch.json");
+                if patch_path.is_file() {
+                    let patch = read_json_file(&patch_path)?;
+                    raw = deep_merge_json(raw, patch);
+                }
+                return Self::parse_json_value(raw, Some(&resolved), preset_name);
             }
-            return Err(format!(
-                "missing production_config.json in {}",
-                dir.display()
-            ));
         }
-        Self::load_file(&path, preset_name)
+        let patch_path = resolved.join("config_patch.json");
+        if patch_path.is_file() {
+            let patch = read_json_file(&patch_path)?;
+            let base = bundled_v7_raw_json();
+            let merged = deep_merge_json(base, patch);
+            return Self::parse_json_value(merged, Some(&resolved), preset_name);
+        }
+        Err(format!(
+            "missing production_config.json or config_patch.json in {}",
+            dir.display()
+        ))
     }
 
     pub fn load_file(path: &Path, preset_name: &str) -> Result<Self, String> {
@@ -152,8 +241,17 @@ impl ModelConfig {
         Self::parse_json(&text, path.parent(), preset_name)
     }
 
-    pub fn parse_json(text: &str, _dir: Option<&Path>, preset_name: &str) -> Result<Self, String> {
-        let raw: RawProductionConfig = serde_json::from_str(text).map_err(|e| e.to_string())?;
+    pub fn parse_json(text: &str, dir: Option<&Path>, preset_name: &str) -> Result<Self, String> {
+        let value: JsonValue = serde_json::from_str(text).map_err(|e| e.to_string())?;
+        Self::parse_json_value(value, dir, preset_name)
+    }
+
+    fn parse_json_value(
+        value: JsonValue,
+        _dir: Option<&Path>,
+        preset_name: &str,
+    ) -> Result<Self, String> {
+        let raw: RawProductionConfig = serde_json::from_value(value).map_err(|e| e.to_string())?;
         let max_len = raw.max_length.or(raw.max_len).unwrap_or(512);
         let head_len = raw.head_tokens.or(raw.head_len).unwrap_or(160);
         let tail_len = raw
@@ -239,6 +337,15 @@ impl ModelConfig {
             } else {
                 raw.exec_mode_names
             },
+            onnx_sha256: raw
+                .onnx_sha256
+                .map(|s| s.to_ascii_lowercase())
+                .filter(|s| !s.is_empty()),
+            tokenizer_sha256: raw
+                .tokenizer_sha256
+                .map(|s| s.to_ascii_lowercase())
+                .filter(|s| !s.is_empty()),
+            onnx_bytes: raw.onnx_bytes,
         })
     }
 
@@ -248,8 +355,19 @@ impl ModelConfig {
 }
 
 pub fn default_v7_config() -> ModelConfig {
-    let text = include_str!("v7_production_config.json");
+    let text = include_str!("v7_bundled_production_config.json");
     ModelConfig::parse_json(text, None, "quality_q97").expect("embedded v7 config")
+}
+
+#[cfg(feature = "ml-onnx")]
+pub fn resolve_default_tokenizer_path(model_dir: &Path) -> Option<PathBuf> {
+    for rel in ["tokenizer/tokenizer.json", "tokenizer.json"] {
+        let candidate = model_dir.join(rel);
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+    }
+    None
 }
 
 pub fn default_v8_config() -> ModelConfig {

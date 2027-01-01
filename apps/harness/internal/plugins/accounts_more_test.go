@@ -27,7 +27,7 @@ func TestManifestAccountFields(t *testing.T) {
 		{"login", `{"id":"a","command":"sh","auth":{"login":[{"id":"x","label":"X","args":["sh","-c","true"]}]}}`, ""},
 		{"login without id", `{"id":"a","command":"sh","auth":{"login":[{"label":"X","args":["sh"]}]}}`, "id is required"},
 		{"login without label", `{"id":"a","command":"sh","auth":{"login":[{"id":"x","args":["sh"]}]}}`, "label is required"},
-		{"login without args", `{"id":"a","command":"sh","auth":{"login":[{"id":"x","label":"X"}]}}`, "args[0]"},
+		{"login without args", `{"id":"a","command":"sh","auth":{"login":[{"id":"x","label":"X"}]}}`, "command or args"},
 		{"duplicate login", `{"id":"a","command":"sh","auth":{"login":[{"id":"x","label":"X","args":["sh"]},{"id":"x","label":"Y","args":["sh"]}]}}`, "duplicate id"},
 		{"limit patterns", `{"id":"a","command":"sh","limitPatterns":["(?i)usage limit"]}`, ""},
 		{"bad limit pattern", `{"id":"a","command":"sh","limitPatterns":["("]}`, "limitPatterns"},
