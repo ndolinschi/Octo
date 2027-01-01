@@ -197,8 +197,12 @@ func TestSandbox_OutputCapMaxCallsAndFatalError(t *testing.T) {
 	if err != nil || isErr {
 		t.Fatalf("unexpected tool failure: isErr=%v err=%v out=%s", isErr, err, out)
 	}
-	if len(out) > 512 || !strings.Contains(out, "[truncated:") {
-		t.Fatalf("expected output truncated to <=512 bytes, got len=%d: %q", len(out), out)
+	text := RunCodeResultText(out)
+	if len(text) > 512 || !strings.Contains(text, "[truncated:") {
+		t.Fatalf("expected output truncated to <=512 bytes, got len=%d: %q", len(text), text)
+	}
+	if _, ok := ParseRunCodeToolResult(out); !ok {
+		t.Fatalf("expected JSON tool result, got %q", out)
 	}
 
 	// Fatal invoker error propagates as non-nil error (stopping turn).

@@ -180,20 +180,24 @@ return { files, bodies, envBlocked, meter };
 
 	// 1) Multi-tool loop + guard block + secret redaction + plugin tool.
 	res1 := llm.toolResults[0]
+	text1 := codemode.RunCodeResultText(res1.Content)
 	if res1.IsError {
-		t.Fatalf("snippet 1 unexpectedly failed: %s", res1.Content)
+		t.Fatalf("snippet 1 unexpectedly failed: %s", text1)
 	}
-	if strings.Contains(res1.Content, canary) {
-		t.Fatalf("raw canary leaked into run_code result: %s", res1.Content)
+	if strings.Contains(text1, canary) {
+		t.Fatalf("raw canary leaked into run_code result: %s", text1)
 	}
-	if !strings.Contains(res1.Content, "[REDACTED_IN_CODEMODE]") {
-		t.Fatalf("expected redacted canary in snippet 1 result, got %s", res1.Content)
+	if !strings.Contains(text1, "[REDACTED_IN_CODEMODE]") {
+		t.Fatalf("expected redacted canary in snippet 1 result, got %s", text1)
 	}
-	if !strings.Contains(res1.Content, "guard blocked .env edit") {
-		t.Fatalf("expected .env edit guard block message, got %s", res1.Content)
+	if !strings.Contains(text1, "guard blocked .env edit") {
+		t.Fatalf("expected .env edit guard block message, got %s", text1)
 	}
-	if !strings.Contains(res1.Content, `"plugin":"turn-meter"`) || !strings.Contains(res1.Content, `"tag":"loop"`) {
-		t.Fatalf("expected plugins.turnMeter.stats output, got %s", res1.Content)
+	if !strings.Contains(text1, `"plugin":"turn-meter"`) || !strings.Contains(text1, `"tag":"loop"`) {
+		t.Fatalf("expected plugins.turnMeter.stats output, got %s", text1)
+	}
+	if parsed, ok := codemode.ParseRunCodeToolResult(res1.Content); !ok || parsed.APICallLog.Total < 3 {
+		t.Fatalf("expected apiCallLog with inner calls, got ok=%v total=%d", ok, parsed.APICallLog.Total)
 	}
 	envDisk, _ := os.ReadFile(filepath.Join(folder, ".env"))
 	if string(envDisk) != "KEY=original\n" {
@@ -222,14 +226,15 @@ return { files, bodies, envBlocked, meter };
 
 	// 2) Infinite loop timed out cleanly.
 	res2 := llm.toolResults[1]
-	if !res2.IsError || !strings.Contains(strings.ToLower(res2.Content), "timed out") {
-		t.Fatalf("expected timeout error from snippet 2, got isErr=%v content=%q", res2.IsError, res2.Content)
+	text2 := codemode.RunCodeResultText(res2.Content)
+	if !res2.IsError || !strings.Contains(strings.ToLower(text2), "timed out") {
+		t.Fatalf("expected timeout error from snippet 2, got isErr=%v content=%q", res2.IsError, text2)
 	}
 
 	// 3) Sandbox escape attempt failed cleanly.
 	res3 := llm.toolResults[2]
 	if !res3.IsError {
-		t.Fatalf("expected sandbox escape error from snippet 3, got %q", res3.Content)
+		t.Fatalf("expected sandbox escape error from snippet 3, got %q", codemode.RunCodeResultText(res3.Content))
 	}
 
 	// Event bus observed codemode tool executions for built-in and plugin tools.

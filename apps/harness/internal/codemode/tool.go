@@ -10,10 +10,36 @@ import (
 	"github.com/ndolinschi/Octo/apps/harness/internal/tools"
 )
 
+// GenerateRunCodeResultDTS declares the JSON shape returned by the run_code tool.
+func GenerateRunCodeResultDTS() string {
+	return `/** JSON returned by the run_code tool (parse tool result text as JSON). */
+interface RunCodeToolResult {
+  text: string;
+  apiCallLog: {
+    total: number;
+    dropped?: number;
+    entries: Array<{
+      seq: number;
+      method: string;
+      argsPreview?: string;
+      startedAt: string;
+      durationMs?: number;
+      outcome: "ok" | "error" | "blocked" | "in_flight" | "cancelled";
+      reason?: string;
+      resultSummary?: string;
+    }>;
+  };
+}`
+}
+
 const runCodeSchema = `{"type":"object","properties":{` +
 	`"code":{"type":"string","description":"TypeScript or JavaScript body executed inside an async function. Call await octo.* and await plugins.*, use console.log(...) for logs, and return <value> for the result."},` +
 	`"timeout_ms":{"type":"integer","description":"Optional execution timeout in milliseconds (default 30000, max 120000)."}` +
 	`},"required":["code"]}`
+
+// runCodeResultDoc is embedded in the tool description so agents know the JSON shape.
+const runCodeResultDoc = "Returns JSON: `{`text`:`<console logs and return value>`,`apiCallLog`:`{total,dropped,entries[]}`}`. " +
+	"Each `apiCallLog.entries[]` item has `seq`, `method` (e.g. `octo.fs.read`), redacted `argsPreview`, `startedAt`, `durationMs`, `outcome` (`ok`|`error`|`blocked`|`in_flight`|`cancelled`), optional `reason`, and `resultSummary` (bytes/items, not full payloads)."
 
 const runCodeTruncHint = "Narrow what your snippet logs or returns (filter, slice, or summarize inside code before returning)."
 
@@ -42,7 +68,8 @@ func NewRunCodeTool(cfg ToolConfig) tools.Def {
 	}
 	desc := "Run a TypeScript or JavaScript snippet in an isolated sandbox with typed async bindings for enabled Octo and plugin tools. " +
 		"Batch multi-step reads, searches, loops, and filtering into a single snippet; use `return <value>` and/or `console.log(...)` for output. " +
-		"No direct filesystem, network, or process APIs exist inside the sandbox—use `octo.*` and `plugins.*` bindings."
+		"No direct filesystem, network, or process APIs exist inside the sandbox—use `octo.*` and `plugins.*` bindings. " +
+		runCodeResultDoc
 	if cfg.IncludeDTSInDescription {
 		desc += "\n\nAvailable TypeScript API:\n```ts\n" + strings.TrimSpace(dts) + "\n```"
 	}
@@ -80,32 +107,15 @@ func NewRunCodeTool(cfg ToolConfig) tools.Def {
 				}
 				return "", false, err
 			}
-			return FormatResult(res, lim.MaxOutputBytes), false, nil
+			return FormatRunCodeToolResult(res, lim.MaxOutputBytes), false, nil
 		},
 	}
 }
 
-// FormatResult formats captured console logs and the snippet's return value,
-// enforcing maxBytes via tools.Truncate.
+// FormatResult formats captured console logs and the snippet's return value only
+// (legacy plain-text shape). Prefer FormatRunCodeToolResult for tool handlers.
 func FormatResult(res ExecResult, maxBytes int) string {
-	if maxBytes <= 0 {
-		maxBytes = DefaultMaxOutputBytes
-	}
-	var parts []string
-	if len(res.Logs) > 0 {
-		parts = append(parts, strings.Join(res.Logs, "\n"))
-	}
-	if res.Value != "" {
-		parts = append(parts, res.Value)
-	}
-	out := strings.Join(parts, "\n")
-	if out == "" {
-		out = "(no output)"
-	}
-	if res.Truncated && len(out) <= maxBytes {
-		out += "\n[logs truncated: exceeded output cap]"
-	}
-	return tools.Truncate(out, maxBytes, runCodeTruncHint)
+	return toolsTruncate(legacyTextResult(res, maxBytes), maxBytes, runCodeTruncHint)
 }
 
 func formatSandboxError(res ExecResult, err error, maxBytes int) string {
@@ -115,7 +125,14 @@ func formatSandboxError(res ExecResult, err error, maxBytes int) string {
 		b.WriteString("\n\n")
 	}
 	fmt.Fprintf(&b, "Error: %s", err.Error())
-	return tools.Truncate(b.String(), maxBytes, runCodeTruncHint)
+	payload := FormatRunCodeToolResult(res, maxBytes)
+	if parsed, ok := ParseRunCodeToolResult(payload); ok {
+		parsed.Text = toolsTruncate(b.String(), maxBytes, runCodeTruncHint)
+		if enc, e := json.Marshal(parsed); e == nil {
+			return string(enc)
+		}
+	}
+	return toolsTruncate(b.String(), maxBytes, runCodeTruncHint)
 }
 
 // PromptSection returns the system-prompt / MCP-instructions block describing
@@ -124,5 +141,6 @@ func PromptSection(dts string) string {
 	return "\nCode Mode is enabled for this project. Call the `run_code` tool with TypeScript or JavaScript to invoke Octo and plugin tools programmatically. " +
 		"Combine loops, filtering, and multi-tool workflows into one `run_code` call rather than one tool call per turn. " +
 		"All policy guards, approvals, and redactions still apply to every binding call inside `run_code`.\n\n" +
-		"TypeScript API available inside `run_code`:\n```ts\n" + strings.TrimSpace(dts) + "\n```\n"
+		"TypeScript API available inside `run_code`:\n```ts\n" + strings.TrimSpace(dts) + "\n```\n\n" +
+		"`run_code` tool result type:\n```ts\n" + strings.TrimSpace(GenerateRunCodeResultDTS()) + "\n```\n"
 }
