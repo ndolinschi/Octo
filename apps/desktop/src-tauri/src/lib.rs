@@ -118,6 +118,20 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
+            #[cfg(desktop)]
+            {
+                let plugins = &app.config().plugins.0;
+                let updater_pubkey = plugins
+                    .get("updater")
+                    .and_then(|u| u.get("pubkey"))
+                    .and_then(|p| p.as_str())
+                    .unwrap_or("");
+                if !updater_pubkey.is_empty() {
+                    app.handle()
+                        .plugin(tauri_plugin_updater::Builder::new().build())?;
+                }
+                app.handle().plugin(tauri_plugin_process::init())?;
+            }
             let data_dir = app.path().app_data_dir()?.join("harness");
             let log_dir = app.path().app_log_dir()?;
             let override_url = std::env::var("OCTO_BRIDGE_URL").ok();

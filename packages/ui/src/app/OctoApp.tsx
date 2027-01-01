@@ -7,6 +7,7 @@ import { ChromeProvider, NO_CHROME, type WindowChrome } from "../state/chrome";
 import { TabFlagsProvider, type TabFeatureOverrides } from "../state/tabFlags";
 import { resolveTabFlags } from "../lib/tabFlags";
 import { AppShell } from "./AppShell";
+import { UpdatePromptBanner } from "../components/settings/UpdatePromptBanner";
 import { useInputModality } from "../lib/modality";
 import { useMediaQuery } from "../lib/hooks";
 import { PHONE_QUERY, PhoneContext } from "../lib/phone";
@@ -60,7 +61,10 @@ export function OctoApp({ bridge, bridgeUrl, shell, demo = false, host, chrome =
                   <DemoRoutes v7={demoV7} />
                 </Suspense>
               ) : (
-                <AppShell />
+                <>
+                  <UpdatePromptBanner />
+                  <AppShell />
+                </>
               )}
               <Suspense fallback={null}>
                 <Tooltips />

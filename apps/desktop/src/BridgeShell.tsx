@@ -5,6 +5,7 @@ import { pickFolder } from "./pickFolder";
 import { useBridge } from "./useBridge";
 import { useChromeDebug, useWindowChrome } from "./useWindowChrome";
 import { macPreview } from "./windowChrome";
+import { useAppUpdateHost } from "./useAppUpdateHost";
 
 // Dev only: `?titlebar=mac` draws placeholder traffic lights (no production code or chunk).
 const MacLightsPreview = import.meta.env.DEV ? lazy(() => import("./MacLightsPreview")) : null;
@@ -15,16 +16,23 @@ export function BridgeShell({ choice, onRestart }: { choice: BridgeChoice; onRes
   const bridge = useBridge(choice);
   const chrome = useWindowChrome();
   const guideY = useChromeDebug(chrome);
+  const appUpdate = useAppUpdateHost({ checkOnStartup: true });
   const host = useMemo(() => {
-    const h: { restart?: () => void; pickFolder?: () => Promise<string | null>; managesHarness?: boolean } = {};
+    const h: {
+      restart?: () => void;
+      pickFolder?: () => Promise<string | null>;
+      managesHarness?: boolean;
+      appUpdate?: NonNullable<ReturnType<typeof useAppUpdateHost>>;
+    } = {};
     // Only the Tauri path (HostedApp) passes `onRestart`: there the shell starts and restarts the harness.
     if (onRestart) {
       h.restart = onRestart;
       h.managesHarness = true;
     }
     if (isTauri(window)) h.pickFolder = () => pickFolder();
+    if (appUpdate) h.appUpdate = appUpdate;
     return Object.keys(h).length ? h : undefined;
-  }, [onRestart]);
+  }, [appUpdate, onRestart]);
   if (!bridge) return null;
   const app = (
     <OctoApp bridge={bridge} bridgeUrl={bridgeLabel(choice)} shell="desktop" demo={choice.kind === "demo"} chrome={chrome} {...(host ? { host } : {})} />

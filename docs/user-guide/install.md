@@ -1,6 +1,8 @@
 # Install
 
-Pre-built release binaries are **unsigned** on Linux and **ad-hoc signed only** on macOS (not signed with an Apple Developer ID certificate or notarized), with no auto-update: to update, download a newer release or rebuild from source. Signed/notarized builds, an auto-updater, and Windows binaries are planned, not built ([status](../ARCHITECTURE.md#status)).
+Pre-built release binaries are **unsigned** on Linux and **ad-hoc signed only** on macOS unless Apple signing secrets are configured in CI. The desktop app can install **signed** updates from GitHub when repository signing is set up (see [Automatic updates](#automatic-updates-macOS)); otherwise download a newer release manually or rebuild from source.
+
+Every merge to `main` also publishes a macOS Apple Silicon `.dmg` via [`.github/workflows/desktop-macos-main-release.yml`](../../.github/workflows/desktop-macos-main-release.yml) (Git tag `v<major>.<minor>.<workflow-run>+<git-sha>`, app version `<major>.<minor>.<workflow-run>` baked in at build time). Tagged `v*` releases from [`.github/workflows/release.yml`](../../.github/workflows/release.yml) still publish Linux AppImage and macOS tarball assets for manual installs.
 
 ## Download a pre-built release (unsigned / ad-hoc)
 
@@ -52,6 +54,21 @@ or right-click `Octo.app` in Finder and choose **Open**.
 ### Windows
 
 There is no pre-built Windows binary yet, and `scripts/install.sh` does not support Windows.
+
+### Automatic updates (macOS)
+
+When signing is configured, the desktop app checks GitHub on startup (in the background) and through **Settings → About → Check for updates**. Installing an update always asks for confirmation, shows release notes, reports download progress, then restarts Octo.
+
+The updater reads `https://github.com/ndolinschi/Octo/releases/latest/download/latest.json` (GitHub’s `latest` release must not be a prerelease).
+
+**One-time maintainer setup** (never commit the private key):
+
+1. On a trusted machine, generate a Tauri updater keypair: `pnpm --filter @octo/desktop tauri signer generate -w ~/.tauri/octo-updater.key` (choose a strong password).
+2. Add GitHub **secrets**: `TAURI_SIGNING_PRIVATE_KEY` (paste the **contents** of `~/.tauri/octo-updater.key`), `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` (if used).
+3. Add GitHub **repository variable** `TAURI_UPDATER_PUBKEY` with the **contents** of `~/.tauri/octo-updater.key.pub` (not a file path).
+4. Optional Apple distribution secrets (`APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`, `APPLE_ID`, `APPLE_PASSWORD`, `APPLE_TEAM_ID`) enable Developer ID signing and notarization when already available in the repo; without them CI ad-hoc signs the `.app` before packaging the `.dmg`.
+
+Without those secrets, CI still publishes the `.dmg`, but updater artifacts are omitted and the app offers **Open GitHub release** instead.
 
 ## Build from source
 

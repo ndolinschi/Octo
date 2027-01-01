@@ -111,7 +111,7 @@ jobs:
 
   build-macos:
     # Produces an ad-hoc signed / unsigned .app bundle (no Apple Developer ID signing or notarization yet).
-    runs-on: macos-14
+    runs-on: macos-latest
     timeout-minutes: 45
     outputs:
       version: ${{ steps.meta.outputs.version }}
@@ -227,7 +227,7 @@ jobs:
           test -f "$LINUX_ASSET"
           test -f "$MACOS_ASSET"
 
-          rm -f SHA256SUMS.txt *.sha256
+          rm -f SHA256SUMS.txt ./*.sha256
           sha256sum "$LINUX_ASSET" > "${LINUX_ASSET}.sha256"
           sha256sum "$MACOS_ASSET" > "${MACOS_ASSET}.sha256"
           sha256sum "$LINUX_ASSET" "$MACOS_ASSET" > SHA256SUMS.txt
