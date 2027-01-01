@@ -91,11 +91,12 @@ func (r *LogRing) Lines(n int) []string {
 }
 
 var (
-	kvSecret    = regexp.MustCompile(`(?i)([A-Za-z0-9_.-]*(?:key|token|secret|password|passwd|credential|authorization)[A-Za-z0-9_.-]*)(=|:\s*)("[^"]*"|\S+)`)
-	bearer      = regexp.MustCompile(`(?i)(bearer|basic)\s+[A-Za-z0-9._~+/=-]{6,}`)
-	urlCreds    = regexp.MustCompile(`(://)[^/\s:@]+:[^/\s@]+@`)
-	skLike      = regexp.MustCompile(`\b(sk|pk|xai|ghp|gho|github_pat|glpat|AKIA|xox[baprs]?)[-_A-Za-z0-9]{8,}`)
-	querySecret = regexp.MustCompile(`(?i)([?&](?:token|key|api_key|apikey|secret|password|auth|access_token)=)[^&\s#'"]+`)
+	kvSecret      = regexp.MustCompile(`(?i)([A-Za-z0-9_.-]*(?:key|token|secret|password|passwd|credential|authorization)[A-Za-z0-9_.-]*)(=|:\s*)("[^"]*"|\S+)`)
+	bearer        = regexp.MustCompile(`(?i)(bearer|basic)\s+[A-Za-z0-9._~+/=-]{6,}`)
+	urlCreds      = regexp.MustCompile(`(://)[^/\s:@]+:[^/\s@]+@`)
+	querySecret   = regexp.MustCompile(`(?i)([?&](?:token|key|api_key|apikey|secret|password|auth|access_token)=)[^&\s#'"]+`)
+	skLike        = regexp.MustCompile(`\b(sk|pk|xai|ghp|gho|github_pat|glpat|AKIA|ASIA|xox[baprs]-?)[-_A-Za-z0-9]{8,}`)
+	labeledOpaque = regexp.MustCompile(`(?i)\b[A-Za-z0-9_]*(?:secret|token|password|canary|passwd)[A-Za-z0-9_]{8,}\b`)
 )
 
 // Scrub removes credential-looking text from a log line.
@@ -110,7 +111,8 @@ func Scrub(s string) string {
 		}
 		return parts[1] + parts[2] + "[redacted]"
 	})
-	return skLike.ReplaceAllString(s, "[redacted]")
+	s = skLike.ReplaceAllString(s, "[redacted]")
+	return labeledOpaque.ReplaceAllString(s, "[redacted]")
 }
 
 func isRedactionPlaceholder(val string) bool {

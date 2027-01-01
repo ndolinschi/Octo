@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/ndolinschi/Octo/apps/harness/internal/eventbus"
+	"github.com/ndolinschi/Octo/apps/harness/internal/evidence"
 	"github.com/ndolinschi/Octo/apps/harness/internal/middleware"
 	"github.com/ndolinschi/Octo/apps/harness/internal/modes"
 	"github.com/ndolinschi/Octo/apps/harness/internal/projectstore"
@@ -118,6 +119,26 @@ func (o *Orchestrator) emitToolBlockedNormalized(pid, sid string, turnID int64, 
 		payload["pluginId"] = entry.PluginID
 	}
 	o.publishBus(eventbus.TopicToolBlocked, pid, sid, payload)
+	o.recordToolBlockedEvidence(pid, sid, agentID, ident, input, reason, src, entry)
+}
+
+func (o *Orchestrator) recordToolBlockedEvidence(pid, sid, agentID string, ident middleware.ToolIdentity, input json.RawMessage, reason, src string, entry toolguard.Call) {
+	act := evidence.Actor{ProjectID: pid, SessionID: sid, AgentID: agentID}
+	ruleID := entry.RuleID
+	if ruleID == "" {
+		ruleID = evidence.RuleModPolicy
+	}
+	action := evidence.ActionPrivilegedCommand
+	if toolguard.MapRuntimeSource(src) == toolguard.SourceBoundaryCheck {
+		action = evidence.ActionBoundaryCheck
+	}
+	cmd := ident.Command
+	if cmd == "" && len(input) > 0 {
+		var in struct{ Command string }
+		_ = json.Unmarshal(input, &in)
+		cmd = in.Command
+	}
+	evidence.RecordBlocked(act, action, "", cmd, ident.Path, reason, ruleID)
 }
 
 func (o *Orchestrator) emitToolExecutedNormalized(pid, sid string, turnID int64, agentID, toolUseID string, ident middleware.ToolIdentity, enforcement middleware.Enforcement, mode string, input any, isErr bool, durationMs int64, src string) {

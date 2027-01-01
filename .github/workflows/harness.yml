@@ -30,6 +30,8 @@ jobs:
         run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
       - run: go vet ./...
       - run: go test -race -timeout 30m ./...
+      - name: Evidence mutation gate
+        run: go test -count=1 -run '^TestCI_AuditSuiteFailsWhenEvidenceDisabled$' ./internal/evidence
       - run: go build -o /tmp/octo-harness ./cmd/harness
 
   # The scripted end-to-end checks (curl against a real `harness serve`; mock model, scripted ACP agent) and the

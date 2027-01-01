@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/ndolinschi/Octo/apps/harness/internal/evidence"
 	"github.com/ndolinschi/Octo/apps/harness/internal/middleware"
 	"github.com/ndolinschi/Octo/apps/harness/internal/modes"
 )
@@ -166,6 +167,14 @@ func (inv *runtimeToolInvoker) runAfter(ctx context.Context, req middleware.Tool
 // Invoke implements middleware.ToolInvoker.
 func (inv *runtimeToolInvoker) Invoke(ctx context.Context, req middleware.ToolCallRequest, exec middleware.ToolExecFunc) (middleware.ToolCallOutcome, error) {
 	req = inv.fillDefaults(req)
+	rt := inv.rt
+	if rt != nil {
+		defer evidence.BeginRequest(evidence.Actor{
+			ProjectID: req.ProjectID,
+			SessionID: req.SessionID,
+			AgentID:   req.AgentID,
+		})()
+	}
 	before, err := inv.checkBefore(ctx, req)
 	if err != nil {
 		return middleware.ToolCallOutcome{}, err

@@ -15,6 +15,7 @@ import (
 	"github.com/ndolinschi/Octo/apps/harness/internal/approval"
 	"github.com/ndolinschi/Octo/apps/harness/internal/diff"
 	"github.com/ndolinschi/Octo/apps/harness/internal/events"
+	"github.com/ndolinschi/Octo/apps/harness/internal/evidence"
 	"github.com/ndolinschi/Octo/apps/harness/internal/features"
 	"github.com/ndolinschi/Octo/apps/harness/internal/memory"
 	"github.com/ndolinschi/Octo/apps/harness/internal/modes"
@@ -334,6 +335,17 @@ func (rt *runtime) ask(ctx context.Context, agentID, label string, ap approval.A
 	rt.activity(agentID, activity.WaitingApproval, "Waiting for your approval", "")
 	res := m.Request(ctx, rt.pid(), ap)
 	rt.activity(agentID, activity.Thinking, "Thinking", "")
+	act := evidence.Actor{ProjectID: rt.pid(), SessionID: rt.sessionID, AgentID: agentID}
+	allowed := res.Decision != approval.Deny
+	ruleID := evidence.RuleApprovalAllowed
+	if !allowed {
+		ruleID = evidence.RuleApprovalDenied
+	}
+	cmd := ap.Detail.Command
+	evidence.RecordApproval(act, ap.Tool, cmd, allowed, res.Note, ruleID)
+	if evidence.IsPrivileged(cmd) {
+		evidence.RecordPrivileged(act, ap.Detail.Folder, cmd, allowed, res.Note, ruleID)
+	}
 	if res.Decision == approval.Deny {
 		return false, res.Note
 	}

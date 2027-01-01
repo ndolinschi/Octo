@@ -33,9 +33,21 @@ func TestScrub(t *testing.T) {
 			want: []string{"token=[redacted]"},
 		},
 		{
+			name: "query and kv access_token",
+			in:   "GET https://x/?token=SECRET&ok=1 access_token=AT",
+			omit: []string{"SECRET", "AT"},
+			want: []string{"token=[redacted]", "[redacted]"},
+		},
+		{
 			name: "xox style key",
 			in:   "header xoxb-CANARY-SLACK-TOKEN-1234567890",
 			omit: []string{"xoxb-CANARY"},
+			want: []string{"[redacted]"},
+		},
+		{
+			name: "slack token bare",
+			in:   "xoxb-12345678901234567890123456789012",
+			omit: []string{"xoxb"},
 			want: []string{"[redacted]"},
 		},
 		{
