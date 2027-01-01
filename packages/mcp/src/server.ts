@@ -19,7 +19,16 @@ import {
   readMaxSessions,
   readSessionIdleMs,
 } from "./http-security.js";
-import { cascadeModeSchema, mlSignalSchema, remainingTurnsEstSchema, sessionStateSchema, shortSessionFieldsSchema, stepTelemetrySchema } from "./schemas.js";
+import {
+  cascadeModeSchema,
+  evalComposeFieldsSchema,
+  mlSignalSchema,
+  remainingTurnsEstSchema,
+  sessionStateSchema,
+  shortSessionFieldsSchema,
+  stepTelemetrySchema,
+} from "./schemas.js";
+import { compactL1Override, EvalModesRejectedError } from "./eval-modes.js";
 import { getSharedBackend, warmupSharedMlBackend } from "./shared-backend.js";
 
 const MCP_VERSION = "0.2.0";
@@ -163,6 +172,7 @@ export function createOctoMcpServer(backend?: OctoBackend): McpServer {
         enable_layer2: z.boolean().optional(),
         enable_layer3: z.boolean().optional(),
         ...shortSessionFieldsSchema,
+        ...evalComposeFieldsSchema,
       },
     },
     async (args) => {
@@ -170,23 +180,38 @@ export function createOctoMcpServer(backend?: OctoBackend): McpServer {
         ...args.telemetry,
         reasoning_tokens_by_rung: Object.fromEntries(Object.entries(args.telemetry.reasoning_tokens_by_rung).map(([k, v]) => [Number(k), v])),
       };
-      return jsonResult(
-        await api.composeStep({
-          prompt: args.prompt,
-          telemetry: tel,
-          ...(args.session_id !== undefined ? { session_id: args.session_id } : {}),
-          ...(args.remaining_turns_est !== undefined ? { remaining_turns_est: args.remaining_turns_est } : {}),
-          ...(args.stale_turn_ratio !== undefined ? { stale_turn_ratio: args.stale_turn_ratio } : {}),
-          ...(args.topic_similarity_drop !== undefined ? { topic_similarity_drop: args.topic_similarity_drop } : {}),
-          ...(args.upcoming_tool_tokens !== undefined ? { upcoming_tool_tokens: args.upcoming_tool_tokens } : {}),
-          ...(args.enable_layer2 !== undefined ? { enable_layer2: args.enable_layer2 } : {}),
-          ...(args.enable_layer3 !== undefined ? { enable_layer3: args.enable_layer3 } : {}),
-          ...(args.cache_ttl !== undefined ? { cache_ttl: args.cache_ttl } : {}),
-          ...(args.min_cache_prefix_tokens !== undefined ? { min_cache_prefix_tokens: args.min_cache_prefix_tokens } : {}),
-          ...(args.declared_short_task !== undefined ? { declared_short_task: args.declared_short_task } : {}),
-          ...(args.expected_turns_hint !== undefined ? { expected_turns_hint: args.expected_turns_hint } : {}),
-        }),
-      );
+      try {
+        return jsonResult(
+          await api.composeStep({
+            prompt: args.prompt,
+            telemetry: tel,
+            ...(args.session_id !== undefined ? { session_id: args.session_id } : {}),
+            ...(args.remaining_turns_est !== undefined ? { remaining_turns_est: args.remaining_turns_est } : {}),
+            ...(args.stale_turn_ratio !== undefined ? { stale_turn_ratio: args.stale_turn_ratio } : {}),
+            ...(args.topic_similarity_drop !== undefined ? { topic_similarity_drop: args.topic_similarity_drop } : {}),
+            ...(args.upcoming_tool_tokens !== undefined ? { upcoming_tool_tokens: args.upcoming_tool_tokens } : {}),
+            ...(args.enable_layer2 !== undefined ? { enable_layer2: args.enable_layer2 } : {}),
+            ...(args.enable_layer3 !== undefined ? { enable_layer3: args.enable_layer3 } : {}),
+            ...(args.cache_ttl !== undefined ? { cache_ttl: args.cache_ttl } : {}),
+            ...(args.min_cache_prefix_tokens !== undefined ? { min_cache_prefix_tokens: args.min_cache_prefix_tokens } : {}),
+            ...(args.declared_short_task !== undefined ? { declared_short_task: args.declared_short_task } : {}),
+            ...(args.expected_turns_hint !== undefined ? { expected_turns_hint: args.expected_turns_hint } : {}),
+            ...(args.l1_override !== undefined ? { l1_override: compactL1Override(args.l1_override) } : {}),
+            ...(args.l2_mode !== undefined ? { l2_mode: args.l2_mode } : {}),
+            ...(args.cache_switch_policy !== undefined ? { cache_switch_policy: args.cache_switch_policy } : {}),
+            ...(args.cache_ttl_steps !== undefined ? { cache_ttl_steps: args.cache_ttl_steps } : {}),
+            ...(args.ladder_no_model_keep_l1_exec_mode !== undefined ? { ladder_no_model_keep_l1_exec_mode: args.ladder_no_model_keep_l1_exec_mode } : {}),
+          }),
+        );
+      } catch (e) {
+        if (e instanceof EvalModesRejectedError) {
+          return {
+            content: [{ type: "text", text: e.message }],
+            isError: true,
+          };
+        }
+        throw e;
+      }
     },
   );
 

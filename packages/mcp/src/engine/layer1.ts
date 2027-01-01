@@ -218,6 +218,14 @@ export class Layer1Router {
     return { cfg: this.v7, schemaLabel: "v7_en" };
   }
 
+  /** Test-only: set `OCTO_ML_PARITY_IGNORE_LANGUAGE=1` in the parity harness to compare ONNX on all rows. */
+  private detectLanguage(text: string): { nonEnglish: boolean; hint: string } {
+    if (process.env.OCTO_ML_PARITY_IGNORE_LANGUAGE === "1") {
+      return { nonEnglish: false, hint: "en" };
+    }
+    return detectNonEnglish(text);
+  }
+
   route(
     prompt: string,
     options: {
@@ -230,7 +238,7 @@ export class Layer1Router {
   ): Layer1RouteResult {
     const t0 = performance.now();
     const text = serializeAgentPayload(prompt, options.messages, options.tools);
-    const { nonEnglish, hint } = detectNonEnglish(text);
+    const { nonEnglish, hint } = this.detectLanguage(text);
     const { cfg, schemaLabel } = this.pickConfig(options.model_version, nonEnglish);
     const preset = options.preset ?? cfg.defaultPreset;
     const { tau_low: tauLow, tau_mid: tauMid } = presetThresholds(cfg, preset);
@@ -323,7 +331,7 @@ export class Layer1Router {
     await this.ready();
     const t0 = performance.now();
     const text = serializeAgentPayload(prompt, options.messages, options.tools);
-    const { nonEnglish, hint } = detectNonEnglish(text);
+    const { nonEnglish, hint } = this.detectLanguage(text);
     const { cfg, schemaLabel } = this.pickConfig(options.model_version, nonEnglish);
     const preset = options.preset ?? cfg.defaultPreset;
     const { tau_low: tauLow, tau_mid: tauMid } = presetThresholds(cfg, preset);

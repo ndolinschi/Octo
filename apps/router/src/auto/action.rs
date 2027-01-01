@@ -2,7 +2,7 @@ use axum::body::Bytes;
 
 use super::routing::RouteMeta;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Forward {
     pub body: Bytes,
     pub served_model: Option<String>,
@@ -17,6 +17,7 @@ pub struct Compact {
     pub model: String,
     pub fallback_model: Option<String>,
     pub decided_tier: Option<String>,
+    pub decided_by: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -67,7 +68,8 @@ impl ModelAction for Compact {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[allow(clippy::large_enum_variant)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Turn {
     Forward(Forward),
     Compact(Compact),

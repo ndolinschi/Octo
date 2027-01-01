@@ -1,6 +1,15 @@
 import { performance } from "node:perf_hooks";
 import { randomUUID } from "node:crypto";
 
+import {
+  DEFAULT_CACHE_TTL_STEPS,
+  LADDER_NO_MODEL_ML,
+  layer1FromOverride,
+  roundUsd6,
+  type CacheSwitchPolicy,
+  type L1OverrideInput,
+  type L2Mode,
+} from "../eval-modes.js";
 import { RingBuffer, BoundedMap } from "../bounded-map.js";
 import { compactionCallCost, computeCliffAwareCostUsd, type PricingProfile } from "./economics.js";
 import { Layer1Router } from "./layer1.js";
@@ -46,10 +55,16 @@ export class UnifiedOctoSession {
     initialContextTokens = 3500,
     readonly enableLayer2 = true,
     readonly enableLayer3 = true,
+    readonly l2Mode: L2Mode = "ladder",
+    readonly cacheSwitchPolicy: CacheSwitchPolicy = "lose_on_switch",
+    readonly cacheTtlSteps = DEFAULT_CACHE_TTL_STEPS,
+    readonly ladderNoModelKeepL1ExecMode = false,
     readonly cliffTokens = 200_000,
     readonly compactSummaryTokens = 6000,
   ) {
     this.sm = new EscalationLadderStateMachine(DEFAULT_CIRCUIT_BREAKER, DEFAULT_COMPACTION, initialContextTokens);
+    this.sm.cacheSwitchPolicy = cacheSwitchPolicy;
+    this.sm.cacheTtlSteps = cacheTtlSteps;
     this.toolOutputTokens = Math.floor(initialContextTokens * 0.35);
     this.maskableToolTokens = 0;
   }
@@ -63,6 +78,7 @@ export class UnifiedOctoSession {
       topic_similarity_drop?: number;
       upcoming_tool_tokens?: number;
       precomputed_l1?: Layer1RouteResult;
+      l1_override?: L1OverrideInput;
       cache_ttl?: "5m" | "1h";
       min_cache_prefix_tokens?: number;
       declared_short_task?: boolean;
@@ -82,7 +98,14 @@ export class UnifiedOctoSession {
       this.shortInputs.expected_turns_hint = options.expected_turns_hint;
     }
 
-    const l1 = options.precomputed_l1 ?? (await this.engine.layer1.routeAsync(prompt, {}));
+    let l1: Layer1RouteResult;
+    if (options.precomputed_l1) {
+      l1 = options.precomputed_l1;
+    } else if (options.l1_override) {
+      l1 = layer1FromOverride(options.l1_override);
+    } else {
+      l1 = await this.engine.layer1.routeAsync(prompt, {});
+    }
     const ml = l1.signal;
 
     this.stepCount += 1;
@@ -182,11 +205,23 @@ export class UnifiedOctoSession {
 
     const tL2 = performance.now();
     let mlForL2: MLRouterSignal = ml;
-    if (l3ForceSubagent && ml.exec_mode !== 1) {
+    if (this.l2Mode !== "passthrough_pure" && l3ForceSubagent && ml.exec_mode !== 1) {
       mlForL2 = { ...ml, tier: 0, exec_mode: 1 };
     }
 
-    const dec = !this.enableLayer2 ? this.sm.step(tel, { ...mlForL2, tier: 0, effort: 0, exec_mode: 0 }) : this.sm.step(tel, mlForL2, shortOut);
+    let dec;
+    if (!this.enableLayer2) {
+      dec = this.sm.step(tel, { ...mlForL2, tier: 0, effort: 0, exec_mode: 0 });
+    } else if (this.l2Mode === "passthrough_pure") {
+      dec = this.sm.stepPassthroughPure(tel, ml);
+    } else if (this.l2Mode === "passthrough") {
+      dec = this.sm.stepPassthrough(tel, mlForL2, shortOut);
+    } else if (this.l2Mode === "ladder_no_model") {
+      const ladderMl: MLRouterSignal = this.ladderNoModelKeepL1ExecMode ? { ...LADDER_NO_MODEL_ML, exec_mode: ml.exec_mode } : LADDER_NO_MODEL_ML;
+      dec = this.sm.step(tel, ladderMl, shortOut);
+    } else {
+      dec = this.sm.step(tel, mlForL2, shortOut);
+    }
     const l2Ms = performance.now() - tL2;
 
     let cachedPref = dec.cached_prefix_tokens;
@@ -240,6 +275,13 @@ export class UnifiedOctoSession {
     }
 
     const totalStepUsd = mainUsd + l2CompUsd + l3CompUsd;
+    const mainStepUsd = dec.use_subagent ? 0 : mainUsd;
+    const subagentStepUsd = dec.use_subagent ? mainUsd : 0;
+    const l3CostUsd = roundUsd6(l3CompUsd);
+    const mainCostUsd = roundUsd6(mainStepUsd);
+    const l2CostUsd = roundUsd6(l2CompUsd);
+    const subCostUsd = roundUsd6(subagentStepUsd);
+    const stepCostUsd = mainCostUsd + l2CostUsd + subCostUsd + l3CostUsd;
 
     const [baselineUsd] = computeCliffAwareCostUsd(
       2,
@@ -283,11 +325,16 @@ export class UnifiedOctoSession {
       l1_tier: TIERS[ml.tier]!,
       l1_effort: EFFORTS[ml.effort]!,
       l1_exec_mode: EXEC_MODES[ml.exec_mode]!,
+      l1_probabilities: { low: ml.p_low, mid: ml.p_mid, high: ml.p_high },
       context_action: l3Action,
       context_tokens_before_l3: ctxBeforeL3,
       context_tokens_after_l3: ctxAfterL3,
-      l3_compaction_cost_usd: Math.round(l3CompUsd * 1e6) / 1e6,
+      l3_compaction_cost_usd: l3CostUsd,
+      main_step_cost_usd: mainCostUsd,
+      l2_compaction_cost_usd: l2CostUsd,
+      subagent_step_cost_usd: subCostUsd,
       l3_cache_invalidated: l3CacheInvalidated,
+      cache_source_tier: this.sm.lastCacheSourceTier(),
       rung: dec.rung,
       tier: dec.tier,
       tier_name: TIERS[dec.tier]!,
@@ -304,7 +351,7 @@ export class UnifiedOctoSession {
       reasoning_tokens: dec.reasoning_tokens,
       total_input_tokens: cachedPref + uncachedIn,
       crossed_200k_cliff: crossedCliff,
-      step_cost_usd: totalStepUsd,
+      step_cost_usd: stepCostUsd,
       live_context_after: dec.live_context_after,
       l1_ms: l1.l1_ms,
       l2_ms: l2Ms,
@@ -372,8 +419,29 @@ export class OctoCompositionEngine {
     this.layer1 = new Layer1Router(modelsDir ?? process.env.OCTO_ML_MODELS_DIR);
   }
 
-  newSession(sessionId: string = randomUUID(), initialContextTokens = 3500, enableLayer2 = true, enableLayer3 = true): UnifiedOctoSession {
-    const s = new UnifiedOctoSession(this, sessionId, initialContextTokens, enableLayer2, enableLayer3);
+  newSession(
+    sessionId: string = randomUUID(),
+    initialContextTokens = 3500,
+    enableLayer2 = true,
+    enableLayer3 = true,
+    sessionOpts: {
+      l2_mode?: L2Mode;
+      cache_switch_policy?: CacheSwitchPolicy;
+      cache_ttl_steps?: number;
+      ladder_no_model_keep_l1_exec_mode?: boolean;
+    } = {},
+  ): UnifiedOctoSession {
+    const s = new UnifiedOctoSession(
+      this,
+      sessionId,
+      initialContextTokens,
+      enableLayer2,
+      enableLayer3,
+      sessionOpts.l2_mode ?? "ladder",
+      sessionOpts.cache_switch_policy ?? "lose_on_switch",
+      sessionOpts.cache_ttl_steps ?? DEFAULT_CACHE_TTL_STEPS,
+      sessionOpts.ladder_no_model_keep_l1_exec_mode ?? false,
+    );
     this.sessions.set(sessionId, s);
     return s;
   }

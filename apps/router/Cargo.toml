@@ -28,7 +28,25 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
 [features]
 default = []
-ml-onnx = []
+ml-onnx = ["dep:ort", "dep:tokenizers", "dep:once_cell", "dep:parking_lot"]
+
+[dependencies.ort]
+version = "2.0.0-rc.15"
+default-features = false
+features = ["std", "ndarray", "load-dynamic", "api-31"]
+optional = true
+
+[dependencies.tokenizers]
+version = "0.21"
+optional = true
+
+[dependencies.once_cell]
+version = "1"
+optional = true
+
+[dependencies.parking_lot]
+version = "0.12"
+optional = true
 
 [dev-dependencies]
 futures-util = "0.3"

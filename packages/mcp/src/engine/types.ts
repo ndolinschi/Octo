@@ -138,6 +138,12 @@ export interface ContextManageResult {
   short_1h?: boolean;
 }
 
+export interface L1Probabilities {
+  low: number;
+  mid: number;
+  high: number;
+}
+
 export interface UnifiedStepDecision {
   step_idx: number;
   l1_model_used: string;
@@ -145,11 +151,17 @@ export interface UnifiedStepDecision {
   l1_tier: TierName;
   l1_effort: EffortName;
   l1_exec_mode: ExecModeName;
+  l1_probabilities: L1Probabilities;
   context_action: ContextAction;
   context_tokens_before_l3: number;
   context_tokens_after_l3: number;
   l3_compaction_cost_usd: number;
+  main_step_cost_usd: number;
+  l2_compaction_cost_usd: number;
+  subagent_step_cost_usd: number;
   l3_cache_invalidated: boolean;
+  /** Main-tier index whose KV prefix was billed when keep_previous_within_ttl applies; null when fresh. */
+  cache_source_tier: number | null;
   rung: Rung;
   tier: number;
   tier_name: TierName;

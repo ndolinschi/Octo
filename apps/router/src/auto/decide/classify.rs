@@ -6,9 +6,12 @@ use serde_json::Value;
 use crate::history::{DecisionRow, History};
 
 use super::super::body;
+use super::super::calls::ClassifierRecord;
 use super::super::catalog::Tiers;
 use super::super::jev;
+use super::super::ml_composition;
 use super::super::Auto;
+use super::super::StepClassifier;
 
 pub(super) struct ClassifyCtx<'a> {
     pub auto: &'a Auto,
@@ -24,6 +27,8 @@ pub(super) struct ClassifyCtx<'a> {
     pub tiers: &'a Tiers,
     pub current_tier: &'a str,
     pub task: Option<&'a str>,
+    pub ml_composition: Option<&'a ml_composition::MlCompositionState>,
+    pub step_classifier: StepClassifier,
 }
 
 pub(super) struct ClassifyTurn<'a> {
@@ -37,6 +42,7 @@ pub(super) struct ClassifiedPick {
     pub complexity: jev::Complexity,
     pub model: String,
     pub tools: Vec<String>,
+    pub classifier: ClassifierRecord,
 }
 
 pub(super) async fn fresh(
@@ -53,6 +59,11 @@ pub(super) async fn fresh(
 }
 
 pub(super) async fn turn(plan: ClassifyTurn<'_>) -> Option<ClassifiedPick> {
+    if plan.ctx.step_classifier == StepClassifier::LocalModel {
+        if let Some(ml) = plan.ctx.ml_composition {
+            return ml_classify(plan, ml).await;
+        }
+    }
     if plan.ctx.api_key.is_empty() {
         return None;
     }
@@ -119,6 +130,12 @@ pub(super) async fn turn(plan: ClassifyTurn<'_>) -> Option<ClassifiedPick> {
         complexity,
         model,
         tools,
+        classifier: ClassifierRecord {
+            source: "jev".to_string(),
+            model: "typesafe/jev-1.13".to_string(),
+            fallback_reason: None,
+            applied: false,
+        },
     })
 }
 
@@ -200,6 +217,87 @@ pub(in crate::auto) fn record(plan: RecordPlan<'_>) -> Recorded {
         cost_source: resolved.source.as_str().to_string(),
     });
     Recorded { cost, cost_source }
+}
+
+async fn ml_classify(
+    plan: ClassifyTurn<'_>,
+    ml: &ml_composition::MlCompositionState,
+) -> Option<ClassifiedPick> {
+    let user_text = plan.ctx.question;
+    let with_task = match plan.ctx.task {
+        Some(task) => format!("Task: {task}\n\n{user_text}"),
+        None => user_text.to_string(),
+    };
+    let classifier_text = body::cap_classifier_text(&with_task);
+    let l1 = ml
+        .engine
+        .layer1
+        .route_for_step_classifier(&classifier_text)
+        .await;
+    let complexity = match l1.signal.tier {
+        0 => jev::Complexity::Low,
+        1 => jev::Complexity::Mid,
+        _ => jev::Complexity::High,
+    };
+    let served_model = plan.ctx.tiers.pick(complexity, plan.preferred);
+    let (source, decision_model, fallback_reason) = if l1.model_used.starts_with("onnx:") {
+        ("local_model", l1.model_used.clone(), None)
+    } else {
+        (
+            "fallback",
+            "fallback".to_string(),
+            l1.fallback_reason
+                .clone()
+                .or(Some("local_model_unavailable".to_string())),
+        )
+    };
+    let classifier = ClassifierRecord {
+        source: source.to_string(),
+        model: decision_model.clone(),
+        fallback_reason: fallback_reason.clone(),
+        applied: false,
+    };
+    plan.ctx.history.record_decision(DecisionRow {
+        session_id: plan.ctx.session_id.clone(),
+        purpose: plan.purpose.to_string(),
+        model: decision_model,
+        status: 200,
+        latency_ms: 0,
+        user_text: body::cap_decision_text(&classifier_text),
+        is_hard: None,
+        is_easy: None,
+        is_hard_score: None,
+        is_easy_score: None,
+        tools_enough: None,
+        complexity: Some(match complexity {
+            jev::Complexity::Low => "low",
+            jev::Complexity::Mid => "mid",
+            jev::Complexity::High => "high",
+        }),
+        choice_rule: fallback_reason
+            .clone()
+            .unwrap_or_else(|| "local_model".to_string()),
+        missing_tools: None,
+        request_payload: String::new(),
+        response_payload: String::new(),
+        cost: None,
+        or_cost: None,
+        upstream_cost: None,
+        estimated_cost: None,
+        cost_source: "none".to_string(),
+    });
+    let tools = jev::needed_tools(jev::ToolNeed {
+        all: plan.ctx.all_tools,
+        current: plan.current,
+        enough: true,
+        missing: &[],
+    });
+    Some(ClassifiedPick {
+        complexity,
+        model: served_model,
+        tools,
+        classifier,
+    })
 }
 
 fn user_text_from_request(body: &str) -> String {

@@ -68,6 +68,8 @@ async fn decide(auto: &Auto, body: Value, hints: &Hints) -> Turn {
             api_key: "",
             body,
             allow_compact: true,
+            ml_composition: None,
+            step_classifier: octo::auto::ml_composition::StepClassifier::Jev,
         },
         hints,
     )

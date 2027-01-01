@@ -59,6 +59,8 @@ describe("language detector", () => {
     assert.equal(detectNonEnglish("hello world").nonEnglish, false);
     assert.equal(detectNonEnglish("Привет мир").nonEnglish, true);
     assert.equal(detectNonEnglish("știință").nonEnglish, true);
+    const amedee = "Please email Renée about the Amélie project status before Friday's review.";
+    assert.equal(detectNonEnglish(amedee).nonEnglish, false);
   });
 });
 

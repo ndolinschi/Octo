@@ -121,6 +121,8 @@ async fn run(state: &AppState, request: Request, chat: bool) -> Result<Response,
             api_key: &api_key,
             body: value,
             allow_compact: !chat,
+            ml_composition: Some(&state.ml_composition),
+            step_classifier: state.config.autoroute_ml_composition.step_classifier,
         },
         &hints,
     )
@@ -351,6 +353,8 @@ async fn retry_once(plan: RetryOnce<'_>) -> Option<Result<Response, ProxyError>>
             trigger: "retry".to_string(),
             stripped: plan.forward.meta.stripped.clone(),
             decided_tier: plan.forward.meta.decided_tier.clone(),
+            classifier: plan.forward.meta.classifier.clone(),
+            decided_by: plan.forward.meta.decided_by.clone(),
         };
         forward.trimmed_from_tokens = None;
         forward
@@ -475,6 +479,8 @@ async fn escalated_forward(
         trigger: "retry".to_string(),
         stripped: None,
         decided_tier: swapped.map(|_| decided_band.to_string()),
+        classifier: plan.forward.meta.classifier.clone(),
+        decided_by: plan.forward.meta.decided_by.clone(),
     }
     .with_stripped(&shaped.stripped);
     Some(crate::auto::Forward {
@@ -552,6 +558,8 @@ async fn dispatch_forward(plan: DispatchForward<'_>) -> Result<Response, ProxyEr
         on_response: hook,
         request_id: Some(request_id.clone()),
         budget_key: plan.hints.budget_key.clone(),
+        classifier: meta.classifier.clone(),
+        decided_by: meta.decided_by.clone(),
     });
     let served_model = plan.forward.served_model;
     let req_hints = crate::providers::utils::RequestHints {
@@ -705,6 +713,8 @@ async fn chat_compact(
                 on_response: None,
                 request_id: None,
                 budget_key: None,
+                classifier: None,
+                decided_by: None,
             }),
         )
         .await

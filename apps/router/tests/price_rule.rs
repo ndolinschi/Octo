@@ -538,6 +538,8 @@ fn decide_req<'a>(
         api_key: "",
         body,
         allow_compact: true,
+        ml_composition: None,
+        step_classifier: octo::auto::ml_composition::StepClassifier::Jev,
     }
 }
 

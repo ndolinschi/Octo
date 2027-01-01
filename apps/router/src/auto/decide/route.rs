@@ -7,7 +7,8 @@ use super::super::action::{Compact, Forward, Turn};
 use super::super::body::{self, compaction_body, ShapeInPlacePlan};
 use super::super::catalog::{self, CachedCatalog, LargerFitCached, RequestShape, Tiers};
 use super::super::metrics::{self, context_estimate};
-use super::super::routing::RouteMeta;
+use super::super::ml_composition::StepClassifier;
+use super::super::routing::{self, RouteMeta};
 use super::super::session::SessionChoice;
 use super::models::counted_bytes;
 use super::sticky::{cap_for_budget_with, StickyOutcome};
@@ -86,6 +87,9 @@ pub(super) struct RoutePlan {
     pub trimmed_from_tokens: Option<u64>,
     pub spent_micros: u64,
     pub limits: super::Limits,
+    pub classifier: Option<super::super::calls::ClassifierRecord>,
+    pub decided_by: Option<String>,
+    pub step_classifier: StepClassifier,
 }
 
 pub(super) struct RouteCtx<'a> {
@@ -130,6 +134,7 @@ pub(super) struct RepeatCompact<'a> {
     pub decided_tier: Option<String>,
     pub catalog: Option<&'a CachedCatalog>,
     pub limits: &'a Limits,
+    pub step_classifier: StepClassifier,
 }
 
 fn restore_reversible_fields(
@@ -383,7 +388,9 @@ pub(super) fn run(mut ctx: RouteCtx<'_>) -> Turn {
     );
     let meta = RouteMeta::from_plan(tier_before, tier_after, plan.reason.as_deref())
         .with_stripped(&stripped)
-        .with_decided_tier(served.decided_tier);
+        .with_decided_tier(served.decided_tier)
+        .with_classifier(plan.classifier.clone())
+        .with_decided_by(plan.decided_by.clone());
     encode_forward(&ctx.body, meta, plan.trimmed_from_tokens)
 }
 
@@ -424,7 +431,9 @@ fn finish_overflow(ctx: OverflowCtx<'_>) -> Turn {
         );
         let meta = RouteMeta::from_plan(tier_before, tier_after, plan.reason.as_deref())
             .with_stripped(&ctx.stripped)
-            .with_decided_tier(served.decided_tier);
+            .with_decided_tier(served.decided_tier)
+            .with_classifier(plan.classifier.clone())
+            .with_decided_by(plan.decided_by.clone());
         return encode_forward(&ctx.outgoing, meta, plan.trimmed_from_tokens);
     }
     if plan.persist {
@@ -450,6 +459,7 @@ fn finish_overflow(ctx: OverflowCtx<'_>) -> Turn {
         decided_tier: served.decided_tier,
         catalog: ctx.catalog,
         limits: &plan.limits,
+        step_classifier: plan.step_classifier,
     })
 }
 
@@ -457,6 +467,7 @@ pub(super) struct Passthrough<'a> {
     pub auto: &'a Auto,
     pub body: Value,
     pub catalog: Option<&'a CachedCatalog>,
+    pub step_classifier: StepClassifier,
 }
 
 pub(super) fn passthrough(mut plan: Passthrough<'_>) -> Turn {
@@ -474,7 +485,12 @@ pub(super) fn passthrough(mut plan: Passthrough<'_>) -> Turn {
         &plan.auto.tiers,
     );
     let meta = RouteMeta::from_plan("unset".to_string(), "unset".to_string(), None)
-        .with_stripped(&stripped);
+        .with_stripped(&stripped)
+        .with_decided_by(routing::local_model_decided_by(
+            plan.step_classifier,
+            None,
+            "client_passthrough",
+        ));
     encode_forward(&plan.body, meta, None)
 }
 
@@ -508,6 +524,11 @@ pub(super) fn repeat_compact(plan: RepeatCompact<'_>) -> Turn {
             model: plan.model.to_string(),
             fallback_model: fallback.map(str::to_string),
             decided_tier: plan.decided_tier,
+            decided_by: routing::local_model_decided_by(
+                plan.step_classifier,
+                Some("compact"),
+                "compact",
+            ),
         }),
         Err(err) => {
             tracing::error!(%err, "autoroute compact encode failed");
@@ -515,6 +536,7 @@ pub(super) fn repeat_compact(plan: RepeatCompact<'_>) -> Turn {
                 auto: plan.auto,
                 body: plan.body,
                 catalog: plan.catalog,
+                step_classifier: StepClassifier::Jev,
             })
         }
     }
