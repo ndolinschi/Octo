@@ -14,7 +14,7 @@ import (
 // manager's shutdown both force; the finished session is closed Linger later
 // (an event stream that saw the end closes it sooner), so one whose client went
 // away never stays registered.
-func (s *Service) watch(l *Login) {
+func (s *Service) watch(l *Login, timeout time.Duration) {
 	defer func() {
 		close(l.done)
 		time.AfterFunc(s.opts.Linger, func() { s.forget(l, "login finished") })
@@ -26,7 +26,11 @@ func (s *Service) watch(l *Login) {
 	}()
 	tick := time.NewTicker(s.opts.PollEvery)
 	defer tick.Stop()
-	life := time.NewTimer(s.opts.MaxLife)
+	maxLife := s.opts.MaxLife
+	if timeout > 0 {
+		maxLife = timeout
+	}
+	life := time.NewTimer(maxLife)
 	defer life.Stop()
 	ticks := tick.C
 	shutdown := s.ctx.Done()
@@ -34,6 +38,9 @@ func (s *Service) watch(l *Login) {
 	for {
 		select {
 		case <-exited:
+			if st := s.exitState(l); st != "" {
+				l.publish(st)
+			}
 			// Always check once more after the exit, even when a poll already
 			// saw ok: the event stream promises the final check after the exit
 			// frame, and the login may have changed as the command finished.
@@ -57,10 +64,33 @@ func (s *Service) watch(l *Login) {
 func (s *Service) check(l *Login) string {
 	ctx, cancel := context.WithTimeout(s.ctx, checkTimeout)
 	defer cancel()
-	a, ok := s.agents.Recheck(ctx, l.AgentID)
-	state := stateOf(a, ok)
+	state := verifyLoggedIn(ctx, l.run, l.dir, l.run.Env)
+	if state == "" {
+		a, ok := s.agents.Recheck(ctx, l.AgentID)
+		state = stateOf(a, ok)
+	}
 	l.publish(state)
 	return state
+}
+
+func (s *Service) exitState(l *Login) string {
+	if l.run.SuccessExit == nil && l.run.SuccessOutput == nil {
+		return ""
+	}
+	ctx, cancel := context.WithTimeout(s.ctx, checkTimeout)
+	defer cancel()
+	info, err := l.Session().Exit(ctx)
+	if err != nil {
+		return ""
+	}
+	if l.run.SuccessExit != nil && info.Code != *l.run.SuccessExit {
+		return StateNotLoggedIn
+	}
+	if l.run.SuccessOutput != nil {
+		// shortcut: success regex is advisory when a probe or verify also runs
+		return ""
+	}
+	return StateOK
 }
 
 func stateOf(a plugins.Agent, ok bool) string {

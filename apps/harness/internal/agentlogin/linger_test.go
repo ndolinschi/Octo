@@ -39,7 +39,7 @@ func TestAFinishedLoginIsClosedAfterItsLinger(t *testing.T) {
 // Replacing an agent's login frees its place first, so it works at the
 // per-project session limit.
 func TestReplacingALoginWorksAtTheSessionLimit(t *testing.T) {
-	f := newFixtureWith(t, `sleep 30`, agentlogin.Options{PollEvery: time.Hour}, terminal.Options{MaxPerProject: 1})
+	f := newFixtureWith(t, manifest, `sleep 30`, agentlogin.Options{PollEvery: time.Hour}, terminal.Options{MaxPerProject: 1})
 	first, err := f.svc.Start(context.Background(), "cc@work", agentlogin.Request{Method: "script"})
 	if err != nil {
 		t.Fatal(err)

@@ -144,6 +144,7 @@ export function demoAccountExtras(options: DemoAccountExtrasOptions) {
           if (last !== undefined) cb(last);
           return () => void logins.delete(cb);
         },
+        onPrompt: () => () => undefined,
         close: async () => {
           closed = true;
           clearTimeout(timer);

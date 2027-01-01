@@ -95,7 +95,7 @@ var (
 	bearer        = regexp.MustCompile(`(?i)(bearer|basic)\s+[A-Za-z0-9._~+/=-]{6,}`)
 	urlCreds      = regexp.MustCompile(`(://)[^/\s:@]+:[^/\s@]+@`)
 	querySecret   = regexp.MustCompile(`(?i)([?&](?:token|key|api_key|apikey|secret|password|auth|access_token)=)[^&\s#'"]+`)
-	skLike        = regexp.MustCompile(`\b(sk|pk|xai|ghp|gho|github_pat|glpat|AKIA|ASIA|xox[baprs]-?)[-_A-Za-z0-9]{8,}`)
+	skLike        = regexp.MustCompile(`\b(fk|sk|pk|xai|ghp|gho|github_pat|glpat|AKIA|ASIA|xox[baprs]-?)[-_A-Za-z0-9]{8,}`)
 	labeledOpaque = regexp.MustCompile(`(?i)\b[A-Za-z0-9_]*(?:secret|token|password|canary|passwd)[A-Za-z0-9_]{8,}\b`)
 )
 
