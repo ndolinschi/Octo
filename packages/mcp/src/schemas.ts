@@ -52,4 +52,5 @@ export const mlSignalSchema = z.object({
 
 export const cascadeModeSchema = z.enum(["unified_strict", "eval_lift"]);
 
-export const remainingTurnsEstSchema = z.number().int().positive().max(1000);
+/** Steps left in the session; 0 means the current step is the last. */
+export const remainingTurnsEstSchema = z.number().int().nonnegative().max(1000);

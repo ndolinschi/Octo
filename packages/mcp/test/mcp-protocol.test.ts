@@ -7,6 +7,31 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { StandaloneBackend } from "../src/backend.js";
 import { createOctoMcpServer } from "../src/server.js";
 
+function assertFiniteJson(value: unknown, path = "root"): void {
+  if (typeof value === "number") {
+    assert.ok(Number.isFinite(value), `non-finite at ${path}: ${value}`);
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i += 1) {
+      assertFiniteJson(value[i], `${path}[${i}]`);
+    }
+    return;
+  }
+  if (value && typeof value === "object") {
+    for (const [k, v] of Object.entries(value)) {
+      assertFiniteJson(v, `${path}.${k}`);
+    }
+  }
+}
+
+function toolJsonContent(result: Awaited<ReturnType<Client["callTool"]>>): unknown {
+  assert.notEqual(result.isError, true);
+  const block = result.content[0];
+  assert.equal(block?.type, "text");
+  return JSON.parse((block as { type: "text"; text: string }).text);
+}
+
 async function withClient(fn: (client: Client) => Promise<void>): Promise<void> {
   const server = createOctoMcpServer(new StandaloneBackend());
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
@@ -72,6 +97,31 @@ describe("MCP protocol e2e", () => {
 
       const sessionRes = await client.readResource({ uri: "octo://sessions/mcp-e2e" });
       assert.ok(sessionRes.contents[0]?.text?.includes("mcp-e2e"));
+    });
+  });
+
+  it("octo_compose_step accepts remaining_turns_est=0 (last step)", async () => {
+    await withClient(async (client) => {
+      const compose = await client.callTool({
+        name: "octo_compose_step",
+        arguments: {
+          session_id: "mcp-last-step",
+          prompt: "final commit and push",
+          remaining_turns_est: 0,
+          telemetry: {
+            step_idx: 9,
+            tokens_in: 1200,
+            tokens_out: 400,
+            consecutive_test_failures: 0,
+            tool_calls_without_progress: 0,
+            files_touched_count: 1,
+            services_touched_count: 0,
+            reasoning_tokens_by_rung: { "1": 120 },
+          },
+        },
+      });
+      const body = toolJsonContent(compose);
+      assertFiniteJson(body);
     });
   });
 });

@@ -28,6 +28,9 @@ describe("CPU DoS bounds", () => {
   it("schema rejects huge remaining turn estimates", () => {
     assert.throws(() => sessionStateSchema.parse({ ...baseState(), estimated_remaining_turns: 5000 }));
     assert.throws(() => remainingTurnsEstSchema.parse(2000));
+    assert.throws(() => remainingTurnsEstSchema.parse(1001));
+    assert.throws(() => remainingTurnsEstSchema.parse(-1));
+    assert.equal(remainingTurnsEstSchema.parse(0), 0);
   });
 });
 
@@ -60,7 +63,12 @@ describe("path traversal and SHA-256", () => {
     const safeName = "model.onnx";
     const body = Buffer.from("fake-onnx");
     writeFileSync(join(dir, safeName), body);
-    const good = { ...cfg, onnxFile: safeName, onnxSha256: createHash("sha256").update(body).digest("hex") };
+    const good = {
+      ...cfg,
+      onnxFile: safeName,
+      onnxSha256: createHash("sha256").update(body).digest("hex"),
+      onnxBytes: body.length,
+    };
     assert.equal(resolveOnnxModelPath(dir, good).endsWith(safeName), true);
     const bad = { ...good, onnxSha256: "0".repeat(64) };
     assert.throws(() => resolveOnnxModelPath(dir, bad));

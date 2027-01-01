@@ -143,12 +143,16 @@ return { hasNote: list.includes("note.txt"), body, blocked, st };
 	if callPayload.IsError || len(callPayload.Content) == 0 {
 		t.Fatalf("unexpected MCP run_code failure: %+v", callPayload)
 	}
-	text := callPayload.Content[0].Text
+	rawText := callPayload.Content[0].Text
+	text := codemode.RunCodeResultText(rawText)
 	if strings.Contains(text, canary) || !strings.Contains(text, "[ACP_REDACTED]") {
 		t.Fatalf("expected redacted read via MCP run_code, got %s", text)
 	}
 	if !strings.Contains(text, "mcp guard blocked .env") || !strings.Contains(text, `"tag":"acp"`) {
 		t.Fatalf("expected guard block and plugin stats via MCP run_code, got %s", text)
+	}
+	if parsed, ok := codemode.ParseRunCodeToolResult(rawText); !ok || parsed.APICallLog.Total < 1 {
+		t.Fatalf("expected structured apiCallLog in MCP run_code result, ok=%v total=%d", ok, parsed.APICallLog.Total)
 	}
 
 	// Verify a project with default code_mode=false does NOT expose run_code on MCP.
