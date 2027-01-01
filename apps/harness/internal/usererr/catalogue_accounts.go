@@ -2,6 +2,7 @@ package usererr
 
 import (
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -75,20 +76,24 @@ func AgentRateLimited(label, details string, accounts bool) *Error {
 }
 
 // LimitFallbackUsed builds the completed-turn notice shown when opt-in limit fallback continued on another entry.
-func LimitFallbackUsed(fromLabel, toLabel string, resetsAt *time.Time, hops int) *Error {
+// limitReason, when non-empty, is shown in Details (for example the agent's own limit text).
+func LimitFallbackUsed(fromLabel, toLabel string, resetsAt *time.Time, hops int, limitReason string) *Error {
 	reset := ""
 	if resetsAt != nil && !resetsAt.IsZero() {
 		reset = fmt.Sprintf(" (resets %s)", resetsAt.Local().Format("15:04"))
 	}
-	details := ""
+	var details []string
+	if r := strings.TrimSpace(limitReason); r != "" {
+		details = append(details, r)
+	}
 	if hops > 1 {
-		details = fmt.Sprintf("Tried %d fallback entries before %s completed the request.", hops, toLabel)
+		details = append(details, fmt.Sprintf("Tried %d fallback entries before %s completed the request.", hops, toLabel))
 	}
 	return &Error{
 		Code:    CodeLimitFallbackUsed,
 		Message: fmt.Sprintf("%s reached its usage limit%s. Continued on %s.", fromLabel, reset, toLabel),
 		Hint:    "Your project model is unchanged; adjust this under Settings → Models → When a limit is reached.",
-		Details: details,
+		Details: strings.Join(details, "\n\n"),
 	}
 }
 

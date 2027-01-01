@@ -85,9 +85,13 @@ type ToolInvocation struct {
 
 // ToolOutcome is the post-pipeline result of one sandbox binding call.
 type ToolOutcome struct {
-	Output  string // redacted / afterToolCall-processed payload
-	IsJSON  bool   // parse Output as JSON into a JS value when true
-	IsError bool   // true on guard block or tool-level error (rejects JS Promise)
+	Output      string // redacted / afterToolCall-processed payload
+	IsJSON      bool   // parse Output as JSON into a JS value when true
+	IsError     bool   // true on guard block or tool-level error (rejects JS Promise)
+	Blocked     bool   // policy / hook abort (distinct from generic tool errors)
+	Aborted     bool   // alias for Blocked when surfaced from middleware
+	BlockReason string
+	DurationMs  int64
 }
 
 // ToolInvoker routes every binding call through the harness's normalized
@@ -109,14 +113,17 @@ func (f ToolInvokerFunc) Invoke(ctx context.Context, call ToolInvocation) (ToolO
 // Limits configures hard resource caps for one sandbox execution.
 // Zero fields fall back to package defaults.
 type Limits struct {
-	Timeout        time.Duration
-	MaxTimeout     time.Duration
-	MemoryBytes    uintptr
-	MaxStackSlots  uintptr
-	MaxCalls       int
-	MaxSourceBytes int
-	MaxOutputBytes int
-	MaxLogEntries  int
+	Timeout               time.Duration
+	MaxTimeout            time.Duration
+	MemoryBytes           uintptr
+	MaxStackSlots         uintptr
+	MaxCalls              int
+	MaxSourceBytes        int
+	MaxOutputBytes        int
+	MaxLogEntries         int
+	AuditLogHead          int
+	AuditLogTail          int
+	AuditArgsPreviewBytes int
 }
 
 // Resolved returns l with unset fields replaced by safe defaults.
@@ -163,10 +170,11 @@ type ExecRequest struct {
 
 // ExecResult holds the captured output of a completed snippet execution.
 type ExecResult struct {
-	Value     string   // formatted return value ("" when undefined)
-	Logs      []string // captured console.log / warn / error lines
-	Truncated bool     // true when logs or output exceeded MaxOutputBytes
-	Calls     int      // total binding calls attempted
+	Value      string     // formatted return value ("" when undefined)
+	Logs       []string   // captured console.log / warn / error lines
+	Truncated  bool       // true when logs or output exceeded MaxOutputBytes
+	Calls      int        // total binding calls attempted
+	APICallLog APICallLog // ordered audit log of octo.* / plugins.* calls
 }
 
 // Engine executes TypeScript/JavaScript snippets in an isolated sandbox.

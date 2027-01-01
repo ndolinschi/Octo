@@ -1,0 +1,23 @@
+{
+  "version": "v7",
+  "onnx_file": "synthetic_router_int8.onnx",
+  "onnx_sha256": "80c929ecc6052df24e0d08164c89300d2fa9923554d6d1404666863b5cba7d54",
+  "onnx_bytes": 798,
+  "tokenizer_sha256": "3e1755347eaef6479efb65f1b1ccf0c2a9ded08dc2353cb705316b03a15e0eaa",
+  "max_length": 512,
+  "head_tokens": 160,
+  "tail_tokens": 352,
+  "temperatures": [
+    1.0,
+    1.0,
+    1.0
+  ],
+  "default_preset": "quality_q97",
+  "presets": {
+    "quality_q97": {
+      "tau_low": 0.77,
+      "tau_mid": 0.58
+    }
+  },
+  "synthetic_fixture": true
+}

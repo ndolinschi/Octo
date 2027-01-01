@@ -8,6 +8,7 @@ import (
 
 	"github.com/ndolinschi/Octo/apps/harness/internal/changes"
 	"github.com/ndolinschi/Octo/apps/harness/internal/events"
+	"github.com/ndolinschi/Octo/apps/harness/internal/evidence"
 	"github.com/ndolinschi/Octo/apps/harness/internal/instructions"
 	"github.com/ndolinschi/Octo/apps/harness/internal/projectstore"
 	"github.com/ndolinschi/Octo/apps/harness/internal/tools"
@@ -139,6 +140,11 @@ func (rt *runtime) guardTools(reg *tools.Registry, a projectstore.Agent) {
 			if f, ok := rt.folderOf(in.Folder); ok && strings.TrimSpace(in.Command) != "" {
 				if ok, note := rt.approveCommand(ctx, a.ID, agentLabel(a), f.Label, in.Command); !ok {
 					return denied(note), true, nil
+				}
+				if evidence.IsPrivileged(in.Command) {
+					evidence.RecordPrivileged(evidence.Actor{
+						ProjectID: rt.pid(), SessionID: rt.sessionID, AgentID: a.ID,
+					}, f.Path, in.Command, true, "", evidence.RuleApprovalAllowed)
 				}
 			}
 			// Secrets are filled in here, from references, and never appear in the

@@ -1,1 +1,5 @@
 dist/
+*.onnx
+!test/fixtures/**/*.onnx
+**/tokenizer.json
+!test/fixtures/**/tokenizer.json

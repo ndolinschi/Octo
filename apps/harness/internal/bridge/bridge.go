@@ -15,6 +15,7 @@ import (
 	"github.com/ndolinschi/Octo/apps/harness/internal/buildinfo"
 	"github.com/ndolinschi/Octo/apps/harness/internal/commands"
 	"github.com/ndolinschi/Octo/apps/harness/internal/eventbus"
+	"github.com/ndolinschi/Octo/apps/harness/internal/evidence"
 	"github.com/ndolinschi/Octo/apps/harness/internal/extensions"
 	"github.com/ndolinschi/Octo/apps/harness/internal/mcp"
 	"github.com/ndolinschi/Octo/apps/harness/internal/middleware"
@@ -36,28 +37,29 @@ const (
 
 // Server is the HTTP + SSE face of the project service.
 type Server struct {
-	svc        *project.Service
-	notes      *project.Notes
-	files      *project.Files
-	plugins    PluginSource
-	langs      LanguageServers
-	lsp        LSPSessions
-	limits     LimitSource
-	router     RouterInfo
-	features   FeatureSource
-	mcp        http.Handler
-	reviews    *review.Service
-	commands   *commands.Service
-	browser    BrowserProxy
-	workers    WorkerProcesses
-	terminals  TerminalSessions
-	logins     AgentLogins
-	bots       *bots.Service
-	extMgr     *extensions.Manager
-	modesStore *modes.Store
-	eventBus   *eventbus.Bus
-	toolGuard  *toolguard.Store
-	middleware *middleware.Pipeline
+	svc         *project.Service
+	notes       *project.Notes
+	files       *project.Files
+	plugins     PluginSource
+	langs       LanguageServers
+	lsp         LSPSessions
+	limits      LimitSource
+	router      RouterInfo
+	features    FeatureSource
+	mcp         http.Handler
+	reviews     *review.Service
+	commands    *commands.Service
+	browser     BrowserProxy
+	workers     WorkerProcesses
+	terminals   TerminalSessions
+	logins      AgentLogins
+	bots        *bots.Service
+	extMgr      *extensions.Manager
+	modesStore  *modes.Store
+	eventBus    *eventbus.Bus
+	toolGuard   *toolguard.Store
+	evidenceLog *evidence.Log
+	middleware  *middleware.Pipeline
 
 	settings         SettingsStore
 	settingsLoopback bool
@@ -115,6 +117,9 @@ func WithEventBus(b *eventbus.Bus) Option { return func(s *Server) { s.eventBus 
 // WithToolGuard serves GET /v1/tool-guard/blocked from the shared blocked-call ring buffer.
 func WithToolGuard(st *toolguard.Store) Option { return func(s *Server) { s.toolGuard = st } }
 
+// WithEvidenceLog serves GET /v1/evidence and GET /v1/evidence/verify (loopback only).
+func WithEvidenceLog(l *evidence.Log) Option { return func(s *Server) { s.evidenceLog = l } }
+
 // WithMiddlewarePipeline attaches the HTTP request/response middleware pipeline.
 func WithMiddlewarePipeline(p *middleware.Pipeline) Option {
 	return func(s *Server) { s.middleware = p }
@@ -162,6 +167,7 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("GET /v1/plugins", s.listPlugins)
 	s.extensionRoutes(mux)
 	s.toolGuardRoutes(mux)
+	s.evidenceRoutes(mux)
 	s.modeRoutes(mux)
 	if s.settings != nil {
 		mux.HandleFunc("GET /v1/settings", s.getSettings)

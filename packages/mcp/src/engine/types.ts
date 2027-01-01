@@ -12,6 +12,26 @@ export type ContextAction = (typeof CONTEXT_ACTIONS)[number];
 
 export type CascadeMode = "unified_strict" | "eval_lift";
 
+export type Layer1FallbackReason =
+  "non_english_no_v8" | "tokenizer_missing" | "sha_mismatch" | "model_missing" | "onnx_load_failed" | "no_models_dir" | "heuristic_default";
+
+export interface Layer1RouteResult {
+  tier: TierName;
+  reasoning_effort: EffortName;
+  execution_mode: ExecModeName;
+  probabilities: RouteProbabilities;
+  confidence: number;
+  language: { non_english: boolean; hint: string };
+  model_version: string;
+  preset: string;
+  recommended_provider_strategy: ProviderStrategy;
+  signal: MLRouterSignal;
+  model_used: string;
+  /** Present when `model_used` is `fallback`. */
+  fallback_reason?: Layer1FallbackReason;
+  l1_ms: number;
+}
+
 export interface MLRouterSignal {
   tier: number;
   effort: number;
@@ -33,21 +53,6 @@ export interface ProviderStrategy {
   dispatch: string;
   note: string;
   [key: string]: unknown;
-}
-
-export interface Layer1RouteResult {
-  tier: TierName;
-  reasoning_effort: EffortName;
-  execution_mode: ExecModeName;
-  probabilities: RouteProbabilities;
-  confidence: number;
-  language: { non_english: boolean; hint: string };
-  model_version: string;
-  preset: string;
-  recommended_provider_strategy: ProviderStrategy;
-  signal: MLRouterSignal;
-  model_used: string;
-  l1_ms: number;
 }
 
 export enum Rung {

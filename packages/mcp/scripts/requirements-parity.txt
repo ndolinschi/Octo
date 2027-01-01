@@ -1,0 +1,6 @@
+# Python toolchain for val_parity_200.jsonl reference dumps and local parity checks.
+# Match tokenizers 0.23.x used by the original Python parity harness, or 1.x with compile().
+onnxruntime>=1.17.0,<2
+tokenizers>=0.23.3,<2
+numpy>=1.26.0,<3
+onnx>=1.16.0,<2

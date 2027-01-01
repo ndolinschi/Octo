@@ -54,7 +54,7 @@ export class UnifiedOctoSession {
     this.maskableToolTokens = 0;
   }
 
-  step(
+  async step(
     prompt: string,
     tel: StepTelemetry,
     options: {
@@ -68,7 +68,7 @@ export class UnifiedOctoSession {
       declared_short_task?: boolean;
       expected_turns_hint?: number;
     } = {},
-  ): UnifiedStepDecision {
+  ): Promise<UnifiedStepDecision> {
     if (options.cache_ttl !== undefined) {
       this.shortInputs.cache_ttl = options.cache_ttl;
     }
@@ -82,7 +82,7 @@ export class UnifiedOctoSession {
       this.shortInputs.expected_turns_hint = options.expected_turns_hint;
     }
 
-    const l1 = options.precomputed_l1 ?? this.engine.layer1.route(prompt, {});
+    const l1 = options.precomputed_l1 ?? (await this.engine.layer1.routeAsync(prompt, {}));
     const ml = l1.signal;
 
     this.stepCount += 1;
@@ -126,7 +126,7 @@ export class UnifiedOctoSession {
           maskable_tool_tokens: Math.min(this.maskableToolTokens, this.toolOutputTokens, ctxBeforeL3),
           stale_turn_ratio: options.stale_turn_ratio ?? 0.1,
           topic_similarity_drop: options.topic_similarity_drop ?? 0.1,
-          estimated_remaining_turns: Math.max(1, options.remaining_turns_est ?? 12),
+          estimated_remaining_turns: options.remaining_turns_est ?? 12,
           cache_hit_streak: this.cacheHitStreak,
           upcoming_tool_tokens: options.upcoming_tool_tokens ?? 0,
           turns_since_last_action: this.turnsSinceL3Action,

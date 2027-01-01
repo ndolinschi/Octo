@@ -12,6 +12,7 @@
   },
   "scripts": {
     "build": "tsc && rm -rf dist/data && cp -r src/data dist/data",
+    "start": "node dist/cli.js",
     "lint": "tsc --noEmit && eslint src",
     "pretest": "pnpm run build",
     "test": "node --import tsx --test test/**/*.test.ts",
@@ -21,6 +22,7 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.3",
+    "tokenizers": "^1.0.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
