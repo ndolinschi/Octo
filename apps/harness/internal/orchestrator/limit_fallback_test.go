@@ -139,7 +139,7 @@ func TestLimitFallbackSwitchesAgentAndEmitsNoticeAndRecap(t *testing.T) {
 	}
 
 	echoed := r.echoOf(t, pid, got)
-	for _, want := range []string{"[Octo handoff:", "Fake One", "earlier request about auth", "continue work"} {
+	for _, want := range []string{"[Octo handoff:", "Fake One", "Task goal:", "continue work"} {
 		if !strings.Contains(echoed, want) {
 			t.Fatalf("echoed prompt missing %q: %q", want, echoed)
 		}

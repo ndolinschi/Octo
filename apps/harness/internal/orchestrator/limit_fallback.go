@@ -16,7 +16,12 @@ import (
 	"github.com/ndolinschi/Octo/apps/harness/internal/usererr"
 )
 
-const maxLimitFallbackHops = 3
+const (
+	maxLimitFallbackHops = 3
+	maxOverloadRetries   = 3
+)
+
+var overloadBackoff = []time.Duration{2 * time.Second, 4 * time.Second, 8 * time.Second}
 
 type skippedFallback struct {
 	Ref    string
@@ -62,24 +67,6 @@ func selectLimitFallback(
 		return ref, true, skipped
 	}
 	return "", false, skipped
-}
-
-func limitFallbackHandoff(fromLabel string) string {
-	who := strings.TrimSpace(fromLabel)
-	if who == "" {
-		who = "The previous agent"
-	}
-	r := []rune(who)
-	if len(r) > 80 {
-		who = string(r[:80])
-	}
-	return fmt.Sprintf(
-		"[Octo handoff: %s stopped part way because of its usage limit. "+
-			"Files in the working tree may already contain its partial edits — "+
-			"check `git status` and the Changes tab before editing. "+
-			"The request below must be continued, not restarted.]",
-		who,
-	)
 }
 
 func (rt *runtime) now() time.Time {
@@ -168,7 +155,7 @@ func (rt *runtime) checkFallbackCandidate(ref string, now time.Time) (label stri
 	return label, true, ""
 }
 
-func (rt *runtime) switchLimitFallback(ctx context.Context, orch *projectstore.Agent, ref string, baseExtra []string, handoffFrom string) error {
+func (rt *runtime) switchLimitFallback(ctx context.Context, orch *projectstore.Agent, ref string, baseExtra []string, fromLabel string, le *limitError) error {
 	resolved := rt.resolveFallbackRef(ref)
 	rt.activeOrchModel = resolved
 	model := resolved
@@ -185,8 +172,8 @@ func (rt *runtime) switchLimitFallback(ctx context.Context, orch *projectstore.A
 	}
 	*orch = updated
 	rt.publishAgent(events.AgentUpdated, updated)
-	if handoffFrom != "" {
-		rt.extraContextBlocks = append(slices.Clone(baseExtra), limitFallbackHandoff(handoffFrom))
+	if fromLabel != "" {
+		rt.extraContextBlocks = append(slices.Clone(baseExtra), rt.limitHandoffBlock(ctx, fromLabel, le))
 	} else {
 		rt.extraContextBlocks = slices.Clone(baseExtra)
 	}
@@ -211,6 +198,8 @@ func (rt *runtime) runOrchestratorWithFallback(ctx context.Context, orch project
 	hops := 0
 	var triedLabels []string
 	var primaryResetsAt *time.Time
+	var primaryLimitReason string
+	overloadAttempts := 0
 
 	check := func(ref string) (string, bool, string) {
 		return rt.checkFallbackCandidate(ref, rt.now())
@@ -220,7 +209,7 @@ func (rt *runtime) runOrchestratorWithFallback(ctx context.Context, orch project
 		if a, found := rt.findAgent(curAgentID); found && a.Limit != nil && a.Limit.ResetsAt != nil && rt.now().Before(*a.Limit.ResetsAt) {
 			if next, ok, _ := selectLimitFallback(rt.models.LimitFallback, tried, curAgentID, 0, check); ok {
 				nextLabel := rt.orchestratorRefLabel(next)
-				if sErr := rt.switchLimitFallback(ctx, &orch, next, baseExtra, ""); sErr == nil {
+				if sErr := rt.switchLimitFallback(ctx, &orch, next, baseExtra, "", nil); sErr == nil {
 					tried[next] = true
 					curRef, curLabel = next, nextLabel
 					curAgentID = acpIDOfRef(rt.resolveFallbackRef(next))
@@ -236,19 +225,39 @@ func (rt *runtime) runOrchestratorWithFallback(ctx context.Context, orch project
 		res, err := rt.runOrchestratorOnce(ctx, orch)
 		if err == nil {
 			if hops > 0 {
-				rt.limitFallbackNotice = usererr.LimitFallbackUsed(primaryLabel, curLabel, primaryResetsAt, hops)
+				rt.limitFallbackNotice = usererr.LimitFallbackUsed(primaryLabel, curLabel, primaryResetsAt, hops, primaryLimitReason)
 			}
 			return res, nil
 		}
 		var le *limitError
-		if len(rt.models.LimitFallback) == 0 || ctx.Err() != nil || !errors.As(err, &le) || le.transient {
+		if len(rt.models.LimitFallback) == 0 || ctx.Err() != nil || !errors.As(err, &le) {
 			if hops > 0 {
 				return agent.Result{}, withFallbackDetails(err, triedLabels, nil)
 			}
 			return agent.Result{}, err
 		}
-		if hops == 0 && primaryResetsAt == nil {
-			primaryResetsAt = le.resetsAt
+		if le.overloaded && overloadAttempts < maxOverloadRetries {
+			delay := overloadBackoff[min(overloadAttempts, len(overloadBackoff)-1)]
+			overloadAttempts++
+			if err := sleepCtx(ctx, delay); err != nil {
+				return agent.Result{}, err
+			}
+			continue
+		}
+		exhaustedOverload := le.overloaded && overloadAttempts >= maxOverloadRetries
+		if le.transient && !exhaustedOverload {
+			if hops > 0 {
+				return agent.Result{}, withFallbackDetails(err, triedLabels, nil)
+			}
+			return agent.Result{}, err
+		}
+		if hops == 0 {
+			if primaryResetsAt == nil {
+				primaryResetsAt = le.resetsAt
+			}
+			if primaryLimitReason == "" {
+				primaryLimitReason = le.reason
+			}
 		}
 		if be := rt.budgetReached(ctx); be != nil {
 			if hops > 0 {
@@ -262,7 +271,7 @@ func (rt *runtime) runOrchestratorWithFallback(ctx context.Context, orch project
 			return agent.Result{}, withFallbackDetails(err, triedLabels, skipped)
 		}
 		nextLabel := rt.orchestratorRefLabel(next)
-		if sErr := rt.switchLimitFallback(ctx, &orch, next, baseExtra, curLabel); sErr != nil {
+		if sErr := rt.switchLimitFallback(ctx, &orch, next, baseExtra, curLabel, le); sErr != nil {
 			return agent.Result{}, withFallbackDetails(err, append(triedLabels, nextLabel), skipped)
 		}
 		tried[next] = true
@@ -307,4 +316,15 @@ func withFallbackDetails(err error, triedLabels []string, skipped []skippedFallb
 		return cp.Caused(err)
 	}
 	return fmt.Errorf("%w (%s)", err, note)
+}
+
+func sleepCtx(ctx context.Context, d time.Duration) error {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.C:
+		return nil
+	}
 }
